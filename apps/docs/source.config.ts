@@ -2,6 +2,7 @@ import { defineConfig } from "fumadocs-mdx/config";
 import {
   loadContentRegistry,
   remarkLevelTags,
+  remarkMermaidToComponent,
   remarkObsidianCallouts,
   remarkObsidianWikilinks,
 } from "@break-point/content-sdk";
@@ -14,6 +15,7 @@ export default defineConfig({
       fallbackLanguage: "text",
     },
     remarkPlugins: [
+      remarkMermaidToComponent,
       remarkObsidianWikilinks((target) => {
         const resolved = registry.resolveWikilink(target);
         return { url: resolved.url };
