@@ -4,11 +4,11 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   computeLevelFromXp,
-  createDb,
   userProfiles,
   userQuests,
   xpLedger,
 } from "@break-point/db";
+import { getDb } from "@/lib/db";
 import { getOptionalSessionUser, isDatabaseConfigured } from "@/lib/session";
 
 const ClaimSchema = z.object({
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Sign in to claim persistent quest rewards" }, { status: 401 });
   }
 
-  const db = createDb();
+  const db = await getDb();
   const now = new Date();
 
   try {

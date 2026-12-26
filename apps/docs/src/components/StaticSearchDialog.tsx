@@ -13,8 +13,10 @@ import {
 } from "fumadocs-ui/components/dialog/search";
 import type { SharedProps } from "fumadocs-ui/contexts/search";
 
+const BASE_PATH = (process.env.NEXT_PUBLIC_DOCS_BASE_PATH ?? "").replace(/\/$/, "");
+
 export function StaticSearchDialog(props: SharedProps) {
-  const search = useStaticSearch({ from: "/api/search" });
+  const search = useStaticSearch({ from: `${BASE_PATH}/api/search` });
 
   return (
     <SearchDialog {...search} {...props}>

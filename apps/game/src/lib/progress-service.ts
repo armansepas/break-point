@@ -5,7 +5,6 @@ import {
   DAILY_QUEST_TEMPLATES,
   computeLevelFromXp,
   computeNextStreak,
-  createDb,
   getUtcDateKey,
   scheduleNextSrs,
   userAchievements,
@@ -20,6 +19,7 @@ import {
   type SrsState,
 } from "@break-point/db";
 import type { ManifestChallenge } from "@break-point/content-sdk";
+import { getDb } from "./db";
 
 export interface UserDashboardState {
   mode: "authenticated" | "guest";
@@ -136,7 +136,7 @@ export async function getAuthenticatedDashboardState(user: {
   name: string;
   email: string;
 }): Promise<UserDashboardState> {
-  const db = createDb();
+  const db = await getDb();
   await ensureProfileAndDailyQuests(db, user.id, user.name);
 
   const now = new Date();
@@ -219,7 +219,7 @@ export async function recordAuthenticatedSubmission(input: {
   rating: RecallRating;
   responseMs?: number;
 }) {
-  const db = createDb();
+  const db = await getDb();
   await ensureProfileAndDailyQuests(db, input.userId, input.userName);
 
   const now = new Date();
@@ -387,7 +387,7 @@ export async function recordAuthenticatedSubmission(input: {
 }
 
 export async function recordAuthenticatedLessonCompletion(userId: string, lessonId: string) {
-  const db = createDb();
+  const db = await getDb();
   await ensureProfileAndDailyQuests(db, userId);
 
   const now = new Date();

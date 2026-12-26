@@ -15,7 +15,7 @@ export function isDatabaseConfigured(): boolean {
 export async function getOptionalSessionUser(headers: Headers): Promise<SessionUser | null> {
   if (!isDatabaseConfigured()) return null;
   try {
-    const auth = createAuth();
+    const auth = await createAuth();
     const session = await auth.api.getSession({ headers });
     if (!session?.user) return null;
     return {

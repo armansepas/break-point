@@ -1,19 +1,35 @@
+import fs from "node:fs";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { marked } from "marked";
 import { getLessonById, type LessonDetail } from "@break-point/content-sdk";
 import { getDocsBaseUrl } from "@/lib/manifest";
 
 async function loadLesson(lessonId: string): Promise<LessonDetail | null> {
-  // 1. Local monorepo disk (instant in dev & Node servers)
+  // 1. Local monorepo MDX disk (instant in dev)
   try {
     const local = getLessonById(lessonId);
     if (local) return local;
   } catch {
-    // Fallback to static Codex CDN below
+    // Fallback below
   }
 
-  // 2. Serverless fallback (Vercel / Netlify / Cloudflare): fetch prebuilt JSON from static Codex CDN
+  // 2. Single-container static Codex JSON directory (zero HTTP hop)
+  const staticCodexDir = process.env.STATIC_CODEX_DIR;
+  if (staticCodexDir) {
+    const jsonFile = path.join(staticCodexDir, "content-api", `${lessonId}.json`);
+    if (fs.existsSync(jsonFile)) {
+      const data = JSON.parse(fs.readFileSync(jsonFile, "utf8")) as Omit<
+        LessonDetail,
+        "topicId" | "type"
+      >;
+      return { ...data, topicId: lessonId.split("/")[0] ?? "", type: "concept" };
+    }
+  }
+
+  // 3. Split-deploy serverless fallback: fetch from remote static Codex CDN
   const docsBase = getDocsBaseUrl();
+  if (!docsBase.startsWith("http")) return null;
   const encodedPath = lessonId
     .split("/")
     .map((s) => encodeURIComponent(s))

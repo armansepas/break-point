@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, asc, eq, lte } from "drizzle-orm";
-import { createDb, userChallengeSrs } from "@break-point/db";
+import { userChallengeSrs } from "@break-point/db";
+import { getDb } from "@/lib/db";
 import {
   filterChallenges,
   getChallengeById,
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
 
     if (user && isDatabaseConfigured()) {
       try {
-        const db = createDb();
+        const db = await getDb();
         const due = await db
           .select({ challengeId: userChallengeSrs.challengeId })
           .from(userChallengeSrs)

@@ -1,10 +1,10 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { createDb } from "@break-point/db";
 import * as schema from "@break-point/db/schema";
+import { getDb } from "./db";
 
-export function createAuth() {
-  const db = createDb();
+export async function createAuth() {
+  const db = await getDb();
   return betterAuth({
     database: drizzleAdapter(db, {
       provider: "sqlite",
@@ -15,6 +15,10 @@ export function createAuth() {
         verification: schema.verification,
       },
     }),
+    secret:
+      process.env.BETTER_AUTH_SECRET ||
+      "break-point-local-dev-secret-change-in-production-32chars",
+    baseURL: process.env.BETTER_AUTH_URL,
     emailAndPassword: {
       enabled: true,
     },

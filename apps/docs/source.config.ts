@@ -8,6 +8,7 @@ import {
 } from "@break-point/content-sdk";
 
 const registry = loadContentRegistry();
+const basePath = (process.env.NEXT_PUBLIC_DOCS_BASE_PATH || "").replace(/\/$/, "");
 
 export default defineConfig({
   mdxOptions: {
@@ -18,7 +19,7 @@ export default defineConfig({
       remarkMermaidToComponent,
       remarkObsidianWikilinks((target) => {
         const resolved = registry.resolveWikilink(target);
-        return { url: resolved.url };
+        return { url: resolved.url ? `${basePath}${resolved.url}` : null };
       }),
       remarkObsidianCallouts,
       remarkLevelTags,
