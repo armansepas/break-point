@@ -12,3 +12,4 @@ export function createDb(connectionString = process.env.DATABASE_URL) {
 
 export type BreakPointDb = ReturnType<typeof createDb>;
 export * from "./schema/index.ts";
+export * from "./gamification.ts";
