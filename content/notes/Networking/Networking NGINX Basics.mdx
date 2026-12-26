@@ -6,10 +6,10 @@ type: howto
 status: draft
 sources: ["[[src 2026-11-29 networking docs]]"]
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-26
 verified:
 review_after: 2027-05-29
-generated_by: "claude-opus-5-5 · high · Claude Code (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid]
 aliases: [NGINX, nginx config, server block, location matching, proxy_pass, server_name, default_server]
 tags: [networking, nginx, reverse-proxy]
@@ -17,13 +17,19 @@ tags: [networking, nginx, reverse-proxy]
 
 # Networking NGINX Basics
 
+> [!ai] Job Board · Try it
+> The home page loads but the jobs [[Programming Fundamentals First Words#Request|request]] goes to the wrong service. Where is the split?
+
+> [!example]- Walk through the answer
+> Follow the incoming path through the matching location rule and inspect the destination that receives it.
+
 > [!abstract] In one breath
 > NGINX reads one config tree: `http` → `server` (which site) → `location` (which path). For each request it picks a `server` by port and `Host`, then a `location` by the longest matching prefix, or by the first matching regex.
 > `proxy_pass` forwards the request to an app, and one trailing slash in it decides whether the path is rewritten.
 
 ## The story
 
-The job board runs `apps/web` (the Next.js site) on `127.0.0.1:3000` and `apps/api` (the API) on `127.0.0.1:4001`. Browsers must see one site, `jobs.example.com`: `/` from web, `/api/…` from the API.
+The job board runs `apps/web` (the Next.js site) on `127.0.0.1:3000` and `apps/api` (the [[Programming Fundamentals First Words#API|API]]) on `127.0.0.1:4001`. Browsers must see one site, `jobs.example.com`: `/` from web, `/api/…` from the API.
 NGINX is the front door ([[Networking Routing NAT and Proxies]]). The first version "works", but `/api/jobs` hits the web app, a stray `Host` header shows the job board on someone else's domain, and one path arrives at the API with its prefix cut off.
 Each of those is one rule in this note.
 
@@ -89,7 +95,7 @@ Real results:
 curl -H 'Host: jobs.example.com' …  →  jobs server
 curl -H 'Host: evil.example' …      →  curl exit 52 (empty reply: connection closed)
 ```
-For HTTPS, the same idea is `ssl_reject_handshake on;` in the default `server`. It refuses the TLS handshake for unknown names, so you never send your certificate to strangers. The lab got curl exit 35 (TLS connect error).
+For [[Programming Fundamentals First Words#HTTP|HTTPS]], the same idea is `ssl_reject_handshake on;` in the default `server`. It refuses the TLS handshake for unknown names, so you never send your certificate to strangers. The lab got curl exit 35 (TLS connect error).
 
 ### 3. Choosing the `location`
 The rule, from the docs: NGINX "first checks locations defined using the prefix strings … the location with the longest matching prefix is selected and remembered. Then regular expressions are checked, in the order of their appearance in the configuration file. The search of regular expressions terminates on the first match".[^2]
@@ -145,7 +151,7 @@ GET /with-uri          → 301 to /with-uri/   (location ends in "/" and uses pr
 
 ### 5. What NGINX forwards, and what it changes
 "By default, the header fields 'Host' and 'Connection' from the original request are not passed to the proxied server."[^4] For HTTP/1.x, NGINX sends `Host: $proxy_host`, the name in the `proxy_pass` URL, such as `127.0.0.1:4001`.[^4]
-Apps that build absolute URLs or check the host need the real one:
+Apps that build absolute [[Programming Fundamentals First Words#URL|URLs]] or check the host need the real one:
 ```nginx
 proxy_set_header Host              $host;     # the client's Host (or the server_name if missing)
 proxy_set_header X-Real-IP         $remote_addr;
