@@ -1,3 +1,6 @@
+import "@fontsource-variable/inter/index.css";
+import { Library } from "@/components/Library";
+import manifest from "@break-point/content-sdk/manifest";
 import { RootProvider } from "fumadocs-ui/provider/next";
 import { StaticSearchDialog } from "@/components/StaticSearchDialog";
 import type { ReactNode } from "react";
@@ -20,7 +23,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             SearchDialog: StaticSearchDialog,
           }}
         >
-          {children}
+          <Library topics={manifest.topics}>{children}</Library>
         </RootProvider>
       </body>
     </html>

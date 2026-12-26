@@ -1,8 +1,10 @@
 "use client";
+import { useTheme } from "next-themes";
 
 import { useEffect, useId, useState } from "react";
 
 export function Mermaid({ chart }: { chart: string }) {
+  const { resolvedTheme } = useTheme();
   const id = useId().replace(/:/g, "");
   const [svg, setSvg] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +17,7 @@ export function Mermaid({ chart }: { chart: string }) {
         const isDark = document.documentElement.classList.contains("dark");
         mermaid.initialize({
           startOnLoad: false,
-          securityLevel: "loose",
+          securityLevel: "strict",
           theme: isDark ? "dark" : "default",
           fontFamily: "inherit",
         });
@@ -36,7 +38,7 @@ export function Mermaid({ chart }: { chart: string }) {
     return () => {
       cancelled = true;
     };
-  }, [chart, id]);
+  }, [chart, id, resolvedTheme]);
 
   if (error) {
     return (
@@ -49,9 +51,9 @@ export function Mermaid({ chart }: { chart: string }) {
   return (
     <div
       className="my-6 flex justify-center overflow-x-auto rounded-xl border border-neutral-200/80 bg-white/60 p-4 dark:border-neutral-800 dark:bg-neutral-950/60"
-      dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
+      aria-live="polite"
     >
-      {!svg ? <span className="text-xs opacity-50">Rendering diagram…</span> : null}
+      {svg ? <div dangerouslySetInnerHTML={{__html:svg}}/> : <span className="text-xs opacity-50">Rendering diagram…</span>}
     </div>
   );
 }

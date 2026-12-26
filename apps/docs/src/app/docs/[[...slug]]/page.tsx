@@ -1,5 +1,5 @@
 import { source } from "@/lib/source";
-import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
+import { loadContentRegistry } from "@break-point/content-sdk";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { getLessonChallengeCounts } from "@break-point/content-sdk";
 import { LevelBadge, PracticeCta } from "@break-point/ui";
@@ -8,6 +8,17 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
 const challengeCounts = getLessonChallengeCounts();
+
+const registry=loadContentRegistry();
+const incoming=new Map<string,Set<typeof registry.notes[number]>>();
+for(const n of registry.notes){
+ for(const match of n.body.matchAll(/\[\[([^\]]+)\]\]/g)){
+ const target=registry.resolveWikilink(match[1]).note;
+ if(!target||target===n)continue;
+ if(!incoming.has(target.id))incoming.set(target.id,new Set());
+ incoming.get(target.id)!.add(n);
+ }
+}
 
 export default async function Page(props: { params: Promise<{ slug?: string[] }> }) {
   const params = await props.params;
@@ -20,10 +31,10 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
   const count = lessonId ? challengeCounts[lessonId] : undefined;
 
   return (
-    <DocsPage toc={loaded.toc}>
-      <DocsTitle>{page.data.title}</DocsTitle>
-      {page.data.description ? <DocsDescription>{page.data.description}</DocsDescription> : null}
-      <DocsBody>
+    <article>
+      <h1>{page.data.title}</h1>
+      <div className="byline">{lessonId && registry.byId.get(lessonId)?.type} · {Math.max(1,Math.ceil((registry.byId.get(lessonId || "")?.body.split(/\s+/).length || 1)/220))} min read</div>
+      <div className="prose">
         <MDX
           components={{
             ...defaultMdxComponents,
@@ -32,15 +43,16 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
             Mermaid,
           }}
         />
-        {lessonId ? (
+        {lessonId && count ? (
           <PracticeCta
             lessonId={lessonId}
             challengeCount={count}
             gameBaseUrl={process.env.NEXT_PUBLIC_GAME_URL}
           />
         ) : null}
-      </DocsBody>
-    </DocsPage>
+      </div>
+      {lessonId && incoming.has(lessonId) && <details className="references"><summary>Linked mentions · {incoming.get(lessonId)!.size}</summary>{Array.from(incoming.get(lessonId)!).map(n=><a key={n.id} href={n.docsUrl}>{n.title}</a>)}</details>}
+    </article>
   );
 }
 
