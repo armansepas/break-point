@@ -1,52 +1,74 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import fs from 'node:fs';
-import {run as js} from './runners/javascript.mjs';
-import {run as sql} from './runners/sql.mjs';
-globalThis.fetch=()=>new Response(fs.readFileSync(new URL('../public/practice-runtime/python.wasm',import.meta.url)));
-const {run:py}=await import('./runners/python.mjs');
-test('QuickJS executes learner functions in a new realm, catching syntax errors and loops',()=>{
- assert.equal(js('function solve(a){ return a*2 }',2),4);
- assert.notEqual(js('function solve(a){ return a }',2),4);
- assert.equal(js('function solve(a){ return typeof fetch }',2),'undefined');
- assert.throws(()=>js('function solve(}',2));
- assert.throws(()=>js('function solve(){while(true){}}',2),/interrupted/);
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import fs from "node:fs";
+import { run as js } from "./runners/javascript.mjs";
+import { run as sql } from "./runners/sql.mjs";
+globalThis.fetch = () =>
+  new Response(
+    fs.readFileSync(
+      new URL("../public/practice-runtime/python.wasm", import.meta.url),
+    ),
+  );
+const { run: py } = await import("./runners/python.mjs");
+test("QuickJS executes learner functions in a new realm, catching syntax errors and loops", () => {
+  assert.equal(js("function solve(a){ return a*2 }", 2), 4);
+  assert.notEqual(js("function solve(a){ return a }", 2), 4);
+  assert.equal(js("function solve(a){ return typeof fetch }", 2), "undefined");
+  assert.throws(() => js("function solve(}", 2));
+  assert.throws(() => js("function solve(){while(true){}}", 2), /interrupted/);
 });
-test('WASI Python returns lists and reports syntax errors',async()=>{
- assert.deepEqual(await py('def solve(a): return a[::-1]',[2,3]),[3,2]);
- await assert.rejects(py('def solve(a) return a',0),/SyntaxError/);
+test("WASI Python returns lists and reports syntax errors", async () => {
+  assert.deepEqual(await py("def solve(a): return a[::-1]", [2, 3]), [3, 2]);
+  await assert.rejects(py("def solve(a) return a", 0), /SyntaxError/);
 });
-test('SQL runs on fresh fixtures',()=>{
- const query='SELECT * FROM loot';
- assert.deepEqual(sql(query,'CREATE TABLE loot(x); INSERT INTO loot VALUES(1);'),[[1]]);
- assert.throws(()=>sql(query,'CREATE TABLE other(x);'),/no such table/);
+test("SQL runs on fresh fixtures", () => {
+  const query = "SELECT * FROM loot";
+  assert.deepEqual(
+    sql(query, "CREATE TABLE loot(x); INSERT INTO loot VALUES(1);"),
+    [[1]],
+  );
+  assert.throws(() => sql(query, "CREATE TABLE other(x);"), /no such table/);
 });
-import {quests,marks} from '../src/wild/campaigns.ts';
-const solutions={
- embers:'function solve(a){return a.filter(x=>x>0).map(x=>x*2)}',
- dupes:'function solve(a){const seen=new Set;for(const x of a){if(seen.has(x))return x;seen.add(x)}return null}',
- sum:'SELECT hero,SUM(gold) FROM loot GROUP BY hero HAVING SUM(gold)>=10 ORDER BY hero',
- richest:'SELECT id FROM loot WHERE gold IS NOT NULL ORDER BY gold DESC,id LIMIT 1',
- fuel:'def solve(a): return sum(x for x in a if x%2==0)',
- unique:'def solve(a): return list(dict.fromkeys(a))',
+import { quests, marks } from "../src/wild/campaigns.ts";
+const solutions = {
+  embers: "function solve(a){return a.filter(x=>x>0).map(x=>x*2)}",
+  dupes:
+    "function solve(a){const seen=new Set;for(const x of a){if(seen.has(x))return x;seen.add(x)}return null}",
+  sum: "SELECT hero,SUM(gold) FROM loot GROUP BY hero HAVING SUM(gold)>=10 ORDER BY hero",
+  richest:
+    "SELECT id FROM loot WHERE gold IS NOT NULL ORDER BY gold DESC,id LIMIT 1",
+  fuel: "def solve(a): return sum(x for x in a if x%2==0)",
+  unique: "def solve(a): return list(dict.fromkeys(a))",
 };
-test('published adventure IDs, lesson references, unlock order and all coding examples',async()=>{
- const m=JSON.parse(fs.readFileSync(new URL('../../../packages/content-sdk/generated/manifest.json',import.meta.url)));
- assert.equal(new Set(marks).size,marks.length);
- for(const q of quests){
- const first=q.chapters.findIndex(s=>s.tasks.some(t=>t.kind==='code'));
- assert.ok(first===1||first===2);
- for(const s of q.chapters){
- assert.equal(s.tasks.length,3);
- for(const t of s.tasks){
- assert.ok(m.lessons.some(n=>n.id===q.language+'/'+t.lesson),t.lesson);
- if(t.kind==='choose')assert.ok(t.choices.includes(t.answer));
- if(t.kind!=='code')continue;
- for(const [input,want] of t.cases){
- const run={sql,python:py,javascript:js}[q.language];
- assert.deepEqual(await run(solutions[t.id],input),want,t.id);
- }
- }
- }
- }
+test("published adventure IDs, lesson references, unlock order and all coding examples", async () => {
+  const m = JSON.parse(
+    fs.readFileSync(
+      new URL(
+        "../../../packages/content-sdk/generated/manifest.json",
+        import.meta.url,
+      ),
+    ),
+  );
+  assert.equal(new Set(marks).size, marks.length);
+  for (const q of quests) {
+    const first = q.chapters.findIndex((s) =>
+      s.tasks.some((t) => t.kind === "code"),
+    );
+    assert.ok(first === 1 || first === 2);
+    for (const s of q.chapters) {
+      assert.equal(s.tasks.length, 3);
+      for (const t of s.tasks) {
+        assert.ok(
+          m.lessons.some((n) => n.id === q.language + "/" + t.lesson),
+          t.lesson,
+        );
+        if (t.kind === "choose") assert.ok(t.choices.includes(t.answer));
+        if (t.kind !== "code") continue;
+        for (const [input, want] of t.cases) {
+          const run = { sql, python: py, javascript: js }[q.language];
+          assert.deepEqual(await run(solutions[t.id], input), want, t.id);
+        }
+      }
+    }
+  }
 });
