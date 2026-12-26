@@ -26,6 +26,7 @@ import {
 
 type Note = {
   description?: string;
+  definitions?: Record<string, { title: string; description: string }>;
   id: string;
   title: string;
   topicId: string;
@@ -77,7 +78,7 @@ export function Library({
       clearTimeout(timer);
       setPeek(null);
     }
-    function show(e: MouseEvent) {
+    function show(e: MouseEvent | FocusEvent) {
       const a = (e.target as Element).closest<HTMLAnchorElement>("article a");
       if (
         !a ||
@@ -87,12 +88,13 @@ export function Library({
         return;
       const linked = links.get(decodeURIComponent(a.pathname));
       if (!linked) return;
+      const definition = linked.definitions?.[a.hash.slice(1)];
       const r = a.getBoundingClientRect();
       clearTimeout(timer);
       timer = setTimeout(
         () =>
           setPeek({
-            note: linked,
+            note: definition ? { ...linked, ...definition } : linked,
             x: Math.max(12, Math.min(innerWidth - 345, r.left)),
             y:
               r.bottom + 195 < innerHeight
@@ -102,11 +104,15 @@ export function Library({
         350,
       );
     }
+    document.addEventListener("focusin", show);
+    document.addEventListener("focusout", hide);
     document.addEventListener("mouseover", show);
     document.addEventListener("mouseout", hide);
     window.addEventListener("scroll", hide);
     return () => {
       clearTimeout(timer);
+      document.removeEventListener("focusin", show);
+      document.removeEventListener("focusout", hide);
       document.removeEventListener("mouseover", show);
       document.removeEventListener("mouseout", hide);
       window.removeEventListener("scroll", hide);
