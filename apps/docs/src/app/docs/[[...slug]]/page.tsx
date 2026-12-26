@@ -39,6 +39,8 @@ export default async function Page(props: {
   const loaded = await page.data.load();
   const MDX = loaded.body;
   const lessonId = page.data.id;
+  const adventure = lessonId?.match(/^(javascript|sql|python)\/(index|game-foundations)$/)?.[1];
+  const play = process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001";
   const count = lessonId ? challengeCounts[lessonId] : undefined;
 
   return (
@@ -65,6 +67,13 @@ export default async function Page(props: {
             Mermaid,
           }}
         />
+        {adventure && (
+          <p>
+            <a href={play + "/adventure?quest=" + adventure}>
+              Play the {adventure === "javascript" ? "JavaScript" : adventure === "sql" ? "SQL" : "Python"} adventure ↗
+            </a>
+          </p>
+        )}
         {lessonId && count ? (
           <PracticeCta
             lessonId={lessonId}

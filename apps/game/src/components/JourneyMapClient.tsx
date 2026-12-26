@@ -128,6 +128,13 @@ export function JourneyMapClient({
           <a className="textlink" href={docs + topicDocsUrl}>
             Read in the library ↗
           </a>
+          {["javascript", "sql", "python"].includes(journey.slug) && (
+            <p>
+              <a className="textlink" href={"/adventure?quest=" + journey.slug}>
+                Play the {topicTitle} adventure →
+              </a>
+            </p>
+          )}
           {region >= 0 && (
             <a
               className="warden"
