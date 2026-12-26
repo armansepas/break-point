@@ -1,7 +1,7 @@
 // Each run gets a disposable worker. Only the guest VM sees learner code.
 import {run} from 'runner';
 self.onmessage=async({data:{source,inputs}})=>{
- self.postMessage({ready:true});
+
  for(const input of inputs){
  try{
  const actual=await run(source,input);
@@ -10,3 +10,4 @@ self.onmessage=async({data:{source,inputs}})=>{
  }catch(e){self.postMessage({error:String(e.message||e).slice(-450)})}
  }
 };
+self.postMessage({ready:true});

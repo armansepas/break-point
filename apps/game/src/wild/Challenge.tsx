@@ -28,13 +28,13 @@ export function Challenge({task,language,lesson,win,leave}:{task:Puzzle;language
  cancel.current=()=>{clearTimeout(timer);worker.terminate()};
  worker.onerror=()=>stop('Could not start the interpreter. Check your connection and retry.');
  worker.onmessage=({data})=>{
- if(data.ready){clearTimeout(timer);timer=setTimeout(()=>stop('Time limit reached. Check your loops and try again.'),6000);say('Running tests…');return}
+ if(data.ready){worker.postMessage({source:draft,inputs:task.cases.map(([input])=>input)});clearTimeout(timer);timer=setTimeout(()=>stop('Time limit reached. Check your loops and try again.'),6000);say('Running tests…');return}
  rows.push(data);setResults([...rows]);
  if(rows.length===task.cases.length){
  stop();grade(rows.every((r,i)=>!r.error&&JSON.stringify(r.actual)===JSON.stringify(task.cases[i][1])));
  }
  };
- worker.postMessage({source:draft,inputs:task.cases.map(([input])=>input)});
+
  }
  const check=()=>{
  if(task.kind==='order')grade(lines.length===task.lines.length&&lines.every((n,i)=>n===i));

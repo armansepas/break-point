@@ -35,6 +35,7 @@ export function Navbar() {
         <nav>
           {[
             ["/", "World"],
+            ["/adventure", "Adventure"],
             ["/games", "Battles"],
             ["/review", "Review"],
             ["/quests", "Journal"],

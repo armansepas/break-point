@@ -82,14 +82,11 @@ export function DashboardClient({
             <h1>{region.name}</h1>
             <p>{region.story}</p>
             <div className="actions">
-              <Link className="gold" href={"/games/region-" + index}>
-                {progress[index] === 3
-                  ? "Revisit region"
-                  : progress[index]
-                    ? "Continue quest"
-                    : "Begin quest"}
+              <Link className="gold" href={index===3?"/games/region-3":"/adventure?quest="+region.topics[0]}>
+                {index===3?"Visit the Rift":"Enter adventure"}
                 <ArrowRight size={17} />
               </Link>
+              <Link href={"/games/region-"+index}>Classic trials</Link>
               <a href="#journeys">Browse journeys</a>
             </div>
           </div>

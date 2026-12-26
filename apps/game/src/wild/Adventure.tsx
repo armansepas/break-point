@@ -1,0 +1,125 @@
+"use client";
+import {useEffect,useRef,useState,type PointerEvent} from "react";
+import {Heart,Pause,Play,Check,Lock,Swords,Wind,ArrowRight,ChevronRight} from "lucide-react";
+import {Field} from "./field";
+import {draw} from "./render";
+import {quests,type Quest} from "./campaigns";
+import {saveLocal,sync,type Save} from "./checkpoints";
+import {Challenge} from "./Challenge";
+import {docs,roles} from "@/lib/world";
+
+function completed(q:Quest,stage:number,save:Save){
+ return q.chapters[stage].tasks.map(t=>save.marks.includes(q.language+'/'+t.id))
+}
+function firstUnfinished(q:Quest,save:Save){
+ const i=q.chapters.findIndex((_,i)=>!completed(q,i,save).every(Boolean));
+ return i<0?0:i;
+}
+export function Adventure({initial,lessons}:{initial:number;lessons:Record<string,string>}){
+ const [save,setSave]=useState<Save|null>(null),[status,setStatus]=useState('Opening journal…');
+ const [stage,setStage]=useState(0),[role,setRole]=useState(0),[attempt,restart]=useState(0);
+ const q=quests[initial];
+ const request=useRef(0);
+ function persist(value:Save){
+ const seq=++request.current;
+ let next=value,stored=true;
+ try{next=saveLocal(value)}catch{stored=false}
+ setSave(next);
+ if(!value.owner){setStatus(stored?'Guest · saved on device':'Guest · storage unavailable');return}
+ setStatus('Saving…');
+ sync(next).then(()=>{if(request.current===seq)setStatus('Account · synced')}).catch(()=>{if(request.current===seq)setStatus(stored?'Saved locally · retry sync':'Save failed · retry sync')})
+ }
+ useEffect(()=>{
+ let active=true;
+ setRole(Number(localStorage.getItem('bp:role'))||0);
+ fetch('/api/adventure',{cache:'no-store'}).then(async r=>{
+ if(!r.ok)throw Error();
+ const data:Save=await r.json();if(!active)return;
+ let value=data;
+ try{value=saveLocal(data)}catch{}
+ setStage(firstUnfinished(quests[initial],value));persist(value)
+ }).catch(()=>{if(active)setStatus('Journal unavailable. Reload to retry.')});
+ return()=>{active=false};
+ },[initial]);
+ if(!save)return <main className="wrap trial"><p>{status}</p>{status.includes('unavailable')&&<button className="gold" onClick={()=>location.reload()}>Retry</button>}</main>;
+ function visit(i:number){setStage(i);restart(n=>n+1);window.scrollTo({top:0})}
+ const chapter=q.chapters[stage];
+ const done=completed(q,stage,save);
+ return <main className="wild wrap">
+ <div className="wildrow quest-tabs"><nav>{quests.map(v=><a key={v.language} aria-current={v===q?'page':undefined} href={'/adventure?quest='+v.language}>{v.name}</a>)}</nav>
+ {status.includes('retry')?<button onClick={()=>persist(save)}>{status}</button>:<small>{status}</small>}</div>
+ <div className="wildrow crest"><div><small>{q.title}　 /　 Stage {stage+1} of {q.chapters.length}</small><h1>{chapter.title}</h1></div>
+ <div className="wildscore"><Swords size={17}/>{done.filter(Boolean).length} / 3 seals</div></div>
+ <Scene key={q.language+stage+'-'+attempt} quest={q} stage={stage} cleared={done} role={role} boost={q.chapters.slice(0,stage).some(s=>s.tasks.some(t=>t.kind==="code"&&save.marks.includes(q.language+"/"+t.id)))} lessons={lessons} replay={done.every(Boolean)&&attempt>0} retry={()=>visit(stage)} next={()=>visit(stage+1)} earn={mark=>persist({...save,marks:[...new Set([...save.marks,mark])]})}/>
+ <div className="trailhead"><h2>Quest route</h2><span>{roles[role].name} · {['Extra heart','Extra healing fruit','Faster dash'][role]}</span></div>
+ <div className="route-strip">{q.chapters.map((s,i)=>{
+ const cleared=completed(q,i,save).every(Boolean);
+ const locked=i>0&&!q.chapters.slice(0,i).every((_,j)=>completed(q,j,save).every(Boolean));
+ return <button key={s.id} disabled={locked} aria-current={i===stage?'step':undefined} onClick={()=>visit(i)}><span>{cleared?<Check size={15}/>:locked?<Lock size={14}/>:<ChevronRight size={15}/>} {i+1} · {s.tasks.some(t=>t.kind==='code')?'Code':i===5?'Boss':'Hunt'}</span>{s.title}</button>
+ })}</div>
+ <p className="wildnote">Follow the gold arrow. Break a monster’s guard, then solve its challenge to earn a seal. Red circles warn of an attack. Apples restore health. Adventure seals are separate from <a href="/games">classic battles</a> and XP.</p>
+ </main>
+}
+type Props={boost:boolean;quest:Quest;stage:number;cleared:boolean[];role:number;lessons:Record<string,string>;replay:boolean;retry:()=>void;next:()=>void;earn:(mark:string)=>void};
+function Scene({quest,stage,cleared,role,lessons,replay,retry,next,earn,boost}:Props){
+ const [f]=useState(()=>{const field=new Field(stage,replay?[false,false,false]:cleared,role);field.power=boost?3:0;return field});
+ const [mode,setMode]=useState(f.mode),[hp,setHp]=useState(f.hp),[power,setPower]=useState(0),[paused,pause]=useState(false),[ready,loading]=useState('Loading field…');
+ const canvas=useRef<HTMLCanvasElement>(null);
+ const chapter=quest.chapters[stage];
+ const biome=quest.biome;
+ useEffect(()=>{
+ const land=new Image(),sprites=new Image();
+ land.src='/wild/'+biome+'.webp';sprites.src='/wild/actors.webp';
+ let id=0,active=true,then=performance.now();
+ const controls=['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','KeyJ','ShiftLeft','ShiftRight'];
+ function press(e:KeyboardEvent){
+ if(f.mode!=='roam'||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.code==='Escape'&&!e.repeat){pause(p=>!p);return}
+ if(paused||!controls.includes(e.code))return;
+ if(e.code==='Space'&&(e.target as HTMLElement)?.tagName==='BUTTON')return;
+ e.preventDefault();f.keys.add(e.code);f.queued.add(e.code)
+ }
+ function release(e:KeyboardEvent){f.keys.delete(e.code)}
+ function blur(){f.resetInput();if(f.mode==='roam')pause(true)}
+ function frame(now:number){
+ if(!active||!canvas.current)return;
+ if(!paused&&f.mode==='roam')f.tick(Math.min(.04,(now-then)/1000));
+ then=now;
+ draw(canvas.current,f,land,sprites);
+ setMode(f.mode);setHp(f.hp);setPower(f.power);
+ if(f.mode==='roam'&&!paused)id=requestAnimationFrame(frame)
+ }
+ if(f.actors.every(a=>a.dead))f.mode='clear';
+ Promise.all([land.decode(),sprites.decode()]).then(()=>{if(active){loading('');id=requestAnimationFrame(frame)}}).catch(()=>{if(active)loading('Artwork unavailable. Reload to retry.')});
+ window.addEventListener('keydown',press);window.addEventListener('keyup',release);window.addEventListener('blur',blur);
+ return()=>{active=false;f.resetInput();cancelAnimationFrame(id);window.removeEventListener('keydown',press);window.removeEventListener('keyup',release);window.removeEventListener('blur',blur)}
+ },[f,paused,mode,biome]);
+ function stick(e:PointerEvent<HTMLDivElement>){
+ const pad=e.currentTarget;
+ if(e.type==='pointerdown')pad.setPointerCapture(e.pointerId);
+ if(!pad.hasPointerCapture(e.pointerId))return;
+ const b=pad.getBoundingClientRect();f.stick={x:(e.clientX-b.left)/b.width-.5,y:(e.clientY-b.top)/b.height-.5};
+ }
+ function action(key:string){return {
+ onPointerDown:(e:PointerEvent<HTMLButtonElement>)=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);f.keys.add(key);f.queued.add(key)},
+ onLostPointerCapture:()=>f.keys.delete(key)
+ }}
+ const task=chapter.tasks[f.current];
+ return <>
+ <div className="playfield">
+ <canvas ref={canvas} tabIndex={0} aria-label="Adventure field. Move with arrows, attack with space, dash with shift." onPointerDown={e=>e.currentTarget.focus()}/>
+ <div className="heartbar">{Array.from({length:f.max},(_,i)=><Heart key={i} fill={i<hp?'#ff6766':'transparent'} size={17}/>)}{power>0&&<span>2× · {power}</span>}</div>
+ {ready&&<div className="centered">{ready}</div>}
+ {mode==='roam'&&!paused&&!ready&&<div className="touchdeck">
+ <div className="stick" onPointerDown={stick} onPointerMove={stick} onLostPointerCapture={()=>{f.stick={x:0,y:0}}}><span>✥</span></div>
+ <button aria-label="Dash" {...action('ShiftLeft')}><Wind/></button><button aria-label="Attack" {...action('Space')}><Swords/></button>
+ </div>}
+ {(paused||mode==='fallen'||mode==='clear')&&<div className="centered"><small>{quest.name} · {chapter.title}</small><h2>{paused?'Paused':mode==='fallen'?'Back to camp':stage===5?'Quest complete':'Stage cleared'}</h2>
+ {paused?<button className="gold" onClick={()=>pause(false)}>Resume</button>:mode==='fallen'?<button className="gold" onClick={retry}>Retry from checkpoint</button>:stage===5?<a className="gold" href={'/adventure?quest='+quests[(quests.indexOf(quest)+1)%3].language}>Next adventure →</a>:<button className="gold" onClick={next}>Next stage <ArrowRight size={16}/></button>}</div>}
+ </div>
+ <div className="wildrow helpbar"><span><kbd>WASD</kbd> or arrows to move　 <kbd>Space</kbd> Strike　 <kbd>Shift</kbd> Dash</span><span className="mobilehelp">Drag to move · Hold swords to attack</span>
+ <button disabled={mode!=='roam'} onClick={e=>{e.currentTarget.blur();pause(p=>!p)}}>{paused?<Play size={15}/>:<Pause size={15}/>}{paused?'Resume':'Pause'}</button></div>
+ {mode==='puzzle'&&task&&<div className="encounter"><div className="encounter-body" key={task.id}><small>{chapter.foe} · Guard broken</small>
+ <Challenge task={task} language={quest.language} lesson={docs+lessons[quest.language+'/'+task.lesson]} leave={()=>{f.resolve(false);setMode(f.mode)}} win={()=>{earn(quest.language+'/'+task.id);f.resolve(true,task.kind==='code');setMode(f.mode);canvas.current?.focus({preventScroll:true})}}/></div></div>}
+ </>
+}

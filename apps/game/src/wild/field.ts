@@ -7,6 +7,8 @@ export class Field{
  hero={x:300,y:525};
  max:number;hp:number;clock=0;angle=0;walking=false;face=1;flip=false;shield=0;swing=0;cool=0;dash=0;dashWait=0;power=0;
  velocity={x:1,y:0};
+ started=false;
+ queued=new Set<string>();
  keys=new Set<string>();
  stick={x:0,y:0};
  mode:'roam'|'puzzle'|'fallen'|'clear'='roam';
@@ -28,7 +30,7 @@ export class Field{
  this.actors=layout.map(([x,y],i)=>spawn(x,y,i,stage,cleared[i]));
  }
  dashDuration:number;
- resetInput(){this.keys.clear();this.stick={x:0,y:0}}
+ resetInput(){this.keys.clear();this.queued.clear();this.stick={x:0,y:0}}
  burst(p:Point,color:string){for(let i=0;i<14;i++){
  const a=i*Math.PI/7;const s=45+Math.random()*130;
  this.sparks.push({...p,dx:Math.cos(a)*s,dy:Math.sin(a)*s,color,life:0.36})
@@ -42,15 +44,17 @@ export class Field{
  const actor=this.actors[this.current];if(!actor||this.mode!=='puzzle')return;
  actor.dead=success;actor.hp=success?0:actor.max;
  if(success){this.hp=Math.min(this.max,this.hp+(code?2:1));this.power+=code?3:0;this.burst(actor,'#f7d572')}
- else {actor.x=actor.base.x;actor.y=actor.base.y;this.hero={x:300,y:525}}
+ else {this.started=false;actor.x=actor.base.x;actor.y=actor.base.y;this.hero={x:300,y:525}}
  this.shield=1.5;this.orbs=[];this.mode=this.actors.every(a=>a.dead)?'clear':'roam';this.current=-1;
  }
  tick(dt:number){
  if(this.mode!=='roam')return;
+ if(!this.started&&!this.keys.size&&!this.queued.size&&!this.stick.x&&!this.stick.y)return;
+ this.started=true;
  const h=this.hero;
  this.clock+=dt;
  this.cool-=dt;this.swing-=dt;this.shield-=dt;this.dash-=dt;this.dashWait-=dt;
- const down=(a:string,b:string)=>Number(this.keys.has(a)||this.keys.has(b));
+ const down=(a:string,b:string)=>Number(this.keys.has(a)||this.keys.has(b)||this.queued.has(a)||this.queued.has(b));
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+this.stick.x;
  const y=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')+this.stick.y;
  const magnitude=Math.hypot(x,y);
@@ -78,6 +82,7 @@ export class Field{
  if(!a.hp){this.mode='puzzle';this.current=a.index;this.resetInput();return}
  }
  }
+ this.queued.clear();
  for(const m of alive){
  const d=distance(h,m);
  m.flash-=dt;m.cool-=dt;
