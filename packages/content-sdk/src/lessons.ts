@@ -13,6 +13,7 @@ export interface LessonDetail {
   levels: string[];
   docsUrl: string;
   markdown: string;
+  links?: Record<string, string>;
 }
 
 let cachedRegistry: ReturnType<typeof loadContentRegistry> | null = null;
@@ -51,6 +52,7 @@ export function getLessonById(lessonId: string): LessonDetail | null {
     levels: note.levels,
     docsUrl: note.docsUrl,
     markdown: cleaned,
+    links: lessonLinks(cleaned, registry),
   };
 }
 
@@ -70,4 +72,14 @@ export function getLessonChallengeCounts(repoRoot = getRepoRoot()): Record<strin
     }
   }
   return counts;
+}
+
+export function lessonLinks(markdown: string, registry: ReturnType<typeof loadContentRegistry>) {
+  const links: Record<string, string> = {};
+  for (const match of markdown.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
+    const [target] = match[1].replace(/\\\|/g, "|").split("|");
+    const { url } = registry.resolveWikilink(target);
+    if (url) links[target] = url;
+  }
+  return links;
 }

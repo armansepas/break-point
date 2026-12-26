@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { marked } from "marked";
+import { renderLesson } from "@/lib/study";
 import { getLessonById, type LessonDetail } from "@break-point/content-sdk";
 import { getDocsBaseUrl } from "@/lib/manifest";
 
@@ -62,12 +62,7 @@ export async function GET(
     return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
   }
 
-  const readableMd = lesson.markdown
-    .replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "**$1**")
-    .replace(/\[\[([^\]]+)\]\]/g, "**$1**")
-    .replace(/^>\s*\[!([a-zA-Z0-9_-]+)\][+-]?\s*(.*)$/gm, "> **$2**");
-
-  const html = await marked.parse(readableMd, { gfm: true, breaks: false });
+  const html = renderLesson(lesson.markdown, lesson.links ?? {}, getDocsBaseUrl());
 
   return NextResponse.json({
     id: lesson.id,

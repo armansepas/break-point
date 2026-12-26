@@ -79,7 +79,7 @@ test("each puzzle offers a clue and a separate worked explanation", () => {
       for (const task of chapter.tasks) {
         assert.ok(task.prompt.trim() && task.hint.trim() && task.explanation.trim(), task.id);
         assert.notEqual(task.hint, task.explanation, task.id);
-        if (task.kind === "repair") assert.equal(task.snippet.split("___").length, 2);
+        if (task.kind === "repair") assert.ok(task.snippet.includes("___"), task.id);
       }
     }
   }
@@ -96,4 +96,20 @@ test("the published catalog keeps hints separate from questions and grading", ()
     assert.ok(card.answerMarkdown || card.explanation, card.id);
     assert.ok(!card.prompt.includes(card.hint), card.id);
   }
+});
+
+import { renderLesson } from "../src/lib/study.ts";
+import { displayChoices } from "../src/lib/choices.ts";
+test("lesson drawer links to definitions and keeps the worked answer closed", () => {
+  const lesson = JSON.parse(fs.readFileSync(new URL("../../../apps/docs/public/content-api/javascript/array-method-selection.json", import.meta.url)));
+  const html = renderLesson(lesson.markdown, lesson.links, "https://example.org");
+  assert.match(html, /<details><summary>Walk through the answer<\/summary>/);
+  assert.match(html, /href="https:\/\/example.org\/docs\/[^"]+#predicate">predicate<\/a>/);
+});
+
+test("rotating classic choices preserves the submitted indices", () => {
+  const options = ["first", "second", "third", "fourth"];
+  const choices = displayChoices("jsf-04", options);
+  assert.equal(new Set(choices.map(c => c.index)).size, options.length);
+  for (const { label, index } of choices) assert.equal(options[index], label);
 });

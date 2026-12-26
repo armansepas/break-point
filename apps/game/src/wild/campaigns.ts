@@ -126,10 +126,10 @@ export const quests: Quest[] = [
         fix(
           "zero",
           "operators-and-destructuring",
-          "const charges = 0;\nconsole.log(charges ___ 5); // 0",
+          "const charges = 0;\nconsole.log(charges ___ 5); // should print 0\nconsole.log(null ___ 5);    // should print 5",
           "??",
-          "Imagine charges is 0, then imagine it is missing. The operator OR treats both as false and would refill an empty lantern. Look for two identical punctuation marks.",
-          "A new lantern starts with 5 charges. A used one can have 0. Which two symbols keep 0 but supply 5 when charges is null or undefined?",
+          "Imagine charges is 0, then imagine it is missing. The OR operator (||) treats both as false and would refill an empty lantern. Look for two identical punctuation marks.",
+          "A new lantern starts with 5 charges. A used one can have 0. Which two symbols go in both blanks? Keep 0, but use 5 when the value is missing (null or undefined). Enter the symbols once.",
           "Use charges ?? 5. The left value wins unless it is null or undefined. Those two values are called nullish. So 0 ?? 5 gives 0, while null ?? 5 gives 5.",
         ),
         pick(

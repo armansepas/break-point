@@ -1,4 +1,6 @@
 "use client";
+import { displayChoices } from "@/lib/choices";
+import { RecallAnswer } from "./RecallAnswer";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -327,7 +329,7 @@ export function BattleArena({
         )}
         {card.options?.length ? (
           <div className="answers">
-            {card.options.map((o, i) => (
+            {displayChoices(card.id, card.options).map(({ label: o, index: i }, position) => (
               <button
                 key={i}
                 disabled={busy || !!grade}
@@ -340,7 +342,7 @@ export function BattleArena({
                 }
                 onClick={() => submit(i)}
               >
-                <kbd>{"ABCD"[i]}</kbd>
+                <kbd>{String.fromCharCode(65 + position)}</kbd>
                 {o}
               </button>
             ))}
@@ -351,7 +353,7 @@ export function BattleArena({
           </button>
         ) : (
           <>
-            <div className="answer">{answer}</div>
+            <div className="answer"><RecallAnswer answer={answer} card={card} /></div>
             {!grade && (
               <div className="answers">
                 {["Again", "Hard", "Good", "Easy"].map((l, i) => (

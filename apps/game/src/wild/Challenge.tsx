@@ -55,7 +55,11 @@ export function Challenge({
         ? task.kind === "code"
           ? "All tests passed. Charge your blade for double damage and restore two hearts."
           : "Seal broken. Recover one heart."
-        : task.kind === "code" ? "Compare the first failing test with the expected result." : "Try again using the clue below. You can also open the worked answer.",
+        : task.kind === "code"
+          ? "Compare the first failing test with the expected result."
+          : task.kind === "repair" && draft.trim() === "||" && task.id === "zero"
+            ? "0 || 5 gives 5. That refills a used lantern. Choose an operator that keeps zero."
+            : "Try again using the clue below. You can also open the worked answer.",
     );
   }
   function run() {
@@ -314,7 +318,7 @@ export function Challenge({
           <summary>Show worked answer</summary>
           {task.kind === "order" && <pre>{task.lines.join("\n")}</pre>}
           {"answer" in task && <pre>{task.kind === "repair"
-            ? task.snippet.replace("___", task.answer) : task.answer}</pre>}
+            ? task.snippet.replaceAll("___", task.answer) : task.answer}</pre>}
           <p>{task.explanation}</p>
         </details>
       )}

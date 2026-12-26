@@ -1,4 +1,6 @@
 "use client";
+import { displayChoices } from "@/lib/choices";
+import { RecallAnswer } from "./RecallAnswer";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -325,7 +327,7 @@ export function PracticeSession({
         {/* MCQ Interaction */}
         {current.sourceType === "game_mcq" && current.options ? (
           <div className="mt-6 grid gap-3 choices">
-            {current.options.map((opt, idx) => {
+            {displayChoices(current.id, current.options).map(({ label: opt, index: idx }, position) => {
               const isSelected = selectedOption === idx;
               const isCorrectOption = grade?.correctOptionIndex === idx;
               let cls =
@@ -349,7 +351,7 @@ export function PracticeSession({
                   className={`flex items-center gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition ${cls}`}
                 >
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-current/30 text-xs font-bold">
-                    {String.fromCharCode(65 + idx)}
+                    {String.fromCharCode(65 + position)}
                   </span>
                   <span className="font-mono text-xs sm:text-sm">{opt}</span>
                 </button>
@@ -364,7 +366,7 @@ export function PracticeSession({
             {revealedAnswer === null ? (
               <div className="rounded-xl border border-dashed border-neutral-700 bg-neutral-950/50 p-5 text-center">
                 <p className="text-sm text-neutral-400">
-                  Try answering aloud before you check your recall.
+                  Explain what happens and why. Give one example, then reveal the answer and rate your recall.
                 </p>
                 <button
                   type="button"
@@ -383,7 +385,7 @@ export function PracticeSession({
                     Compare your answer
                   </div>
                   <div className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">
-                    {revealedAnswer}
+                    <RecallAnswer answer={revealedAnswer} card={current} />
                   </div>
                 </div>
 
@@ -463,7 +465,7 @@ export function PracticeSession({
                 >
                   {grade.isCorrect
                     ? `Nice! +${grade.xpAwarded} XP`
-                    : "Missed — review the linked MDX lesson below"}
+                    : "Review the explanation and try the lesson example"}
                 </span>
               </div>
               {!grade.persisted ? (
@@ -503,7 +505,7 @@ export function PracticeSession({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs font-medium text-neutral-300 hover:bg-neutral-800"
                   >
-                    <span>Open MDX Page</span>
+                    <span>Open lesson section</span>
                     <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 ) : null}

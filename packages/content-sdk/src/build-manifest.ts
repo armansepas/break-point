@@ -1,3 +1,4 @@
+import { lessonLinks } from "./lessons.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { loadContentRegistry, getRepoRoot } from "./registry.ts";
@@ -230,6 +231,7 @@ export function buildManifestAndMeta(repoRoot = getRepoRoot()): ContentManifest 
         levels: n.levels,
         docsUrl: n.docsUrl,
         markdown: cleaned,
+        links: lessonLinks(cleaned, registry),
       }),
       "utf8",
     );
