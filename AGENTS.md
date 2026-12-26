@@ -133,7 +133,7 @@ Load skills automatically from `.agents/skills/<name>/SKILL.md` whenever a task 
 | `lesson` | writing or rewriting `.mdx` lessons for a framework, language, or concept |
 | `enrich` | covering a topic or subtopic completely (every concept + linked interview bank) |
 | `interview` | building or extending an `Interview/` question bank (easy → expert), which also powers `apps/game` recall/SRS quests |
-| `game` | building a playable `type: game` cartridge (encounters, MCQ battles, boss) synced into `apps/game` + SQLite/libSQL |
+| `game` | walkable adventures, monster combat, coding tests, puzzles, live save compatibility and classic MDX cartridges |
 | `practice` | creating worked scenarios (`type: scenario`) or capstone projects (`type: capstone`) |
 | `nerd` | deep-dive internals note — ONLY when the human explicitly asks for a named subject |
 | `organize` | structural changes: new topic, merge, split, move, rename, promote (preserving stable IDs) |

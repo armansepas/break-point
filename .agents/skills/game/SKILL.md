@@ -1,15 +1,32 @@
 ---
 name: game
-description: Author a playable game cartridge (.mdx with type: game and validated JSON encounters/bosses) in content/notes/<Topic>/ for Break Point Play (apps/game). Cartridges sync via packages/content-sdk and packages/db into PostgreSQL with server-side grading, XP, streaks, quests, FSRS reviews, and deep links to static MDX lessons. Use when asked for a game, level, boss battle, or quiz cartridge.
+description: Build or enrich playable Break Point adventures, movement, monster fights, challenge stages, coding tests and classic MDX cartridges. Preserve live progress and old routes.
 ---
 
-# Game
+# Break Point games
 
-A game note turns a topic (or subtopic) into a **playable battle cartridge** inside **Break Point Play** (`apps/game`): 3–4 progressive encounters culminating in a boss battle. Each challenge links directly to the static MDX lesson (and optional `#heading` anchor) that teaches it.
+Read AGENTS.md, the topic map, lessons and relevant Interview questions. Load lesson and interview. Use enrich for requested deeper coverage. Every puzzle must point to an exact teaching lesson. Keep old lessons, links, maps and question IDs intact.
 
-Unlike local-only quizzes, `apps/game` grades answers **server-side** and persists XP, streaks, quests, achievements, and spaced-repetition (FSRS) progress in **PostgreSQL** via `packages/db`. **The lessons remain the authority** — never invent facts not taught in `content/notes/<Topic>/`; fix the lesson first if a gap exists.
+## Decide where the game lives
 
-## Where
+- For a new quest, walkable world, coding exercise or richer stage, use the adventure workflow below. The playable entry is `/adventure?quest=<language>`. Link it from the relevant reader and Play surfaces.
+- For a classic quiz cartridge, follow the MDX workflow below. Published cartridges, regions, daily reviews and quests are independent of adventure seals and must keep working.
+
+## Build an adventure
+
+1. Define the campaign in `apps/game/src/wild/campaigns.ts`. Use permanent language, chapter and puzzle IDs. The mark key is language plus slash plus puzzle ID. Never derive it from order, filenames, display text or mutable hashes. Never insert new requirements into a published stage or before an unlocked chapter. Add a side path or append stages. Preserve the IDs in `published-trials.json` and the guest storage namespace.
+2. Give each chapter three monsters. Vary output traces, one-token repairs, ordering, decisions and hands-on coding. Give specific hints that teach a concept. Check that ordering has one defensible sequence and that every answer is unambiguous. For each task use the lesson ID suffix from the generated manifest. Do not invent a link.
+3. Introduce the first coding encounter in stage two or three. Space later ones out. Provide a short contract and starter, with at least three deterministic input and expected-output pairs including boundaries. JavaScript and Python implement solve(values). SQL uses fresh in-memory SQLite fixtures, one SELECT or WITH query and ordered row arrays. Add a reference solution in scripts/runner.test.mjs. Check a wrong answer and malformed code too.
+4. Keep code inside the disposable QuickJS, WASI Python or in-memory SQLite worker. No host eval, shell execution, network, secrets, real databases or submission logging. Wait for worker readiness, enforce deadlines and terminate on exit. Tests are visible practice feedback. Never issue account XP or trusted rewards for a client-reported pass.
+5. Walk the field using keyboard and touch. Test camera bounds, attack reach, retreat, defeat, pause, checkpoint refresh and next-stage unlock. Use original terrain and sprites. Keep the map playable on a narrow phone.
+6. Check `apps/game/src/wild/checkpoints.ts` and `/api/adventure`. Merge, deduplicate and scope saves to their owner. Never clear a user store, repurpose a mark, downgrade a journal, or replace a failed load with a blank save. Follow the live-player rules in AGENTS.md.
+
+## Release checks for both formats
+
+Run `pnpm content:manifest`, `pnpm --filter @break-point/game test:wild`, `pnpm typecheck`, and `pnpm build`. Use a disposable DATA_DIR without remote DB env variables for integration tests. Check both an existing classic save and a resumed adventure. The compatibility fixture represents published players. Never refresh the checksum to hide an unlock regression. For MDX also run the content checks below.
+
+## Classic MDX cartridges
+
 
 ```text
 content/notes/<Topic>/
@@ -23,7 +40,7 @@ Start from `content/templates/Game.mdx`. List the cartridge in `_<Topic>.mdx`'s 
 1. **Pick scope:** read the topic's lessons and `Interview/` bank first.
 2. **Design 3–4 encounters:** each targets a cluster of lessons; the final encounter has `"boss": true`, combining the hardest ideas from earlier encounters.
 3. **Write 2–4 challenges per encounter (8–15 total, easy → hard → boss):**
-   - `id`: globally unique, immutable forever (e.g. `jsf-01`, `react-hooks-03`). **Never renumber or reuse an `id`** — Postgres keys `user_challenge_attempts` and `user_challenge_srs` on it.
+   - `id`: globally unique, immutable forever (e.g. `jsf-01`, `react-hooks-03`). **Never renumber or reuse an `id`** — SQLite/libSQL keys `user_challenge_attempts` and `user_challenge_srs` on it.
    - `difficulty`: `"easy" | "medium" | "hard" | "boss"`
    - `xp`: `10` (easy), `15` (medium), `25` (hard), `40` (boss)
    - `prompt`: crisp question (plus optional short runnable `"code"` field)
@@ -45,4 +62,4 @@ Start from `content/templates/Game.mdx`. List the cartridge in `_<Topic>.mdx`'s 
    `pnpm content:nav && pnpm content:manifest && pnpm content:validate && pnpm content:nav:check`
    Validation checks JSON syntax, Zod schema v1, unique IDs, option uniqueness, answer index bounds, and that every `lesson` (and `anchor`) resolves to an existing `.mdx` note.
 3. Append to `content/log.md`: `- [YYYY-MM-DD] game | <Topic> Game - <Name> → N challenges in M encounters (boss included)`.
-4. Commit (`feat(<topic>): add <Topic> Game - <Name>`) and push. CI/deploy runs `pnpm db:sync-content` automatically.
+4. Commit (`feat(<topic>): add <Topic> Game - <Name>`) and push. Verify the catalog explicitly. The app’s count-based seed check misses edits when counts stay equal. Never run a production sync as a test.
