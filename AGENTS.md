@@ -1,0 +1,132 @@
+# Break Point: Agent Rules
+
+Break Point is a public engineering learning monorepo: an **Obsidian-editable MDX vault** (`content/`), deployed as a **100% static Fumadocs site** (`apps/docs`), paired with a **dynamic PostgreSQL-backed gamification & spaced-repetition app** (`apps/game`).
+
+The human reads and plays it. The agent authors, verifies, and maintains it.
+Raw docs go in (`content/raw/`). Verified, linked, MDX-valid lessons, interview banks, and playable game cartridges come out.
+
+## Golden rules
+
+1. **Pull first.** Run `git pull --rebase` before any new task that changes the repo.
+2. **Commit early, commit often, then push.** Commit after **every** meaningful unit (one lesson, one refactor, one package change, one skill update) using conventional commits (`feat(react): add hooks lesson`, `feat(docs): wire mermaid plugin`). **Push when the task is done** (and mid-task on long runs).
+3. **Load skills yourself.** Read the skills table below, load every skill the task needs, and chain them automatically.
+4. **Vague request? Grill first.** If you can't deliver the exact right output in one shot, run `grill-me` and ask before generating. Never guess.
+5. **Never invent, always cite.** See "Trust rules" below.
+6. **Latest docs, never memory.** Before writing about any library, framework, tool, or spec, fetch its **current official docs** (and release notes) into `content/raw/`, and write from those. Record exact versions and fetch dates in `content/sources/`.
+7. **Never break the MDX or ID contract.** Every note must compile as valid MDX v3, resolve every `[[wikilink]]`, and preserve its immutable frontmatter `id` and challenge/question IDs so user progress in PostgreSQL never breaks. Run `pnpm content:validate` before committing content changes.
+
+## Monorepo layout
+
+| Path | What | Who writes |
+|---|---|---|
+| `content/` | **Open this folder in Obsidian as the vault root.** Contains all `.mdx` knowledge, sources, templates, and `.obsidian/`. | Human + Agent |
+| `content/raw/` | Git-ignored inbox: fetched docs, specs, pastes. Immutable; deletable after ingest. | Human / Fetch |
+| `content/sources/` | One `.mdx` note per ingested source: origin, version, fetch date, verbatim key quotes. **Survives `raw/` deletion.** | Agent |
+| `content/notes/<Topic>/` | Atomic `.mdx` lessons, maps, scenarios, capstones, nerd notes, game cartridges, plus generated `meta.json` for Fumadocs. | Agent |
+| `content/notes/<Topic>/Interview/` | Topic interview bank: one `.mdx` file per subtopic, easy → expert, auto-synced as recall/SRS quests in `apps/game`. | Agent |
+| `content/notes/<Topic>/_<Topic>.mdx` | Topic entry map (reading order, Mermaid journey, Practice table). Drives both Fumadocs sidebar and `apps/game` Topic Journeys. | Agent |
+| `content/index.mdx` | Master catalog of all engineering topics. Read this first. | Agent |
+| `content/Curriculum.mdx` | Engineering curriculum roadmap (done vs planned topics). | Agent |
+| `content/log.md` | Append-only history of ingests, enrichments, interview banks, games, and maintenance. | Agent |
+| `content/templates/` | `.mdx` templates for all learning note types. | Agent |
+| `packages/content-sdk/` | Shared parser, slugger, Remark plugins (`[[wikilinks]]`, Obsidian callouts, `#level/*` tags), MDX validator, and manifest generator. | Agent |
+| `packages/db/` | Drizzle ORM PostgreSQL schema (auth, catalog, user progress, FSRS spaced repetition, quests, XP ledger) + `sync-content` CLI. | Agent |
+| `packages/ui/` | Shared React/MDX components (`LevelBadge`, `PracticeCta`, callouts). | Agent |
+| `apps/docs/` | **Fumadocs** (`output: 'export'`). Fully static CDN deployment with static Orama search. | Agent |
+| `apps/game/` | **Dynamic Next.js App Router** app with Better Auth, Drizzle + Postgres, Journeys, Quests, FSRS reviews, and lesson drawer linking to `apps/docs`. | Agent |
+| `.agents/skills/` | Agent-neutral skills (`.claude/skills` is a symlink here). | Agent |
+
+Never put agent-authored notes in `content/raw/`. Never edit files inside `content/raw/`. Never store personal life data, secrets, or private notes in this public repository.
+
+## MDX & Note format
+
+File names are human titles in Title Case (`React Components and Props.mdx`), unique across `content/notes/`.
+Source notes are `src YYYY-MM-DD short-title.mdx`.
+
+```yaml
+---
+id: react/components-and-props            # IMMUTABLE slug; Postgres & URLs depend on it
+title: "React Components and Props"       # Required by Fumadocs
+description: "One-sentence summary."      # Used for SEO & cards
+type: concept | howto | scenario | capstone | interview | game | source | map | list
+status: draft | verified | stale | archived
+sources: ["[[src 2026-11-29 react docs]]"]
+created: 2026-12-26
+updated: 2026-12-26
+verified:                                 # date human confirmed it; empty until then
+review_after: 2027-06-26
+generated_by: "<model id> · <effort> · <harness>"
+levels: [junior, mid]
+aliases: []
+tags: []
+---
+```
+
+### MDX v3 + Obsidian authoring rules
+
+- **Keep Obsidian syntax readable:** Write `[[Note Name]]`, `[[Note#Heading|Label]]`, `> [!abstract]` / `> [!tip]` / `> [!warning]` / `> [!ai]` / `> [!success]- Answer` callouts, ```` ```mermaid ```` diagrams, and `#level/mid` / `#level/senior` tags normally. `packages/content-sdk` Remark plugins compile all of them for Fumadocs.
+- **Keep MDX v3 strictly valid:**
+  - Outside code fences and inline backticks, escape literal `<` (`\<10ms`, `\<T>`) and bare `{` / `}` (`\{value\}`) unless writing an intentional JSX component.
+  - Use `{/* comment */}` instead of `<!-- comment -->` or Obsidian `%% comment %%`.
+  - JSX components (`<PracticeCta />`, `<LevelBadge />`, interactive demos) are welcome when they genuinely improve learning, and must be registered in `apps/docs` MDX components.
+- **Stable IDs are forever:**
+  - Never change a note's `id:` once published. If you move or rename a file, keep its `id:` and add the old title to `aliases`.
+  - Never renumber or reuse `challenge.id` in `type: game` notes or `### Qn` numbers in `Interview/` files. `apps/game` keys user attempts, XP, and spaced-repetition state on those IDs.
+
+### Provenance: `generated_by`
+
+Every `.mdx` file an agent writes or rewrites carries `generated_by: "<exact model id> · <effort> · <harness>"`.
+- Use exact values or `unknown` if unsure. Never guess.
+- **Rewrites** replace the line. **Small edits** (links, typos, footers) leave it alone.
+- Human-written notes omit `generated_by`.
+
+### Levels: `junior` · `mid` · `senior` · `nerd`
+
+- **Quality and flow come first:** never split or reorder a lesson just to group by level.
+- **Default mix:** blend junior, mid, and senior as the concept needs. List every level in `levels:` (lowest first).
+- **Mark inline:** untagged text is at the lowest level. Tag higher sections/paragraphs with `#level/mid` or `#level/senior` (compiled to `<LevelBadge />` in Fumadocs).
+- **`nerd` is separate and opt-in only:** `<Topic> Nerd - <Subject>.mdx` (`levels: [nerd]`). Never write nerd notes on your own initiative; only when the human explicitly asks for a named subject.
+
+## Trust rules: accuracy & freshness
+
+1. **Cite or label.** Non-obvious claims trace to a source note (`[^1]` → `[[src …]]`). Model-added context goes in `> [!ai] Added context, not from a source`.
+2. **Never invent.** No made-up versions, benchmarks, dates, or APIs. Write `TBD` or ask.
+3. **Quote what matters.** Source notes in `content/sources/` preserve URL, version, date fetched, and verbatim quotes behind key claims.
+4. **Draft by default.** Agent-authored notes start `status: draft`. Only the human sets `verified`.
+5. **Show conflicts.** If a newer source disagrees, keep both and add `> [!conflict] [[src A]] says X; [[src B]] (newer) says Y.`
+6. **Supersede, don't erase.** Move outdated facts into `## History` with dates.
+7. **Freshness (`review_after`):** fast-moving APIs/versions = `+1 month`, frameworks/tools = `+6 months`, core CS/language concepts = `+2 years`, timeless/history = empty.
+
+## Verification gates
+
+Before committing any change:
+- **Content changes:** run `pnpm content:validate` (MDX compilation, wikilinks, heading anchors, stable IDs, game JSON schema) and `pnpm content:nav:check` (reading journey footers). If reading order changed, run `pnpm content:nav` and `pnpm content:manifest`.
+- **Code changes (`apps/*`, `packages/*`):** run `pnpm typecheck` and `pnpm build` for affected workspaces.
+
+## Log format
+
+Append one line at the bottom of `content/log.md`:
+`- [YYYY-MM-DD] <action> | <summary>`
+
+## Subagents
+
+Use subagents sparingly (at most 3 running at once). No automatic fan-out. Every subagent sets its own `generated_by`.
+
+## Skills
+
+Load skills automatically from `.agents/skills/<name>/SKILL.md` whenever a task matches:
+
+| Skill | Use when |
+|---|---|
+| `commit` | start of task (pull), after each logical unit (commit), end of task (push) |
+| `grill-me` | vague or ambiguous request; ask sharp clarifying questions before building |
+| `ingest` | docs, URLs, or files in `content/raw/` to turn into source notes and lessons |
+| `lesson` | writing or rewriting `.mdx` lessons for a framework, language, or concept |
+| `enrich` | covering a topic or subtopic completely (every concept + linked interview bank) |
+| `interview` | building or extending an `Interview/` question bank (easy → expert), which also powers `apps/game` recall/SRS quests |
+| `game` | building a playable `type: game` cartridge (encounters, MCQ battles, boss) synced into `apps/game` + Postgres |
+| `practice` | creating worked scenarios (`type: scenario`) or capstone projects (`type: capstone`) |
+| `nerd` | deep-dive internals note — ONLY when the human explicitly asks for a named subject |
+| `organize` | structural changes: new topic, merge, split, move, rename, promote (preserving stable IDs) |
+| `maintain` | vault health check: stale notes, drafts, conflicts, broken links, MDX validation, raw cleanup |
+| `ask` | answering a question from `content/notes/` with citations and freshness warnings |
