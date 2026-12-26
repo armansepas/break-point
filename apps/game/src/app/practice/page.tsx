@@ -1,0 +1,57 @@
+import {
+  filterChallenges,
+  getLessonMetaById,
+  getTopicById,
+  toPublicChallenge,
+} from "@/lib/manifest";
+import { PracticeSession } from "@/components/PracticeSession";
+
+export default async function PracticePage(props: {
+  searchParams: Promise<{
+    lesson?: string;
+    topic?: string;
+    interview?: string;
+    difficulty?: string;
+  }>;
+}) {
+  const sp = await props.searchParams;
+  const lessonMeta = sp.lesson ? getLessonMetaById(sp.lesson) : undefined;
+  const topicMeta = sp.topic
+    ? getTopicById(sp.topic)
+    : lessonMeta
+      ? getTopicById(lessonMeta.topicId)
+      : undefined;
+
+  let matched = filterChallenges({
+    lesson: sp.lesson,
+    topic: sp.topic,
+    interview: sp.interview,
+    difficulty: sp.difficulty,
+    limit: 20,
+  });
+
+  // If a specific lesson has no directly-linked challenges yet, gracefully offer its topic's drills
+  let subtitle = sp.difficulty ? `Difficulty: ${sp.difficulty}` : "Linked to Break Point Codex";
+  if (matched.length === 0 && lessonMeta) {
+    matched = filterChallenges({ topic: lessonMeta.topicId, limit: 15 });
+    subtitle = `No direct cards for "${lessonMeta.title}" yet — showing ${topicMeta?.title ?? lessonMeta.topicId} drills`;
+  }
+
+  const title = lessonMeta
+    ? `Practice: ${lessonMeta.title}`
+    : sp.interview
+      ? `Interview Drill`
+      : topicMeta
+        ? `${topicMeta.title} Practice`
+        : "Break Point Practice Arena";
+
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+      <PracticeSession
+        title={title}
+        subtitle={subtitle}
+        challenges={matched.map(toPublicChallenge)}
+      />
+    </main>
+  );
+}
