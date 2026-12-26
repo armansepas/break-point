@@ -27,3 +27,13 @@ test('upgrading twice preserves existing players and deduplicates adventure mark
  assert.equal(db.prepare("select count(*) n from adventure_marks").get().n,1);
  db.close();
 });
+import {merge,keyOf} from '../src/wild/checkpoints.ts';
+import {marks} from '../src/wild/campaigns.ts';
+test('guest and account saves are separate and earned marks survive reloads',()=>{
+ assert.notEqual(keyOf(null),keyOf('guest'));
+ assert.notEqual(keyOf('a'),keyOf('b'));
+ const initial={owner:null,marks:[marks[0]]};
+ const later=merge(initial,[marks[1],marks[0]]);
+ assert.deepEqual(merge(initial,JSON.parse(JSON.stringify(later.marks))),later);
+ assert.deepEqual(later.marks,marks.slice(0,2));
+});
