@@ -1,12 +1,12 @@
 ---
 id: javascript/operators-and-destructuring
 title: "JavaScript Operators and Destructuring"
-description: "A filter object may omit a field, set it to null or deliberately pass zero. Define the rules before destructuring."
+description: "Keep a saved zero, choose a fallback for missing settings, and unpack objects and lists one step at a time."
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-26
 verified:
 review_after: 2027-06-15
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -17,69 +17,152 @@ tags: [javascript, enriched, concept]
 
 # JavaScript Operators and Destructuring
 
-> [!abstract] Job feed
-> A filter object may omit a field, set it to null or deliberately pass zero. Define the rules before destructuring.
+> [!abstract] Why did the emails start again?
+> Mina chose **0 job alerts a week**. The next time she opened her settings, the page showed **5**. We need a starting value for new accounts without replacing the number Mina actually chose.
 
 ## Design and behavior
 
-**When is a destructuring default evaluated?** A missing or undefined value triggers the default. Null, false and zero survive binding.
+Imagine an account settings form. One box says “Alerts per week”. Mina typed a number into it. A second box says “Remote jobs only”. She left it unchecked. Here is how the program can keep those two answers together.[^lab]
 
-Defaults in patterns run for undefined. Object rest copies remaining own enumerable properties. Array patterns pull from an iterable, allowing skipped positions. Optional chaining stops on nullish receivers. Grouping can end the chain.
+```js
+const settings = { alerts: 0, remote: false }
+console.log(settings.alerts) // 0
+```
 
-Use for-of for iterable values, for-in for enumerable string keys including inherited ones, and Object.entries for own enumerable string keys and values. Use break to stop, continue to skip and return to exit the function. Modules are strict by default, so assigning undeclared bindings fails.[^lab]
+Read the first line as “give this collection of answers the name `settings`”. In JavaScript an **object** groups named values inside braces. Each name and value together make a **property**. The colon pairs the name `alerts` with the number `0`. The value `false` means “no”.[^lab]
+
+The dot in `settings.alerts` says “look up the answer named alerts”. The second line uses `console.log` to show that answer. The text after `//` is a comment for us. JavaScript ignores it.
+
+### Keep zero when choosing a fallback
+
+A **fallback** is the answer we use when we have no usable value. Decide what “no usable value” means before choosing an **operator**, a symbol that tells JavaScript what to do with values.[^lab]
+
+| Saved answer | What happened in this form | Number to show |
+| --- | --- | --- |
+| `0` | Mina switched emails off | 0 |
+| `2` | Mina chose two emails | 2 |
+| `undefined` | The account has no alerts setting yet | 5 |
+| `null` | The account explicitly cleared its preference | 5 |
+
+Those last two values are called **nullish**. This form gives them the same treatment. Another app might use `null` for a deliberate “never email me”. See [[JavaScript Values and Types|how JavaScript represents missing values]].[^lab]
+
+```js
+console.log(0 || 5)         // 5 — the bug
+console.log(0 ?? 5)         // 0 — keep Mina’s choice
+console.log(undefined ?? 5) // 5
+console.log(null ?? 5)      // 5
+```
+
+Read `a ?? b` as “use a unless it is null or undefined, then use b”. This is the **nullish coalescing operator**. In the lantern puzzle, `charges ?? 5` keeps an empty lantern at zero for exactly the same reason.[^lab]
+
+Why did `||` lose Mina’s answer? It asks a broader question. Would the left value pass an `if` test? Zero fails that test, as do `false` and empty text (`""`). These are called **falsy** values. For each of them `||` tries the right side. So `false || true` would switch on a preference that Mina turned off.[^lab]
+
+### Give each answer a local name
+
+The form also needs to draw the checkbox. We could read each field separately.[^lab]
+
+```js
+const settings = { alerts: 0, remote: false }
+const alerts = settings.alerts
+const remote = settings.remote
+console.log(alerts, remote) // 0 false
+```
+
+Here is the same work in one line after creating the object. Run each example separately so the names are free to use again.
+
+```js
+const settings = { alerts: 0, remote: false }
+const { alerts, remote } = settings
+console.log(alerts, remote) // 0 false
+```
+
+Start on the right of `=`. Take `settings`. Look up the two names listed on the left. Make a variable for each answer. This unpacking step is **destructuring**. The braces on the left describe what to take. The original object still has both fields.[^lab]
+
+### When does a destructuring default run?
+
+Put `= 5` beside the name inside the braces. This default has a narrower rule than `??`. It runs only when the lookup produces `undefined`. Looking up an absent field on one of these plain objects does exactly that.[^lab]
+
+```js
+function readAlerts(settings) {
+  const { alerts = 5 } = settings
+  return alerts
+}
+
+console.log(readAlerts({}))                    // 5
+console.log(readAlerts({ alerts: undefined })) // 5
+console.log(readAlerts({ alerts: null }))      // null
+console.log(readAlerts({ alerts: 0 }))         // 0
+```
+
+A **function** names work we can repeat. Each call supplies one object as `settings`. The word `return` sends the answer back. Look at the third call. It gives us `null`, which fails our form’s rule. So we’ll use `??` for that decision.[^lab]
+
+```js
+function showAlerts(settings) {
+  const { alerts } = settings ?? {}
+  return alerts ?? 5
+}
+console.log(showAlerts(null))          // 5
+console.log(showAlerts({ alerts: 0 })) // 0
+```
+
+There are two separate checks. The first supplies an empty object if the whole form is missing, so unpacking is safe. The second supplies a number if the field is missing or cleared. Reopen Mina’s form and it still says **0**.[^lab]
+
+### Taking the rest and skipping a position #level/mid
+
+```js
+const settings = { alerts: 0, remote: false, city: "Tehran" }
+const { alerts: weekly, ...filters } = settings
+console.log(weekly)  // 0
+console.log(filters) // { remote: false, city: "Tehran" }
+
+const [first, , third] = ["Design", "Sales", "Support"]
+console.log(first, third) // Design Support
+```
+
+On the left, `alerts: weekly` means “read alerts and call it weekly here”. The three dots collect the remaining fields into a new object. **Own** means a field belongs directly to this object. **Enumerable** means it is marked for listing. Rest copies the remaining own enumerable fields. A nested object can still be shared. See [[JavaScript Prototypes and Classes|where inherited fields come from]].[^lab]
+
+Square brackets select by position. The empty spot between commas skips Sales. An **iterable** is something that can supply values one at a time. An array does this in order. A `for...of` loop also asks for those values. For an object’s own enumerable text keys and values together, loop over `Object.entries(settings)`. A `for...in` loop can include inherited enumerable text keys too.[^lab]
 
 ### Why can optional access still throw? #level/mid
 
-An uninterrupted optional chain short-circuits. Parenthesizing an intermediate result and then reading a property can dereference undefined.[^lab]
-
-```mermaid
-flowchart LR
-  A["Input"] --> B["Default missing fields"] --> C["Filter"]
-```
-*Input → Default missing fields → Filter in the example below.*[^lab]
-
-Use `src/defaults.mjs` for this isolated job-feed exercise. Run `node src/defaults.mjs`.
-
 ```js
-import assert from "node:assert/strict"
-function limit({size=20, ...filters} = {size:20,remote:true}) {
-  return [size ?? 10,filters] // explicit null has its own policy
-}
-assert.deepEqual(limit({size:0,remote:false}),[0,{remote:false}])
-const flags = new Map([["open",false]])
-const [first] = flags
-assert.deepEqual(first,["open",false])
+const profile = null
+console.log(profile?.settings.alerts) // undefined
+// (profile?.settings).alerts would raise TypeError
+console.log(profile?.settings?.alerts ?? 5) // 5
 ```
+
+Read `?.` as “if the thing on my left is missing, stop this chain of lookups”. On line two the chain stops at `profile`. Parentheses finish that chain. Asking for `.alerts` on the resulting `undefined` then raises an error. If the profile exists but its settings might be missing, put a second `?.` at that boundary too.[^lab]
 
 ### What can break #level/senior
 
-**What makes a short-circuit expression return zero?** Logical AND returns its first falsy operand or the last operand. Convert a count to an explicit boolean when rendering conditionally.[^lab]
+`0 && "Send"` gives `0`. Logical AND stops at the first value that fails the condition and returns that value. Skipping the rest is called **short-circuiting**. For a yes-or-no decision use `alerts > 0` so the result is a boolean, either `true` or `false`.[^lab]
 
-**What is special about a logical assignment target?** Logical assignments evaluate the left reference once and skip the write if the condition fails. Expanding them into ordinary assignment can invoke a setter unnecessarily.[^lab]
+`settings.alerts ??= 5` writes only if the old value is nullish. In contrast, `settings.alerts = settings.alerts ?? 5` always attempts a write. That matters when a **setter**, a function called on assignment, saves the settings to a server. The shorter form evaluates the target once and avoids a needless save when the count is already 0.[^lab]
 
 ### Try it before reading the answer
 
-What if the entire options argument is null?
+Mina changes her count from 0 to 2, then clears the field to `null`. Predict the two numbers from `showAlerts`.
 
-> [!example]- One way to check your solution
-> A default parameter does not catch null. Normalize options with ?? before destructuring if the contract allows it.
-
-> [!ai] Verified on 2026-12-15
-> The new runnable example passed on Node 26.15.0 with strict JavaScript checking in TypeScript 7.0.2. Browser support comes from documentation.
+> [!example]- Follow the saved field
+> The first call keeps 2. The second finds the field but reads null, so the right side supplies 5. A destructuring default alone would leave null on screen.
 
 ## Check yourself
 
-> [!question]- When is a destructuring default evaluated?
-> A missing or undefined value triggers the default. Null, false and zero survive binding.
+> [!question]- What if a new account has no settings object at all?
+> The first fallback supplies an empty object. Reading its alerts field gives undefined. The second fallback supplies 5.
 
-> [!question]- What makes a short-circuit expression return zero?
-> Logical AND returns its first falsy operand or the last operand. Convert a count to an explicit boolean when rendering conditionally.
+> [!question]- Would an expensive calculation in a destructuring default run for zero?
+> No. The lookup already produced 0. JavaScript skips the default expression entirely. Remove the field and the calculation runs.
+
+> [!ai] Example check
+> The standalone JavaScript blocks above ran on Node.js 24.22.3 on 2026-12-26. The alerts policy is a teaching example.
 
 ## Related
 
-[[_JavaScript|JavaScript]] · [[JavaScript Fetch and Cancellation]]
+[[_Job Board|The Job Board]] · [[JavaScript Values and Types]] · [[JavaScript Collections and Immutability]] · [[JavaScript Fetch and Cancellation]]
 
-[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN operators, destructuring, statements and strict mode. The job-feed constraints and exercises are teaching examples.
+[^lab]: [[src 2026-12-15 javascript language and runtimes#Reading settings and choosing defaults]] · [[src 2026-11-29 javascript docs]]
 
 > [!lesson-nav] JavaScript · 14 of 63
 > [[JavaScript What Is New|← Previous]] · [[_JavaScript|Topic map]] · [[JavaScript Array Method Selection|Next → Array Method Selection]]

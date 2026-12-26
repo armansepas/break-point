@@ -319,6 +319,12 @@ export function BattleArena({
         </div>
         <h3>{card.prompt}</h3>
         {card.code && <pre>{card.code}</pre>}
+        {card.hint && !grade && (
+          <details key={card.id} className="my-4">
+            <summary>Hint</summary>
+            <p>{card.hint}</p>
+          </details>
+        )}
         {card.options?.length ? (
           <div className="answers">
             {card.options.map((o, i) => (

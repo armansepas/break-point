@@ -8,6 +8,7 @@ export const GameChallengeSchema = z.object({
   difficulty: z.enum(["easy", "medium", "hard", "boss"]),
   xp: z.number().int().positive(),
   prompt: z.string().min(1),
+  hint: z.string().min(1).optional(),
   code: z.string().optional(),
   options: z.array(z.string().min(1)).min(2).max(6),
   answer: z.number().int().nonnegative(),
@@ -79,6 +80,7 @@ export interface ManifestChallenge {
   difficulty: Difficulty;
   xpReward: number;
   prompt: string;
+  hint?: string;
   code?: string;
   options?: string[];
   answerIndex?: number;

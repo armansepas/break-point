@@ -21,6 +21,7 @@ export interface PublicChallenge {
   difficulty: ManifestChallenge["difficulty"];
   xpReward: number;
   prompt: string;
+  hint?: string;
   code?: string;
   options?: string[];
   gameId?: string;
@@ -79,6 +80,7 @@ export function toPublicChallenge(ch: ManifestChallenge): PublicChallenge {
     difficulty: ch.difficulty,
     xpReward: ch.xpReward,
     prompt: ch.prompt,
+    hint: ch.hint,
     code: ch.code,
     options: ch.options,
     gameId: ch.gameId,

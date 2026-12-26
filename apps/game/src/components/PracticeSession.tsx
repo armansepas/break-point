@@ -316,6 +316,12 @@ export function PracticeSession({
           </pre>
         ) : null}
 
+        {current.hint && !grade && (
+          <details key={current.id} className="my-4">
+            <summary>Hint</summary>
+            <p>{current.hint}</p>
+          </details>
+        )}
         {/* MCQ Interaction */}
         {current.sourceType === "game_mcq" && current.options ? (
           <div className="mt-6 grid gap-3 choices">

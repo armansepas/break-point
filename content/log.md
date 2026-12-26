@@ -3,3 +3,4 @@
 Append-only history of ingests, enrichments, interview banks, games, and maintenance.
 
 - [2026-12-26] init | migrated 701 notes and 70 sources to Break Point MDX monorepo
+- [2026-12-26] teach | Reworked 54 adventure puzzles, 11 classic cards, the settings walkthrough and 12 values questions. Added interview subject pages and home links.

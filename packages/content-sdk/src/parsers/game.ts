@@ -78,6 +78,7 @@ export function parseGameNote(
         difficulty: ch.difficulty,
         xpReward: ch.xp,
         prompt: ch.prompt,
+        hint: ch.hint,
         code: ch.code,
         options: ch.options,
         answerIndex: ch.answer,

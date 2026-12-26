@@ -47,6 +47,7 @@ export default async function GameCartridgePage(props: {
           difficulty: ch.difficulty,
           xpReward: ch.xp,
           prompt: ch.prompt,
+          hint: ch.hint,
           code: ch.code,
           options: ch.options,
           gameId: cartridge.game_id,
