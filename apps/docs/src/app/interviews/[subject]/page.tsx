@@ -29,9 +29,9 @@ export default async function Subject(props: Props) {
       <ul className="interview-sets">
         {subject.sets.map((set) => (
           <li key={set.id}>
-            <a href={set.docsUrl}>{set.label} <small>· {set.count} questions</small></a>
-            <a aria-label={"Practise " + set.label}
-              href={play + "/practice?interview=" + encodeURIComponent(set.id)}>Practise ↗</a>
+            <a href={set.docsUrl}>{set.label} <small>{set.count ? `· ${set.count} questions` : "· Flashcards"}</small></a>
+            {set.count > 0 && <a aria-label={"Practise " + set.label}
+              href={play + "/practice?interview=" + encodeURIComponent(set.id)}>Practise ↗</a>}
           </li>
         ))}
       </ul>
