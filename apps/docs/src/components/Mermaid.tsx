@@ -22,7 +22,10 @@ export function Mermaid({ chart }: { chart: string }) {
           fontFamily: "inherit",
         });
         // Strip Obsidian-specific `class ... internal-link` styling directive if present
-        const cleaned = chart.replace(/^\s*class\s+[^\n]+internal-link\s*$/gm, "");
+        const cleaned = chart.replace(
+          /^\s*class\s+[^\n]+internal-link\s*$/gm,
+          "",
+        );
         const result = await mermaid.render(`mmd-${id}`, cleaned);
         if (!cancelled) {
           setSvg(result.svg);
@@ -53,7 +56,11 @@ export function Mermaid({ chart }: { chart: string }) {
       className="my-6 flex justify-center overflow-x-auto rounded-xl border border-neutral-200/80 bg-white/60 p-4 dark:border-neutral-800 dark:bg-neutral-950/60"
       aria-live="polite"
     >
-      {svg ? <div dangerouslySetInnerHTML={{__html:svg}}/> : <span className="text-xs opacity-50">Rendering diagram…</span>}
+      {svg ? (
+        <div dangerouslySetInnerHTML={{ __html: svg }} />
+      ) : (
+        <span className="text-xs opacity-50">Rendering diagram…</span>
+      )}
     </div>
   );
 }

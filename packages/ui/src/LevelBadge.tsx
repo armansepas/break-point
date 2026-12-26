@@ -7,7 +7,11 @@ const COLORS: Record<string, string> = {
   nerd: "#dc2626",
 };
 
-export function LevelBadge({ level }: { level: "junior" | "mid" | "senior" | "nerd" }) {
+export function LevelBadge({
+  level,
+}: {
+  level: "junior" | "mid" | "senior" | "nerd";
+}) {
   const color = COLORS[level] ?? "#64748b";
   return (
     <span
@@ -17,7 +21,7 @@ export function LevelBadge({ level }: { level: "junior" | "mid" | "senior" | "ne
         fontWeight: 600,
         padding: "0.1rem 0.45rem",
         borderRadius: "9999px",
-        background: color+"18",
+        background: color + "18",
         color: "var(--accent)",
         textTransform: "uppercase",
         letterSpacing: "0.04em",

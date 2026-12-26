@@ -11,7 +11,8 @@ export const metadata = {
     default: "Break Point — Engineering Codex",
     template: "%s | Break Point",
   },
-  description: "Static MDX engineering lessons, diagrams, and interview banks paired with Break Point Play.",
+  description:
+    "Static MDX engineering lessons, diagrams, and interview banks paired with Break Point Play.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -23,7 +24,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             SearchDialog: StaticSearchDialog,
           }}
         >
-          <Library topics={manifest.topics}>{children}</Library>
+          <Library
+            topics={[
+              ...manifest.topics,
+              { id: "sources", title: "Sources", docsUrl: "", lessonCount: 0 },
+            ]}
+          >
+            {children}
+          </Library>
         </RootProvider>
       </body>
     </html>

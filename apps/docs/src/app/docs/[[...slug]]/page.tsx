@@ -1,4 +1,4 @@
-import { source,references } from "@/lib/source";
+import { source, references } from "@/lib/source";
 import { loadContentRegistry } from "@break-point/content-sdk";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { getLessonChallengeCounts } from "@break-point/content-sdk";
@@ -9,23 +9,29 @@ import type { Metadata } from "next";
 
 const challengeCounts = getLessonChallengeCounts();
 
-const registry=loadContentRegistry();
-const citations=new Map(references.getPages().map(page=>[registry.byId.get(page.data.id)?.docsUrl,page]));
-function lookup(slug?:string[]){
- if(slug?.[0]==="sources")return citations.get("/docs/"+slug.join("/"));
- return source.getPage(slug);
+const registry = loadContentRegistry();
+const citations = new Map(
+  references
+    .getPages()
+    .map((page) => [registry.byId.get(page.data.id)?.docsUrl, page]),
+);
+function lookup(slug?: string[]) {
+  if (slug?.[0] === "sources") return citations.get("/docs/" + slug.join("/"));
+  return source.getPage(slug);
 }
-const incoming=new Map<string,Set<typeof registry.notes[number]>>();
-for(const n of registry.notes){
- for(const match of n.body.matchAll(/\[\[([^\]]+)\]\]/g)){
- const target=registry.resolveWikilink(match[1]).note;
- if(!target||target===n)continue;
- if(!incoming.has(target.id))incoming.set(target.id,new Set());
- incoming.get(target.id)!.add(n);
- }
+const incoming = new Map<string, Set<(typeof registry.notes)[number]>>();
+for (const n of registry.notes) {
+  for (const match of n.body.matchAll(/\[\[([^\]]+)\]\]/g)) {
+    const target = registry.resolveWikilink(match[1]).note;
+    if (!target || target === n) continue;
+    if (!incoming.has(target.id)) incoming.set(target.id, new Set());
+    incoming.get(target.id)!.add(n);
+  }
 }
 
-export default async function Page(props: { params: Promise<{ slug?: string[] }> }) {
+export default async function Page(props: {
+  params: Promise<{ slug?: string[] }>;
+}) {
   const params = await props.params;
   const page = lookup(params.slug);
   if (!page) notFound();
@@ -38,12 +44,22 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
   return (
     <article>
       <h1>{page.data.title}</h1>
-      <div className="byline">{lessonId && registry.byId.get(lessonId)?.type} · {Math.max(1,Math.ceil((registry.byId.get(lessonId || "")?.body.split(/\s+/).length || 1)/220))} min read</div>
+      <div className="byline">
+        {lessonId && registry.byId.get(lessonId)?.type} ·{" "}
+        {Math.max(
+          1,
+          Math.ceil(
+            (registry.byId.get(lessonId || "")?.body.split(/\s+/).length || 1) /
+              220,
+          ),
+        )}{" "}
+        min read
+      </div>
       <div className="prose">
         <MDX
           components={{
             ...defaultMdxComponents,
-            h1: ({id}) => <span id={id} />,
+            h1: ({ id }) => <span id={id} />,
             LevelBadge,
             PracticeCta,
             Mermaid,
@@ -57,15 +73,28 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
           />
         ) : null}
       </div>
-      {lessonId && incoming.has(lessonId) && <details className="references"><summary>Linked mentions · {incoming.get(lessonId)!.size}</summary>{Array.from(incoming.get(lessonId)!).map(n=><a key={n.id} href={n.docsUrl}>{n.title}</a>)}</details>}
+      {lessonId && incoming.has(lessonId) && (
+        <details className="references">
+          <summary>Linked mentions · {incoming.get(lessonId)!.size}</summary>
+          {Array.from(incoming.get(lessonId)!).map((n) => (
+            <a key={n.id} href={n.docsUrl}>
+              {n.title}
+            </a>
+          ))}
+        </details>
+      )}
     </article>
   );
 }
 
 export async function generateStaticParams() {
   // Next encodes each route segment during export. Fumadocs already encoded it.
-  return [...source.generateParams().map(({ slug }) => ({ slug: slug.map(decodeURIComponent) })),
- ...registry.sources.map(n=>({slug:n.docsUrl.split("/").slice(2)}))];
+  return [
+    ...source
+      .generateParams()
+      .map(({ slug }) => ({ slug: slug.map(decodeURIComponent) })),
+    ...registry.sources.map((n) => ({ slug: n.docsUrl.split("/").slice(2) })),
+  ];
 }
 
 export async function generateMetadata(props: {
