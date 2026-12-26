@@ -181,7 +181,7 @@ export function loadContentRegistry(repoRoot = getRepoRoot()): ContentRegistry {
     const [noteName, rawAnchor] = cleaned.split("#");
     const key = noteName.trim().toLowerCase();
     if (key === "index" || key === "home") {
-      return { note: null, anchor: null, url: "/docs" };
+      return { note: null, anchor: null, url: "/" };
     }
     const note = byTitle.get(key) ?? null;
     if (!note) {

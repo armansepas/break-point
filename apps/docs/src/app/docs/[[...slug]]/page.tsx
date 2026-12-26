@@ -1,4 +1,4 @@
-import { source } from "@/lib/source";
+import { source,references } from "@/lib/source";
 import { loadContentRegistry } from "@break-point/content-sdk";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { getLessonChallengeCounts } from "@break-point/content-sdk";
@@ -10,6 +10,11 @@ import type { Metadata } from "next";
 const challengeCounts = getLessonChallengeCounts();
 
 const registry=loadContentRegistry();
+const citations=new Map(references.getPages().map(page=>[registry.byId.get(page.data.id)?.docsUrl,page]));
+function lookup(slug?:string[]){
+ if(slug?.[0]==="sources")return citations.get("/docs/"+slug.join("/"));
+ return source.getPage(slug);
+}
 const incoming=new Map<string,Set<typeof registry.notes[number]>>();
 for(const n of registry.notes){
  for(const match of n.body.matchAll(/\[\[([^\]]+)\]\]/g)){
@@ -22,7 +27,7 @@ for(const n of registry.notes){
 
 export default async function Page(props: { params: Promise<{ slug?: string[] }> }) {
   const params = await props.params;
-  const page = source.getPage(params.slug);
+  const page = lookup(params.slug);
   if (!page) notFound();
 
   const loaded = await page.data.load();
@@ -59,14 +64,15 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
 
 export async function generateStaticParams() {
   // Next encodes each route segment during export. Fumadocs already encoded it.
-  return source.generateParams().map(({ slug }) => ({ slug: slug.map(decodeURIComponent) }));
+  return [...source.generateParams().map(({ slug }) => ({ slug: slug.map(decodeURIComponent) })),
+ ...registry.sources.map(n=>({slug:n.docsUrl.split("/").slice(2)}))];
 }
 
 export async function generateMetadata(props: {
   params: Promise<{ slug?: string[] }>;
 }): Promise<Metadata> {
   const params = await props.params;
-  const page = source.getPage(params.slug);
+  const page = lookup(params.slug);
   if (!page) notFound();
 
   return {

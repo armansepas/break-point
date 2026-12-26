@@ -21,3 +21,9 @@ export const source = loader({
   baseUrl: "/docs",
   source: docs.toFumadocsSource(),
 });
+
+const citations=defineDocs({
+ dir:"../../content/sources",
+ docs:{schema:z.object({id:z.string(),title:z.string(),description:z.string().optional()})},
+});
+export const references=loader({baseUrl:"/docs/sources",source:citations.toFumadocsSource()});

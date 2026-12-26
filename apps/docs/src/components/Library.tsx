@@ -5,7 +5,7 @@ import {useTheme} from "next-themes";
 import {useSearchContext} from "fumadocs-ui/contexts/search";
 import {BookOpen,Bookmark,ChevronRight,Clock3,Compass,FileText,Folder,FolderOpen,LibraryBig,Moon,PanelLeft,Search,Sun,Type,Expand,Shrink,Feather,ArrowUpRight} from "lucide-react";
 
-type Note={id:string;title:string;topicId:string;docsUrl:string};
+type Note={description?:string;id:string;title:string;topicId:string;docsUrl:string};
 type Topic={id:string;title:string;docsUrl:string;lessonCount:number};
 const play=process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001";
 const read=(key:string):string[]=>{try{return JSON.parse(localStorage.getItem(key)||"[]")}catch{return []}};
@@ -18,6 +18,22 @@ export function Library({topics,children}:{topics:Topic[];children:ReactNode}){
  const [folder,setFolder]=useState(""),[mobile,setMobile]=useState(false),[focus,setFocus]=useState(false);
  const [size,setSize]=useState(17),[options,setOptions]=useState(false);
  const [section,setSection]=useState(""),[outline,setOutline]=useState<{id:string;label:string}[]>([]);
+ const [peek,setPeek]=useState<{note:Note;x:number;y:number}|null>(null);
+ useEffect(()=>{
+ const links=new Map(notes.map(n=>[decodeURIComponent(n.docsUrl),n]));
+ let timer:ReturnType<typeof setTimeout>;
+ function hide(){clearTimeout(timer);setPeek(null)}
+ function show(e:MouseEvent){
+ const a=(e.target as Element).closest<HTMLAnchorElement>('article a');
+ if(!a||a.origin!==location.origin||a.pathname===location.pathname)return;
+ const linked=links.get(decodeURIComponent(a.pathname));if(!linked)return;
+ const r=a.getBoundingClientRect();
+ clearTimeout(timer);
+ timer=setTimeout(()=>setPeek({note:linked,x:Math.max(12,Math.min(innerWidth-345,r.left)),y:r.bottom+195<innerHeight?r.bottom+8:Math.max(8,r.top-185)}),350);
+ }
+ document.addEventListener('mouseover',show);document.addEventListener('mouseout',hide);window.addEventListener('scroll',hide);
+ return()=>{clearTimeout(timer);document.removeEventListener('mouseover',show);document.removeEventListener('mouseout',hide);window.removeEventListener('scroll',hide)}
+ },[notes])
  const [progress,setProgress]=useState(0);
  const note=notes.find(n=>decodeURIComponent(n.docsUrl)===decodeURIComponent(path).replace(/\.html$/,""));
  const topic=topics.find(t=>t.id===note?.topicId);
@@ -35,6 +51,7 @@ export function Library({topics,children}:{topics:Topic[];children:ReactNode}){
  function star(){if(!note)return;const next=saved.includes(note.id)?saved.filter(id=>id!==note.id):[note.id,...saved];setSaved(next);localStorage.setItem('bp-stars',JSON.stringify(next))}
  function list(ids:string[]){return ids.map(id=>{const item=notes.find(n=>n.id===id);return item&&<a href={item.docsUrl} key={id}><FileText size={15}/><span>{item.title}</span></a>})}
  return <div className={'library '+(focus?'focused ':'')+(mobile?'opened':'')} style={{'--reading':size+'px'} as React.CSSProperties}>
+ {peek&&<div className="peek" style={{left:peek.x,top:peek.y}}><b>{peek.note.title}</b><p>{peek.note.description||"Source note"}</p></div>}
  {mobile&&<button className="veil" aria-label="Dismiss explorer" onClick={()=>setMobile(false)}/>}
  <aside className="explorer">
  <a href="/" className="wordmark"><Feather size={23}/>Break Point</a>
@@ -45,7 +62,7 @@ export function Library({topics,children}:{topics:Topic[];children:ReactNode}){
  <details><summary><Clock3 size={16}/>Recent</summary>{recent.length?list(recent):<p>Open a lesson to start.</p>}</details>
  <h4>Topics</h4>
  {topics.map(t=><div key={t.id}><button aria-expanded={folder===t.id} onClick={()=>setFolder(folder===t.id?'':t.id)}>{folder===t.id?<FolderOpen size={16}/>:<Folder size={16}/>}<span>{t.title}</span><ChevronRight size={13}/></button>
- {folder===t.id&&<div className="files">{notes.filter(n=>n.topicId===t.id).map(n=><a key={n.id} href={n.docsUrl} aria-current={note?.id===n.id?'page':undefined}><span>{n.docsUrl===t.docsUrl?'Overview':n.title.replace(t.title+' ','')}</span></a>)}</div>}</div>)}
+ {folder===t.id&&<div className="files">{notes.filter(n=>n.topicId===t.id).map(n=><a key={n.id} href={n.docsUrl} aria-current={note?.id===n.id?'page':undefined}><span>{n.docsUrl===t.docsUrl?'Reading order':n.title.replace(t.title+' ','')}</span></a>)}</div>}</div>)}
  </div>
  <a className="portal" href={play}><Compass size={17}/>Open Play <ArrowUpRight size={15}/></a>
  </aside>
