@@ -1,6 +1,6 @@
 "use client";
 
-import {remember} from "@/lib/world";
+import { remember } from "@/lib/world";
 import { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, X } from "lucide-react";
 
@@ -64,7 +64,18 @@ export function LessonDrawer({
     };
   }, [lessonId]);
 
-  useEffect(()=>{if(!lessonId)return;const close=(e:KeyboardEvent)=>{if(e.key==="Escape")onClose()};document.addEventListener("keydown",close);document.body.style.overflow="hidden";return()=>{document.removeEventListener("keydown",close);document.body.style.overflow=""}},[lessonId,onClose]);
+  useEffect(() => {
+    if (!lessonId) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", close);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.body.style.overflow = "";
+    };
+  }, [lessonId, onClose]);
   if (!lessonId) return null;
 
   async function handleComplete() {
@@ -77,8 +88,11 @@ export function LessonDrawer({
         body: JSON.stringify({ lessonId: lesson.id }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { xpAwarded?: number; persisted?: boolean };
-        if(!data.persisted)remember("read",lesson.id);
+        const data = (await res.json()) as {
+          xpAwarded?: number;
+          persisted?: boolean;
+        };
+        if (!data.persisted) remember("read", lesson.id);
         window.dispatchEvent(new Event("bp:refresh"));
         setMarkedDone(true);
         onCompleted?.(lesson.id, data.xpAwarded ?? 0);
@@ -143,9 +157,7 @@ export function LessonDrawer({
 
         {lesson ? (
           <div className="flex items-center justify-between gap-3 border-t border-neutral-800 bg-neutral-950 px-5 py-3.5">
-            <span className="text-xs text-neutral-400">
-              {lesson.topic}
-            </span>
+            <span className="text-xs text-neutral-400">{lesson.topic}</span>
             <button
               type="button"
               disabled={marking || markedDone}

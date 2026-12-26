@@ -16,7 +16,9 @@ import {
 import type { PublicChallenge } from "@/lib/manifest";
 import { LessonDrawer } from "./LessonDrawer";
 
-const DOCS_URL = (process.env.NEXT_PUBLIC_DOCS_URL ?? "http://localhost:3000").replace(/\/$/, "");
+const DOCS_URL = (
+  process.env.NEXT_PUBLIC_DOCS_URL ?? "http://localhost:3000"
+).replace(/\/$/, "");
 
 interface GradeResponse {
   persisted: boolean;
@@ -64,7 +66,8 @@ export function PracticeSession({
       <div className="mx-auto max-w-2xl rounded-2xl border border-neutral-800 bg-neutral-900/40 p-10 text-center">
         <h1 className="text-xl font-bold text-white">{title}</h1>
         <p className="mt-2 text-sm text-neutral-400">
-          No challenges matched this filter yet. Pick another topic or launch the Daily Review queue.
+          No challenges matched this filter yet. Pick another topic or launch
+          the Daily Review queue.
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Link
@@ -94,7 +97,9 @@ export function PracticeSession({
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
           <Sparkles className="h-7 w-7" />
         </div>
-        <h1 className="mt-4 text-2xl font-bold text-white">Session Complete!</h1>
+        <h1 className="mt-4 text-2xl font-bold text-white">
+          Session Complete!
+        </h1>
         <p className="mt-1 text-sm text-neutral-400">{title}</p>
 
         <div className="mt-6 grid grid-cols-3 gap-3">
@@ -103,7 +108,9 @@ export function PracticeSession({
             <div className="text-xs text-neutral-400">XP Earned</div>
           </div>
           <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
-            <div className="text-2xl font-bold text-emerald-400">{accuracy}%</div>
+            <div className="text-2xl font-bold text-emerald-400">
+              {accuracy}%
+            </div>
             <div className="text-xs text-neutral-400">Accuracy</div>
           </div>
           <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
@@ -240,7 +247,9 @@ export function PracticeSession({
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">{title}</h1>
-          {subtitle ? <p className="text-xs text-neutral-400">{subtitle}</p> : null}
+          {subtitle ? (
+            <p className="text-xs text-neutral-400">{subtitle}</p>
+          ) : null}
         </div>
         <div className="flex items-center gap-2 text-xs">
           {combo >= 2 ? (
@@ -271,7 +280,8 @@ export function PracticeSession({
           <div className="flex items-center gap-2">
             <span
               className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
-                DIFF_STYLE[current.difficulty] ?? "border-neutral-700 text-neutral-300"
+                DIFF_STYLE[current.difficulty] ??
+                "border-neutral-700 text-neutral-300"
               }`}
             >
               {current.difficulty}
@@ -279,7 +289,9 @@ export function PracticeSession({
             <span className="rounded-full border border-neutral-800 bg-neutral-950 px-2.5 py-0.5 text-[11px] text-neutral-400">
               {current.sourceType === "game_mcq" ? "Multiple Choice" : "Recall"}
             </span>
-            <span className="text-xs font-semibold text-blue-400">+{current.xpReward} XP</span>
+            <span className="text-xs font-semibold text-blue-400">
+              +{current.xpReward} XP
+            </span>
           </div>
 
           {current.lessonId ? (
@@ -318,7 +330,8 @@ export function PracticeSession({
                 } else if (isSelected && !grade.isCorrect) {
                   cls = "border-rose-500 bg-rose-500/15 text-rose-200";
                 } else {
-                  cls = "border-neutral-800/60 bg-neutral-950/40 text-neutral-500";
+                  cls =
+                    "border-neutral-800/60 bg-neutral-950/40 text-neutral-500";
                 }
               }
               return (
@@ -375,10 +388,30 @@ export function PracticeSession({
                     </p>
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       {[
-                        { r: 1 as const, label: "Again", sub: "10m", cls: "border-rose-500/40 text-rose-300 hover:bg-rose-500/15" },
-                        { r: 2 as const, label: "Hard", sub: "12h", cls: "border-amber-500/40 text-amber-300 hover:bg-amber-500/15" },
-                        { r: 3 as const, label: "Good", sub: "1d+", cls: "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15" },
-                        { r: 4 as const, label: "Easy", sub: "4d+", cls: "border-blue-500/40 text-blue-300 hover:bg-blue-500/15" },
+                        {
+                          r: 1 as const,
+                          label: "Again",
+                          sub: "10m",
+                          cls: "border-rose-500/40 text-rose-300 hover:bg-rose-500/15",
+                        },
+                        {
+                          r: 2 as const,
+                          label: "Hard",
+                          sub: "12h",
+                          cls: "border-amber-500/40 text-amber-300 hover:bg-amber-500/15",
+                        },
+                        {
+                          r: 3 as const,
+                          label: "Good",
+                          sub: "1d+",
+                          cls: "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15",
+                        },
+                        {
+                          r: 4 as const,
+                          label: "Easy",
+                          sub: "4d+",
+                          cls: "border-blue-500/40 text-blue-300 hover:bg-blue-500/15",
+                        },
                       ].map((btn) => (
                         <button
                           key={btn.r}
@@ -388,7 +421,9 @@ export function PracticeSession({
                           className={`rounded-xl border bg-neutral-950 px-3 py-2.5 text-center transition ${btn.cls}`}
                         >
                           <div className="text-sm font-bold">{btn.label}</div>
-                          <div className="text-[11px] opacity-75">{btn.sub}</div>
+                          <div className="text-[11px] opacity-75">
+                            {btn.sub}
+                          </div>
                         </button>
                       ))}
                     </div>
@@ -415,21 +450,30 @@ export function PracticeSession({
                 ) : (
                   <XCircle className="h-5 w-5 text-rose-400" />
                 )}
-                <span className={grade.isCorrect ? "text-emerald-200" : "text-rose-200"}>
+                <span
+                  className={
+                    grade.isCorrect ? "text-emerald-200" : "text-rose-200"
+                  }
+                >
                   {grade.isCorrect
                     ? `Nice! +${grade.xpAwarded} XP`
                     : "Missed — review the linked MDX lesson below"}
                 </span>
               </div>
               {!grade.persisted ? (
-                <Link href="/auth" className="text-xs text-blue-300 hover:underline">
+                <Link
+                  href="/auth"
+                  className="text-xs text-blue-300 hover:underline"
+                >
                   Sign in to save progress →
                 </Link>
               ) : null}
             </div>
 
             {grade.explanation ? (
-              <p className="mt-2 text-sm text-neutral-200">{grade.explanation}</p>
+              <p className="mt-2 text-sm text-neutral-200">
+                {grade.explanation}
+              </p>
             ) : null}
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -441,7 +485,9 @@ export function PracticeSession({
                     className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-800"
                   >
                     <BookOpen className="h-3.5 w-3.5 text-blue-400" />
-                    <span>Read in Drawer: {current.lessonTitle ?? current.lessonId}</span>
+                    <span>
+                      Read in Drawer: {current.lessonTitle ?? current.lessonId}
+                    </span>
                   </button>
                 ) : null}
                 {current.docsUrl ? (
@@ -462,7 +508,11 @@ export function PracticeSession({
                 onClick={handleNext}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500"
               >
-                <span>{index + 1 >= challenges.length ? "Finish Session" : "Next Challenge"}</span>
+                <span>
+                  {index + 1 >= challenges.length
+                    ? "Finish Session"
+                    : "Next Challenge"}
+                </span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -470,7 +520,10 @@ export function PracticeSession({
         ) : null}
       </div>
 
-      <LessonDrawer lessonId={drawerLessonId} onClose={() => setDrawerLessonId(null)} />
+      <LessonDrawer
+        lessonId={drawerLessonId}
+        onClose={() => setDrawerLessonId(null)}
+      />
     </div>
   );
 }

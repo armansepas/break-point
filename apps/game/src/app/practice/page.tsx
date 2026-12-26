@@ -31,7 +31,9 @@ export default async function PracticePage(props: {
   });
 
   // If a specific lesson has no directly-linked challenges yet, gracefully offer its topic's drills
-  let subtitle = sp.difficulty ? `Difficulty: ${sp.difficulty}` : "From your library";
+  let subtitle = sp.difficulty
+    ? `Difficulty: ${sp.difficulty}`
+    : "From your library";
   if (matched.length === 0 && lessonMeta) {
     matched = filterChallenges({ topic: lessonMeta.topicId, limit: 15 });
     subtitle = `No direct cards for "${lessonMeta.title}" yet — showing ${topicMeta?.title ?? lessonMeta.topicId} drills`;

@@ -20,7 +20,11 @@ export default function AuthPage() {
     try {
       const res =
         mode === "signup"
-          ? await signUp.email({ name: name || email.split("@")[0], email, password })
+          ? await signUp.email({
+              name: name || email.split("@")[0],
+              email,
+              password,
+            })
           : await signIn.email({ email, password });
 
       if (res.error) {
@@ -38,12 +42,15 @@ export default function AuthPage() {
 
   return (
     <main className="signin wrap">
-      <div className="signin-art"/><div>
+      <div className="signin-art" />
+      <div>
         <p className="text-xs font-semibold uppercase tracking-widest text-blue-400">
           Traveler account
         </p>
         <h1 className="mt-1 text-2xl font-bold text-white">
-          {mode === "signin" ? "Sign in to sync progress" : "Create your learner profile"}
+          {mode === "signin"
+            ? "Sign in to sync progress"
+            : "Create your learner profile"}
         </h1>
         <p className="mt-1 text-xs text-neutral-400">
           Save your lessons, trials and daily reviews across devices.
@@ -52,7 +59,9 @@ export default function AuthPage() {
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           {mode === "signup" ? (
             <div>
-              <label className="block text-xs font-medium text-neutral-300">Display Name</label>
+              <label className="block text-xs font-medium text-neutral-300">
+                Display Name
+              </label>
               <input
                 type="text"
                 required
@@ -65,7 +74,9 @@ export default function AuthPage() {
           ) : null}
 
           <div>
-            <label className="block text-xs font-medium text-neutral-300">Email</label>
+            <label className="block text-xs font-medium text-neutral-300">
+              Email
+            </label>
             <input
               type="email"
               required
@@ -77,7 +88,9 @@ export default function AuthPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-neutral-300">Password</label>
+            <label className="block text-xs font-medium text-neutral-300">
+              Password
+            </label>
             <input
               type="password"
               required
@@ -100,7 +113,11 @@ export default function AuthPage() {
             disabled={busy}
             className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
           >
-            {busy ? "Working…" : mode === "signin" ? "Sign In" : "Create Account"}
+            {busy
+              ? "Working…"
+              : mode === "signin"
+                ? "Sign In"
+                : "Create Account"}
           </button>
         </form>
 

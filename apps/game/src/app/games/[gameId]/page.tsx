@@ -1,14 +1,24 @@
-import {expeditions} from "@/lib/expeditions";
+import { atlas, expeditions } from "@/lib/expeditions";
 import { notFound } from "next/navigation";
-import { getChallengeById, getGameById, toPublicChallenge } from "@/lib/manifest";
-import { BattleArena, type PublicGameCartridge } from "@/components/BattleArena";
+import {
+  getChallengeById,
+  getGameById,
+  toPublicChallenge,
+} from "@/lib/manifest";
+import {
+  BattleArena,
+  type PublicGameCartridge,
+} from "@/components/BattleArena";
 
 export default async function GameCartridgePage(props: {
   params: Promise<{ gameId: string }>;
 }) {
   const { gameId } = await props.params;
-  const region = expeditions.findIndex(g=>g.game_id===gameId);
-  if(region>=0)return <BattleArena game={expeditions[region]} region={region}/>;
+  const region = expeditions.findIndex((g) => g.game_id === gameId);
+  if (region >= 0)
+    return (
+      <BattleArena atlas={atlas} game={expeditions[region]} region={region} />
+    );
   const cartridge = getGameById(decodeURIComponent(gameId));
   if (!cartridge) notFound();
 
@@ -48,7 +58,7 @@ export default async function GameCartridgePage(props: {
 
   return (
     <div>
-      <BattleArena game={publicGame} />
+      <BattleArena atlas={atlas} game={publicGame} />
     </div>
   );
 }

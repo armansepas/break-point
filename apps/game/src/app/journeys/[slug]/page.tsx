@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { getJourneyBySlug, getTopicById, manifest } from "@/lib/manifest";
 import { JourneyMapClient } from "@/components/JourneyMapClient";
 
-export default async function JourneyPage(props: { params: Promise<{ slug: string }> }) {
+export default async function JourneyPage(props: {
+  params: Promise<{ slug: string }>;
+}) {
   const { slug } = await props.params;
   const journey = getJourneyBySlug(slug);
   const topic = getTopicById(slug);
@@ -11,7 +13,14 @@ export default async function JourneyPage(props: { params: Promise<{ slug: strin
   return (
     <JourneyMapClient
       journey={journey}
-      quizzable={[...new Set(manifest.challenges.filter(c=>c.topicId===slug).map(c=>c.lessonId).filter((id):id is string=>!!id))]}
+      quizzable={[
+        ...new Set(
+          manifest.challenges
+            .filter((c) => c.topicId === slug)
+            .map((c) => c.lessonId)
+            .filter((id): id is string => !!id),
+        ),
+      ]}
       topicTitle={topic.title}
       topicDocsUrl={topic.docsUrl}
     />
