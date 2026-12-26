@@ -1,18 +1,15 @@
 import {
-  pgTable,
+  sqliteTable,
   text,
   integer,
-  boolean,
   real,
-  timestamp,
-  jsonb,
   primaryKey,
   index,
-} from "drizzle-orm/pg-core";
+} from "drizzle-orm/sqlite-core";
 import { user } from "./auth.ts";
 import { challenges, journeys, lessons } from "./catalog.ts";
 
-export const userProfiles = pgTable("user_profiles", {
+export const userProfiles = sqliteTable("user_profiles", {
   userId: text("user_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
@@ -21,12 +18,14 @@ export const userProfiles = pgTable("user_profiles", {
   level: integer("level").notNull().default(1),
   currentStreak: integer("current_streak").notNull().default(0),
   longestStreak: integer("longest_streak").notNull().default(0),
-  lastActiveDate: text("last_active_date"), // YYYY-MM-DD in user's timezone
+  lastActiveDate: text("last_active_date"), // YYYY-MM-DD
   timezone: text("timezone").notNull().default("UTC"),
-  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
 });
 
-export const userLessonProgress = pgTable(
+export const userLessonProgress = sqliteTable(
   "user_lesson_progress",
   {
     userId: text("user_id")
@@ -36,13 +35,15 @@ export const userLessonProgress = pgTable(
       .notNull()
       .references(() => lessons.id, { onDelete: "cascade" }),
     status: text("status").notNull().default("reading"), // 'unread' | 'reading' | 'completed'
-    completedAt: timestamp("completed_at"),
-    lastVisitedAt: timestamp("last_visited_at").notNull().defaultNow(),
+    completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+    lastVisitedAt: integer("last_visited_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (t) => [primaryKey({ columns: [t.userId, t.lessonId] })],
 );
 
-export const userJourneyProgress = pgTable(
+export const userJourneyProgress = sqliteTable(
   "user_journey_progress",
   {
     userId: text("user_id")
@@ -53,13 +54,15 @@ export const userJourneyProgress = pgTable(
       .references(() => journeys.id, { onDelete: "cascade" }),
     completedNodes: integer("completed_nodes").notNull().default(0),
     totalNodes: integer("total_nodes").notNull().default(0),
-    completedAt: timestamp("completed_at"),
-    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (t) => [primaryKey({ columns: [t.userId, t.journeyId] })],
 );
 
-export const userChallengeAttempts = pgTable(
+export const userChallengeAttempts = sqliteTable(
   "user_challenge_attempts",
   {
     id: text("id").primaryKey(),
@@ -69,20 +72,21 @@ export const userChallengeAttempts = pgTable(
     challengeId: text("challenge_id")
       .notNull()
       .references(() => challenges.id, { onDelete: "cascade" }),
-    isCorrect: boolean("is_correct").notNull(),
-    selfRating: integer("self_rating"), // 1=Again, 2=Hard, 3=Good, 4=Easy (for interview recall)
+    isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
+    selfRating: integer("self_rating"), // 1=Again, 2=Hard, 3=Good, 4=Easy
     xpAwarded: integer("xp_awarded").notNull().default(0),
     responseMs: integer("response_ms"),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (t) => [index("idx_attempts_user_challenge").on(t.userId, t.challengeId)],
 );
 
 /**
  * FSRS spaced-repetition scheduling state per (user, challenge).
- * Powers the dynamic Daily Review Queue across all game MCQs and interview recall cards.
  */
-export const userChallengeSrs = pgTable(
+export const userChallengeSrs = sqliteTable(
   "user_challenge_srs",
   {
     userId: text("user_id")
@@ -96,8 +100,10 @@ export const userChallengeSrs = pgTable(
     reps: integer("reps").notNull().default(0),
     lapses: integer("lapses").notNull().default(0),
     state: text("state").notNull().default("new"), // 'new' | 'learning' | 'review' | 'relearning'
-    dueAt: timestamp("due_at").notNull().defaultNow(),
-    lastReviewedAt: timestamp("last_reviewed_at"),
+    dueAt: integer("due_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    lastReviewedAt: integer("last_reviewed_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.challengeId] }),
@@ -105,35 +111,39 @@ export const userChallengeSrs = pgTable(
   ],
 );
 
-export const userQuests = pgTable("user_quests", {
+export const userQuests = sqliteTable("user_quests", {
   id: text("id").primaryKey(),
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   kind: text("kind").notNull(), // 'daily' | 'weekly' | 'topic_sprint'
   title: text("title").notNull(),
-  ruleJson: jsonb("rule_json").notNull(),
+  ruleJson: text("rule_json", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
   progress: integer("progress").notNull().default(0),
   target: integer("target").notNull(),
   rewardXp: integer("reward_xp").notNull().default(50),
-  expiresAt: timestamp("expires_at").notNull(),
-  claimedAt: timestamp("claimed_at"),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
 });
 
-export const userAchievements = pgTable(
+export const userAchievements = sqliteTable(
   "user_achievements",
   {
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     achievementId: text("achievement_id").notNull(),
-    unlockedAt: timestamp("unlocked_at").notNull().defaultNow(),
+    unlockedAt: integer("unlocked_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (t) => [primaryKey({ columns: [t.userId, t.achievementId] })],
 );
 
-export const xpLedger = pgTable(
+export const xpLedger = sqliteTable(
   "xp_ledger",
   {
     id: text("id").primaryKey(),
@@ -141,9 +151,11 @@ export const xpLedger = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     delta: integer("delta").notNull(),
-    reason: text("reason").notNull(), // 'challenge' | 'quest_claim' | 'boss_clear' | 'streak_bonus'
+    reason: text("reason").notNull(),
     refId: text("ref_id"),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (t) => [index("idx_xp_ledger_user_created").on(t.userId, t.createdAt)],
 );

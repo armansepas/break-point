@@ -13,7 +13,8 @@ async function main() {
   }
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as ContentManifest;
-  const db = createDb();
+  const dbUrl = process.env.DATABASE_URL ?? `file:${path.join(repoRoot, "local.db")}`;
+  const db = createDb(dbUrl);
 
   await db.transaction(async (tx) => {
     for (const t of manifest.topics) {
@@ -129,9 +130,11 @@ async function main() {
       }
     }
 
+    const validLessonIds = new Set(manifest.lessons.map((l) => l.id));
     const activeChallengeIds: string[] = [];
     for (const ch of manifest.challenges) {
       activeChallengeIds.push(ch.id);
+      const safeLessonId = ch.lessonId && validLessonIds.has(ch.lessonId) ? ch.lessonId : null;
       const promptJson =
         ch.sourceType === "game_mcq"
           ? { prompt: ch.prompt, code: ch.code ?? null, options: ch.options ?? [] }
@@ -147,7 +150,7 @@ async function main() {
           id: ch.id,
           sourceType: ch.sourceType,
           topicId: ch.topicId,
-          lessonId: ch.lessonId,
+          lessonId: safeLessonId,
           lessonAnchor: ch.lessonAnchor,
           docsUrl: ch.docsUrl,
           difficulty: ch.difficulty,
@@ -165,7 +168,7 @@ async function main() {
           set: {
             sourceType: ch.sourceType,
             topicId: ch.topicId,
-            lessonId: ch.lessonId,
+            lessonId: safeLessonId,
             lessonAnchor: ch.lessonAnchor,
             docsUrl: ch.docsUrl,
             difficulty: ch.difficulty,
@@ -191,7 +194,7 @@ async function main() {
   });
 
   console.log(
-    `Synced ${manifest.topics.length} topics, ${manifest.lessons.length} lessons, ${manifest.journeys.length} journeys, ${manifest.challenges.length} challenges to PostgreSQL.`,
+    `Synced ${manifest.topics.length} topics, ${manifest.lessons.length} lessons, ${manifest.journeys.length} journeys, ${manifest.challenges.length} challenges to SQLite (${dbUrl.startsWith("file:") ? "local file" : "Turso"}).`,
   );
   process.exit(0);
 }
