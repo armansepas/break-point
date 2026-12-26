@@ -45,7 +45,11 @@ export function parseInterviewNote(
 
     const blockText = blockLines.join("\n").trim();
     const answerStart = blockText.search(/^>\s*\[!success\]-?\s*Answer/im);
-    const promptExtra = answerStart > 0 ? blockText.slice(0, answerStart).trim() : "";
+    const beforeAnswer = answerStart > 0 ? blockText.slice(0, answerStart).trim() : "";
+    // The final folded hint belongs to the learner, separate from the answer.
+    const hintMatch = /(?:^|\n)> \[!tip\]- Hint\n((?:> [^\n]+\n?)+)$/i.exec(beforeAnswer);
+    const hint = hintMatch?.[1].replace(/^> /gm, "").trim();
+    const promptExtra = beforeAnswer.slice(0, hintMatch?.index ?? beforeAnswer.length).trim();
     const answerBlock = answerStart >= 0 ? blockText.slice(answerStart) : "";
 
     const answerMarkdown = answerBlock
@@ -78,7 +82,7 @@ export function parseInterviewNote(
     const challengeId = `${note.id}::q${qNum}`;
     const contentHash = crypto
       .createHash("sha256")
-      .update(`${challengeId}|${prompt}|${answerMarkdown}`)
+      .update(`${challengeId}|${prompt}|${answerMarkdown}|${hint ?? ""}`)
       .digest("hex")
       .slice(0, 16);
 
@@ -93,6 +97,7 @@ export function parseInterviewNote(
       difficulty,
       xpReward: XP_BY_DIFFICULTY[difficulty] ?? 15,
       prompt,
+      hint,
       answerMarkdown,
       contentHash,
     });

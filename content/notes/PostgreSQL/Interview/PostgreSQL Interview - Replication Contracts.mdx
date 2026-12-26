@@ -6,7 +6,7 @@ type: interview
 status: draft
 sources: ["[[src 2026-12-15 postgresql server and operations]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-26
 verified:
 review_after: 2027-06-15
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -30,6 +30,9 @@ questions: 12
 
 ### Q1 · easy · What does a replay position establish?
 
+> [!tip]- Hint
+> Compare log records received with changes already applied to the standby.
+
 > [!success]- Answer
 > WAL through that position has been applied. A fresh snapshot on that history can observe the committed change.
 >
@@ -39,12 +42,18 @@ questions: 12
 
 ### Q2 · medium · What selects the tables sent by logical replication? #level/mid
 
+> [!tip]- Hint
+> Which object on the publisher names the tables and operations to send?
+
 > [!success]- Answer
 > The publisher defines a publication. The subscriber subscribes to the selected stream.
 >
 > **Learn it** · [[PostgreSQL Logical Replication and Cutovers#Move selected data without losing identity]]
 
 ### Q3 · medium · Why capture the token after COMMIT? #level/mid
+
+> [!tip]- Hint
+> A position read before the final commit record may omit the transaction’s visibility point.
 
 > [!success]- Answer
 > A token taken before commit can exclude the commit record required for visibility.
@@ -55,12 +64,18 @@ questions: 12
 
 ### Q4 · hard · Why can inserts work while updates fail? #level/senior
 
+> [!tip]- Hint
+> Changing or deleting a row requires a way to identify its earlier version.
+
 > [!success]- Answer
 > An insert supplies a new row. Updates and deletes need an identity for the existing subscriber row.
 >
 > **Learn it** · [[PostgreSQL Logical Replication and Cutovers#Move selected data without losing identity]]
 
 ### Q5 · hard · Can standby_flush guarantee a fresh read? #level/senior
+
+> [!tip]- Hint
+> Having the bytes on disk and applying them for a reader are different stages.
 
 > [!success]- Answer
 > No. Durable WAL can await replay. Use standby_replay before taking the read snapshot.
@@ -69,6 +84,9 @@ questions: 12
 
 ### Q6 · hard · How should an additive column change be staged? #level/senior
 
+> [!tip]- Hint
+> Which side must be able to receive a new field before the sender starts supplying it?
+
 > [!success]- Answer
 > Make the subscriber compatible before sending changes that require the new column. DDL does not stream automatically.
 >
@@ -76,12 +94,18 @@ questions: 12
 
 ### Q7 · hard · How should an endpoint handle an expired read budget? #level/senior
 
+> [!tip]- Hint
+> Decide between a known-fresh source and an explicit failure when waiting runs out.
+
 > [!success]- Answer
 > Use a finite timeout, inspect the status and route to a suitable primary or report the delay. Zero waits indefinitely.
 >
 > **Learn it** · [[PostgreSQL Standby Reads and WAIT#Carry a commit position across requests]]
 
 ### Q8 · hard · What cost comes with REPLICA IDENTITY FULL? #level/senior
+
+> [!tip]- Hint
+> Compare sending a compact key with carrying the complete previous row.
 
 > [!success]- Answer
 > Old row values identify the target. Wider records and subscriber lookup work can make this expensive.
@@ -92,12 +116,18 @@ questions: 12
 
 ### Q9 · expert · Why can a successful WAIT fail to protect a pooled read? #level/senior
 
+> [!tip]- Hint
+> Check whether waiting and reading happen on the very same standby.
+
 > [!success]- Answer
 > The pool may route the following SELECT to another standby. Pin both operations to the same server.
 >
 > **Learn it** · [[PostgreSQL Standby Reads and WAIT#Carry a commit position across requests]]
 
 ### Q10 · expert · Why can a copied identity column still collide after cutover? #level/senior
+
+> [!tip]- Hint
+> A copied row ID and the sequence’s next value are separate state.
 
 > [!success]- Answer
 > Replicated row values do not continuously advance the subscriber’s sequence. Synchronize and verify it after stopping old writes.
@@ -106,12 +136,18 @@ questions: 12
 
 ### Q11 · expert · Why is a numerically larger LSN after failover insufficient? #level/senior
 
+> [!tip]- Hint
+> Two timelines may have different histories at comparable numeric positions.
+
 > [!success]- Answer
 > WAIT compares numeric positions. A divergent timeline may reach that number without containing the original transaction.
 >
 > **Learn it** · [[PostgreSQL Standby Reads and WAIT#Carry a commit position across requests]]
 
 ### Q12 · expert · Which refresh handles advances on an already known sequence? #level/senior
+
+> [!tip]- Hint
+> Distinguish discovering a sequence from synchronizing its later state.
 
 > [!success]- Answer
 > REFRESH SEQUENCES synchronizes known sequences. REFRESH PUBLICATION handles newly added ones.

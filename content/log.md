@@ -9,3 +9,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-26] lesson | Added individual Job Board predictions and worked checks across fundamentals, Git, tooling, networking, web, JavaScript and TypeScript.
 - [2026-12-26] lesson | Added 152 worked cases from React forms through backend services, SQL, search, Go and introductory Python.
 - [2026-12-26] lesson | Added 209 worked predictions across Python, scraping, analytics, AI, services, architecture, Rust and Drizzle.
+- [2026-12-26] interview | Wrote 1,189 individual hints. Added separate hint extraction for study, practice and battles.

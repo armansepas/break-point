@@ -84,3 +84,16 @@ test("each puzzle offers a clue and a separate worked explanation", () => {
     }
   }
 });
+
+test("the published catalog keeps hints separate from questions and grading", () => {
+  const { challenges } = JSON.parse(
+    fs.readFileSync(new URL("../../../packages/content-sdk/generated/manifest.json", import.meta.url)),
+  );
+  for (const card of challenges) {
+    assert.ok(card.hint?.trim(), card.id);
+    assert.ok(card.docsUrl, card.id);
+    assert.doesNotMatch(card.prompt, /\[!tip\]- Hint/, card.id);
+    assert.ok(card.answerMarkdown || card.explanation, card.id);
+    assert.ok(!card.prompt.includes(card.hint), card.id);
+  }
+});

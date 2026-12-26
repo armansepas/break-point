@@ -49,6 +49,9 @@ Use this exact parseable heading + answer callout shape so `packages/content-sdk
 ```mdx
 ### Q7 · hard · Why does `keyof T` on a union give only the shared keys? #level/senior
 
+> [!tip]- Hint
+> Trace one concrete input or compare two cases. Keep the answer hidden.
+
 > [!success]- Answer
 > **Short answer:** 2–4 lines you'd actually say in an interview.
 >

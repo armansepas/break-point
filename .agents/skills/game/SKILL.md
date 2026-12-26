@@ -46,6 +46,7 @@ Start from `content/templates/Game.mdx`. List the cartridge in `_<Topic>.mdx`'s 
    - `difficulty`: `"easy" | "medium" | "hard" | "boss"`
    - `xp`: `10` (easy), `15` (medium), `25` (hard), `40` (boss)
    - `prompt`: starting data, observable goal and response format (plus optional short runnable `"code"` field)
+   - `hint`: a concrete clue in plain language. The practice screen reveals this separately before grading.
    - `options`: 3–4 distinct choices; `"answer"` is the 0-based index of the single correct option (never leaked to the browser before submission)
    - `explanation`: work through actual values and rule out a plausible alternative
    - `lesson`: exact note title in `content/notes/` (no `[[...]]`, no `.mdx`), plus optional `"anchor"` matching a real heading in that lesson (e.g. `"How it works"`).

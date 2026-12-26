@@ -6,7 +6,7 @@ type: interview
 status: draft
 sources: ["[[src 2026-12-15 postgresql server and operations]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-26
 verified:
 review_after: 2027-06-15
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -30,6 +30,9 @@ questions: 12
 
 ### Q1 · easy · Does active mean a backend is consuming CPU?
 
+> [!tip]- Hint
+> Look for a wait event alongside the activity state.
+
 > [!success]- Answer
 > No. An active query may be waiting. Inspect the wait event independently.
 >
@@ -39,12 +42,18 @@ questions: 12
 
 ### Q2 · medium · Does NOT VALID allow new invalid writes? #level/mid
 
+> [!tip]- Hint
+> Separate skipping an initial scan of old rows from checking incoming rows.
+
 > [!success]- Answer
 > No. The historical scan is postponed. New or updated rows must satisfy the check.
 >
 > **Learn it** · [[PostgreSQL Online Schema Changes#Stage validation and bound waiting]]
 
 ### Q3 · medium · Why might application latency rise with no matching active query? #level/mid
+
+> [!tip]- Hint
+> Measure time spent waiting to acquire a pooled connection before issuing SQL.
 
 > [!success]- Answer
 > The request may still be waiting for a pool slot and have no backend.
@@ -55,12 +64,18 @@ questions: 12
 
 ### Q4 · hard · Why bound lock acquisition separately from statement execution? #level/senior
 
+> [!tip]- Hint
+> A fast change can still spend a long time waiting behind another session.
+
 > [!success]- Answer
 > lock_timeout limits individual waits. statement_timeout limits the whole statement, including useful work.
 >
 > **Learn it** · [[PostgreSQL Online Schema Changes#Stage validation and bound waiting]]
 
 ### Q5 · hard · Which timestamp reveals an old transaction behind a recent statement? #level/senior
+
+> [!tip]- Hint
+> Compare the start of the current statement with the start of its enclosing transaction.
 
 > [!success]- Answer
 > xact_start dates the transaction. query_start dates the current or last statement.
@@ -69,6 +84,9 @@ questions: 12
 
 ### Q6 · hard · Why split validation and expansion into separate commits? #level/senior
 
+> [!tip]- Hint
+> Check when the stronger lock is released relative to the longer validation scan.
+
 > [!success]- Answer
 > Locks already acquired remain until transaction end. A single transaction can retain the stronger expansion lock through the scan.
 >
@@ -76,12 +94,18 @@ questions: 12
 
 ### Q7 · hard · Why can cancelling the last query leave the blocker intact? #level/senior
 
+> [!tip]- Hint
+> The session may be idle inside a transaction that still holds locks.
+
 > [!success]- Answer
 > An idle-in-transaction backend has no current query to cancel. The transaction still needs to end.
 >
 > **Learn it** · [[PostgreSQL Monitoring and Incident Triage#Follow the wait chain]]
 
 ### Q8 · hard · Can a valid CHECK eliminate every cost of SET NOT NULL? #level/senior
+
+> [!tip]- Hint
+> Avoiding a verification scan does not remove every locking requirement.
 
 > [!success]- Answer
 > It can prove the absence of nulls and avoid the scan. The metadata change still needs a strong lock.
@@ -92,12 +116,18 @@ questions: 12
 
 ### Q9 · expert · Why might new readers wait behind DDL that has not acquired its lock? #level/senior
 
+> [!tip]- Hint
+> A waiting exclusive operation can affect requests joining the queue behind it.
+
 > [!success]- Answer
 > A conflicting exclusive request ahead of them can form a queue. Trace both direct and queued blockers.
 >
 > **Learn it** · [[PostgreSQL Monitoring and Incident Triage#Follow the wait chain]]
 
 ### Q10 · expert · Why might a failed concurrent unique build still reject writes? #level/senior
+
+> [!tip]- Hint
+> Inspect whether uniqueness checking began before the build failed.
 
 > [!success]- Answer
 > Uniqueness enforcement can start before the index becomes valid for plans. Inspect the catalog and clean up the failed build deliberately.
@@ -106,12 +136,18 @@ questions: 12
 
 ### Q11 · expert · How would you distinguish a lock convoy from widespread slow storage? #level/senior
 
+> [!tip]- Hint
+> Follow blocking relationships and compare wait categories across affected sessions.
+
 > [!success]- Answer
 > Sample wait types and blocker arrays over time. Shared root blockers support contention. I/O waits call for plan and storage evidence.
 >
 > **Learn it** · [[PostgreSQL Monitoring and Incident Triage#Follow the wait chain]]
 
 ### Q12 · expert · Can an online partial unique index be attached as a normal unique constraint? #level/senior
+
+> [!tip]- Hint
+> Does the index cover the whole table or only records satisfying one condition?
 
 > [!success]- Answer
 > No. The qualifying index must cover the table and meet the plain unique B-tree requirements.
