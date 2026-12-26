@@ -4,8 +4,11 @@ export type WikilinkResolver = (target: string) => { url: string | null; title?:
 
 interface MdastNode {
   type: string;
+  lang?: string;
   value?: string;
   url?: string;
+  name?: string;
+  attributes?: Array<{ type: string; name: string; value: string }>;
   children?: MdastNode[];
   data?: Record<string, unknown>;
 }
@@ -61,8 +64,7 @@ export function remarkObsidianWikilinks(resolver?: WikilinkResolver) {
 }
 
 /**
- * Strips inline `#level/mid` and `#level/senior` tags into clean emphasis badges in Markdown/MDX
- * (apps/docs can style or enhance via MDX components).
+ * Transforms inline `#level/mid`, `#level/senior`, `#level/nerd` tags into clean badge code spans.
  */
 export function remarkLevelTags() {
   return (tree: MdastNode) => {
@@ -98,8 +100,9 @@ export function remarkLevelTags() {
 }
 
 /**
- * Annotates Obsidian `> [!type] Title` callout blockquotes with clean `data-callout` attributes
- * and strips the `[!type]` marker so they render cleanly in Fumadocs.
+ * Transforms Obsidian `> [!type] Title` and collapsible `> [!type]- Title` callouts.
+ * Collapsible callouts (`-` suffix, such as Interview Answers & Check-Yourself questions)
+ * render as native HTML `<details><summary>` elements with zero client JS!
  */
 export function remarkObsidianCallouts() {
   return (tree: MdastNode) => {
@@ -113,8 +116,45 @@ export function remarkObsidianCallouts() {
       if (!m) return;
 
       const calloutType = m[1].toLowerCase();
+      const foldMarker = m[2];
       const title = (m[3] || calloutType).trim();
       const rest = m[4] ?? "";
+
+      if (foldMarker === "-" || foldMarker === "+") {
+        // Render as native <details> with <summary> so Answers & Check-Yourself stay hidden until clicked
+        const summaryNode: MdastNode = {
+          type: "paragraph",
+          data: {
+            hName: "summary",
+            hProperties: { className: "bp-callout-summary" },
+          },
+          children: [{ type: "text", value: title }],
+        };
+
+        const remainingFirstChildren = (firstPara.children ?? []).slice(1);
+        const bodyChildren: MdastNode[] = [];
+        if (rest || remainingFirstChildren.length > 0) {
+          bodyChildren.push({
+            type: "paragraph",
+            children: [
+              ...(rest ? [{ type: "text", value: rest }] : []),
+              ...remainingFirstChildren,
+            ],
+          });
+        }
+        bodyChildren.push(...(node.children ?? []).slice(1));
+
+        node.data = {
+          ...node.data,
+          hName: "details",
+          hProperties: {
+            "data-callout": calloutType,
+            ...(foldMarker === "+" ? { open: true } : {}),
+          },
+        };
+        node.children = [summaryNode, ...bodyChildren];
+        return;
+      }
 
       node.data = {
         ...node.data,
@@ -134,6 +174,34 @@ export function remarkObsidianCallouts() {
       } else {
         firstPara.children?.splice(0, 1, titleNode);
       }
+    });
+  };
+}
+
+/**
+ * Converts fenced ```mermaid code blocks into `<Mermaid chart="..." />` MDX JSX elements
+ * so Fumadocs renders real SVG diagrams instead of raw code blocks.
+ */
+export function remarkMermaidToComponent() {
+  return (tree: MdastNode) => {
+    visit(tree, "code", (node: MdastNode, index?: number, parent?: MdastNode) => {
+      if (!parent || typeof index !== "number" || node.lang !== "mermaid") return;
+      if (typeof node.value !== "string") return;
+
+      const jsxNode: MdastNode = {
+        type: "mdxJsxFlowElement",
+        name: "Mermaid",
+        attributes: [
+          {
+            type: "mdxJsxAttribute",
+            name: "chart",
+            value: node.value,
+          },
+        ],
+        children: [],
+      };
+
+      parent.children?.splice(index, 1, jsxNode);
     });
   };
 }
