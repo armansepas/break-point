@@ -1,5 +1,6 @@
 "use client";
 
+import {remember} from "@/lib/world";
 import { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, X } from "lucide-react";
 
@@ -63,6 +64,7 @@ export function LessonDrawer({
     };
   }, [lessonId]);
 
+  useEffect(()=>{if(!lessonId)return;const close=(e:KeyboardEvent)=>{if(e.key==="Escape")onClose()};document.addEventListener("keydown",close);document.body.style.overflow="hidden";return()=>{document.removeEventListener("keydown",close);document.body.style.overflow=""}},[lessonId,onClose]);
   if (!lessonId) return null;
 
   async function handleComplete() {
@@ -75,7 +77,9 @@ export function LessonDrawer({
         body: JSON.stringify({ lessonId: lesson.id }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { xpAwarded?: number };
+        const data = (await res.json()) as { xpAwarded?: number; persisted?: boolean };
+        if(!data.persisted)remember("read",lesson.id);
+        window.dispatchEvent(new Event("bp:refresh"));
         setMarkedDone(true);
         onCompleted?.(lesson.id, data.xpAwarded ?? 0);
       }
@@ -86,7 +90,7 @@ export function LessonDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-2xl flex-col border-l border-neutral-800 bg-neutral-950 shadow-2xl">
+      <div className="flex h-full w-full max-w-3xl flex-col border-l border-neutral-800 bg-neutral-950 shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-neutral-800 px-5 py-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-400">
@@ -104,7 +108,7 @@ export function LessonDrawer({
                 rel="noopener noreferrer"
                 className="flex items-center gap-1 rounded-lg border border-neutral-700 px-2.5 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-900"
               >
-                <span>Open Codex</span>
+                <span>Full note ↗</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             ) : null}
@@ -119,11 +123,11 @@ export function LessonDrawer({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-6 py-8 sm:px-12">
           {loading ? (
             <div className="flex items-center justify-center py-20 text-neutral-400">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-              <span>Loading MDX lesson…</span>
+              <span>Opening note…</span>
             </div>
           ) : error ? (
             <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
@@ -140,7 +144,7 @@ export function LessonDrawer({
         {lesson ? (
           <div className="flex items-center justify-between gap-3 border-t border-neutral-800 bg-neutral-950 px-5 py-3.5">
             <span className="text-xs text-neutral-400">
-              Source MDX ID: <code className="text-neutral-300">{lesson.id}</code>
+              {lesson.topic}
             </span>
             <button
               type="button"
@@ -153,7 +157,7 @@ export function LessonDrawer({
               }`}
             >
               <CheckCircle2 className="h-4 w-4" />
-              <span>{markedDone ? "Marked Completed!" : "Mark Lesson Complete (+15 XP)"}</span>
+              <span>{markedDone ? "Completed" : "Complete lesson"}</span>
             </button>
           </div>
         ) : null}

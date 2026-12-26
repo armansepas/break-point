@@ -31,7 +31,7 @@ export default async function PracticePage(props: {
   });
 
   // If a specific lesson has no directly-linked challenges yet, gracefully offer its topic's drills
-  let subtitle = sp.difficulty ? `Difficulty: ${sp.difficulty}` : "Linked to Break Point Codex";
+  let subtitle = sp.difficulty ? `Difficulty: ${sp.difficulty}` : "From your library";
   if (matched.length === 0 && lessonMeta) {
     matched = filterChallenges({ topic: lessonMeta.topicId, limit: 15 });
     subtitle = `No direct cards for "${lessonMeta.title}" yet — showing ${topicMeta?.title ?? lessonMeta.topicId} drills`;
@@ -40,10 +40,10 @@ export default async function PracticePage(props: {
   const title = lessonMeta
     ? `Practice: ${lessonMeta.title}`
     : sp.interview
-      ? `Interview Drill`
+      ? `Interview practice`
       : topicMeta
         ? `${topicMeta.title} Practice`
-        : "Break Point Practice Arena";
+        : "Practice";
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">

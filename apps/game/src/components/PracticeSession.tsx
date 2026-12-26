@@ -236,7 +236,7 @@ export function PracticeSession({
   const pct = Math.round(((index + (grade ? 1 : 0)) / challenges.length) * 100);
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="study mx-auto max-w-3xl">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">{title}</h1>
@@ -266,7 +266,7 @@ export function PracticeSession({
       </div>
 
       {/* Challenge card */}
-      <div className="rounded-2xl border border-neutral-800 bg-neutral-900/50 p-6 sm:p-8">
+      <div className="study-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
@@ -277,7 +277,7 @@ export function PracticeSession({
               {current.difficulty}
             </span>
             <span className="rounded-full border border-neutral-800 bg-neutral-950 px-2.5 py-0.5 text-[11px] text-neutral-400">
-              {current.sourceType === "game_mcq" ? "Multiple Choice" : "Active Recall (FSRS)"}
+              {current.sourceType === "game_mcq" ? "Multiple Choice" : "Recall"}
             </span>
             <span className="text-xs font-semibold text-blue-400">+{current.xpReward} XP</span>
           </div>
@@ -289,7 +289,7 @@ export function PracticeSession({
               className="flex items-center gap-1.5 rounded-lg border border-neutral-700 px-3 py-1 text-xs font-medium text-neutral-200 hover:bg-neutral-800"
             >
               <BookOpen className="h-3.5 w-3.5 text-blue-400" />
-              <span>Peek Lesson</span>
+              <span>Read lesson</span>
             </button>
           ) : null}
         </div>
@@ -306,7 +306,7 @@ export function PracticeSession({
 
         {/* MCQ Interaction */}
         {current.sourceType === "game_mcq" && current.options ? (
-          <div className="mt-6 grid gap-3">
+          <div className="mt-6 grid gap-3 choices">
             {current.options.map((opt, idx) => {
               const isSelected = selectedOption === idx;
               const isCorrectOption = grade?.correctOptionIndex === idx;
@@ -345,7 +345,7 @@ export function PracticeSession({
             {revealedAnswer === null ? (
               <div className="rounded-xl border border-dashed border-neutral-700 bg-neutral-950/50 p-5 text-center">
                 <p className="text-sm text-neutral-400">
-                  Pause and formulate your answer out loud (or mentally) before revealing the model answer.
+                  Try answering aloud before you check your recall.
                 </p>
                 <button
                   type="button"
@@ -354,14 +354,14 @@ export function PracticeSession({
                   className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-500"
                 >
                   <Eye className="h-4 w-4" />
-                  <span>Reveal Model Answer</span>
+                  <span>Reveal answer</span>
                 </button>
               </div>
             ) : (
               <div className="space-y-4">
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5">
                   <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                    Model Answer
+                    Compare your answer
                   </div>
                   <div className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">
                     {revealedAnswer}
@@ -371,7 +371,7 @@ export function PracticeSession({
                 {!grade ? (
                   <div>
                     <p className="mb-2 text-xs font-medium text-neutral-400">
-                      How well did you recall it? (Schedules next FSRS review)
+                      How well did you recall it?
                     </p>
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       {[

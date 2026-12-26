@@ -21,7 +21,7 @@ export default function ReviewPage() {
     return (
       <main className="mx-auto flex max-w-3xl items-center justify-center px-6 py-24 text-neutral-400">
         <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-        <span>Loading your FSRS review deck…</span>
+        <span>Preparing your review…</span>
       </main>
     );
   }
@@ -29,8 +29,8 @@ export default function ReviewPage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <PracticeSession
-        title="Daily Spaced-Repetition Review"
-        subtitle="Prioritizes overdue FSRS cards from your SQLite/Turso profile, topped up with fresh challenges."
+        title="Daily review"
+        subtitle="Questions due today come first, followed by fresh material."
         challenges={challenges}
       />
     </main>

@@ -24,7 +24,7 @@ export default function AuthPage() {
           : await signIn.email({ email, password });
 
       if (res.error) {
-        setError(res.error.message ?? "Authentication failed (check DATABASE_URL & BETTER_AUTH_SECRET)");
+        setError(res.error.message ?? "Unable to sign in");
         return;
       }
       router.push("/");
@@ -37,16 +37,16 @@ export default function AuthPage() {
   }
 
   return (
-    <main className="mx-auto max-w-md px-4 py-16">
-      <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-7">
+    <main className="signin wrap">
+      <div className="signin-art"/><div>
         <p className="text-xs font-semibold uppercase tracking-widest text-blue-400">
-          Break Point Play Account
+          Traveler account
         </p>
         <h1 className="mt-1 text-2xl font-bold text-white">
           {mode === "signin" ? "Sign in to sync progress" : "Create your learner profile"}
         </h1>
         <p className="mt-1 text-xs text-neutral-400">
-          Backed by SQLite (Turso / libSQL) + Better Auth. Persists XP, streaks, quests, and FSRS spaced repetition.
+          Save your lessons, trials and daily reviews across devices.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -58,7 +58,7 @@ export default function AuthPage() {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Arman"
+                placeholder="Your name"
                 className="mt-1 w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
               />
             </div>
