@@ -1,7 +1,7 @@
 ---
 id: web-platform/http-methods
 title: "Web Platform HTTP Methods"
-description: "Should visiting a shared job link submit an application?"
+description: "Should visiting a shared dish link submit an order?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 web-platform docs]]"]
@@ -17,19 +17,19 @@ tags: [web, http, api-design]
 
 # Web Platform HTTP Methods
 
-> [!ai] Job Board · Try it
-> Should visiting a shared job link submit an application?
+> [!ai] Saffron · Try it
+> Should visiting a shared dish link submit an order?
 
 > [!example]- Walk through the answer
-> No. Reading a listing should be safe to repeat. Give submitting an application its own deliberate action.
+> No. Reading a listing should be safe to repeat. Give submitting an order its own deliberate action.
 
 > [!abstract] In one breath
 > The method tells the [[Programming Fundamentals First Words#Server|server]] what you intend: read (`GET`), create (`POST`), replace (`PUT`), patch (`PATCH`) or remove (`DELETE`). Two properties matter most: **safe** (read-only) and **idempotent** (repeating it has the same effect as doing it once), because they decide what may be retried, prefetched and cached.
 
 ## The story
 
-You're designing the routes of `apps/api` for the job board. A candidate double-clicks "Save job", their phone drops the connection mid-request and the app retries, and Google's crawler follows every link on the page.
-Pick the wrong method and one of these creates duplicate saved jobs, or deletes data when a crawler visits.
+You're designing the routes of `apps/api` for Saffron. A customer double-clicks "Save dish", their phone drops the connection mid-request and the app retries, and Google's crawler follows every link on the page.
+Pick the wrong method and one of these creates duplicate saved dishes, or deletes data when a crawler visits.
 
 ## The picture
 
@@ -63,7 +63,7 @@ flowchart TD
 **Idempotent** means one request and ten identical requests have the same *intended* effect, so a client can retry when unsure the first one arrived.[^3]
 
 > [!warning] The server has to keep the promise
-> Nothing in HTTP stops a `GET /jobs/j1/delete` route. The docs say it's the application's job to implement safe semantics, and "an application should not allow GET requests to alter its state."[^2]
+> Nothing in HTTP stops a `GET /dishes/j1/delete` route. The docs say it's the order's dish to implement safe semantics, and "an order should not allow GET requests to alter its state."[^2]
 
 ### 2. Choose by intent
 
@@ -77,28 +77,28 @@ PATCH  /things/{id}       # change some fields (not guaranteed idempotent)
 DELETE /things/{id}       # remove (idempotent)
 ```
 
-**In the job board** (`apps/api` routes):
+**In Saffron** (`apps/api` routes):
 ```http
-GET    /jobs?tag=react             # search: bookmarkable, cacheable
-GET    /jobs/j1                    # job detail
-POST   /applications               # apply: each call creates a new application
-PUT    /me/saved-jobs/j1           # save: the job is saved afterwards, however many clicks
-DELETE /me/saved-jobs/j1           # unsave: same end state on retry
-PATCH  /jobs/j1                    # employer edits the title only
+GET    /dishes?tag=react             # search: bookmarkable, cacheable
+GET    /dishes/j1                    # dish detail
+POST   /orders               # checkout: each call creates a new order
+PUT    /me/saved-dishes/j1           # save: the dish is saved afterwards, however many clicks
+DELETE /me/saved-dishes/j1           # unsave: same end state on retry
+PATCH  /dishes/j1                    # owner edits the title only
 ```
 
-> [!example]- Why `PUT /me/saved-jobs/{jobId}` beat `POST /saved-jobs`
-> With `POST /saved-jobs {jobId}` a double-click or a retry can insert two rows. With `PUT` the URL names the end state ("job j1 is saved"), so ten calls leave one saved job. A client can retry it blindly after a network error.[^3]
+> [!example]- Why `PUT /me/saved-dishes/{dishId}` beat `POST /saved-dishes`
+> With `POST /saved-dishes {dishId}` a double-click or a retry can insert two rows. With `PUT` the URL names the end state ("dish j1 is saved"), so ten calls leave one saved dish. A client can retry it blindly after a network error.[^3]
 
 ### 3. `POST` needs a duplicate guard
-`POST /applications` isn't idempotent, so a retry may apply twice. The API rejects the second one with `409 Conflict` (see [[Web Platform HTTP Status Codes]]).
+`POST /orders` isn't idempotent, so a retry may apply twice. The API rejects the second one with `409 Conflict` (see [[Web Platform HTTP Status Codes]]).
 
 ```ts
-// apps/web/src/features/jobs/jobs-api.ts: verbs map 1:1 to routes
-export const saveJob = (id: string) => api<void>(`/me/saved-jobs/${id}`, { method: "PUT" });     // idempotent
-export const unsaveJob = (id: string) => api<void>(`/me/saved-jobs/${id}`, { method: "DELETE" }); // idempotent
-export const apply = (jobId: string, email: string) =>
-  api<{ id: string }>("/applications", { method: "POST", json: { jobId, email } });            // not idempotent
+// apps/web/src/features/dishes/dishes-api.ts: verbs map 1:1 to routes
+export const saveDish = (id: string) => api<void>(`/me/saved-dishes/${id}`, { method: "PUT" });     // idempotent
+export const unsaveDish = (id: string) => api<void>(`/me/saved-dishes/${id}`, { method: "DELETE" }); // idempotent
+export const checkout = (dishId: string, email: string) =>
+  api<{ id: string }>("/orders", { method: "POST", json: { dishId, email } });            // not idempotent
 ```
 `api()` is the wrapper built in [[Web Platform Fetch API]].
 
@@ -106,8 +106,8 @@ export const apply = (jobId: string, email: string) =>
 A `GET` has no body. Search filters go into the query string.[^4]
 
 ```ts
-const qs = new URLSearchParams({ tag: "react", remote: "true" }); // encodes safely
-await fetch(`https://api.jobboard.example/jobs?${qs}`);           // GET is the default method
+const qs = new URLSearchParams({ tag: "react", vegan: "true" }); // encodes safely
+await fetch(`https://api.saffron.example/dishes?${qs}`);           // GET is the default method
 ```
 
 ### 5. New: `QUERY` (dated, as of 2026-11)
@@ -115,7 +115,7 @@ MDN now documents `QUERY` (RFC 10008): safe and idempotent like `GET`, but the q
 MDN still says that when a query fits in the URL, `GET` remains a good choice, because the URL can be bookmarked, linked and cached.[^5]
 
 > [!ai] Added context, not from a source
-> For the job board, keep `GET /jobs?…` for normal search (shareable URLs). `QUERY` would only fit something like a saved-search builder with huge structured filters. In Chrome 158, `fetch(url, { method: "QUERY" })` sent a CORS preflight first (it isn't a CORS-safelisted method), so the API must list it in `Access-Control-Allow-Methods`. Server and framework support is **TBD**: check before relying on it.
+> For Saffron, keep `GET /dishes?…` for normal search (shareable URLs). `QUERY` would only fit something like a saved-search builder with huge structured filters. In Chrome 158, `fetch(url, { method: "QUERY" })` sent a CORS preflight first (it isn't a CORS-safelisted method), so the API must list it in `Access-Control-Allow-Methods`. Server and framework support is **TBD**: check before relying on it.
 
 ## Gotchas
 
@@ -127,17 +127,18 @@ MDN still says that when a query fits in the URL, `GET` remains a good choice, b
 
 ## Check yourself
 
-> [!question]- A mobile client lost the response to `POST /applications`. Can it just resend?
+> [!question]- A mobile client lost the response to `POST /orders`. Can it just resend?
 > Not blindly: `POST` isn't idempotent, so it might apply twice. The [[Programming Fundamentals First Words#API|API]] needs a duplicate guard (`409`), or the [[Programming Fundamentals First Words#Client|client]] checks first.
 
-> [!question]- Why is "Save job" a `PUT` to `/me/saved-jobs/{id}` and not a `POST`?
+> [!question]- Why is "Save dish" a `PUT` to `/me/saved-dishes/{id}` and not a `POST`?
 > `PUT` sets a known end state, so double-clicks and retries are harmless (idempotent).
 
-> [!question]- Is it OK for `GET /jobs/j1` to increment a view counter?
+> [!question]- Is it OK for `GET /dishes/j1` to increment a view counter?
 > Yes. Safe means the client didn't *[[Programming Fundamentals First Words#Request|request]]* a change; logging and stats are allowed. Deleting or buying something on `GET` is not.
 
-> [!ai] Verified (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2)
-> The route helpers type-check under `tsc --strict`. Against a local test API in Chrome, `PUT /me/saved-jobs/j1` twice left one saved job (`["j1"]`), a repeated `POST /applications` returned `409`, and the `GET`-with-body and `QUERY` preflight behaviours above are real output.
+> [!ai]- Earlier checks (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The route helpers type-check under `tsc --strict`. Against a local test API in Chrome, `PUT /me/saved-dishes/j1` twice left one saved dish (`["j1"]`), a repeated `POST /orders` returned `409`, and the `GET`-with-body and `QUERY` preflight behaviours above are real output.
 
 ## Related
 

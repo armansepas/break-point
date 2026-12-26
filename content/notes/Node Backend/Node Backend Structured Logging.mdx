@@ -17,20 +17,20 @@ tags: [node, backend, logging, observability]
 
 # Node Backend Structured Logging
 
-> [!ai] Job Board · Try it
-> Three applicants report failures at once. How can support follow one [[Programming Fundamentals First Words#Request|request]]?
+> [!ai] Saffron · Try it
+> Three customers report failures at once. How can support follow one [[Programming Fundamentals First Words#Request|request]]?
 
 > [!example]- Walk through the answer
-> Attach a request ID to related events. Record the stage and outcome as separate fields without storing application text.
+> Attach a request ID to related events. Record the stage and outcome as separate fields without storing order text.
 
 > [!abstract] In one breath
 > Log **one [[Programming Fundamentals First Words#JSON|JSON]] [[Programming Fundamentals First Words#Object|object]] per line** to stdout, with the same fields every time (`time`, `level`, `msg`, `requestId`, …). Use `AsyncLocalStorage` so every line written during a request carries that request's id without passing it around.
 
 ## The story
 
-A candidate reports "my application failed at 14:02". The job board [[Programming Fundamentals First Words#API|API]]'s logs are free text: `Error: db down` with no hint of which request, user or route caused it, mixed with thousands of other lines.
+A customer reports "my order failed at 14:02". Saffron [[Programming Fundamentals First Words#API|API]]'s logs are free text: `Error: db down` with no hint of which request, user or route caused it, mixed with thousands of other lines.
 With structured logs you filter `requestId = "…"` and see every line of that one request, in order: received, validated, DB error, 500.
-The candidate's browser even shows the id, because the API returns it in the `x-request-id` header.
+The customer's browser even shows the id, because the API returns it in the `x-request-id` header.
 
 ## The picture
 
@@ -41,7 +41,7 @@ sequenceDiagram
   participant S as AsyncLocalStorage
   participant H as handlers (any depth, any await)
   participant O as stdout
-  C->>R: GET /jobs/j9 (x-request-id?)
+  C->>R: GET /dishes/j9 (x-request-id?)
   R->>S: run({ requestId }, next)
   S->>H: next()
   H->>S: log.error(...) → getStore()
@@ -56,7 +56,7 @@ sequenceDiagram
 ### 1. The log line
 **Pattern:** a flat JSON object, one per line (NDJSON), written to stdout.
 ```json
-{"time":"2026-11-29T15:04:55.976Z","level":"info","msg":"request","requestId":"6d05fed1-…","method":"GET","path":"/jobs/j9","status":404,"durationMs":0}
+{"time":"2026-11-29T15:04:55.976Z","level":"info","msg":"request","requestId":"6d05fed1-…","method":"GET","path":"/dishes/j9","status":404,"durationMs":0}
 ```
 
 | Field | Why |
@@ -65,13 +65,13 @@ sequenceDiagram
 | `level` | filter noise: `debug` \< `info` \< `warn` \< `error` \< `fatal` |
 | `msg` | a short, **constant** event name (`request`, `shutdown started`); variable data goes in fields |
 | `requestId` | joins every line of one request |
-| event fields | `status`, `durationMs`, `jobId`, `err`… |
+| event fields | `status`, `durationMs`, `dishId`, `err`… |
 
 > [!ai] Added context, not from a source
 > Writing to stdout and letting the platform collect it is the common "logs are an event stream" approach (Twelve-Factor App). The Node docs only describe how stdout behaves, not this convention. Field names like `level`/`msg`/`time` follow what popular loggers (pino) emit; they are a convention, not a standard.
 
 ### 2. A request id for every line
-**In the job board API** (`src/logger.ts`, the store; `src/middleware/request-id.ts`, sets it):
+**In Saffron’s API** (`src/logger.ts`, the store; `src/middleware/request-id.ts`, sets it):
 ```ts
 import { AsyncLocalStorage } from 'node:async_hooks'
 export const requestContext = new AsyncLocalStorage<{ requestId: string }>()
@@ -87,7 +87,7 @@ export const requestId: Middleware = (ctx, next) => {
 The docs use exactly this idea, `AsyncLocalStorage` for per-request log ids, as their main example, and recommend it over building your own on `async_hooks`.[^1]
 
 ### 3. The logger
-**In the job board API** (`src/logger.ts`, ~40 lines, zero dependencies):
+**In Saffron’s API** (`src/logger.ts`, ~40 lines, zero dependencies):
 ```ts
 function write(level: Level, msg: string, fields: Record<string, unknown> = {}) {
   if (order[level] < order[minLevel]) return
@@ -100,7 +100,7 @@ function write(level: Level, msg: string, fields: Record<string, unknown> = {}) 
 `errorReplacer` copies `name`, `message`, `stack`, `code` and `cause` out of `Error` objects, because `JSON.stringify(new Error('x'))` is `{}`.
 
 ### 4. The access log: one line per request
-**In the job board API** (`src/middleware/access-log.ts`), placed *outside* the error handler so it sees the final status:
+**In Saffron’s API** (`src/middleware/access-log.ts`), placed *outside* the error handler so it sees the final status:
 ```ts
 export const accessLog: Middleware = async (ctx, next) => {
   const start = performance.now()
@@ -114,8 +114,8 @@ export const accessLog: Middleware = async (ctx, next) => {
 ```
 Real lines from one curl [[Programming Fundamentals First Words#Session|session]]: the caller's own id flows through.
 ```json
-{"level":"info","msg":"request","requestId":"req-42","method":"POST","path":"/applications","status":201,"durationMs":0}
-{"level":"info","msg":"request","requestId":"fcfc067a-…","method":"POST","path":"/applications","status":422,"durationMs":2}
+{"level":"info","msg":"request","requestId":"req-42","method":"POST","path":"/orders","status":201,"durationMs":0}
+{"level":"info","msg":"request","requestId":"fcfc067a-…","method":"POST","path":"/orders","status":422,"durationMs":2}
 ```
 
 ### 5. stdout can block, or lose lines
@@ -132,7 +132,7 @@ Whether a write to stdout is sync or async depends on where it goes:[^2]
 
 ### 6. What not to log
 > [!ai] Added context, not from a source
-> Never log passwords, tokens, session cookies or full request bodies. Log ids (`jobId`, `userId`) instead of personal data such as an applicant's email. This mirrors Zod's own default of not putting input data in its issues, to avoid logging sensitive values by accident ([[src 2026-11-29 zod docs]]).
+> Never log passwords, tokens, session cookies or full request bodies. Log ids (`dishId`, `userId`) instead of personal data such as an customer's email. This mirrors Zod's own default of not putting input data in its issues, to avoid logging sensitive values by accident ([[src 2026-11-29 zod docs]]).
 
 ## Use a library when…
 
@@ -146,7 +146,7 @@ Whether a write to stdout is sync or async depends on where it goes:[^2]
 ## Gotchas
 
 > [!warning] Variable data in `msg`
-> ``log.info(`Job ${id} viewed`)`` makes every line unique, so you can't count or group them. Use `log.info('job viewed', { jobId: id })`.
+> ``log.info(`Dish ${id} viewed`)`` makes every line unique, so you can't count or group them. Use `log.info('dish viewed', { dishId: id })`.
 
 > [!warning] Leaving the store
 > Code started *outside* `requestContext.run()` (e.g. a timer created at startup) has no store, so its lines have no `requestId`. That's correct, not a bug.
@@ -159,7 +159,8 @@ Whether a write to stdout is sync or async depends on where it goes:[^2]
 > [!question]- Your API runs in a container and logs to a pipe. Are the writes sync or async, and what follows?
 > Async on Linux. They don't block the loop, but a `process.exit()` right after can drop them, so write fatal lines synchronously.
 
-> [!ai] Verified (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The logger and middleware type-check and ran in `apps/api`. The JSON lines above are trimmed copies of real output (times shortened); `x-request-id: req-42` sent by curl appeared in the log and in the response header, and `test/app.test.ts` asserts the header echo. `demo/fatal.ts` threw inside a timer with stdout piped to `cat`: the `fatal` JSON line (with `err.name`, `message`, `stack`) arrived intact and the exit code was 1.
 
 ## Related

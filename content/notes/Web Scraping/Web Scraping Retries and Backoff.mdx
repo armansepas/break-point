@@ -17,7 +17,7 @@ tags: [web-scraping, http, reliability, httpx]
 
 # Web Scraping Retries and Backoff
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > The partner asks us to slow down. Should we immediately repeat the same request?
 
 > [!example]- Walk through the answer
@@ -29,7 +29,7 @@ tags: [web-scraping, http, reliability, httpx]
 
 ## The story
 
-The job-board crawl of 10 pages dies on page 3 with `429 Too Many Requests`. Rerun, and it dies on page 6. The data is fine, the server is just busy, or asking you to slow down.
+The saffron crawl of 10 pages dies on page 3 with `429 Too Many Requests`. Rerun, and it dies on page 6. The data is fine, the server is just busy, or asking you to slow down.
 Retrying instantly makes it worse: you hit a struggling server harder. Retrying after a growing, slightly random pause gives it room to recover.
 
 ## The picture
@@ -64,7 +64,7 @@ Only retry **idempotent** requests (repeating them has the same effect as once):
 
 ### 2. What httpx gives you (and doesn't)
 `httpx.HTTPTransport(retries=2)` retries only `ConnectError` and `ConnectTimeout`. For read errors or a `503`, the httpx docs point to tenacity (a retry library, *no topic yet*).[^1]
-The job board keeps transport retries for flaky connections, and adds a 30-line helper for the rest. That's small enough that a [[Programming Fundamentals First Words#Dependency|dependency]] isn't worth it.
+Saffron keeps transport retries for flaky connections, and adds a 30-line helper for the rest. That's small enough that a [[Programming Fundamentals First Words#Dependency|dependency]] isn't worth it.
 
 ### 3. Exponential backoff with full jitter
 **Exponential backoff:** wait `base · 2^attempt` (0.5 s, 1 s, 2 s, 4 s…), capped. **Jitter:** pick a random wait between 0 and that number, so many clients that failed together don't all retry at the same instant.
@@ -91,7 +91,7 @@ def retry_after_seconds(response: httpx.Response) -> float | None:
 ```
 
 ### 5. The retry loop
-**In the job board** (`scripts/scrape/scrape/retry.py`: every GET in the scraper goes through here, so the policy lives in one place)
+**In Saffron** (`scripts/scrape/scrape/retry.py`: every GET in the scraper goes through here, so the policy lives in one place)
 ```python
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
@@ -110,9 +110,9 @@ def get_with_retry(client: httpx.Client, url: str, max_attempts: int = 5) -> htt
         time.sleep(delay if delay is not None else backoff(attempt))
     raise AssertionError("unreachable")                         # the loop always returns or raises
 ```
-**Real run** against the practice site in `--flaky` mode (every 3rd `/jobs` request → `429`, `Retry-After: 1`), counting statuses with an httpx event hook:
+**Real run** against the practice site in `--flaky` mode (every 3rd `/dishes` request → `429`, `Retry-After: 1`), counting statuses with an httpx event hook:
 ```text
-100 jobs   statuses seen: {200: 11, 429: 5}    ← 10 pages + robots.txt; five 429s, all recovered
+100 dishes   statuses seen: {200: 11, 429: 5}    ← 10 pages + robots.txt; five 429s, all recovered
 ```
 
 ## Use it when / skip it when
@@ -128,7 +128,7 @@ def get_with_retry(client: httpx.Client, url: str, max_attempts: int = 5) -> htt
 > 5 attempts × 100 pages = up to 500 requests. Keep `max_attempts` small, keep the throttle running between pages, and stop the whole crawl if most requests are failing.
 
 > [!warning] A 404 page with status 200
-> Some sites answer "Job not found" with status `200`. No status check catches that; the parser does, by raising when a required selector matches nothing (see [[Web Scraping Parsing HTML]]).
+> Some sites answer "Dish not found" with status `200`. No status check catches that; the parser does, by raising when a required selector matches nothing (see [[Web Scraping Parsing HTML]]).
 
 ## Check yourself
 
@@ -139,9 +139,10 @@ def get_with_retry(client: httpx.Client, url: str, max_attempts: int = 5) -> htt
 > Sleeps 30 s (the header wins over backoff), then retries, if attempts remain.
 
 > [!question]- Why does `get_with_retry` only do GET?
-> GET is idempotent: repeating it has no extra effect. Retrying a POST could create a duplicate application.
+> GET is idempotent: repeating it has no extra effect. Retrying a POST could create a duplicate order.
 
-> [!ai] Verified (2026-11-29, httpx 0.29.0, Python 3.14.10)
+> [!ai]- Earlier checks (2026-11-29, httpx 0.29.0, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `retry.py` passes `mypy --strict` and `pyright`. Real output: `retry_after_seconds` gives `120.0` for `"120"` and `0.0` for the 1999 date; the flaky crawl recovered from five 429s; `get_with_retry` on a missing page raised `HTTPStatusError` with status 404 on the first attempt.
 > The full-jitter formula is a common industry pattern, not from the sources.
 

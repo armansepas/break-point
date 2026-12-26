@@ -1,7 +1,7 @@
 ---
 id: rust/modules-and-visibility
 title: "Rust Modules and Visibility"
-description: "The terminal needs a title or a message. A future jobs page will need the same decision. Put the rules in a module so each caller can decide how to display the answer."
+description: "The terminal needs a title or a message. A future dishes page will need the same decision. Put the rules in a module so each caller can decide how to display the answer."
 type: concept
 status: draft
 sources: ["[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
@@ -17,36 +17,36 @@ tags: [rust]
 
 # Rust Modules and Visibility
 
-> [!ai] Job Board · Try it
-> Should code outside the jobs module change the seat count directly?
+> [!ai] Saffron · Try it
+> Should code outside the dishes module change the portion count directly?
 
 > [!example]- Walk through the answer
 > Keep internal fields private if changes must follow a rule. Expose an operation that checks the rule first.
 
-> [!abstract] Keep the board rules in one place
-> The terminal needs a title or a message. A future jobs page will need the same decision. Put the rules in a module so each caller can decide how to display the answer.[^1]
+> [!abstract] Keep the menu rules in one place
+> The terminal needs a title or a message. A future dishes page will need the same decision. Put the rules in a module so each caller can decide how to display the answer.[^1]
 
 ## A module with one public function
 
 A module groups related code behind a name. **Pattern** — declare `mod board;` in `src/main.rs`, define `pub fn first_title` in `src/board.rs`, then call `board::first_title(...)`. The semicolon tells Rust to look for the module in a file. The `pub` keyword makes this function accessible from the parent module.[^1]
 
-Keep `Job`, `Status`, `listing` and `capacity` private. The caller needs only a query and the text from the capacity field. This keeps the terminal independent of the way the board stores jobs.[^1]
+Keep `Dish`, `Status`, `listing` and `capacity` private. The caller needs only a query and the text from the capacity field. This keeps the terminal independent of the way the menu stores dishes.[^1]
 
 ## Read the return type from the outside in
 
-`Result<Option<String>, String>` answers two questions in order. Could we run the lookup? If so, did we find a job? The inner string is a title. The outer error string explains invalid input.[^1]
+`Result<Option<String>, String>` answers two questions in order. Could we run the lookup? If so, did we find a dish? The inner string is a title. The outer error string explains invalid input.[^1]
 
 | Query | Limit | Return value | Terminal |
 |---|---|---|---|
-| lead | 3 | `Ok(None)` | No visible job |
-| lead | 4 | `Ok(Some(title))` | Rust lead |
+| lead | 3 | `Ok(None)` | No visible dish |
+| lead | 4 | `Ok(Some(title))` | Rice platter |
 | lead | many | `Err(message)` | Input error and a reason |
 
 ## Connect two files
 
-Create `job_board/src/board.rs` beside `main.rs`. Copy the complete module below. Notice where the fixed three from lesson 10 becomes `limit`. The first line of `first_title` checks the input before building the sample jobs.[^1]
+Create `saffron/src/board.rs` beside `main.rs`. Copy the complete module below. Notice where the fixed three from lesson 10 becomes `limit`. The first line of `first_title` checks the input before building the sample dishes.[^1]
 
-> [!example]- job_board/src/board.rs
+> [!example]- saffron/src/board.rs
 > ```rust
 > enum Status {
 >     Open,
@@ -54,13 +54,13 @@ Create `job_board/src/board.rs` beside `main.rs`. Copy the complete module below
 >     Closed,
 > }
 >
-> struct Job {
+> struct Dish {
 >     title: String,
 >     status: Status,
 >     count: u32,
 > }
 >
-> impl Job {
+> impl Dish {
 >     fn visible(&self, limit: u32) -> bool {
 >         match self.status {
 >             Status::Open => self.count < limit, // Equality means full.
@@ -70,8 +70,8 @@ Create `job_board/src/board.rs` beside `main.rs`. Copy the complete module below
 >     }
 > }
 >
-> fn listing(title: &str, status: Status, count: u32) -> Job {
->     Job {
+> fn listing(title: &str, status: Status, count: u32) -> Dish {
+>     Dish {
 >         title: String::from(title), // Give each listing its own text.
 >         status,
 >         count,
@@ -89,20 +89,20 @@ Create `job_board/src/board.rs` beside `main.rs`. Copy the complete module below
 >
 > pub fn first_title(query: &str, raw: &str) -> Result<Option<String>, String> {
 >     let limit = capacity(raw)?; // Stop before searching if input is invalid.
->     let jobs = vec![
->         listing("Rust developer", Status::Open, 2),
->         listing("Rust lead", Status::Open, 3),
->         listing("Rust intern", Status::Paused, 0),
->         listing("Rust writer", Status::Closed, 1),
->         listing("Designer", Status::Open, 0),
+>     let dishes = vec![
+>         listing("Rice bowl", Status::Open, 2),
+>         listing("Rice platter", Status::Open, 3),
+>         listing("Rice pudding", Status::Paused, 0),
+>         listing("Rice rolls", Status::Closed, 1),
+>         listing("Garden wrap", Status::Open, 0),
 >     ];
 >
->     let found = jobs.into_iter()
->         .filter(|job| job.visible(limit))
->         .find(|job| job.title.contains(query));
+>     let found = dishes.into_iter()
+>         .filter(|dish| dish.visible(limit))
+>         .find(|dish| dish.title.contains(query));
 >
 >     match found {
->         Some(job) => Ok(Some(job.title)), // Move the title out to the caller.
+>         Some(dish) => Ok(Some(dish.title)), // Move the title out to the caller.
 >         None => Ok(None),
 >     }
 > }
@@ -110,17 +110,17 @@ Create `job_board/src/board.rs` beside `main.rs`. Copy the complete module below
 
 ### Why the title can leave the function
 
-Lesson 10 kept the vector for a footer. Here the vector lives only inside the lookup, so a reference to its contents couldn’t outlive the call. We use `into_iter()` to take ownership of the jobs. The matching job then gives up its owned title to the caller. This version omits the stored count.[^1]
+Lesson 10 kept the vector for a footer. Here the vector lives only inside the lookup, so a reference to its contents couldn’t outlive the call. We use `into_iter()` to take ownership of the dishes. The matching dish then gives up its owned title to the caller. This version omits the stored count.[^1]
 
-Replace `job_board/src/main.rs` with this caller. It owns the terminal output. Run `cargo run` from `job_board` and edit the two arguments to reproduce each row above.[^1]
+Replace `saffron/src/main.rs` with this caller. It owns the terminal output. Run `cargo run` from `saffron` and edit the two arguments to reproduce each row above.[^1]
 
 ```rust
 mod board; // Load the sibling file board.rs.
 
 fn main() {
-    match board::first_title("lead", "3") {
+    match board::first_title("extra", "3") {
         Ok(Some(title)) => println!("{title}"),
-        Ok(None) => println!("No visible job"),
+        Ok(None) => println!("No visible dish"),
         Err(message) => println!("Input error: {message}"),
     }
 }
@@ -128,13 +128,14 @@ fn main() {
 
 Try removing `pub` from `first_title` and run `cargo check`. The parent can no longer call the private function. Restore it before continuing.[^1]
 
-> [!ai] Verified
+> [!ai]- Earlier checks
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Rust and Cargo 1.100.1, edition 2024. Ran the two files together for all three table rows, a developer match and a paused listing. Removing pub produced E0603.
 
 ## Check yourself
 
 > [!question]- Why does lead appear at four?
-> It is open with three applications. Three is less than four, but equal to the old limit.[^1]
+> It is open with three orders. Three is less than four, but equal to the old limit.[^1]
 
 > [!question]- Why does invalid input never become Ok(None)?
 > The question mark returns Err from first_title before the search begins.[^1]
@@ -143,7 +144,7 @@ Try removing `pub` from `first_title` and run `cargo check`. The parent can no l
 
 [[_Rust|Rust course]] · [[Rust Error Propagation]]
 
-[^1]: [[src 2026-12-20 rust lookup errors and tests]] §§7.3, 7.5 and 9.2, Iterator::find. See also [[src 2026-12-20 rust book and releases]] §4.1 on moves. See [[src 2026-12-20 rust board model]] for the job types and iterator basics.
+[^1]: [[src 2026-12-20 rust lookup errors and tests]] §§7.3, 7.5 and 9.2, Iterator::find. See also [[src 2026-12-20 rust book and releases]] §4.1 on moves. See [[src 2026-12-20 rust board model]] for the dish types and iterator basics.
 
 > [!lesson-nav] Rust · 13 of 18
 > [[Rust Error Propagation|← Previous]] · [[_Rust|Topic map]] · [[Rust Unit Tests|Next → Unit Tests]]

@@ -1,7 +1,7 @@
 ---
 id: node-backend/streams
 title: "Node Backend Streams"
-description: "A job export is larger than available memory. Must it fit in memory at once?"
+description: "A dish export is larger than available memory. Must it fit in memory at once?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 node-backend docs]]"]
@@ -17,8 +17,8 @@ tags: [node, backend, streams]
 
 # Node Backend Streams
 
-> [!ai] Job Board · Try it
-> A job export is larger than available memory. Must it fit in memory at once?
+> [!ai] Saffron · Try it
+> A dish export is larger than available memory. Must it fit in memory at once?
 
 > [!example]- Walk through the answer
 > Read and send chunks. If the receiver slows down, wait before loading the next chunk.
@@ -28,14 +28,14 @@ tags: [node, backend, streams]
 
 ## The story
 
-A partner wants **every open job** from the job board as a file. `JSON.stringify(allJobs)` on 200 000 jobs builds one huge string, blocks the event loop while doing it, and holds it all in memory until a slow [[Programming Fundamentals First Words#Client|client]] has downloaded it.
-Streaming writes one job per line as the client reads, so the [[Programming Fundamentals First Words#Server|server]] never holds more than a small buffer.
+A partner wants **every open dish** from Saffron as a file. `JSON.stringify(allDishes)` on 200 000 dishes builds one huge string, blocks the event loop while doing it, and holds it all in memory until a slow [[Programming Fundamentals First Words#Client|client]] has downloaded it.
+Streaming writes one dish per line as the client reads, so the [[Programming Fundamentals First Words#Server|server]] never holds more than a small buffer.
 
 ## The picture
 
 ```mermaid
 flowchart LR
-  G["async generator<br/>yields one job per line"] -->|"Readable.from()"| R["Readable"]
+  G["async generator<br/>yields one dish per line"] -->|"Readable.from()"| R["Readable"]
   R -->|"pipeline()"| W["res (Writable)<br/>socket to the client"]
   W -. "buffer ≥ highWaterMark:<br/>write() returns false → source pauses" .-> R
   W -. "'drain' → source resumes" .-> R
@@ -84,14 +84,14 @@ stored j1
 pipeline failed: SyntaxError | destroyed: true true true
 ```
 
-### 4. In the job board: the NDJSON export
-**In the job board API** (`src/routes.ts`): `GET /jobs/export.ndjson` streams one JSON object per line (NDJSON, the same format as the logs).
+### 4. In Saffron: the NDJSON export
+**In Saffron’s API** (`src/routes.ts`): `GET /dishes/export.ndjson` streams one JSON object per line (NDJSON, the same format as the logs).
 ```ts
-// Registered before /jobs/:id, or ":id" would swallow "export.ndjson".
-router.get('/jobs/export.ndjson', async ({ res }) => {
+// Registered before /dishes/:id, or ":id" would swallow "export.ndjson".
+router.get('/dishes/export.ndjson', async ({ res }) => {
   res.writeHead(200, { 'content-type': 'application/x-ndjson' })
   async function* lines() {
-    for (const job of jobs) if (job.status === 'open') yield JSON.stringify(job) + '\n'
+    for (const dish of dishes) if (dish.status === 'open') yield JSON.stringify(dish) + '\n'
   }
   await pipeline(Readable.from(lines()), res)   // pauses the generator when the client is slow
 })
@@ -125,11 +125,12 @@ router.get('/jobs/export.ndjson', async ({ res }) => {
 > [!question]- Why prefer `pipeline()` over `a.pipe(b).pipe(c)`?
 > `pipeline()` forwards errors, destroys every stage on failure, and gives one promise to `await`. `.pipe()` leaves the destination open if the source fails.
 
-> [!question]- Why must `/jobs/export.ndjson` be registered before `/jobs/:id` in this router?
-> The router takes the first match, and `/jobs/:id` matches any second segment, including `export.ndjson`.
+> [!question]- Why must `/dishes/export.ndjson` be registered before `/dishes/:id` in this router?
+> The router takes the first match, and `/dishes/:id` matches any second segment, including `export.ndjson`.
 
-> [!ai] Verified (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
-> `demo/streams-demo.ts` printed the default high-water marks (`65536` bytes, `16` objects on Linux), the `[true, false, false]` / `drain` output and the destroyed-pipeline line shown above. `curl /jobs/export.ndjson` against `apps/api` returned one job per line. The client-disconnect callout was not tested.
+> [!ai]- Earlier checks (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `demo/streams-demo.ts` printed the default high-water marks (`65536` bytes, `16` objects on Linux), the `[true, false, false]` / `drain` output and the destroyed-pipeline line shown above. `curl /dishes/export.ndjson` against `apps/api` returned one dish per line. The client-disconnect callout was not tested.
 
 ## Related
 

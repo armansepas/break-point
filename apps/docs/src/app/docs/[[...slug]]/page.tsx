@@ -31,9 +31,30 @@ const citations = new Map(
     .getPages()
     .map((page) => [registry.byId.get(page.data.id)?.docsUrl, page]),
 );
+// Existing bookmarks keep working after a lesson is renamed in the vault.
+const previousPaths: Record<string, string> = {
+  "JavaScript/JavaScript Scenario - Duplicate Jobs Across Pages": "JavaScript/JavaScript Scenario - Duplicate Dishes Across Pages",
+  "JavaScript/JavaScript Capstone - Searchable Job Feed": "JavaScript/JavaScript Capstone - Searchable Menu",
+  "TypeScript/TypeScript Capstone - Job Board Domain and API Client": "TypeScript/TypeScript Capstone - Saffron Domain and API Client",
+  "TypeScript/Interview/TypeScript Interview - Modeling Job Data": "TypeScript/Interview/TypeScript Interview - Modeling Dish Data",
+  "Zod/Zod Scenario - Validate Job Postings from an ATS Webhook": "Zod/Zod Scenario - Validate Menu Updates from a POS Webhook",
+  "Zod/Zod Capstone - Job Board Shared Validators": "Zod/Zod Capstone - Saffron Shared Validators",
+  "TanStack Form/TanStack Form Capstone - Multi-Step Job Application": "TanStack Form/TanStack Form Capstone - Multi-Step Checkout",
+  "Job Board/_Job Board": "Saffron/_Saffron",
+  "Auth Concepts/Auth Concepts Capstone - Job Board Token API": "Auth Concepts/Auth Concepts Capstone - Saffron Token API",
+  "Caching/Caching Scenario - Salary Insights Under a Staleness Budget": "Caching/Caching Scenario - Price Insights Under a Staleness Budget",
+  "Caching/Caching Capstone - Jobs API Cache Layer": "Caching/Caching Capstone - Dishes API Cache Layer",
+  "FastAPI/FastAPI Application Workflow": "FastAPI/FastAPI Order Workflow",
+  "FastAPI/Interview/FastAPI Interview - Job Operations": "FastAPI/Interview/FastAPI Interview - Dish Operations",
+  "System Design/System Design Scenario - Daily Job Alert Emails": "System Design/System Design Scenario - Daily Menu Emails",
+  "Rust/Rust Option and Job Lookup": "Rust/Rust Option and Dish Lookup",
+  "Rust/RustJX Visible Jobs": "Rust/RustJX Visible Dishes"
+};
+
 function lookup(slug?: string[]) {
   if (slug?.[0] === "sources") return citations.get("/docs/" + slug.join("/"));
-  return source.getPage(slug);
+  const renamed = previousPaths[slug?.map(decodeURIComponent).join("/") ?? ""];
+  return source.getPage(renamed ? renamed.split("/").map(encodeURIComponent) : slug);
 }
 const incoming = new Map<string, Set<(typeof registry.notes)[number]>>();
 for (const n of registry.notes) {
@@ -123,6 +144,7 @@ export async function generateStaticParams() {
     ...source
       .generateParams()
       .map(({ slug }) => ({ slug: slug.map(decodeURIComponent) })),
+    ...Object.keys(previousPaths).map((path) => ({ slug: path.split("/") })),
     ...registry.sources.map((n) => ({ slug: n.docsUrl.split("/").slice(2) })),
   ];
 }

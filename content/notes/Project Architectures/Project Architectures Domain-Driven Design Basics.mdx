@@ -1,7 +1,7 @@
 ---
 id: project-architectures/domain-driven-design-basics
 title: "Project Architectures Domain-Driven Design Basics"
-description: "A recruiter says “open” but payroll says “approved”. Are those the same state?"
+description: "A manager says “open” but payroll says “approved”. Are those the same state?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 project-architectures docs]]"]
@@ -17,8 +17,8 @@ tags: [architecture, ddd, modeling]
 
 # Project Architectures Domain-Driven Design Basics
 
-> [!ai] Job Board · Try it
-> A recruiter says “open” but payroll says “approved”. Are those the same state?
+> [!ai] Saffron · Try it
+> A manager says “open” but payroll says “approved”. Are those the same state?
 
 > [!example]- Walk through the answer
 > Ask each team what action the word permits. Keep separate meanings where business rules differ and translate at the boundary.
@@ -28,23 +28,23 @@ tags: [architecture, ddd, modeling]
 
 ## The story
 
-In the job board, "job" means three different things.
-To the employer it's a **listing** with a description and tags. To hiring it's **something you can apply to** (open or not). To analytics it's **a row of salary data**.
-One giant `Job` type that serves all three grows forty optional fields, and every team edits it.
+In Saffron, "dish" means three different things.
+To the owner it's a **listing** with a description and tags. To ordering it's **something you can order** (open or not). To analytics it's **a row of price data**.
+One giant `Dish` type that serves all three grows forty optional fields, and every team edits it.
 
-## The picture: the job board's bounded contexts
+## The picture: Saffron's bounded contexts
 
 ```mermaid
 flowchart LR
   subgraph catalog["Catalog context"]
-    CJ["Job = listing<br/>title, description, tags, salary"]
+    CJ["Dish = listing<br/>title, description, tags, price"]
   end
-  subgraph hiring["Hiring context"]
-    HJ["JobForHiring<br/>id, acceptsApplications"]
-    HA["Application<br/>status: submitted → offer"]
+  subgraph ordering["Ordering context"]
+    HJ["DishForOrdering<br/>id, acceptsOrders"]
+    HA["Order<br/>status: submitted → confirmation"]
   end
   subgraph analytics["Analytics context"]
-    AJ["Job = data point<br/>salary, tags, postedAt"]
+    AJ["Dish = data point<br/>price, tags, postedAt"]
   end
   CJ -->|"translated at the boundary"| HJ
   CJ -->|"read model"| AJ
@@ -55,27 +55,27 @@ flowchart LR
 
 ### 1. Ubiquitous language
 DDD centres development "on programming a domain model that has a rich understanding of the processes and rules of a domain".[^2]
-The model doubles as a **ubiquitous language**: the shared vocabulary of developers and domain experts, used in code too.[^1] If recruiters say "application", the type is `Application`, not `Submission`.
+The model doubles as a **ubiquitous language**: the shared vocabulary of developers and domain experts, used in code too.[^1] If managers say "order", the type is `Order`, not `Submission`.
 
 ### 2. Bounded contexts
 "DDD deals with large models by dividing them into different Bounded Contexts and being explicit about their interrelationships."[^1]
 Evans: "total unification of the domain model for a large system will not be feasible or cost-effective".[^1] Fowler's example: at an electricity utility, "meter" meant different things to different departments.[^1]
 
-**In the job board:** hiring owns its own job type and never imports catalog's `Job`.
+**In Saffron:** ordering owns its own dish type and never imports catalog's `Dish`.
 ```ts
-// src/modules/hiring/domain/application.ts
-// What hiring needs to know about a job. Not the jobs module's Job type:
+// src/modules/ordering/domain/order.ts
+// What ordering needs to know about a dish. Not the dishes module's Dish type:
 // each bounded context keeps its own model of shared concepts.
-export type JobForHiring = { id: string; acceptsApplications: boolean }
+export type DishForOrdering = { id: string; acceptsOrders: boolean }
 ```
 The translation happens once, in the composition root (see [[Project Architectures Dependency Direction and Boundaries]]).
 
 > [!ai] Added context, not from a source
-> In code, a bounded context usually becomes a **module** in a modular monolith (`src/modules/hiring/`) or a **service** in microservices. Fowler notes that microservices "only work well if you come up with good, stable boundaries between the services - which is essentially the task of drawing up the right set of BoundedContexts".[^3]
+> In code, a bounded context usually becomes a **module** in a modular monolith (`src/modules/ordering/`) or a **service** in microservices. Fowler notes that microservices "only work well if you come up with good, stable boundaries between the services - which is essentially the task of drawing up the right set of BoundedContexts".[^3]
 
 ### 3. Entities: identity that lasts
 "**Entity:** Objects that have a distinct identity that runs through time and different representations."[^4]
-An `Application` stays the same application while its status moves from `submitted` to `offer`. Two applications with identical fields are still two applications, because their `id` differs.
+An `Order` stays the same order while its status moves from `submitted` to `confirmation`. Two orders with identical fields are still two orders, because their `id` differs.
 
 ### 4. Value objects: equal by value, immutable
 "**Value Object:** Objects that matter only as the combination of their attributes."[^4] "value objects should be immutable".[^4]
@@ -88,19 +88,19 @@ same(a, b)  // compare fields, never a === b
 change(v)   // returns a NEW value; the old one is untouched
 ```
 
-**In the job board** (`src/modules/jobs/domain/salary-range.ts`)
+**In Saffron** (`src/modules/dishes/domain/price-range.ts`)
 ```ts
 // The only way to build one, so an invalid range can never exist.
-export function salaryRange(min: number, max: number, currency: Currency): SalaryRange {
+export function priceRange(min: number, max: number, currency: Currency): PriceRange {
   if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0) {
-    throw new RangeError('salary must be whole, non-negative numbers')
+    throw new RangeError('price must be whole, non-negative numbers')
   }
-  if (min > max) throw new RangeError('salaryMin must be <= salaryMax')
+  if (min > max) throw new RangeError('priceMin must be <= priceMax')
   return Object.freeze({ min, max, currency })
 }
 
 // Compare by value, never by reference.
-export function sameSalary(a: SalaryRange, b: SalaryRange): boolean {
+export function samePrice(a: PriceRange, b: PriceRange): boolean {
   return a.min === b.min && a.max === b.max && a.currency === b.currency
 }
 ```
@@ -108,19 +108,19 @@ export function sameSalary(a: SalaryRange, b: SalaryRange): boolean {
 
 ### 5. Aggregates: save and load as one unit
 "A DDD aggregate is a cluster of domain objects that can be treated as a single unit." Outside code references only the **aggregate root**, and "Transactions should not cross aggregate boundaries."[^6]
-**In the job board:** an `Application` and its `experience[]` entries form one aggregate. You save the whole application; nothing outside edits an experience entry directly.
+**In Saffron:** an `Order` and its `experience[]` entries form one aggregate. You save the whole order; nothing outside edits an experience entry directly.
 
 ### 6. Domain services
 "**Service:** A standalone operation within the context of your domain."[^4] Fowler's examples are mostly gateways to the outside: "Database Connection, Messaging Gateway, Repository".[^4]
 
 ## The building blocks at a glance
 
-| Block | Identity? | Mutable? | Job board example |
+| Block | Identity? | Mutable? | Saffron example |
 |---|---|---|---|
-| Entity | yes (`id`) | yes, through its rules | `Application`, `Job`, `Company` |
-| Value object | no | no, replace it | `SalaryRange`, an email address, `Personal` |
-| Aggregate | root's `id` | as a whole | `Application` + its `experience[]` |
-| Service | no | stateless if possible | `JobDirectory`, `ApplicationRepository` |
+| Entity | yes (`id`) | yes, through its rules | `Order`, `Dish`, `Restaurant` |
+| Value object | no | no, replace it | `PriceRange`, an email address, `Personal` |
+| Aggregate | root's `id` | as a whole | `Order` + its `experience[]` |
+| Service | no | stateless if possible | `DishDirectory`, `OrderRepository` |
 
 ## Use it when / skip it when
 
@@ -138,26 +138,27 @@ export function sameSalary(a: SalaryRange, b: SalaryRange): boolean {
 > [!warning] "Entity" means three things
 > Fowler: "Entity is often used to represent a database table … Service has the whole Service Oriented Architecture thing going on".[^4] Also: FSD's `entities` layer and Martin's Entities circle. Say which one you mean.
 
-> [!ai] Gotcha: a shared `Job` type across contexts (my reading of bounded contexts)
-> Putting one `Job` in `packages/validators` and importing it everywhere re-creates the forty-field model. Share the **[[Programming Fundamentals First Words#API|API]] contract** (Zod [[Programming Fundamentals First Words#Schema|schema]] of what crosses the wire), not the internal model.
+> [!ai] Gotcha: a shared `Dish` type across contexts (my reading of bounded contexts)
+> Putting one `Dish` in `packages/validators` and importing it everywhere re-creates the forty-field model. Share the **[[Programming Fundamentals First Words#API|API]] contract** (Zod [[Programming Fundamentals First Words#Schema|schema]] of what crosses the wire), not the internal model.
 
-> [!ai] Verified (2026-11-29, TypeScript 7.0.2, Node 24.22.3)
-> `node --test` confirmed: two `salaryRange(70000, 90000, 'EUR')` values are different references but `sameSalary` is true. The value is frozen, so assigning `min` throws `TypeError`. `salaryRange(90000, 70000, …)` throws `RangeError`, and `raiseBy` returns a new range while the original keeps `min: 70000`.
+> [!ai]- Earlier checks (2026-11-29, TypeScript 7.0.2, Node 24.22.3)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `node --test` confirmed: two `priceRange(70000, 90000, 'EUR')` values are different references but `samePrice` is true. The value is frozen, so assigning `min` throws `TypeError`. `priceRange(90000, 70000, …)` throws `RangeError`, and `raiseBy` returns a new range while the original keeps `min: 70000`.
 
 ## Check yourself
 
-> [!question]- Why does hiring have `JobForHiring` instead of importing catalog's `Job`?
-> Different bounded contexts keep their own models. Hiring needs only `id` and `acceptsApplications`, so catalog can change its `Job` freely.
+> [!question]- Why does ordering have `DishForOrdering` instead of importing catalog's `Dish`?
+> Different bounded contexts keep their own models. Ordering needs only `id` and `acceptsOrders`, so catalog can change its `Dish` freely.
 
-> [!question]- Entity or value object: a salary range? An application?
-> Salary range: value object (equal when min, max and currency match). Application: entity (has an id that survives status changes).
+> [!question]- Entity or value object: a price range? An order?
+> Price range: value object (equal when min, max and currency match). Order: entity (has an id that survives status changes).
 
-> [!question]- What does "transactions should not cross aggregate boundaries" mean for applying?
-> Saving an application (with its experience entries) is one transaction. Closing the job is a different aggregate and a different transaction.
+> [!question]- What does "transactions should not cross aggregate boundaries" mean for ordering?
+> Saving an order (with its experience entries) is one transaction. Closing the dish is a different aggregate and a different transaction.
 
 ## Related
 
-[[Project Architectures Clean Architecture]] · [[Project Architectures Monolith vs Microservices vs Serverless]] · [[Project Architectures Dependency Direction and Boundaries]] · [[_Job Board|Job Board]] · [[TypeScript satisfies and as const]]
+[[Project Architectures Clean Architecture]] · [[Project Architectures Monolith vs Microservices vs Serverless]] · [[Project Architectures Dependency Direction and Boundaries]] · [[_Saffron|Saffron]] · [[TypeScript satisfies and as const]]
 
 [^1]: [[src 2026-11-29 project-architectures docs]]: Fowler, "Bounded Context".
 [^2]: [[src 2026-11-29 project-architectures docs]]: Fowler, "Domain Driven Design".

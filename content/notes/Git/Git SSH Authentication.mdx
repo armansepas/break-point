@@ -17,7 +17,7 @@ tags: [git, ssh, security]
 
 # Git SSH Authentication
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > One laptop publishes to two project accounts. Why does a push identify the wrong person?
 
 > [!example]- Walk through the answer
@@ -28,7 +28,7 @@ tags: [git, ssh, security]
 
 ## The story
 
-You have a personal GitHub account (GitHub, *no topic yet*) (this vault is cloned as `git@sepas-github:<you>/second-brain.git`) and a work account that owns the job board.
+You have a personal GitHub account (GitHub, *no topic yet*) (this vault is cloned as `git@sepas-github:<you>/second-brain.git`) and a work account that owns Saffron.
 Both live on `github.com`, and both push as user `git`. Without config, SSH offers whichever key it finds first, so a push to the work repo can authenticate as your *personal* account, which has no access to it.
 
 ## The picture
@@ -39,7 +39,7 @@ sequenceDiagram
   participant S as ssh
   participant C as ~/.ssh/config
   participant H as github.com
-  G->>S: ssh git@work-github "git-receive-pack 'acme/job-board.git'"
+  G->>S: ssh git@work-github "git-receive-pack 'acme/saffron.git'"
   S->>C: look up Host work-github
   C-->>S: HostName github.com, User git, IdentityFile id_ed25519_work, IdentitiesOnly yes
   S->>H: connect to github.com, offer ONLY id_ed25519_work
@@ -63,8 +63,8 @@ A stand-in `ssh` script (via `GIT_SSH_COMMAND`) printed what Git passes to SSH (
 ```sh
 $ git ls-remote git@sepas-github:someone/second-brain.git
 ssh called with: git@sepas-github git-upload-pack 'someone/second-brain.git'
-$ git ls-remote ssh://git@work-github/acme/job-board.git
-ssh called with: git@work-github git-upload-pack '/acme/job-board.git'
+$ git ls-remote ssh://git@work-github/acme/saffron.git
+ssh called with: git@work-github git-upload-pack '/acme/saffron.git'
 ```
 So the host part (`sepas-github`, `work-github`) goes straight to SSH. That's the hook for aliases.
 
@@ -73,7 +73,7 @@ So the host part (`sepas-github`, `work-github`) goes straight to SSH. That's th
 - `HostName` "Specifies the real host name to log into. This can be used to specify nicknames or abbreviations for hosts."[^2]
 - `IdentitiesOnly yes`: use only the configured key, "even if ssh-agent(1) … offers more identities."[^2]
 
-**In the job board** (`~/.ssh/config`; it "must have strict permissions: read/write for the user, and not writable by others", so `chmod 600`):[^2]
+**In Saffron** (`~/.ssh/config`; it "must have strict permissions: read/write for the user, and not writable by others", so `chmod 600`):[^2]
 ```sshconfig
 # Personal account: this vault, side projects
 Host sepas-github
@@ -82,7 +82,7 @@ Host sepas-github
     IdentityFile ~/.ssh/id_ed25519_personal
     IdentitiesOnly yes
 
-# Work account: the job board
+# Work account: Saffron
 Host work-github
     HostName github.com
     User git
@@ -119,14 +119,14 @@ That default list, ending in `id_mldsa44_ed25519`, is the one documented for Ope
 
 ### 5. Point the remote at the alias
 ```sh
-git clone git@work-github:acme/job-board.git                         # new clone
-git remote set-url origin git@work-github:acme/job-board.git         # existing clone
+git clone git@work-github:acme/saffron.git                         # new clone
+git remote set-url origin git@work-github:acme/saffron.git         # existing clone
 ```
 > [!warning] Typo in the official FAQ
 > gitfaq's example reads `git remote set-url git@example_author:org1/project1.git`, missing the remote name.[^3] It needs `origin` (or your remote's name) before the URL.
 
 ### 6. Optional: automate per folder
-**Rewrite URLs** so copied GitHub links use the alias. Real: with this set, `git remote add work https://github.com/acme/job-board.git` resolved to `git@work-github:acme/job-board.git`.
+**Rewrite URLs** so copied GitHub links use the alias. Real: with this set, `git remote add work https://github.com/acme/saffron.git` resolved to `git@work-github:acme/saffron.git`.
 ```sh
 git config --global url."git@work-github:acme/".insteadOf "https://github.com/acme/"
 ```
@@ -166,7 +166,8 @@ When something fails: `GIT_SSH_COMMAND="ssh -v" git fetch` shows which keys were
 > [!question]- How do you check which key an alias will use, without connecting?
 > `ssh -G <alias>` and read `identityfile` / `identitiesonly`.
 
-> [!ai] Verified (2026-11-30, OpenSSH_10.6p2, git 2.56.1)
+> [!ai]- Earlier checks (2026-11-30, OpenSSH_10.6p2, git 2.56.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Run against a scratch config file (`ssh -F <file> -G …`, never the real `~/.ssh`): the resolved `hostname`/`user`/`identityfile`/`identitiesonly` for both aliases and the default key list for `github.com`. A fake `GIT_SSH_COMMAND` captured what Git sends to SSH for both URL forms; `insteadOf` and `includeIf` + `core.sshCommand` were checked with `GIT_CONFIG_GLOBAL` pointing at scratch files. No connection to GitHub was made, so `ssh -T` output is quoted from GitHub's docs.
 
 ## Related

@@ -1,7 +1,7 @@
 ---
 id: node-backend/error-handling
 title: "Node Backend Error Handling"
-description: "The database fails while loading job 8. Why would “Job missing” mislead Mina?"
+description: "The database fails while loading dish 8. Why would “Dish missing” mislead Mina?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 node-backend docs]]"]
@@ -17,18 +17,18 @@ tags: [node, backend, errors]
 
 # Node Backend Error Handling
 
-> [!ai] Job Board · Try it
-> The [[Programming Fundamentals First Words#Database|database]] fails while loading job 8. Why would “Job missing” mislead Mina?
+> [!ai] Saffron · Try it
+> The [[Programming Fundamentals First Words#Database|database]] fails while loading dish 8. Why would “Dish missing” mislead Mina?
 
 > [!example]- Walk through the answer
-> We could not determine whether the job exists. Report temporary unavailability and record the internal failure separately.
+> We could not determine whether the dish exists. Report temporary unavailability and record the internal failure separately.
 
 > [!abstract] In one breath
 > In Node, an error nobody catches **kills the whole process**, including every other request in flight. Catch errors per request (an error middleware), branch on `error.code` not `error.message`, wrap with `{ cause }`, and treat `uncaughtException` as "log, then die".
 
 ## The story
 
-The first version of the job board API used `http.createServer(async (req, res) => { … })`. One request hit a database error, the `async` handler threw, and **the process exited with code 1**. Every other candidate browsing jobs at that moment got a connection error.
+The first version of Saffron’s API used `http.createServer(async (req, res) => { … })`. One request hit a database error, the `async` handler threw, and **the process exited with code 1**. Every other customer browsing dishes at that moment got a connection error.
 Node's `'request'` event doesn't await your handler, so nothing caught the rejected promise.
 This note builds the safety nets in the right order.
 
@@ -69,12 +69,12 @@ http.createServer((req, res) => { run(ctx).catch(fallback) })          // ✅ ca
 ```
 Real result of the ❌ line on Node 26.13.1: the stack trace `Error: db down … at Server.emit (node:events…)`, and the process **exited with code 1**. The docs warn that `async` functions as event handlers lead to unhandled rejections.[^4]
 
-**In the job board API** there are two nets, both in `src/`:
+**In Saffron’s API** there are two nets, both in `src/`:
 1. `middleware/error-handler.ts` is the *main* net: it turns errors into JSON responses (code in [[Node Backend Middleware]]).
 2. `app.ts` wraps the whole chain: `run(ctx).catch(...)` logs and sends a bare 500 if even the error handler fails.
 
 ### 3. Expected errors vs bugs
-**In the job board API** (`src/errors.ts`): expected failures carry their HTTP status.
+**In Saffron’s API** (`src/errors.ts`): expected failures carry their HTTP status.
 ```ts
 export class HttpError extends Error {
   status: number
@@ -88,7 +88,7 @@ export class HttpError extends Error {
 }
 export const notFound = (what: string) => new HttpError(404, 'NOT_FOUND', `${what} not found`)
 ```
-A route just throws: ``if (!job) throw notFound(`Job ${params.id}`)`` gives `404 {"error":{"code":"NOT_FOUND","message":"Job j9 not found"}}`.
+A route just throws: ``if (!dish) throw notFound(`Dish ${params.id}`)`` gives `404 {"error":{"code":"NOT_FOUND","message":"Dish j9 not found"}}`.
 Anything that is *not* an `HttpError` is a bug: log the full error, answer a generic 500 with the [[Programming Fundamentals First Words#Request|request]] id, and never leak the stack to the client.
 
 > [!ai] Added context, not from a source
@@ -101,11 +101,11 @@ Anything that is *not* an `HttpError` is a bug: log the full error, answer a gen
 
 ```ts
 try {
-  await readFile('/nope/jobs.json')
+  await readFile('/nope/dishes.json')
 } catch (err) {
   const e = err as NodeJS.ErrnoException
   if (e.code === 'ENOENT') { /* seed file missing: use an empty list */ }   // real: code 'ENOENT', syscall 'open'
-  throw new Error('Could not load jobs seed', { cause: err })               // the original stays in .cause
+  throw new Error('Could not load dishes seed', { cause: err })               // the original stays in .cause
 }
 ```
 
@@ -118,7 +118,7 @@ try {
 
 "It is not safe to resume normal operation after `'uncaughtException'`."[^2] The process may be in an undefined state, so the right use is synchronous cleanup and exit. An external monitor (a container platform, systemd) restarts it.[^2]
 
-**In the job board API** (`src/main.ts`):
+**In Saffron’s API** (`src/main.ts`):
 ```ts
 process.on('uncaughtException', (err, origin) => {
   log.fatal('uncaught exception, exiting', { err, origin })   // fatal = fs.writeSync, survives exit
@@ -130,7 +130,7 @@ process.on('uncaughtException', (err, origin) => {
 ## Gotchas
 
 > [!warning] `JSON.stringify(error)` is `{}`
-> `message` and `stack` are not enumerable own properties, so they vanish in JSON logs. The job board logger has a replacer that copies `name`, `message`, `stack`, `code` and `cause`. Real output: `JSON.stringify(new Error('x'))` → `{}`.
+> `message` and `stack` are not enumerable own properties, so they vanish in JSON logs. Saffron logger has a replacer that copies `name`, `message`, `stack`, `code` and `cause`. Real output: `JSON.stringify(new Error('x'))` → `{}`.
 
 > [!warning] Too late for a status code
 > If headers were already sent (e.g. mid-stream), you can't send a 500. Destroy the response instead; Express's default handler does the same.[^6]
@@ -152,7 +152,8 @@ process.on('uncaughtException', (err, origin) => {
 > [!question]- Is it OK to log in `'uncaughtException'` and keep serving?
 > No. The [[Programming Fundamentals First Words#Process|process]] state is undefined. Log synchronously, exit non-zero, and let the process manager restart it.
 
-> [!ai] Verified (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Real runs in the scratch project: `demo/async-throw.ts` crashed with exit code 1; `demo/unhandled.ts` exited 1 by default and kept running with `--unhandled-rejections=warn`; `demo/ee-error.ts` exited 1; `demo/cause.ts` printed `ENOENT open`, kept `.cause.code`, and showed `JSON.stringify(new Error('x'))` → `{}`. The 404, 400, 415 and 422 JSON errors come from curl against `apps/api`.
 
 ## Related

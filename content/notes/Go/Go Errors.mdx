@@ -1,7 +1,7 @@
 ---
 id: go/errors
 title: "Go Errors"
-description: "A lookup fails. How can the caller distinguish a missing job from a broken connection?"
+description: "A lookup fails. How can the caller distinguish a missing dish from a broken connection?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 go docs]]"]
@@ -17,8 +17,8 @@ tags: [go, golang, errors]
 
 # Go Errors
 
-> [!ai] Job Board · Try it
-> A lookup fails. How can the caller distinguish a missing job from a broken connection?
+> [!ai] Saffron · Try it
+> A lookup fails. How can the caller distinguish a missing dish from a broken connection?
 
 > [!example]- Walk through the answer
 > Return useful error information alongside the result. Keep the underlying cause available when adding context.
@@ -29,16 +29,16 @@ tags: [go, golang, errors]
 
 ## The story
 
-`GET /jobs/nope` must answer **404**, a job with no title **422**, and a database outage **500**, without leaking internals.
-The error starts deep in the store, passes up through two layers that add context ("load job j9: …"), and the [[Programming Fundamentals First Words#HTTP|HTTP]] layer must still recognise what it originally was.
+`GET /dishes/nope` must answer **404**, a dish with no title **422**, and a database outage **500**, without leaking internals.
+The error starts deep in the store, passes up through two layers that add context ("load dish j9: …"), and the [[Programming Fundamentals First Words#HTTP|HTTP]] layer must still recognise what it originally was.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  TOP["handler: load job j9: job not found<br/>(fmt.Errorf … %w)"] -->|Unwrap| MID["load job j9: job not found<br/>(fmt.Errorf … %w)"]
-  MID -->|Unwrap| LEAF["job.ErrNotFound<br/>(errors.New)"]
-  Q1{{"errors.Is(err, job.ErrNotFound)?"}} -. "walks the chain → true" .-> LEAF
+  TOP["handler: load dish j9: dish not found<br/>(fmt.Errorf … %w)"] -->|Unwrap| MID["load dish j9: dish not found<br/>(fmt.Errorf … %w)"]
+  MID -->|Unwrap| LEAF["dish.ErrNotFound<br/>(errors.New)"]
+  Q1{{"errors.Is(err, dish.ErrNotFound)?"}} -. "walks the chain → true" .-> LEAF
 ```
 *Each `%w` keeps a link to the error it wraps. `errors.Is`, `errors.As` and `errors.AsType` walk that chain (a tree, for joined errors) until something matches.*[^1]
 
@@ -57,22 +57,22 @@ There are no exceptions. A failure is a value you handle, or pass up with more c
 ### 2. Sentinel errors: compare by identity
 A **sentinel** is a package-level error value that callers check for.
 
-**In jobfeed** (`internal/job/job.go`)
+**In menu** (`internal/dish/dish.go`)
 ```go
-var ErrNotFound = errors.New("job not found") // exported so callers can test for it
+var ErrNotFound = errors.New("dish not found") // exported so callers can test for it
 
-func (s *MemStore) Get(ctx context.Context, id string) (Job, error) {
+func (s *MemStore) Get(ctx context.Context, id string) (Dish, error) {
 	// ...
 	if !ok {
-		return Job{}, ErrNotFound // zero Job + the sentinel
+		return Dish{}, ErrNotFound // zero Dish + the sentinel
 	}
 }
 ```
 
 ### 3. `%w` vs `%v`
 ```go
-errA := fmt.Errorf("load job %s: %w", id, ErrNotFound) // wraps
-errB := fmt.Errorf("load job %s: %v", id, ErrNotFound) // only copies the text
+errA := fmt.Errorf("load dish %s: %w", id, ErrNotFound) // wraps
+errB := fmt.Errorf("load dish %s: %v", id, ErrNotFound) // only copies the text
 errors.Is(errA, ErrNotFound) // true
 errors.Is(errB, ErrNotFound) // false: the link is gone
 ```
@@ -81,7 +81,7 @@ errors.Is(errB, ErrNotFound) // false: the link is gone
 ### 4. Error types: carry data
 When callers need *details*, define a type.
 
-**In jobfeed**
+**In menu**
 ```go
 type FieldError struct {
 	Field string
@@ -92,24 +92,24 @@ func (e *FieldError) Error() string { return e.Field + ": " + e.Msg } // pointer
 ```
 Pull it out of a chain with **`errors.AsType`** (Go 1.26+), the generic, type-safe form of `errors.As`.[^2]
 ```go
-if fe, ok := errors.AsType[*job.FieldError](err); ok { // no target variable needed
+if fe, ok := errors.AsType[*dish.FieldError](err); ok { // no target variable needed
 	fmt.Println(fe.Field)                              // "title"
 }
 
-var fe *job.FieldError                // the classic form, still valid
+var fe *dish.FieldError                // the classic form, still valid
 if errors.As(err, &fe) { ... }        // you pass a pointer to your variable
 ```
 
 ### 5. Several errors at once: `errors.Join`
 `Validate` reports every broken rule, not just the first.
 ```go
-func (j Job) Validate() error {
+func (j Dish) Validate() error {
 	var errs []error
 	if j.Title == "" {
 		errs = append(errs, &FieldError{"title", "is required"})
 	}
-	if !j.Seniority.Valid() {
-		errs = append(errs, &FieldError{"seniority", fmt.Sprintf("%q is not a level", j.Seniority)})
+	if !j.HeatLevel.Valid() {
+		errs = append(errs, &FieldError{"heatLevel", fmt.Sprintf("%q is not a level", j.HeatLevel)})
 	}
 	return errors.Join(errs...) // nil when errs is empty
 }
@@ -117,13 +117,13 @@ func (j Job) Validate() error {
 The joined error prints one message per line. `Is`/`AsType` search all of them, depth-first.[^3]
 
 ### 6. Map errors to HTTP in one place
-**In jobfeed** (`internal/httpapi/server.go`)
+**In menu** (`internal/httpapi/server.go`)
 ```go
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, job.ErrNotFound):
-		writeJSON(w, 404, errorBody{Error: "job not found"})
-	case isFieldError(err): // errors.AsType[*job.FieldError] under the hood
+	case errors.Is(err, dish.ErrNotFound):
+		writeJSON(w, 404, errorBody{Error: "dish not found"})
+	case isFieldError(err): // errors.AsType[*dish.FieldError] under the hood
 		writeJSON(w, 422, errorBody{Error: "validation failed", Fields: fieldMessages(err)})
 	default:
 		s.log.Error("request failed", "err", err)        // full detail in the log
@@ -131,7 +131,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	}
 }
 ```
-Real response: `422 {"error":"validation failed","fields":["title: is required","seniority: \"guru\" is not a level"]}`.
+Real response: `422 {"error":"validation failed","fields":["title: is required","heatLevel: \"guru\" is not a level"]}`.
 
 ## Use `%w` when / use `%v` when
 
@@ -148,7 +148,7 @@ The blog's rule: wrapping exposes the inner error as part of your API, so don't 
 > If `NotFound` implements `error` with a value receiver, `fmt.Errorf("get: %w", &NotFound{})` wraps a `*NotFound`. Then `errors.Is`/`AsType[NotFound]` miss it. Go 1.27's `go vet` reports: *"%w wants operand of error type NotFound, not pointer type \*NotFound (defeats errors.Is)"* (real output).[^4]
 
 > [!warning] `panic` is not error handling
-> Use `panic` only for "this can't happen" bugs. A missing job, bad input or a dead feed are errors you return.
+> Use `panic` only for "this can't happen" bugs. A missing dish, bad input or a dead feed are errors you return.
 
 ## Check yourself
 
@@ -161,7 +161,8 @@ The blog's rule: wrapping exposes the inner error as part of your API, so don't 
 > [!question]- Why does `fail` log the error but send "internal error" to the client?
 > The log needs the detail for debugging. The client must not see internals like SQL or file paths.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > All snippets ran. `errors.Is` printed `true false` for `%w` vs `%v`, and `errors.As`/`AsType` both found `title`. `errors.Join` printed one message per line and `Is` found the sentinel inside it. `os.Open` of a missing file matched `fs.ErrNotExist`.
 > The 404/422 responses came from the real [[Programming Fundamentals First Words#Server|server]] via `curl` and `httptest`. The vet message is real `go vet` output.
 > "`panic` is not error handling" is standard Go guidance I added, not a quote from the fetched pages.

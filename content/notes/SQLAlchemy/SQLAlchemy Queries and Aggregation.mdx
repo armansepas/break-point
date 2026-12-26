@@ -16,34 +16,34 @@ tags: [enriched, sqlalchemy]
 
 # SQLAlchemy Queries and Aggregation
 
-> [!ai] Job Board · Try it
-> A report counts three jobs twice after attaching applications. What does each result [[Programming Fundamentals First Words#Row|row]] represent now?
+> [!ai] Saffron · Try it
+> A report counts three dishes twice after attaching orders. What does each result [[Programming Fundamentals First Words#Row|row]] represent now?
 
 > [!example]- Walk through the answer
-> It may represent one job-application pair. Count distinct jobs or summarize applications before joining them.
+> It may represent one dish-order pair. Count distinct dishes or summarize orders before joining them.
 
-> [!abstract] The review screen needs counts including vacancies with no applicants. Fetch a projection instead of constructing every child object.[^1]
+> [!abstract] The review screen needs counts including portions with no customers. Fetch a projection instead of constructing every child object.[^1]
 
 ## The pattern
 
-select describes a statement. execute returns rows. scalars projects the first selected value per row. An outer join preserves a job when the application side is absent. Count a non-null child key to produce zero.[^1]
+select describes a statement. execute returns rows. scalars projects the first selected value per row. An outer join preserves a dish when the application side is absent. Count a non-null child key to produce zero.[^1]
 
-## In the Job Board
+## In Saffron
 
 In `explorer.py`
 
 ```python
             db.add(row)
             await db.flush()
-            assert await db.get(Job, row.id) is row
+            assert await db.get(Dish, row.id) is row
             counts = (
-                select(Job.id, func.count(Application.id))
-                .outerjoin(Job.applications)
-                .where(Job.org == 99, Job.id == row.id)
-                .group_by(Job.id)
+                select(Dish.id, func.count(Order.id))
+                .outerjoin(Dish.orders)
+                .where(Dish.org == 99, Dish.id == row.id)
+                .group_by(Dish.id)
             )
             print((await db.execute(counts)).one())
-            target = (Job.org == 99, Job.id == row.id)
+            target = (Dish.org == 99, Dish.id == row.id)
 ```
 
 > [!example]- `explorer.py` · complete file
@@ -54,27 +54,27 @@ In `explorer.py`
 > from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 >
 > from app.dependencies import settings
-> from app.models import Application, Job
+> from app.models import Order, Dish
 >
 >
 > async def explore() -> None:
 >     engine = create_async_engine(settings().database_url.get_secret_value())
 >     try:
 >         async with async_sessionmaker(engine)() as db, db.begin():
->             row = Job(org=99, title="Sandbox")
+>             row = Dish(org=99, title="Sandbox")
 >             db.add(row)
 >             await db.flush()
->             assert await db.get(Job, row.id) is row
+>             assert await db.get(Dish, row.id) is row
 >             counts = (
->                 select(Job.id, func.count(Application.id))
->                 .outerjoin(Job.applications)
->                 .where(Job.org == 99, Job.id == row.id)
->                 .group_by(Job.id)
+>                 select(Dish.id, func.count(Order.id))
+>                 .outerjoin(Dish.orders)
+>                 .where(Dish.org == 99, Dish.id == row.id)
+>                 .group_by(Dish.id)
 >             )
 >             print((await db.execute(counts)).one())
->             target = (Job.org == 99, Job.id == row.id)
->             await db.execute(update(Job).where(*target).values(title="Updated"))
->             await db.execute(delete(Job).where(*target))
+>             target = (Dish.org == 99, Dish.id == row.id)
+>             await db.execute(update(Dish).where(*target).values(title="Updated"))
+>             await db.execute(delete(Dish).where(*target))
 >             await db.rollback()  # leave no sample data
 >     finally:
 >         await engine.dispose()
@@ -84,18 +84,19 @@ In `explorer.py`
 >     asyncio.run(explore())
 > ```
 
-Run `uv run python explorer.py`. The printed pair has a generated ID and zero. one() enforces exactly one result. An inner join removes this empty job and one() then raises.[^1]
+Run `uv run python explorer.py`. The printed pair has a generated ID and zero. one() enforces exactly one result. An inner join removes this empty dish and one() then raises.[^1]
 
 ## Try a change #level/mid
 
-Compare count(Application.id) with count(*) for the same outer join. The latter counts the preserved parent row. Remove the ID [[Programming Fundamentals First Words#Predicate|predicate]] and adapt one() to consume multiple rows for an organization report.
+Compare count(Order.id) with count(*) for the same outer join. The latter counts the preserved parent row. Remove the ID [[Programming Fundamentals First Words#Predicate|predicate]] and adapt one() to consume multiple rows for an organization report.
 
 ## Design review #level/senior
 
-> [!ai] Application decision
+> [!ai] Order decision
 > Keep the tenant filter in every [[Programming Fundamentals First Words#Query|query]], including set-based updates and deletes. Inspect the generated SQL and a real query plan before adding indexes. An index that serves the feed may not make a full report cheap.
 
-> [!ai] Verified · 2026-12-16
+> [!ai]- Earlier checks · 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The linked [[FastAPI Local Lab]] ran on Python 3.15.3, FastAPI 0.168.1, Pydantic 2.14.4 and SQLAlchemy 2.1.10. The changes proposed above are exercises.
 
 ## Check yourself

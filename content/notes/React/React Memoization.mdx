@@ -17,25 +17,25 @@ tags: [react, frontend, hooks, performance]
 
 # React Memoization
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Typing in an unrelated field repeats an expensive sort. What would justify keeping the previous result?
 
 > [!example]- Walk through the answer
-> Measure the repeat cost and confirm the list and sort choice stayed the same. Reusing a result with changed inputs gives stale jobs.
+> Measure the repeat cost and confirm the list and sort choice stayed the same. Reusing a result with changed inputs gives stale dishes.
 
 > [!abstract] In one breath
 > Memoization means "reuse last [[Programming Fundamentals First Words#Render|render]]'s result if the inputs didn't change". `useMemo` [[Programming Fundamentals First Words#Cache|caches]] a value, `useCallback` caches a function, and `memo(Component)` skips re-rendering a child whose [[Programming Fundamentals First Words#Props|props]] are all `Object.is`-equal. They're performance tools only, and with [[React Compiler]] you rarely write them by hand.
 
 ## The story
 
-The jobs page holds the search query and the saved ids in `JobSearchPage`. Clicking **Save** on one card updates `savedIds`… and React re-renders the whole page, including the long, slow results list, even though the search didn't change.
-On a fast laptop nobody notices. On a cheap phone with 2,000 jobs, every Save click stutters.
+The dishes page holds the search query and the saved ids in `DishSearchPage`. Clicking **Save** on one card updates `savedIds`… and React re-renders the whole page, including the long, slow results list, even though the search didn't change.
+On a fast laptop nobody notices. On a cheap phone with 2,000 dishes, every Save click stutters.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  P["JobSearchPage re-renders<br/>(savedIds changed)"] --> Q{"SearchResults is memo()'d.<br/>Are all props Object.is-equal?"}
+  P["DishSearchPage re-renders<br/>(savedIds changed)"] --> Q{"SearchResults is memo()'d.<br/>Are all props Object.is-equal?"}
   Q -- "query: same string ✓<br/>onSave: useCallback, same fn ✓" --> S["Skip: reuse last output"]
   Q -- "onSave: new arrow fn each render ✗" --> R["Re-render the slow list"]
 ```
@@ -53,21 +53,21 @@ const Child = memo(function Child(props: Props) { /* … */ }) // compares each 
 ### 2. `useCallback`: keep a function's identity
 Each render creates new functions. To a `memo` child, a new function is a changed prop. `useCallback(fn, deps)` returns the *same* function until a dependency changes.[^3] React doesn't call it for you.
 
-### 3. In the jobs page: both together
-`src/features/jobs/JobSearchPage.tsx`
+### 3. In the dishes page: both together
+`src/features/dishes/DishSearchPage.tsx`
 ```tsx
 const SearchResults = memo(function SearchResults({ query, onSave }: {
   query: string
   onSave: (id: string) => void
 }) {
   const q = query.toLowerCase()
-  const hits = JOBS.filter((j) => j.title.toLowerCase().includes(q))
-  return <section>{hits.map((job) => (
-    <JobCard key={job.id} job={job}><button onClick={() => onSave(job.id)}>Save</button></JobCard>
+  const hits = DISHES.filter((j) => j.title.toLowerCase().includes(q))
+  return <section>{hits.map((dish) => (
+    <DishCard key={dish.id} dish={dish}><button onClick={() => onSave(dish.id)}>Save</button></DishCard>
   ))}</section>
 })
 
-export function JobSearchPage() {
+export function DishSearchPage() {
   const [query, setQuery] = useState('')
   const [savedIds, setSavedIds] = useState<string[]>([])
   // same function every render, so memo(SearchResults) can skip
@@ -86,15 +86,15 @@ The updater form keeps `savedIds` out of the deps, so `handleSave` never changes
 const value = useMemo(() => compute(a, b), [a, b])  // re-computes only when a or b changes
 ```
 
-**In the jobs page:** the admin salary widget averages thousands of salaries (`src/features/jobs/SalaryStats.tsx`).
+**In the dishes page:** the admin price widget averages thousands of prices (`src/features/dishes/PriceStats.tsx`).
 ```tsx
-export function SalaryStats({ jobs, currency }: { jobs: Job[]; currency: string }) {
+export function PriceStats({ dishes, currency }: { dishes: Dish[]; currency: string }) {
   const avg = useMemo(() => {
-    const inCur = jobs.filter((j) => j.currency === currency)
+    const inCur = dishes.filter((j) => j.currency === currency)
     return inCur.length
-      ? Math.round(inCur.reduce((s, j) => s + (j.salaryMin + j.salaryMax) / 2, 0) / inCur.length)
+      ? Math.round(inCur.reduce((s, j) => s + (j.priceMin + j.priceMax) / 2, 0) / inCur.length)
       : 0
-  }, [jobs, currency]) // a parent re-render with the same jobs reuses the number
+  }, [dishes, currency]) // a parent re-render with the same dishes reuses the number
   return <p>Average {currency}: {avg}</p>
 }
 ```
@@ -127,11 +127,11 @@ For apps where "most interactions are coarse (like replacing a page or an entire
 ## Measuring repeated renders
 
 > [!ai] Try this case
-> A salary table recalculates a costly ranking while unrelated form text changes. Reuse a calculation when its inputs stay the same. A stable callback only helps when a consumer can benefit from its identity. Confirm the improvement with a measurement.
+> A price table recalculates a costly ranking while unrelated form text changes. Reuse a calculation when its inputs stay the same. A stable callback only helps when a consumer can benefit from its identity. Confirm the improvement with a measurement.
 
 ## Check yourself
 
-> [!question]- `memo(JobCard)` still re-renders on every parent render. First thing to check?
+> [!question]- `memo(DishCard)` still re-renders on every parent render. First thing to check?
 > Whether a prop is a new object or function each render (inline `onSave={() => …}`, `style={{…}}`).
 
 > [!question]- `useMemo` vs `useCallback`?
@@ -140,8 +140,9 @@ For apps where "most interactions are coarse (like replacing a page or an entire
 > [!question]- You turned on React Compiler. Delete all existing `useMemo` calls?
 > No. The docs say to leave existing memoization in place or test carefully before removing it.
 
-> [!ai] Verified (2026-11-29, react 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31)
-> The page and `SalaryStats` pass `tsc --strict`. A render counter in the test proved it: after a search, clicking Save updated "Saved: 1" while `SearchResults` rendered **zero** extra times (same `query`, same `handleSave`).
+> [!ai]- Earlier checks (2026-11-29, react 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The page and `PriceStats` pass `tsc --strict`. A render counter in the test proved it: after a search, clicking Save updated "Saved: 1" while `SearchResults` rendered **zero** extra times (same `query`, same `handleSave`).
 
 ## Related
 

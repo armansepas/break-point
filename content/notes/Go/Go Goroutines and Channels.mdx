@@ -17,7 +17,7 @@ tags: [go, golang, concurrency]
 
 # Go Goroutines and Channels
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Three feeds finish in a different order every day. How can we tell which result is which?
 
 > [!example]- Walk through the answer
@@ -28,7 +28,7 @@ tags: [go, golang, concurrency]
 
 ## The story
 
-`jobfeed` pulls from three partners: Acme answers in 100 ms, Globex fails after 200 ms, and SlowCorp sometimes hangs for minutes.
+`menu` pulls from three partners: Acme answers in 100 ms, Globex fails after 200 ms, and SlowCorp sometimes hangs for minutes.
 Fetched one after another, one hang blocks everything. You want all three fetched **at once**, every result collected, and a hard stop at 2 seconds.
 
 ## The picture
@@ -42,12 +42,12 @@ sequenceDiagram
   M->>A: go Fetch(ctx)
   M->>G: go Fetch(ctx)
   M->>S: go Fetch(ctx)
-  A-->>M: results <- {jobs} (100 ms)
+  A-->>M: results <- {dishes} (100 ms)
   G-->>M: results <- {err: partner down} (200 ms)
   Note over M: select: next result or ctx.Done()
   Note over M,S: 2 s timeout fires → ctx.Done()
   M-->>S: ctx cancelled (S returns ctx.Err(), its send fits the buffer)
-  M->>M: return 1 job + joined errors
+  M->>M: return 1 dish + joined errors
 ```
 *Fan-out: one goroutine per source, one channel collecting results, and `select` racing each result against the deadline.*[^1]
 
@@ -74,7 +74,7 @@ for v := range ch { }     // receive until closed
 ```
 "If the capacity is zero or absent, the channel is unbuffered and communication succeeds only when both a sender and receiver are ready."[^3]
 
-**In jobfeed:** a producer streams job IDs, the consumer ranges until `close`.
+**In menu:** a producer streams dish IDs, the consumer ranges until `close`.
 ```go
 ch := make(chan string)
 go func() {
@@ -99,38 +99,38 @@ case <-ctx.Done():        // deadline hit or caller cancelled
 }
 
 select {
-case queue <- job:        // enqueue if there's room
+case queue <- dish:        // enqueue if there's room
 default:                  // otherwise drop it now, don't wait
 	log.Println("queue full")
 }
 ```
 
-### 4. The fan-out in jobfeed
+### 4. The fan-out in menu
 `internal/feed/feed.go` (full file below)
 ```go
 results := make(chan result, len(sources)) // buffered: every sender can finish even if we stop listening
 for _, src := range sources {
 	go func() {                            // Go 1.22+: each iteration has its own src
-		jobs, err := src.Fetch(ctx)
-		results <- result{src.Name(), jobs, err}
+		dishes, err := src.Fetch(ctx)
+		results <- result{src.Name(), dishes, err}
 	}()
 }
 for range len(sources) {                   // exactly one result per source
 	select {
 	case r := <-results:
-		// collect jobs, or wrap r.err as "feed <name>: <err>"
+		// collect dishes, or wrap r.err as "feed <name>: <err>"
 	case <-ctx.Done():
 		errs = append(errs, ctx.Err())
 		return all, errors.Join(errs...)   // early return: the buffer keeps late senders from leaking
 	}
 }
 ```
-Real test result: 1 job, plus `feed globex: partner down` and `context deadline exceeded` in one joined error.
+Real test result: 1 dish, plus `feed globex: partner down` and `context deadline exceeded` in one joined error.
 
 | Decision | Why | The alternative, and why it lost |
 |---|---|---|
 | buffer = number of sources | a late goroutine can still send and exit after we return | unbuffered: SlowCorp's goroutine would block on send forever, a **goroutine leak** |
-| errors joined, not first-error-wins | one bad partner shouldn't hide the good results | stop at the first error: lose Acme's jobs because Globex is down |
+| errors joined, not first-error-wins | one bad partner shouldn't hide the good results | stop at the first error: lose Acme's dishes because Globex is down |
 
 > [!example]- `internal/feed/feed.go`: concurrent fetching (channel version)
 > ```go
@@ -142,35 +142,35 @@ Real test result: 1 job, plus `feed globex: partner down` and `context deadline 
 > 	"fmt"
 > 	"time"
 >
-> 	"example.com/jobfeed/internal/job"
+> 	"example.com/menu/internal/dish"
 > )
 >
 > // Source is one partner feed. Tests pass a fake; production passes an HTTP client.
 > type Source interface {
 > 	Name() string
-> 	Fetch(ctx context.Context) ([]job.Job, error)
+> 	Fetch(ctx context.Context) ([]dish.Dish, error)
 > }
 >
 > type result struct {
 > 	source string
-> 	jobs   []job.Job
+> 	dishes   []dish.Dish
 > 	err    error
 > }
 >
 > // FetchAll asks every source at once and waits for all of them, or for ctx to end.
-> func FetchAll(ctx context.Context, sources []Source) ([]job.Job, error) {
+> func FetchAll(ctx context.Context, sources []Source) ([]dish.Dish, error) {
 > 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second) // a hard ceiling for the whole fan-out
 > 	defer cancel()                                         // always release the timer
 >
 > 	results := make(chan result, len(sources)) // buffered: senders never block, so no goroutine leaks
 > 	for _, src := range sources {
 > 		go func() {
-> 			jobs, err := src.Fetch(ctx)
-> 			results <- result{src.Name(), jobs, err}
+> 			dishes, err := src.Fetch(ctx)
+> 			results <- result{src.Name(), dishes, err}
 > 		}()
 > 	}
 >
-> 	var all []job.Job
+> 	var all []dish.Dish
 > 	var errs []error
 > 	for range len(sources) {
 > 		select {
@@ -179,7 +179,7 @@ Real test result: 1 job, plus `feed globex: partner down` and `context deadline 
 > 				errs = append(errs, fmt.Errorf("feed %s: %w", r.source, r.err))
 > 				continue
 > 			}
-> 			all = append(all, r.jobs...)
+> 			all = append(all, r.dishes...)
 > 		case <-ctx.Done():
 > 			errs = append(errs, ctx.Err())
 > 			return all, errors.Join(errs...)
@@ -197,7 +197,7 @@ Real test result: 1 job, plus `feed globex: partner down` and `context deadline 
 > [!warning] Goroutine leaks
 > A goroutine blocked forever on a channel nobody will touch is never freed. Go 1.27 makes the **`goroutineleak`** profile generally available. It's in `runtime/pprof` and at `/debug/pprof/goroutineleak` via `net/http/pprof`, and it finds goroutines that "cannot possibly become unblocked".[^4]
 
-> [!warning] Closing is the sender's job
+> [!warning] Closing is the sender's dish
 > "A send on a closed channel proceeds by causing a run-time panic."[^2] Close only from the sending side, and only when no more sends can happen.
 
 ## Check yourself
@@ -211,15 +211,16 @@ Real test result: 1 job, plus `feed globex: partner down` and `context deadline 
 > [!question]- What's the difference between `make(chan int)` and `make(chan int, 1)`?
 > The first is unbuffered: a send waits for a receiver. The second queues one value, so the first send returns immediately.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `FetchAll` is tested with fake sources inside `testing/synctest`, a fake clock, so the 2 s timeout passes instantly. The test passes under `go test -race` and logs the joined error shown above. The producer/range, closed-channel receive (`"" false`), `select` with timeout and `default` snippets all ran.
 > The deadlock message is real output. The spec confirms the random choice among ready cases ("chosen via a uniform pseudo-random selection") and the panic on a send to a closed channel.
 
 ## Related
 
-[[Go Sync and Context]] · [[Go Errors]] · [[Go Testing and Tooling]] · [[_Node Backend|Node Backend]] (the event loop and `Promise.all` do the same job there) · [[_System Design|System Design]]
+[[Go Sync and Context]] · [[Go Errors]] · [[Go Testing and Tooling]] · [[_Node Backend|Node Backend]] (the event loop and `Promise.all` do the same dish there) · [[_System Design|System Design]]
 
-[^1]: [[src 2026-11-29 go docs]]: blog pipelines (fan-out, fan-in) and the jobfeed test run
+[^1]: [[src 2026-11-29 go docs]]: blog pipelines (fan-out, fan-in) and the menu test run
 [^2]: [[src 2026-11-29 go docs]]: spec (Go statements, Select statements, Send statements)
 [^3]: [[src 2026-11-29 go docs]]: spec (Channel types)
 [^4]: [[src 2026-11-29 go docs]]: doc/go1.27 (Goroutine leak profile)

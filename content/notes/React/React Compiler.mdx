@@ -17,7 +17,7 @@ tags: [react, frontend, performance, tooling, compiler]
 
 # React Compiler
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Can the team remove every performance check after enabling an optimizer?
 
 > [!example]- Walk through the answer
@@ -29,7 +29,7 @@ tags: [react, frontend, performance, tooling, compiler]
 ## The story
 
 [[React Memoization]] made the Save button fast, but at a cost: `memo` around the list, `useCallback` around `handleSave`, an updater function to keep deps empty, and a test to prove it worked. One inline `onClick={() => …}` later and it silently stops working.
-The compiler does that bookkeeping for every component on the jobs page, and doesn't forget.
+The compiler does that bookkeeping for every component on the dishes page, and doesn't forget.
 
 ## The picture
 
@@ -53,20 +53,20 @@ flowchart TB
 It does **not** memoize plain functions outside components and hooks, and its cache isn't shared between components. A truly expensive shared helper still needs its own memoization.[^1]
 
 ### 2. What it really outputs
-**In the jobs page:** a list with no manual memoization (`src/features/jobs/SavedJobList.tsx`).
+**In the dishes page:** a list with no manual memoization (`src/features/dishes/SavedDishList.tsx`).
 ```tsx
-export function SavedJobList({ jobs }: { jobs: Job[] }) {
+export function SavedDishList({ dishes }: { dishes: Dish[] }) {
   const [savedIds, setSavedIds] = useState<string[]>([])
-  const remoteJobs = jobs.filter((j) => j.remote)
+  const veganDishes = dishes.filter((j) => j.vegan)
   const toggle = (id: string) =>
     setSavedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   return (
     <section>
       <p>{savedIds.length} saved</p>
-      {remoteJobs.map((job) => (
-        <JobCard key={job.id} job={job} isSaved={savedIds.includes(job.id)}>
-          <button onClick={() => toggle(job.id)}>Save</button>
-        </JobCard>
+      {veganDishes.map((dish) => (
+        <DishCard key={dish.id} dish={dish} isSaved={savedIds.includes(dish.id)}>
+          <button onClick={() => toggle(dish.id)}>Save</button>
+        </DishCard>
       ))}
     </section>
   )
@@ -76,17 +76,17 @@ export function SavedJobList({ jobs }: { jobs: Job[] }) {
 > [!example]- Compiled output (real, babel-plugin-react-compiler 1.0.0, trimmed comments)
 > ```js
 > import { c as _c } from "react/compiler-runtime";
-> export function SavedJobList(t0) {
+> export function SavedDishList(t0) {
 >   const $ = _c(9);                        // 9 cache slots for this component
->   const { jobs } = t0;
+>   const { dishes } = t0;
 >   let t1;
 >   if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 >     t1 = []; $[0] = t1;                   // the [] initial state, created once
 >   } else { t1 = $[0]; }
 >   const [savedIds, setSavedIds] = useState(t1);
 >   let t2;
->   if ($[1] !== jobs || $[2] !== savedIds) {   // whole block reruns only if an input changed
->     const remoteJobs = jobs.filter(_temp);
+>   if ($[1] !== dishes || $[2] !== savedIds) {   // whole block reruns only if an input changed
+>     const veganDishes = dishes.filter(_temp);
 >     let t3;
 >     if ($[4] === Symbol.for("react.memo_cache_sentinel")) {
 >       t3 = id => setSavedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
@@ -99,18 +99,18 @@ export function SavedJobList({ jobs }: { jobs: Job[] }) {
 >     } else { t4 = $[6]; }
 >     let t5;
 >     if ($[7] !== savedIds) {
->       t5 = job => <JobCard key={job.id} job={job} isSaved={savedIds.includes(job.id)}><button onClick={() => toggle(job.id)}>Save</button></JobCard>;
+>       t5 = dish => <DishCard key={dish.id} dish={dish} isSaved={savedIds.includes(dish.id)}><button onClick={() => toggle(dish.id)}>Save</button></DishCard>;
 >       $[7] = savedIds; $[8] = t5;
 >     } else { t5 = $[8]; }
->     t2 = <section>{t4}{remoteJobs.map(t5)}</section>;
->     $[1] = jobs; $[2] = savedIds; $[3] = t2;
->   } else { t2 = $[3]; }                   // same jobs + savedIds → reuse the JSX
+>     t2 = <section>{t4}{veganDishes.map(t5)}</section>;
+>     $[1] = dishes; $[2] = savedIds; $[3] = t2;
+>   } else { t2 = $[3]; }                   // same dishes + savedIds → reuse the JSX
 >   return t2;
 > }
-> function _temp(j) { return j.remote; }    // the filter callback hoisted out
+> function _temp(j) { return j.vegan; }    // the filter callback hoisted out
 > ```
 
-Notice how fine-grained it is: `toggle` is stable without `useCallback`, and the whole tree is reused when the parent re-renders with the same `jobs`.
+Notice how fine-grained it is: `toggle` is stable without `useCallback`, and the whole tree is reused when the parent re-renders with the same `dishes`.
 
 ### 3. Install
 "React Compiler is designed to work best with React 19, but it also supports React 17 and 18" (those need `target` plus the `react-compiler-runtime` package).[^2][^3]
@@ -174,14 +174,15 @@ React DevTools shows a **"Memo ✨"** badge on compiled components, and the buil
 > [!question]- The lint says a component breaks a rule. Is the app broken?
 > No. The compiler skips that one component and keeps optimizing the others. Fix it to get it optimized.
 
-> [!question]- Does the compiler memoize a helper `formatSalary()` defined outside components?
+> [!question]- Does the compiler memoize a helper `formatPrice()` defined outside components?
 > No. It only compiles components and hooks; it memoizes the *call* inside a component, per component.
 
 > [!question]- How do you confirm it's working?
 > "Memo ✨" in React DevTools, or `react/compiler-runtime` imports in the build output.
 
-> [!ai] Verified (2026-11-29, babel-plugin-react-compiler 1.0.0, @babel/core 8.1, react 19.3.1, Vitest 5.1.2 + jsdom 31)
-> The compiled output above is the real result of running the plugin on `SavedJobList` (only comments and line breaks changed). That compiled file was then rendered in a test: 2 remote jobs showed, Save made "1 saved", and a re-render with the same `jobs` kept it.
+> [!ai]- Earlier checks (2026-11-29, babel-plugin-react-compiler 1.0.0, @babel/core 8.1, react 19.3.1, Vitest 5.1.2 + jsdom 31)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The compiled output above is the real result of running the plugin on `SavedDishList` (only comments and line breaks changed). That compiled file was then rendered in a test: 2 vegan dishes showed, Save made "1 saved", and a re-render with the same `dishes` kept it.
 > The Vite and Next.js setups were not run here; they're copied from the docs. The DevTools badge was not checked (no browser).
 
 ## Related

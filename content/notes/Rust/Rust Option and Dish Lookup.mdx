@@ -1,0 +1,142 @@
+---
+id: rust/option-and-job-lookup
+title: "Rust Option and Dish Lookup"
+description: "The menu needs one featured dish. Searching for “platter” finds a stored title, but that dish has sold out. Use Option to say whether there’s a card to show."
+type: concept
+status: draft
+sources: ["[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
+created: 2026-12-20
+updated: 2026-12-26
+verified:
+review_after: 2027-06-20
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior]
+aliases: ["Rust Option and Job Lookup"]
+tags: [rust]
+---
+
+# Rust Option and Dish Lookup
+
+> [!ai] Saffron · Try it
+> Dish 19 might not exist. What should a lookup return instead of an invented dish?
+
+> [!example]- Walk through the answer
+> Represent either a real match or no value with Option. The page can handle the missing case explicitly.
+
+> [!abstract] Give an empty search a message
+> The menu needs one featured dish. Searching for “platter” finds a stored title, but that dish has sold out. Use `Option` to say whether there’s a card to show.[^1]
+
+## Ask for one answer
+
+In lesson 9 a loop printed every eligible match. An empty loop printed no explanation. This time the menu wants the first eligible match in the vector’s order, or a message if there isn’t one.[^1]
+
+**Pattern** — `Option<T>` is an enum with two alternatives. `Some(value)` carries one value of type `T`. `None` carries nothing. Here `T` is `&Dish` because `iter()` lends us dishes.[^1]
+
+```mermaid
+flowchart TB
+ A["Read next visible dish"] --> B{"Any left?"}
+ B -->|No| C["None"]
+ B -->|Yes| D{"Title matches?"}
+ D -->|No| A
+ D -->|Yes| E["Some dish"]
+```
+*The first match stops the search. Exhausting the filtered iterator produces None.*[^1]
+
+## Change the end of main
+
+In `saffron/src/main.rs`, keep everything through `let query = "Rice";`. Replace the old results chain, loop and footer inside `main` with the following lines. Run `cargo run` in `saffron`.[^1]
+
+```rust
+    let found = dishes.iter()
+        .filter(|dish| dish.visible())
+        .find(|dish| dish.title.contains(query));
+
+    match found {
+        Some(dish) => card(&dish.title), // Borrow the first match.
+        None => println!("No visible dish"),
+    }
+    println!("Stored: {}", dishes.len());
+```
+
+The `Some(dish)` pattern gives the reference a name inside its arm. The `None` arm has no title to borrow. Both paths leave the vector available for the footer.[^1]
+
+> [!example]- saffron/src/main.rs
+> ```rust
+> enum Status {
+>     Open,
+>     Paused,
+>     Closed,
+> }
+>
+> struct Dish {
+>     title: String,
+>     status: Status,
+>     count: u32,
+> }
+>
+> impl Dish {
+>     fn visible(&self) -> bool {
+>         match self.status {
+>             Status::Open => self.count < 3, // Check capacity only here.
+>             Status::Paused => false,
+>             Status::Closed => false,
+>         }
+>     }
+> }
+>
+> fn card(text: &str) {
+>     println!("{text}"); // Read whatever text the caller lends us.
+> }
+>
+> fn listing(title: &str, status: Status, count: u32) -> Dish {
+>     Dish {
+>         title: String::from(title), // Give each listing its own text.
+>         status,
+>         count,
+>     }
+> }
+>
+> fn main() {
+>     let dishes = vec![
+>         listing("Rice bowl", Status::Open, 2),
+>         listing("Rice platter", Status::Open, 3),
+>         listing("Rice pudding", Status::Paused, 0),
+>         listing("Rice rolls", Status::Closed, 1),
+>         listing("Garden wrap", Status::Open, 0),
+>     ];
+>
+>     let query = "Rice";
+>     let found = dishes.iter()
+>         .filter(|dish| dish.visible())
+>         .find(|dish| dish.title.contains(query));
+>
+>     match found {
+>         Some(dish) => card(&dish.title), // Borrow the first match.
+>         None => println!("No visible dish"),
+>     }
+>     println!("Stored: {}", dishes.len());
+> }
+> ```
+
+Try `"platter"` and then `"Noodles"`. Both print `No visible dish` followed by `Stored: 5`. The first title is full and the second is absent. This lookup answers only whether we can display a card.[^1]
+
+> [!ai]- Earlier checks
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Rust and Cargo 1.100.1, edition 2024. Rust found the rice bowl. Both misses kept all five stored dishes. An empty query returned the first eligible dish.
+
+## Check yourself
+
+> [!question]- What would find return with no dishes at all?
+> None. The iterator runs out before any test succeeds.[^1]
+
+> [!question]- Why filter before find?
+> A title match could be full. Filtering first lets the search continue past hidden listings.[^1]
+
+## Related
+
+[[_Rust|Rust course]] · [[Rust Iterators and Filters]]
+
+[^1]: [[src 2026-12-20 rust lookup errors and tests]] §6.1 and Iterator::find. See [[src 2026-12-20 rust board model]] for the dish types and iterator basics.
+
+> [!lesson-nav] Rust · 10 of 18
+> [[Rust Iterators and Filters|← Previous]] · [[_Rust|Topic map]] · [[Rust Result and Parsing|Next → Result and Parsing]]

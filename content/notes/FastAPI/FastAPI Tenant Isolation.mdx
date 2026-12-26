@@ -16,31 +16,31 @@ tags: [enriched, fastapi]
 
 # FastAPI Tenant Isolation
 
-> [!ai] Job Board · Try it
-> Two employers use the same internal job number. What keeps the results separate?
+> [!ai] Saffron · Try it
+> Two owners use the same internal dish number. What keeps the results separate?
 
 > [!example]- Walk through the answer
-> Use the authorized organization together with the job ID in every lookup. Test a valid ID from the wrong organization.
+> Use the authorized organization together with the dish ID in every lookup. Test a valid ID from the wrong organization.
 
-> [!abstract] Organization two guesses an identifier belonging to organization one. Deny the edit without exposing that the job exists elsewhere.[^1]
+> [!abstract] Organization two guesses an identifier belonging to organization one. Deny the edit without exposing that the dish exists elsewhere.[^1]
 
 ## The pattern
 
 Use the authenticated organization in the data access predicate. A tenant is an organization sharing infrastructure while retaining a separate data boundary. The lookup must match both the resource and tenant.[^1]
 
-## In the Job Board
+## In Saffron
 
 In `app/service.py`
 
 ```python
-async def owned_job(db: AsyncSession, org: int, job_id: int) -> Job:
-    job = await db.scalar(select(Job).where(Job.id == job_id, Job.org == org))
-    if job is None:
-        raise HTTPException(404, "Job not found")
-    return job
+async def owned_dish(db: AsyncSession, org: int, dish_id: int) -> Dish:
+    dish = await db.scalar(select(Dish).where(Dish.id == dish_id, Dish.org == org))
+    if dish is None:
+        raise HTTPException(404, "Dish not found")
+    return dish
 ```
 
-The other token is an editor too. Its role check passes, yet the tenant predicate returns no job and the handler raises 404. The list query applies the same filter. CreateJob rejects an org supplied by the client.[^1]
+The other token is an editor too. Its role check passes, yet the tenant predicate returns no dish and the handler raises 404. The list query applies the same filter. CreateDish rejects an org supplied by the client.[^1]
 
 ## Try a change #level/mid
 
@@ -48,16 +48,17 @@ Run test_workflow and inspect its cross-tenant PATCH and listing assertions. Add
 
 ## Design review #level/senior
 
-> [!ai] Application decision
+> [!ai] Order decision
 > [[Programming Fundamentals First Words#Authorization|Authorization]] must cover list, detail, counts, exports and [[Programming Fundamentals First Words#Cache|cache]] keys. For a larger codebase centralize scoped access, consider [[Programming Fundamentals First Words#Database|database]] row policies as defense in depth and test with two active tenants. A [[Programming Fundamentals First Words#Foreign key|foreign key]] alone only checks referenced existence.
 
-> [!ai] Verified · 2026-12-16
+> [!ai]- Earlier checks · 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The linked [[FastAPI Local Lab]] ran on Python 3.15.3, FastAPI 0.168.1, Pydantic 2.14.4 and SQLAlchemy 2.1.10. The changes proposed above are exercises.
 
 ## Check yourself
 
 > [!question]- Why use another editor for the negative test?
-> A candidate would be rejected earlier by role and would never exercise tenant filtering.
+> A customer would be rejected earlier by role and would never exercise tenant filtering.
 
 > [!question]- Where does org come from on creation?
 > From the authenticated identity. Input fields cannot override it.

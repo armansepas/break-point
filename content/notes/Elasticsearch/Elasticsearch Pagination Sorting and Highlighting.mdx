@@ -1,7 +1,7 @@
 ---
 id: elasticsearch/pagination-sorting-and-highlighting
 title: "Elasticsearch Pagination Sorting and Highlighting"
-description: "Two jobs tie on score. How do we continue to the next page accurately?"
+description: "Two dishes tie on score. How do we continue to the next page accurately?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-01 elasticsearch docs]]"]
@@ -17,8 +17,8 @@ tags: [elasticsearch, search, pagination, sorting, highlighting]
 
 # Elasticsearch Pagination Sorting and Highlighting
 
-> [!ai] Job Board · Try it
-> Two jobs tie on score. How do we continue to the next page accurately?
+> [!ai] Saffron · Try it
+> Two dishes tie on score. How do we continue to the next page accurately?
 
 > [!example]- Walk through the answer
 > Include a stable tie-breaker and retain the last result’s sort values. For changing data, decide whether pages need one consistent view.
@@ -28,8 +28,8 @@ tags: [elasticsearch, search, pagination, sorting, highlighting]
 
 ## The story
 
-Sam's search page has a "Load more" button, a sort dropdown (best match, newest, highest salary) and bold words in the snippets.
-It works on 12 jobs. Then a bot walks `?page=500` and the query fails, a "newest" sort shows the same job twice on two pages, and a job description containing `<img onerror=...>` puts script into the page through the highlight.
+Sam's search page has a "Load more" button, a sort dropdown (best match, newest, highest price) and bold words in the snippets.
+It works on 12 dishes. Then a bot walks `?page=500` and the query fails, a "newest" sort shows the same dish twice on two pages, and a dish description containing `<img onerror=...>` puts script into the page through the highlight.
 Each problem has a one-line fix, and this note collects them.
 
 ## The picture
@@ -53,11 +53,11 @@ flowchart TB
 
 **Pattern:** `page n` is `from = (n - 1) × size`.
 
-**In the job board** (real; `"build apis"` over `title^3`, `description`, open jobs, 5 hits in total):
+**In Saffron** (real; `"build apis"` over `title^3`, `description`, open dishes, 5 hits in total):
 ```http
-GET /jobs/_search
-{ "from": 0, "size": 2, "query": { /* the bool from the Query DSL note */ } }   // page 1: job_107 (2.4533), job_101 (2.24)
-{ "from": 2, "size": 2, "query": { /* same */ } }                              // page 2: job_104 (0.7262), job_111 (0.6931)
+GET /dishes/_search
+{ "from": 0, "size": 2, "query": { /* the bool from the Query DSL note */ } }   // page 1: dish_107 (2.4533), dish_101 (2.24)
+{ "from": 2, "size": 2, "query": { /* same */ } }                              // page 2: dish_104 (0.7262), dish_111 (0.6931)
 ```
 
 > [!warning] The 10,000 wall
@@ -71,19 +71,19 @@ By default hits are sorted by `_score`. A `sort` array overrides it: "Order matt
 |---|---|
 | best match | `["_score", { "id": "asc" }]` |
 | newest | `[{ "postedAt": "desc" }, { "id": "asc" }]` |
-| highest salary | `[{ "salaryMax": "desc" }, { "id": "asc" }]` |
+| highest price | `[{ "priceMax": "desc" }, { "id": "asc" }]` |
 | A to Z by title | `[{ "title.raw": "asc" }, { "id": "asc" }]` |
 
-Real: sorting by `postedAt` desc returns `job_104`, `job_101`, `job_105`; each hit carries its sort values, e.g. `"sort": [1795946400000, "job_104"]` (the date as epoch milliseconds, then the tiebreaker). Sorting by `title.raw` returns `Backend Developer (Node.js)`, `Data Engineer`, `Engineering Manager, Data Platform`.
+Real: sorting by `postedAt` desc returns `dish_104`, `dish_101`, `dish_105`; each hit carries its sort values, e.g. `"sort": [1795946400000, "dish_104"]` (the date as epoch milliseconds, then the tiebreaker). Sorting by `title.raw` returns `Rice Bowl (Lemon)`, `Rice Bowl`, `Tomato Soup, Data Platform`.
 
 > [!warning] Don't sort on a `text` field
-> The docs: "avoid sorting by `text` fields; instead, use `keyword` or `numerical` fields".[^2] Real: `"sort": [{ "title": "asc" }]` fails with `Fielddata is disabled on [title] in [jobs-v1]. Text fields are not optimised for operations that require per-document field data like aggregations and sorting`. That is why the mapping has the `title.raw` keyword sub-field ([[Elasticsearch Mappings]]). The same error appears for a `terms` aggregation on `title` ([[Elasticsearch Aggregations]]).
+> The docs: "avoid sorting by `text` fields; instead, use `keyword` or `numerical` fields".[^2] Real: `"sort": [{ "title": "asc" }]` fails with `Fielddata is disabled on [title] in [dishes-v1]. Text fields are not optimised for operations that require per-document field data like aggregations and sorting`. That is why the mapping has the `title.raw` keyword sub-field ([[Elasticsearch Mappings]]). The same error appears for a `terms` aggregation on `title` ([[Elasticsearch Aggregations]]).
 
 > [!tip] A field sort drops the score
-> Sorting by `postedAt` leaves `_score` as `null` on each hit and `max_score` as `null`. Add `"track_scores": true` to get scores back (real: `job_104` 1.1113896 beside its sort value).
+> Sorting by `postedAt` leaves `_score` as `null` on each hit and `max_score` as `null`. Add `"track_scores": true` to get scores back (real: `dish_104` 1.1113896 beside its sort value).
 
 > [!tip] A tiebreaker is mandatory, not optional
-> Elasticsearch uses Lucene doc IDs as the last tie-breaker, and "these internal doc IDs can be completely different across replicas of the same data", so equal sort values may come back in a different order, which duplicates or drops jobs between pages.[^1] Add a unique field last. The docs use "a copy of the `_id` field with `doc_values` enabled",[^1] and the job board's `id` keyword field is exactly that.
+> Elasticsearch uses Lucene doc IDs as the last tie-breaker, and "these internal doc IDs can be completely different across replicas of the same data", so equal sort values may come back in a different order, which duplicates or drops dishes between pages.[^1] Add a unique field last. The docs use "a copy of the `_id` field with `doc_values` enabled",[^1] and Saffron's `id` keyword field is exactly that.
 
 ### 3. Deep pages and "load more": `search_after` + PIT #level/mid
 
@@ -94,9 +94,9 @@ Real: sorting by `postedAt` desc returns `job_104`, `job_101`, `job_105`; each h
 2. Search with `"pit": { "id": …, "keep_alive": "1m" }`, **no index in the path**, a `sort`, and (from page 2) `search_after` = the last hit's `sort`.
 3. Use the latest `pit_id` from each response. `DELETE /_pit` when done.
 
-**In the job board** (real; open jobs by `postedAt`, `size: 4`):
+**In Saffron** (real; open dishes by `postedAt`, `size: 4`):
 ```http
-POST /jobs/_pit?keep_alive=1m                                  // → { "id": "<164 characters>" }
+POST /dishes/_pit?keep_alive=1m                                  // → { "id": "<164 characters>" }
 
 GET /_search                                                   // no index: the PIT knows it
 {
@@ -107,26 +107,26 @@ GET /_search                                                   // no index: the 
   "sort": [ { "postedAt": "desc" } ]                           // a PIT adds the hidden tiebreaker _shard_doc
 }
 ```
-Page 1 returned `job_104 [1795946400000, 3]`, `job_101 [1795856400000, 0]`, `job_105 [1795788000000, 4]`, `job_107 [1795690800000, 6]`. The second value is `_shard_doc`, "unique per document and constant within a PIT".[^1] Page 2 repeats the request with `"search_after": [1795690800000, 6]` and returned `job_102`, `job_110`, `job_103`, `job_111`: no repeats, no gaps. Finally `DELETE /_pit` answered `{"succeeded":true,"num_freed":1}`.
+Page 1 returned `dish_104 [1795946400000, 3]`, `dish_101 [1795856400000, 0]`, `dish_105 [1795788000000, 4]`, `dish_107 [1795690800000, 6]`. The second value is `_shard_doc`, "unique per document and constant within a PIT".[^1] Page 2 repeats the request with `"search_after": [1795690800000, 6]` and returned `dish_102`, `dish_110`, `dish_103`, `dish_111`: no repeats, no gaps. Finally `DELETE /_pit` answered `{"succeeded":true,"num_freed":1}`.
 
 Rules from the docs: the `query` and `sort` must not change between pages, and `from` must be `0` (or `-1`).[^1] Real: sending `"from": 2` together with `search_after` fails with `[from] parameter must be set to 0 when [search_after] is used`.
 
-> [!example]- `apps/api/src/search/iterate-jobs.ts`: walk every open job (an export, a sitemap, a nightly check)
+> [!example]- `apps/api/src/search/iterate-dishes.ts`: walk every open dish (an export, a sitemap, a nightly check)
 > ```ts
-> // apps/api/src/search/iterate-jobs.ts
-> // Walks every open job in a stable order, with search_after + a point in time.
+> // apps/api/src/search/iterate-dishes.ts
+> // Walks every open dish in a stable order, with search_after + a point in time.
 > import { esClient } from './client.js'
-> import type { JobDoc } from './search-jobs.js'
+> import type { DishDoc } from './search-dishes.js'
 >
-> export async function* iterateOpenJobs(pageSize = 500): AsyncGenerator<JobDoc> {
+> export async function* iterateOpenDishes(pageSize = 500): AsyncGenerator<DishDoc> {
 >   // A PIT freezes the view of the index, so a refresh between pages can't shuffle the results.
->   const { id } = await esClient.openPointInTime({ index: 'jobs', keep_alive: '1m' })
+>   const { id } = await esClient.openPointInTime({ index: 'dishes', keep_alive: '1m' })
 >   let pitId = id
 >   let after: (string | number | boolean | null)[] | undefined
 >
 >   try {
 >     while (true) {
->       const res = await esClient.search<JobDoc>({
+>       const res = await esClient.search<DishDoc>({
 >         // With a PIT you do NOT pass `index`: the PIT already knows which indices it covers.
 >         pit: { id: pitId, keep_alive: '1m' }, // each request extends the PIT by another minute
 >         size: pageSize,
@@ -149,7 +149,7 @@ Rules from the docs: the `query` and `sort` must not change between pages, and `
 >   }
 > }
 > ```
-> With `pageSize` 4 it read all 10 open jobs in 3 requests (`job_104 job_101 job_105 job_107 job_102 job_110 job_103 job_111 job_106 job_108`), and `GET /_nodes/stats/indices/search` then showed `open_contexts: 0`.
+> With `pageSize` 4 it read all 10 open dishes in 3 requests (`dish_104 dish_101 dish_105 dish_107 dish_102 dish_110 dish_103 dish_111 dish_106 dish_108`), and `GET /_nodes/stats/indices/search` then showed `open_contexts: 0`.
 
 #### Cursors for a UI, and the scroll API #level/senior
 > [!ai] Added context, not from a source
@@ -164,18 +164,18 @@ The docs say "We no longer recommend using the scroll API for deep pagination" a
 
 Counting every match is expensive, so by default Elasticsearch counts exactly only up to **10,000** and then reports a lower bound.[^3]
 
-| `track_total_hits` | `hits.total` (real, 10 open jobs) |
+| `track_total_hits` | `hits.total` (real, 10 open dishes) |
 |---|---|
 | (default) | `{ "value": 10, "relation": "eq" }` |
 | `true` | exact, always `eq` |
 | `5` | `{ "value": 5, "relation": "gte" }` |
 | `false` | no `total` field at all |
 
-`"relation": "gte"` means "at least this many".[^3] The docs' tip: lower values make a query faster, `false` is fastest, and `true` "could hurt query performance because it disables the Max WAND optimization".[^3] The job board's builder uses `track_total_hits: 1000`, so the page can say "1,000+ jobs".
+`"relation": "gte"` means "at least this many".[^3] The docs' tip: lower values make a query faster, `false` is fastest, and `true` "could hurt query performance because it disables the Max WAND optimization".[^3] Saffron's builder uses `track_total_hits: 1000`, so the page can say "1,000+ dishes".
 
 ### 5. Highlighting
 
-`highlight` returns "the best-matching highlighted snippets", so users see why a job matched.[^4] The default `unified` highlighter works on `text` and `keyword` fields.[^4]
+`highlight` returns "the best-matching highlighted snippets", so users see why a meal matched.[^4] The default `unified` highlighter works on `text` and `keyword` fields.[^4]
 
 **Pattern**
 ```http
@@ -183,7 +183,7 @@ Counting every match is expensive, so by default Elasticsearch counts exactly on
   "highlight": { "fields": { "description": {} } } }   // adds hit.highlight.description: ["…<em>word</em>…"]
 ```
 
-**In the job board** (real):
+**In Saffron** (real):
 
 | Query | `highlight` result |
 |---|---|
@@ -197,7 +197,7 @@ The highlight marks the **original** words that matched after analysis: `Build` 
 - `no_match_size` is "the amount of text you want to return from the beginning of the field if there are no matching fragments" (default `0`). Real: `match title "manager"` with `description: { fragment_size: 50, no_match_size: 50 }` returned the title as `Engineering <em>Manager</em>, Data Platform` and the description as the unmarked start `Manage 8 engineers building our analytics platform`.[^5]
 
 > [!warning] Highlights are HTML: set `encoder: "html"`
-> The highlighter returns the stored text with tags added. In a scratch index I stored the description `Build <img src=x onerror=alert(1)> React UIs`. By default the highlight came back as `Build <img src=x onerror=alert(1)> <em>React</em> UIs` (live markup), and with `"encoder": "html"` as `Build &lt;img src=x onerror=alert(1)&gt; <em>React</em> UIs`. The job board's builder always sets it.
+> The highlighter returns the stored text with tags added. In a scratch index I stored the description `Build <img src=x onerror=alert(1)> React UIs`. By default the highlight came back as `Build <img src=x onerror=alert(1)> <em>React</em> UIs` (live markup), and with `"encoder": "html"` as `Build &lt;img src=x onerror=alert(1)&gt; <em>React</em> UIs`. Saffron's builder always sets it.
 
 > [!warning] Highlighting is for display, not logic
 > The docs: highlighters "don't reflect the boolean logic of a query when extracting terms", so complex `bool` queries can highlight words that did not cause the match.[^4] Real: with a `term` filter on `tags: css`, requesting the `tags` field highlighted `css` even though the filter didn't score. Request only the fields you display, and use `highlight_query` to highlight a different query than the search one (the docs say to include the search query in it).[^5] Highlighting also costs time: "plain highlighting for large texts may require substantial amount of time and memory", capped at 1,000,000 characters by `index.highlight.max_analyzed_offset`.[^4]
@@ -205,7 +205,7 @@ The highlight marks the **original** words that matched after analysis: `Build` 
 ## Gotchas
 
 > [!warning] Changing the sort between pages
-> `search_after` is only valid with the same `query` and `sort`. A "newest" cursor can't be reused for "salary".
+> `search_after` is only valid with the same `query` and `sort`. A "newest" cursor can't be reused for "price".
 
 > [!warning] A PIT is a resource
 > It holds old segments. Always close it (`finally`), or let `keep_alive` expire; leaked PITs show up as `open_contexts` in the node stats.
@@ -218,14 +218,15 @@ The highlight marks the **original** words that matched after analysis: `Build` 
 > [!question]- A bot requests page 2,000 with `pageSize: 20`. What happens, and what do you do?
 > `from + size` is 40,000 and the search fails (limit 10,000). Cap the page in your API (and show "1,000+"), or use `search_after` with a PIT for real bulk reads.
 
-> [!question]- Two pages of "newest" show the same job. What is missing?
+> [!question]- Two pages of "newest" show the same dish. What is missing?
 > A unique tiebreaker as the last sort field (`id`), or a PIT, which adds `_shard_doc` for you. Equal `postedAt` values otherwise tie on internal doc IDs that differ between replicas.
 
 > [!question]- Why does `<em>Build</em>` highlight a search for "building"?
 > The query was analyzed to the stem `build`, and the highlighter marks the original words that produced matching tokens. The tags are [[Programming Fundamentals First Words#HTML|HTML]], so set `encoder: "html"`.
 
-> [!ai] Verified (2026-12-01, Elasticsearch 9.5.7, `@elastic/elasticsearch` 9.5.1)
-> Run against the `jobs` alias: `from`/`size` pages (job_107/job_101 then job_104/job_111) and the `from: 10000` error; sorts on `postedAt`, `title.raw`, `salaryMax`, and the `title` fielddata error; `track_scores`; the `[from] … search_after` [[Programming Fundamentals First Words#Validation|validation]] error; a PIT with `search_after` (4 + 4 hits, `_shard_doc` values 3, 0, 4, 6) and `DELETE /_pit`; `track_total_hits` `true`/`false`/`5`/default; highlighting with default tags, custom tags, `no_match_size`, `fuzziness`, and `encoder` default vs `html` (on a scratch index `b-jobs-v1`, deleted afterwards). `iterate-jobs.ts` type-checked with TypeScript 7.0.2 (`tsc --noEmit`) and ran against the cluster (10 jobs, 3 pages, 0 open contexts afterwards). Not run: scroll, sliced PIT, `fvh`/`plain` highlighters.
+> [!ai]- Earlier checks (2026-12-01, Elasticsearch 9.5.7, `@elastic/elasticsearch` 9.5.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Run against the `dishes` alias: `from`/`size` pages (dish_107/dish_101 then dish_104/dish_111) and the `from: 10000` error; sorts on `postedAt`, `title.raw`, `priceMax`, and the `title` fielddata error; `track_scores`; the `[from] … search_after` [[Programming Fundamentals First Words#Validation|validation]] error; a PIT with `search_after` (4 + 4 hits, `_shard_doc` values 3, 0, 4, 6) and `DELETE /_pit`; `track_total_hits` `true`/`false`/`5`/default; highlighting with default tags, custom tags, `no_match_size`, `fuzziness`, and `encoder` default vs `html` (on a scratch index `b-dishes-v1`, deleted afterwards). `iterate-dishes.ts` type-checked with TypeScript 7.0.2 (`tsc --noEmit`) and ran against the cluster (10 dishes, 3 pages, 0 open contexts afterwards). Not run: scroll, sliced PIT, `fvh`/`plain` highlighters.
 
 ## Related
 

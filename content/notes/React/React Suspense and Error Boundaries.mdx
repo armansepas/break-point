@@ -1,7 +1,7 @@
 ---
 id: react/suspense-and-error-boundaries
 title: "React Suspense and Error Boundaries"
-description: "The company panel is blank. Are we waiting or did it fail?"
+description: "The restaurant panel is blank. Are we waiting or did it fail?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 react docs]]"]
@@ -17,8 +17,8 @@ tags: [react, frontend, suspense, errors, data-fetching]
 
 # React Suspense and Error Boundaries
 
-> [!ai] Job Board · Try it
-> The company panel is blank. Are we waiting or did it fail?
+> [!ai] Saffron · Try it
+> The restaurant panel is blank. Are we waiting or did it fail?
 
 > [!example]- Walk through the answer
 > A pending panel can display a loading placeholder. A failed panel needs an error message and a way to recover.
@@ -28,17 +28,17 @@ tags: [react, frontend, suspense, errors, data-fetching]
 
 ## The story
 
-Clicking a job opens the **details panel**, which loads the full job from the API. While it loads you want a skeleton, not a blank panel; if job `j42` was deleted, an error message with **[[Programming Fundamentals First Words#Retry|Retry]]**, not a white screen.
-The Apply form is big and most visitors never open it, so its code shouldn't be in the first download either.
+Clicking a dish opens the **details panel**, which loads the full dish from the API. While it loads you want a skeleton, not a blank panel; if dish `j42` was deleted, an error message with **[[Programming Fundamentals First Words#Retry|Retry]]**, not a white screen.
+The Checkout form is big and most visitors never open it, so its code shouldn't be in the first download either.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  EB["ErrorBoundary<br/>fallback: 'Couldn't load this job' + Retry"] --> S["Suspense<br/>fallback: 'Loading job…'"]
-  S --> C["JobDetailsContent<br/>use(fetchJob(id))"]
+  EB["ErrorBoundary<br/>fallback: 'Couldn't load this dish' + Retry"] --> S["Suspense<br/>fallback: 'Loading dish…'"]
+  S --> C["DishDetailsContent<br/>use(fetchDish(id))"]
   C --> S2["Suspense<br/>fallback: 'Loading form…'"]
-  S2 --> A["ApplyPanel<br/>lazy(() => import(…))"]
+  S2 --> A["CheckoutPanel<br/>lazy(() => import(…))"]
   C -. "promise pending" .-> S
   C -. "promise rejected" .-> EB
   A -. "code loading" .-> S2
@@ -63,67 +63,67 @@ const value = use(promise)   // suspends while pending; throws to the Error Boun
 ```
 `use` "is not a Hook": it may sit in `if` or loops, but not in `try`/`catch`.[^3] The Promise must be **cached**, so every render gets the *same* instance.[^3]
 
-**In the jobs page** (`src/features/jobs/data.ts`: the cache lives outside components)
+**In the dishes page** (`src/features/dishes/data.ts`: the cache lives outside components)
 ```tsx
-const jobCache = new Map<string, Promise<Job>>()
-export function fetchJob(id: string): Promise<Job> {
-  if (!jobCache.has(id)) {
-    jobCache.set(id, api.getJob(id))   // first call creates it…
+const dishCache = new Map<string, Promise<Dish>>()
+export function fetchDish(id: string): Promise<Dish> {
+  if (!dishCache.has(id)) {
+    dishCache.set(id, api.getDish(id))   // first call creates it…
   }
-  return jobCache.get(id)!             // …every later call returns the same Promise
+  return dishCache.get(id)!             // …every later call returns the same Promise
 }
 ```
-(In the tested version `api.getJob` is a stub that waits 20 ms and rejects for unknown ids.)
+(In the tested version `api.getDish` is a stub that waits 20 ms and rejects for unknown ids.)
 
 ```tsx
-// src/features/jobs/JobDetails.tsx
-const ApplyPanel = lazy(() => import('./ApplyPanel'))   // code loads on first render
+// src/features/dishes/DishDetails.tsx
+const CheckoutPanel = lazy(() => import('./CheckoutPanel'))   // code loads on first render
 
-function JobDetailsContent({ jobId }: { jobId: string }) {
-  const job = use(fetchJob(jobId))                     // suspends until the job arrives
-  const [applying, setApplying] = useState(false)
+function DishDetailsContent({ dishId }: { dishId: string }) {
+  const dish = use(fetchDish(dishId))                     // suspends until the dish arrives
+  const [ordering, setOrdering] = useState(false)
   return (
     <article>
-      <h2>{job.title}</h2>
-      <button onClick={() => setApplying(true)}>Apply</button>
-      {applying && (
+      <h2>{dish.title}</h2>
+      <button onClick={() => setOrdering(true)}>Checkout</button>
+      {ordering && (
         <Suspense fallback={<p>Loading form…</p>}>       {/* inner boundary: only the form waits */}
-          <ApplyPanel jobTitle={job.title} />
+          <CheckoutPanel dishTitle={dish.title} />
         </Suspense>
       )}
     </article>
   )
 }
 
-export function JobDetails({ jobId }: { jobId: string }) {
+export function DishDetails({ dishId }: { dishId: string }) {
   return (
     <ErrorBoundary fallback={(error, reset) => (
-      <div role="alert"><p>Couldn't load this job: {error.message}</p><button onClick={reset}>Retry</button></div>
+      <div role="alert"><p>Couldn't load this dish: {error.message}</p><button onClick={reset}>Retry</button></div>
     )}>
-      <Suspense fallback={<p>Loading job…</p>}>
-        <JobDetailsContent key={jobId} jobId={jobId} />   {/* new job → fresh state */}
+      <Suspense fallback={<p>Loading dish…</p>}>
+        <DishDetailsContent key={dishId} dishId={dishId} />   {/* new dish → fresh state */}
       </Suspense>
     </ErrorBoundary>
   )
 }
 ```
-`ApplyPanel` is where the real multi-step form goes ([[TanStack Form Capstone - Multi-Step Job Application]]).
+`CheckoutPanel` is where the real multi-step form goes ([[TanStack Form Capstone - Multi-Step Checkout]]).
 
 > [!tip] Start the request early
-> "Ideally, Promises are created before rendering, such as in an event handler, a route loader, or a Server Component". Creating them lazily in render delays the request and can cause waterfalls.[^3] In the job board, [[_Next.js|Next.js]] or [[_TanStack Query|TanStack Query]] own this cache for real.
+> "Ideally, Promises are created before rendering, such as in an event handler, a route loader, or a Server Component". Creating them lazily in render delays the request and can cause waterfalls.[^3] In Saffron, [[_Next.js|Next.js]] or [[_TanStack Query|TanStack Query]] own this cache for real.
 
 ### 3. `lazy`: split code by component
 `lazy(load)` is declared **outside** components. React calls `load` the first time you render the component, caches the result, and renders its `.default` export.[^4]
 
 ### 4. Keep old content during updates
-If a boundary already shows content and then suspends again, the fallback comes back, **unless** the update came from `startTransition` or `useDeferredValue`. Then React keeps the old UI on screen.[^1] So: switching jobs inside a Transition keeps the previous job visible (with `isPending`) instead of flashing "Loading job…" ([[React Transitions and Deferred Values]]).
+If a boundary already shows content and then suspends again, the fallback comes back, **unless** the update came from `startTransition` or `useDeferredValue`. Then React keeps the old UI on screen.[^1] So: switching dishes inside a Transition keeps the previous dish visible (with `isPending`) instead of flashing "Loading dish…" ([[React Transitions and Deferred Values]]).
 
 React also reveals suspended content "at most once every 300ms", grouping boundaries that become ready together.[^1]
 
 ### 5. Error Boundaries
 "By default, if your application throws an error during rendering, React will remove its UI from the screen."[^2] An Error Boundary is a **class** component with `static getDerivedStateFromError` (switch to the fallback) and optionally `componentDidCatch` (log it). There's no Hook for this.[^2]
 
-**In the jobs page** (`src/components/ErrorBoundary.tsx`: shared by all features)
+**In the dishes page** (`src/components/ErrorBoundary.tsx`: shared by all features)
 ```tsx
 type Props = { fallback: (error: Error, reset: () => void) => ReactNode; children: ReactNode }
 type State = { error: Error | null }
@@ -149,7 +149,7 @@ export class ErrorBoundary extends Component<Props, State> {
 > Errors in event handlers, server rendering, the boundary itself, and async code like `setTimeout`. Exception: errors thrown inside `startTransition` (and so Actions) **are** caught.[^2] Handle event-handler errors with `try`/`catch` and state.
 
 > [!warning] Retry needs a new Promise
-> `reset()` re-renders the children, but `fetchJob('nope')` returns the same cached, rejected Promise, so the error comes straight back (seen in the test below). A real retry must evict that cache entry first. This follows from the caching rule; the docs don't spell it out.
+> `reset()` re-renders the children, but `fetchDish('nope')` returns the same cached, rejected Promise, so the error comes straight back (seen in the test below). A real retry must evict that cache entry first. This follows from the caching rule; the docs don't spell it out.
 
 ### 6. Browser-only parts: `use(browser())` (React 19.3)
 A widget that needs `localStorage` or the user's time zone can't render meaningful HTML on the server. `use(browser())` (from `react-dom`) suspends during server rendering, so the closest Suspense fallback goes into the HTML, and returns `undefined` in the browser.[^5]
@@ -164,7 +164,7 @@ It replaces the old `useState(false)` + `useEffect(() => setMounted(true))` tric
 ## Gotchas
 
 > [!warning] "A component was suspended by an uncached promise"
-> `use(fetch('/api/jobs/1'))` creates a new Promise every render, so React shows the fallback forever. Cache it or create it outside render.[^3]
+> `use(fetch('/api/dishes/1'))` creates a new Promise every render, so React shows the fallback forever. Cache it or create it outside render.[^3]
 
 > [!warning] Suspended first renders lose their state
 > "React does not preserve any state for renders that got suspended before they were able to mount for the first time." Keep state above the boundary.[^1]
@@ -180,7 +180,7 @@ It replaces the old `useState(false)` + `useEffect(() => setMounted(true))` tric
 ## Waiting for one panel
 
 > [!ai] Try this case
-> The job heading is ready while a supported lazy panel is pending. Wrap the slow part in a Suspense boundary with a useful placeholder. Fetching in an ordinary effect alone does not make that boundary wait.
+> The dish heading is ready while a supported lazy panel is pending. Wrap the slow part in a Suspense boundary with a useful placeholder. Fetching in an ordinary effect alone does not make that boundary wait.
 
 ## Sending the heading first
 
@@ -189,17 +189,18 @@ It replaces the old `useState(false)` + `useEffect(() => setMounted(true))` tric
 
 ## Check yourself
 
-> [!question]- The details panel shows "Loading job…" forever. Most likely cause?
-> The [[Programming Fundamentals First Words#Promise|Promise]] passed to `use` is recreated on every render. [[Programming Fundamentals First Words#Cache|Cache]] it per job id.
+> [!question]- The details panel shows "Loading dish…" forever. Most likely cause?
+> The [[Programming Fundamentals First Words#Promise|Promise]] passed to `use` is recreated on every render. [[Programming Fundamentals First Words#Cache|Cache]] it per dish id.
 
 > [!question]- A click handler throws. Does the Error Boundary catch it?
 > No. Event-handler errors aren't caught; use `try`/`catch` and state, or run it inside `startTransition`.
 
-> [!question]- Why two Suspense boundaries in `JobDetails`?
-> So loading the Apply form's code only replaces the form area, not the job you're reading.
+> [!question]- Why two Suspense boundaries in `DishDetails`?
+> So loading the Checkout form's code only replaces the form area, not the dish you're reading.
 
-> [!ai] Verified (2026-11-29, react 19.3.1, react-dom 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31 + Testing Library 16.3.3)
-> Tests: `JobDetails` showed "Loading job…", then the heading "Backend Engineer"; clicking Apply loaded the `lazy` panel ("Apply for Backend Engineer"). For an unknown id, the Error Boundary showed "Couldn't load this job: Job nope not found" and `componentDidCatch` ran. The `act` warning text is real output from a failed first attempt.
+> [!ai]- Earlier checks (2026-11-29, react 19.3.1, react-dom 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31 + Testing Library 16.3.3)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Tests: `DishDetails` showed "Loading dish…", then the heading "Bean Bowl"; clicking Checkout loaded the `lazy` panel ("Apply for Bean Bowl"). For an unknown id, the Error Boundary showed "Couldn't load this dish: Dish nope not found" and `componentDidCatch` ran. The `act` warning text is real output from a failed first attempt.
 > Clicking Retry with the cached rejected Promise showed the same error again. `PostedInYourTimeZone` rendered a `<time>` in jsdom, and `renderToReadableStream` (react-dom/server) put the fallback "local time…" in the HTML with no `<time>`, plus a "Switched to client rendering because a component requested it." marker.
 
 ## Related

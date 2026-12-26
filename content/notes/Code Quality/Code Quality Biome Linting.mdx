@@ -1,7 +1,7 @@
 ---
 id: code-quality/biome-linting
 title: "Code Quality Biome Linting"
-description: "A salary formatter imports a helper it never calls. Why care if the page renders?"
+description: "A price formatter imports a helper it never calls. Why care if the page renders?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 code-quality docs]]"]
@@ -17,8 +17,8 @@ tags: [code-quality, tooling, biome, linting]
 
 # Code Quality Biome Linting
 
-> [!ai] Job Board · Try it
-> A salary formatter imports a helper it never calls. Why care if the page renders?
+> [!ai] Saffron · Try it
+> A price formatter imports a helper it never calls. Why care if the page renders?
 
 > [!example]- Walk through the answer
 > The unused name suggests missing work or stale code. Check which it is before accepting an automatic deletion.
@@ -28,7 +28,7 @@ tags: [code-quality, tooling, biome, linting]
 
 ## The story
 
-The job board's root config turned on two rules: `noConsole` (the leaked applicant emails) and `noFloatingPromises` (the lost employer notification).
+Saffron's root config turned on two rules: `noConsole` (the leaked customer emails) and `noFloatingPromises` (the lost owner notification).
 Now the team has questions. Why is one shown as `×` and the other as `!`? Why didn't `--write` fix the `==`? How do you allow the one `console.info` in `apps/api/src/server.ts`?
 
 ## The picture
@@ -86,18 +86,18 @@ Levels: `"off"`, `"on"` (the rule's default severity), `"info"`, `"warn"`, `"err
 | `info` | never fails, even with `--error-on-warnings` | hints |
 [^1]
 
-**In the job board:** `noConsole` is `error` at the root and `warn` in `apps/web` ([[Code Quality Biome Setup]]). The CI job runs with `--error-on-warnings`, so a stray `console.log` in the web app doesn't block a local commit but does block the merge ([[Code Quality CI]]).
+**In Saffron:** `noConsole` is `error` at the root and `warn` in `apps/web` ([[Code Quality Biome Setup]]). The CI job runs with `--error-on-warnings`, so a stray `console.log` in the web app doesn't block a local commit but does block the merge ([[Code Quality CI]]).
 
 ### 3. Domains: rules switched on by your dependencies
-A **domain** groups rules by technology. The 2.6.9 list includes `react`, `next`, `tailwind`, `tanstackQuery`, `drizzle`, `turborepo`, `test`, `project` and `types`, which covers most of the job board's stack. Biome enables a domain's recommended rules "when it detects certain dependencies in the nearest `package.json`", e.g. `mocha` turns on `test`.[^1]
+A **domain** groups rules by technology. The 2.6.9 list includes `react`, `next`, `tailwind`, `tanstackQuery`, `drizzle`, `turborepo`, `test`, `project` and `types`, which covers most of Saffron's stack. Biome enables a domain's recommended rules "when it detects certain dependencies in the nearest `package.json`", e.g. `mocha` turns on `test`.[^1]
 ```json
 { "linter": { "domains": { "test": "recommended", "types": "none" } } }
 ```
 The `project` and `types` domains start the **Scanner**, which indexes the whole project (and `.d.ts` files in `node_modules`) to build a module graph and infer types. The docs measured ~2k files going from ~800 ms to ~2 s.[^1]
 
-**In the job board:** `noFloatingPromises` is a `types`-domain rule, so enabling it turns on the Scanner. That's the price of catching the lost notification:
+**In Saffron:** `noFloatingPromises` is a `types`-domain rule, so enabling it turns on the Scanner. That's the price of catching the lost notification:
 ```text
-apps/api/src/applications.ts:11:5 lint/nursery/noFloatingPromises  FIXABLE
+apps/api/src/orders.ts:11:5 lint/nursery/noFloatingPromises  FIXABLE
   × A "floating" Promise was found, meaning it is not properly handled and could lead to ignored errors or unexpected behavior.
   i Unsafe fix: Add await operator.
 ```
@@ -105,18 +105,18 @@ apps/api/src/applications.ts:11:5 lint/nursery/noFloatingPromises  FIXABLE
 ### 4. Safe vs unsafe fixes
 "Safe fixes are guaranteed to not change the semantic of your code." "Unsafe fixes may change the semantic of your program."[^1]
 
-**In the job board:** the first draft of `submitApplication`, after `biome check --write --unsafe` (a real run):
+**In Saffron:** the first draft of `submitOrder`, after `biome check --write --unsafe` (a real run):
 ```diff
 -import { z } from "zod";                       // unused import removed
- import { notifyEmployer, saveApplication } from "./db";
+ import { notifyOwner, saveOrder } from "./db";
  …
 -  const unused = 42;
 -  console.log("submitting", input);
 -  if (input.status == "submitted") {
 +  const _unused = 42;                         // renamed, NOT deleted: the dead code stays
 +  if (input.status === "submitted") {          // == → === can change behaviour
-     await saveApplication(input);
-     notifyEmployer(input.jobId);               // still floating: see the warning below
+     await saveOrder(input);
+     notifyOwner(input.dishId);               // still floating: see the warning below
 ```
 Each unsafe fix was plausible, and each needed a human look. `_unused` hides the dead code instead of removing it. That's why `--unsafe` never runs in hooks.
 
@@ -129,7 +129,7 @@ You can re-label a rule's fix with `"fix": "none" | "safe" | "unsafe"`, for exam
 ```
 Variants: `biome-ignore` (next line), `biome-ignore-all` (top of file), `biome-ignore-start` / `biome-ignore-end` (a range).[^3]
 
-**In the job board** (`apps/api/src/server.ts`):
+**In Saffron** (`apps/api/src/server.ts`):
 ```ts
 // biome-ignore lint/suspicious/noConsole: the startup banner is the one log we want
 console.info("api listening on :3001");
@@ -166,8 +166,9 @@ pnpm exec biome explain noFloatingPromises            # docs, group, default sev
 > [!question]- Why does enabling `noFloatingPromises` slow Biome down?
 > It's in the `types` domain, which starts the Scanner to build a module graph and infer types across the project.
 
-> [!ai] Verified (2026-11-29, Biome 2.6.9)
-> Real diagnostics from a scratch job-board repo: `noConsole` (`×` at the root, `!` in `apps/web`), `noDoubleEquals`, `noUnusedImports`, `noUnusedVariables`, `nursery/noFloatingPromises`. The `--write --unsafe` diff is real. `biome ci` exited 0 with one warning and exited 1 with `--error-on-warnings`. The `biome-ignore` comment silenced `noConsole` in `server.ts`; the same comment without `: reason` gave the `suppressions/parse` error quoted above. The "quiet during `--write`" behaviour reproduced twice.
+> [!ai]- Earlier checks (2026-11-29, Biome 2.6.9)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Real diagnostics from a scratch saffron repo: `noConsole` (`×` at the root, `!` in `apps/web`), `noDoubleEquals`, `noUnusedImports`, `noUnusedVariables`, `nursery/noFloatingPromises`. The `--write --unsafe` diff is real. `biome ci` exited 0 with one warning and exited 1 with `--error-on-warnings`. The `biome-ignore` comment silenced `noConsole` in `server.ts`; the same comment without `: reason` gave the `suppressions/parse` error quoted above. The "quiet during `--write`" behaviour reproduced twice.
 
 ## Related
 

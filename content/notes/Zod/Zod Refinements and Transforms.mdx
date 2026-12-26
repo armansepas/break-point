@@ -17,7 +17,7 @@ tags: [zod, validation, typescript]
 
 # Zod Refinements and Transforms
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Both pay amounts are numbers but the minimum is larger. What did we miss?
 
 > [!example]- Walk through the answer
@@ -28,9 +28,9 @@ tags: [zod, validation, typescript]
 
 ## The story
 
-Two rules in the job application can't be written with built-in checks:
-- A past job's `end` can't be before its `start`. That compares **two fields**.
-- Jobs shouldn't overlap. That compares **items in a list**.
+Two rules in the dish application can't be written with built-in checks:
+- A scheduled dish's `end` can't be before its `start`. That compares **two fields**.
+- Dishes shouldn't overlap. That compares **items in a list**.
 
 The careers [[Programming Fundamentals First Words#API|API]] also gets years of experience as the text `" 7 "`, but your code wants the number `7`.
 
@@ -57,18 +57,18 @@ schema.refine((value) => booleanCheck, {   // return true when valid; never thro
 })
 ```
 
-**In the job application** (`src/features/apply/schema.ts`)
+**In the food order** (`src/features/checkout/schema.ts`)
 ```ts
-export const PastJob = z
+export const PastDish = z
   .object({
-    company: z.string().trim().min(1, "Company is required"),
+    restaurant: z.string().trim().min(1, "Restaurant is required"),
     role: z.string().trim().min(1, "Role is required"),
     start: z.iso.date("Use YYYY-MM-DD"),
     end: z.iso.date("Use YYYY-MM-DD"),
   })
-  .refine((job) => job.end >= job.start, {   // ISO dates compare correctly as strings
+  .refine((dish) => dish.end >= dish.start, {   // ISO dates compare correctly as strings
     error: "End date can't be before start date",
-    path: ["end"],                           // put the error on `end`, not on the whole job
+    path: ["end"],                           // put the error on `end`, not on the whole dish
   })
 // start 2022-05-01, end 2021-01-01 → ❌ path ["end"]: "End date can't be before start date"
 ```
@@ -77,17 +77,17 @@ Without `path`, the issue sits on the object itself (`path: []`), and no form fi
 ### 2. `.superRefine()`: several issues, any path
 Use it when one rule can produce several errors, or the errors belong to different items.[^2]
 
-**In the job application:** overlapping jobs.
+**In the food order:** overlapping dishes.
 ```ts
-const PastJobs = z.array(PastJob).superRefine((jobs, ctx) => {
-  const sorted = [...jobs].sort((a, b) => a.start.localeCompare(b.start))  // oldest first
+const ScheduledDishes = z.array(PastDish).superRefine((dishes, ctx) => {
+  const sorted = [...dishes].sort((a, b) => a.start.localeCompare(b.start))  // oldest first
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i].start < sorted[i - 1].end) {                             // starts before the previous one ended
       ctx.addIssue({
         code: "custom",
-        message: `Overlaps with ${sorted[i - 1].company}`,
-        path: [jobs.indexOf(sorted[i]), "start"],                          // point at the exact job's start field
-        input: jobs,
+        message: `Overlaps with ${sorted[i - 1].restaurant}`,
+        path: [dishes.indexOf(sorted[i]), "start"],                          // point at the exact dish's start field
+        input: dishes,
       })
     }
   }
@@ -97,11 +97,11 @@ const PastJobs = z.array(PastJob).superRefine((jobs, ctx) => {
 `.check()` is the lower-level API beneath both. Reach for it only for performance or full control.[^2]
 
 ### 3. Async refinements
-Use them for rules that need the server, like "this email already applied". They require `.parseAsync`/`.safeParseAsync`.[^1]
+Use them for rules that need the server, like "this email already ordered". They require `.parseAsync`/`.safeParseAsync`.[^1]
 ```ts
-// alreadyApplied(email): your API call returning true/false
-const Email = z.email().refine(async (e) => !(await alreadyApplied(e)), { error: "Already applied with this email" })
-await Email.safeParseAsync("ada@example.com")   // ❌ "Already applied with this email"
+// alreadyOrdered(email): your API call returning true/false
+const Email = z.email().refine(async (e) => !(await alreadyOrdered(e)), { error: "Already ordered with this email" })
+await Email.safeParseAsync("ada@example.com")   // ❌ "Already ordered with this email"
 ```
 
 ### 4. Transforms and pipes
@@ -113,7 +113,7 @@ z.string().transform((s) => s.length)        // string in → number out
 z.string().pipe(z.coerce.number<string>())   // validate as string, then coerce and validate as number
 ```
 
-**In the job application:** years arrive as text from the partner API.
+**In the food order:** years arrive as text from the partner API.
 ```ts
 const YearsFromApi = z.string().trim()                     // " 7 " → "7"
   .pipe(z.coerce.number<string>().int().min(0).max(60))   // "7" → 7, then the number rules
@@ -137,7 +137,7 @@ The `<string>` on `z.coerce.number<string>()` sets its input type. Without it, t
 
 > [!conflict] Re-checked 2026-11-29 on zod 4.6.7: a **format** error does not stop the refine
 > `{ start: "2024-05-01", end: "2023-1-1" }` gives **both** "Use YYYY-MM-DD" and "End must be after start". Only a wrong **type** (`end: 5`), a missing key or a bad enum value skips it.
-> The claim above seems to come from an example where the refine passed anyway. Found while building [[Zod Capstone - Job Board Shared Validators]]. Which wording should stay?
+> The claim above seems to come from an example where the refine passed anyway. Found while building [[Zod Capstone - Saffron Shared Validators]]. Which wording should stay?
 
 > [!warning] Never throw inside a refine or transform
 > Zod doesn't catch it, and your app crashes. Return `false` from a refine, or add an issue with `ctx`.[^1]
@@ -153,7 +153,8 @@ The `<string>` on `z.coerce.number<string>()` sets its input type. Without it, t
 > [!question]- What type does a form hold if the schema transforms values?
 > The input type (`z.input`). The output only exists after parsing.
 
-> [!ai] Verified (2026-11-29, zod 4.6.7, TypeScript 7.0)
+> [!ai]- Earlier checks (2026-11-29, zod 4.6.7, TypeScript 7.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > All snippets pass `tsc --strict`, and the input/output types were checked with type assertions. Every ✅/❌ line is real `tsx` output, including the skipped refine and the overlap error at `[1, "start"]`.
 > The `<string>` generic requirement was found by `tsc` rejecting the pipe without it. That observation is from the type checker, not the docs.
 

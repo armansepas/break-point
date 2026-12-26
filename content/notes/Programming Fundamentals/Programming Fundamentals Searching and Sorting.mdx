@@ -1,7 +1,7 @@
 ---
 id: programming-fundamentals/searching-and-sorting
 title: "Programming Fundamentals Searching and Sorting"
-description: "A page shows salaries 70, 30 and 50. Can we discard half the list after checking the middle?"
+description: "A page shows prices 70, 30 and 50. Can we discard half the list after checking the middle?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
@@ -17,8 +17,8 @@ tags: [programming-fundamentals, algorithms, sorting, searching]
 
 # Programming Fundamentals Searching and Sorting
 
-> [!ai] Job Board · Try it
-> A page shows salaries 70, 30 and 50. Can we discard half the list after checking the middle?
+> [!ai] Saffron · Try it
+> A page shows prices 70, 30 and 50. Can we discard half the list after checking the middle?
 
 > [!example]- Walk through the answer
 > No. A smaller number may be on either side. Sorting to 30, 50, 70 first gives the middle comparison meaning.
@@ -29,8 +29,8 @@ tags: [programming-fundamentals, algorithms, sorting, searching]
 
 ## The story
 
-The salary filter on the jobs page asks "how many jobs pay 90–120k?" on every keystroke of the slider. Scanning 50,000 jobs each time is wasteful.
-The listing also sorts by "newest, then highest salary". Someone wrote `salaries.sort()` and got 9,000 ranked above 95,000.
+The price filter on the dishes page asks "how many dishes pay 90–120k?" on every keystroke of the slider. Scanning 50,000 dishes each time is wasteful.
+The listing also sorts by "newest, then highest price". Someone wrote `prices.sort()` and got 9,000 ranked above 95,000.
 To fix both, you need to know how searching relates to sorting, and what the built-in sort actually does.
 
 ## The picture
@@ -42,7 +42,7 @@ flowchart TD
   Q -->|"yes"| B["binary search: O(log n) per query"]
   B --> R["range count = lowerBound(max+1) − lowerBound(min)"]
 ```
-*Sorting is an investment: pay O(n log n) once, then every query is O(log n). Twelve steps for 4,000 salaries, about seventeen for 100,000.*[^1]
+*Sorting is an investment: pay O(n log n) once, then every query is O(log n). Twelve steps for 4,000 prices, about seventeen for 100,000.*[^1]
 
 ## How it works
 
@@ -66,10 +66,10 @@ export function lowerBound(xs: readonly number[], target: number): number {
 }
 ```
 
-**In the salary filter** (`src/search.ts`): two binary searches answer a range query.
+**In the price filter** (`src/search.ts`): two binary searches answer a range query.
 ```ts
 export function countInRange(sorted: readonly number[], min: number, max: number): number {
-  return lowerBound(sorted, max + 1) - lowerBound(sorted, min) // integer salaries
+  return lowerBound(sorted, max + 1) - lowerBound(sorted, min) // integer prices
 }
 ```
 **Go contrast:** `slices.BinarySearch` returns "the earliest position where target is found, or the position where target would appear", which is the same lower-bound contract.[^3]
@@ -98,7 +98,7 @@ while (i < left.length && j < right.length) {
 It sorts in place and is usually the fastest in practice, but it's "Θ(n²) in the worst case": every time the pivot is the smallest or largest item.[^4] With a last-element pivot, already-sorted input is exactly that case.
 
 ### 6. Measured: comparisons per algorithm
-`src/bench-sort.ts` counts comparator calls on n random salaries / the same salaries already sorted:
+`src/bench-sort.ts` counts comparator calls on n random prices / the same prices already sorted:
 
 | n | insertion | merge | quick (last pivot) | built-in `sort` | binary search steps |
 |---|---|---|---|---|---|
@@ -130,19 +130,19 @@ Before V8 7.0, `Array.prototype.sort` was a quicksort with an insertion-sort fal
 **In the listing** (`src/demo-builtin-sort.ts`):
 ```ts
 [100_000, 95_000, 120_000, 9_000].sort()            // [100000, 120000, 9000, 95000]: compared as STRINGS
-salaries.toSorted((a, b) => a - b)                  // numeric, and returns a copy
-jobs.toSorted((x, y) =>
+prices.toSorted((a, b) => a - b)                  // numeric, and returns a copy
+dishes.toSorted((x, y) =>
   y.postedAt.localeCompare(x.postedAt) ||           // newest first; 0 on a tie…
-  y.salaryMax - x.salaryMax)                        // …falls through to highest salary
+  y.priceMax - x.priceMax)                        // …falls through to highest price
 ```
 MDN: the default order is "built upon converting the elements into strings, then comparing their sequences of UTF-16 code unit values".[^5]
 
 **Python and Go contrasts:**
 ```python
-sorted(jobs, key=lambda j: (j.posted_at, j.salary_max), reverse=True)  # a key per item, tuples compare in order
+sorted(dishes, key=lambda j: (j.posted_at, j.price_max), reverse=True)  # a key per item, tuples compare in order
 ```
 ```go
-slices.SortStableFunc(jobs, func(x, y Job) int { return cmp.Compare(x.SalaryMax, y.SalaryMax) }) // keeps ties in input order
+slices.SortStableFunc(dishes, func(x, y Dish) int { return cmp.Compare(x.PriceMax, y.PriceMax) }) // keeps ties in input order
 ```
 
 ## Comparison
@@ -170,13 +170,14 @@ slices.SortStableFunc(jobs, func(x, y Job) int { return cmp.Compare(x.SalaryMax,
 > [!question]- Why does binary search need sorted data, and what does it cost to get there?
 > It discards half the range based on one comparison, which is only valid if order holds. Sorting costs O(n log n) once, which pays off after about log n searches.
 
-> [!question]- Your Go code sorts jobs by salary and ties reorder between runs. Why?
+> [!question]- Your Go code sorts dishes by price and ties reorder between runs. Why?
 > `slices.SortFunc` (pdqsort) is not stable. Use `slices.SortStableFunc`, or break ties with a second key such as the id.
 
 > [!question]- Why did the built-in sort need only n − 1 comparisons on sorted input?
 > TimSort and PowerSort scan for existing sorted runs. A sorted array is a single run, so there's nothing to merge.
 
-> [!ai] Verified (2026-11-30, Node 26.13.1 / V8 14.6.202.34, TypeScript 7.0.2, Python 3.14.10, Go 1.27.4)
+> [!ai]- Earlier checks (2026-11-30, Node 26.13.1 / V8 14.6.202.34, TypeScript 7.0.2, Python 3.14.10, Go 1.27.4)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `src/search.ts`, `src/sort.ts` and `src/demo-builtin-sort.ts` pass `tsc --strict`, and the table is real output. `node:test` checks:
 > - all three sorts match the built-in on 300 random arrays with many duplicates;
 > - merge, insertion and built-in sort are stable;

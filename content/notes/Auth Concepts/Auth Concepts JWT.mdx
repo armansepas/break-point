@@ -1,7 +1,7 @@
 ---
 id: auth-concepts/jwt
 title: "Auth Concepts JWT"
-description: "A token contains an employer role. Can the server trust it just because the text is readable?"
+description: "A token contains an owner role. Can the server trust it just because the text is readable?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 auth-concepts docs]]"]
@@ -17,8 +17,8 @@ tags: [auth, security, jwt, tokens]
 
 # Auth Concepts JWT
 
-> [!ai] Job Board · Try it
-> A token contains an employer role. Can the server trust it just because the text is readable?
+> [!ai] Saffron · Try it
+> A token contains an owner role. Can the server trust it just because the text is readable?
 
 > [!example]- Walk through the answer
 > Verify the signature, intended recipient, issuer and lifetime before using the claims. Then check permission for the actual listing.
@@ -29,8 +29,8 @@ tags: [auth, security, jwt, tokens]
 
 ## The story
 
-The job board adds a **candidate mobile app** (added for this topic; not in the Job Board spec). The app calls `https://jobs.example/api` with an `Authorization: Bearer <token>` header instead of a cookie.
-The [[Programming Fundamentals First Words#API|API]] wants to know "this is Ada, a candidate, until 10:42" without a [[Programming Fundamentals First Words#Database|database]] lookup on every call. A signed JWT carries exactly that.
+Saffron adds a **customer mobile app** (added for this topic; not in Saffron guide). The app calls `https://dishes.example/api` with an `Authorization: Bearer <token>` header instead of a cookie.
+The [[Programming Fundamentals First Words#API|API]] wants to know "this is Ada, a customer, until 10:42" without a [[Programming Fundamentals First Words#Database|database]] lookup on every call. A signed JWT carries exactly that.
 The catch: if the API accepts a token it shouldn't (unsigned, expired, meant for another service), anyone can be Ada.
 
 ## The picture
@@ -56,7 +56,7 @@ flowchart TB
 - **Signature:** a digital signature (private/public key pair) or a MAC (shared secret) over both.
 
 > [!warning] Signed is not secret
-> "The payload is only base64url encoded, not encrypted, so anyone who obtains the token can read every claim." Put an ID and a role in it, never an email address, salary expectation or anything private.[^2]
+> "The payload is only base64url encoded, not encrypted, so anyone who obtains the token can read every claim." Put an ID and a role in it, never an email address, price expectation or anything private.[^2]
 
 ### 2. Signing: public key vs shared secret
 | | Digital signature (`ES256`, `EdDSA`, `PS256`) | MAC (`HS256`) |
@@ -68,7 +68,7 @@ flowchart TB
 
 OWASP marks ECDSA (`ES256`…) and RSASSA-PSS as recommended, `RS256` as "not recommended", and HMAC-SHA-2 as recommended for MACs.[^3]
 An `HS256` secret must be random, at least 256 bits, and never a password.[^3]
-The job board uses **`ES256`**: only the auth code holds the private key, and any future service can verify with the public key.
+Saffron uses **`ES256`**: only the auth code holds the private key, and any future service can verify with the public key.
 
 ### 3. The claims that matter
 | Claim | Means | Verifier must |
@@ -86,7 +86,7 @@ RFC 7519 makes every one of them **optional**. Requiring them is your deployment
 ### 4. Mint
 **Pattern:** `new SignJWT(claims).setProtectedHeader({ alg, typ }).setIssuer().setAudience().setSubject().setExpirationTime().sign(key)` with `jose` (*no topic yet*).
 
-**In the job board** (`apps/api/src/auth/jwt.ts`):
+**In Saffron** (`apps/api/src/auth/jwt.ts`):
 ```ts
 export async function mintAccessToken(privateKey: CryptoKey, user: { id: string; role: string }) {
   return new SignJWT({ role: user.role })               // custom claim: readable by anyone, so nothing secret
@@ -127,7 +127,7 @@ These map to OWASP's named threats: unsecured JWTs (`alg: none`), key/algorithm 
 
 ### 6. The revocation problem
 A JWT stays valid until `exp`, even after logout or a password change. Your options:[^7]
-- **Short expiry** (minutes) plus a refresh token you *can* revoke. This is the job board's choice; see [[Auth Concepts Access and Refresh Tokens]].
+- **Short expiry** (minutes) plus a refresh token you *can* revoke. This is Saffron's choice; see [[Auth Concepts Access and Refresh Tokens]].
 - A **deny list** keyed by `jti` + `iss`. Never key it by the raw token or its hash, because a modified-but-valid encoding of the same token can slip past.
 - A **Token Status List** (an IETF draft) for issuer-driven revocation.
 
@@ -147,8 +147,8 @@ OWASP: JWTs as "stateless" user sessions are "frowned upon"; consider "a plain s
 > ```ts
 > import { SignJWT, jwtVerify, type CryptoKey, type JWTPayload } from "jose"
 >
-> export const ISSUER = "https://jobs.example"          // who minted it
-> export const AUDIENCE = "https://jobs.example/api"    // who may accept it
+> export const ISSUER = "https://dishes.example"          // who minted it
+> export const AUDIENCE = "https://dishes.example/api"    // who may accept it
 >
 > export async function mintAccessToken(privateKey: CryptoKey, user: { id: string; role: string }) {
 >   return new SignJWT({ role: user.role })             // custom claim: readable by anyone, so nothing secret
@@ -185,9 +185,10 @@ OWASP: JWTs as "stateless" user sessions are "frowned upon"; consider "a plain s
 > `decodeJwt()` reads claims without checking anything. It's for debugging. Authorization decisions use `jwtVerify()` output only.
 
 > [!ai] Added context, not from a source
-> `typ: "at+jwt"` comes from RFC 9068 (JWT access tokens), which OWASP cites but which isn't in the source set. `jose` checks `typ` case-insensitively and accepts the `application/` prefix (read in its source, `normalizeTyp` in 6.2.18), matching what OWASP describes for RFC 7515.
+> `typ: "at+jwt"` comes from RFC 9068 (JWT access tokens), which OWASP cites but which isn't in the source set. `jose` checks `typ` case-insensitively and accepts the `order/` prefix (read in its source, `normalizeTyp` in 6.2.18), matching what OWASP describes for RFC 7515.
 
-> [!ai] Verified (2026-11-29, jose 6.2.18, Node 24.22.3, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, jose 6.2.18, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `jwt.ts` passes `tsc --strict`. Running it printed the decoded header `{ alg: 'ES256', typ: 'at+jwt' }` and the full claims *without any key*, which proves the "readable by anyone" point. Every row of the forgery table is a real `jose` error code from the test run.
 
 ## Reading token claims

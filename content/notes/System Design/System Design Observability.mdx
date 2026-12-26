@@ -17,7 +17,7 @@ tags: [system-design, observability, monitoring, slo]
 
 # System Design Observability
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > The page feels slow but every [[Programming Fundamentals First Words#Server|server]] looks healthy. How can we follow one visit?
 
 > [!example]- Walk through the answer
@@ -28,8 +28,8 @@ tags: [system-design, observability, monitoring, slo]
 
 ## The story
 
-A candidate tweets "applying on the job board is broken". The dashboard says average latency is 108 ms and CPU is at 40 %. Everything looks green.
-The truth: 3 % of `POST /applications` hit a slow [[Programming Fundamentals First Words#Database|database]] lock and take 2 s, and most of them time out in the app.
+A customer tweets "ordering on Saffron is broken". The dashboard says average latency is 108 ms and CPU is at 40 %. Everything looks green.
+The truth: 3 % of `POST /orders` hit a slow [[Programming Fundamentals First Words#Database|database]] lock and take 2 s, and most of them time out in the app.
 The average hid it; the p99 would have shown it, and a trace would have pointed at the lock.
 
 ## The picture
@@ -51,11 +51,11 @@ flowchart TB
 ### 1. The four golden signals
 "The four golden signals of monitoring are latency, traffic, errors, and saturation. If you can only measure four metrics of your user-facing system, focus on these four."[^2]
 
-| Signal | Meaning | Job board metric |
+| Signal | Meaning | Saffron metric |
 |---|---|---|
-| **Latency** | time to serve a request; track successes and errors separately | p50/p99 of `GET /jobs/search`, `POST /applications` |
-| **Traffic** | demand on the system | requests/s per route; applications/min |
-| **Errors** | failed requests: explicit (500), implicit (200 with wrong content), or by policy (too slow) | 5xx rate; applications that failed validation server-side |
+| **Latency** | time to serve a request; track successes and errors separately | p50/p99 of `GET /dishes/search`, `POST /orders` |
+| **Traffic** | demand on the system | requests/s per route; orders/min |
+| **Errors** | failed requests: explicit (500), implicit (200 with wrong content), or by policy (too slow) | 5xx rate; orders that failed validation server-side |
 | **Saturation** | how "full" the system is, for the scarcest resource | DB connection pool in use, queue depth, CPU |
 
 "A slow error is even worse than a fast error!"[^2] So don't drop errors from latency graphs; graph them separately.
@@ -73,7 +73,7 @@ const pct = (p: number) => {
 }
 // → { mean: 108.5, p50: 50, p95: 50, p99: 2000 }
 ```
-The mean (108.5 ms) looks fine, and even p95 says 50 ms. Only p99 shows the 2-second tail the candidate hit.
+The mean (108.5 ms) looks fine, and even p95 says 50 ms. Only p99 shows the 2-second tail the customer hit.
 
 > [!tip] Tails compound
 > "If your users depend on several such web services to render their page, the 99th percentile of one backend can easily become the median response of your frontend."[^2]
@@ -81,7 +81,7 @@ The mean (108.5 ms) looks fine, and even p95 says 50 ms. Only p99 shows the 2-se
 ### 3. SLOs, error budgets and alerting
 Alert on **symptoms** users feel, not on every cause. The SRE book's framing: monitoring answers "what's broken, and why?", and the "what" is the symptom.[^2]
 
-**In the job board:** page someone when the apply-success SLO (99.9 %, see [[System Design Requirements and Estimates]]) is burning its error budget fast, not when one server's CPU hits 80 %.
+**In Saffron:** page someone when the checkout-success SLO (99.9 %, see [[System Design Requirements and Estimates]]) is burning its error budget fast, not when one server's CPU hits 80 %.
 Rules that page humans "should be simple to understand and represent a clear failure".[^2]
 
 > [!ai] Added context, not from a source
@@ -93,12 +93,12 @@ OpenTelemetry's definitions:[^1]
 - A **log** is "a timestamped message emitted by services", not necessarily tied to one request.
 - **Distributed tracing** "lets you observe requests as they propagate through complex, distributed systems". A trace is made of **spans**, one per unit of work (an HTTP call, a DB query).
 
-**In the job board:** the load balancer sets `X-Request-Id` ([[System Design Scaling and Load Balancing]]). Every log line carries it, and the trace for `POST /applications` shows `api → postgres (1.9 s, waiting on lock)`. That's the "why".
+**In Saffron:** the load balancer sets `X-Request-Id` ([[System Design Scaling and Load Balancing]]). Every log line carries it, and the trace for `POST /orders` shows `api → postgres (1.9 s, waiting on lock)`. That's the "why".
 
 ### 5. White-box and black-box
 **White-box** monitoring reads the system's internals (metrics, logs). **Black-box** monitoring tests behaviour from outside, like a user, and catches "the system isn't working correctly, right now".[^2]
 
-**In the job board:** a synthetic check that searches "engineer" and loads the first job every minute, from outside the cloud.
+**In Saffron:** a synthetic check that searches "engineer" and loads the first dish every minute, from outside the cloud.
 
 ## Gotchas
 
@@ -116,20 +116,21 @@ OpenTelemetry's definitions:[^1]
 ## A reversible release
 
 > [!ai] Try this case
-> Send the new job form to a limited audience first and watch completion and error rates. Define a rollback trigger before widening exposure. Check that the previous app can still use any changed data.
+> Send the new dish form to a limited audience first and watch completion and error rates. Define a rollback trigger before widening exposure. Check that the previous app can still use any changed data.
 
 ## Check yourself
 
-> [!question]- Name the four golden signals and one job board metric for each.
+> [!question]- Name the four golden signals and one delivery app metric for each.
 > Latency (p99 search time), traffic (requests/s), errors (5xx rate), saturation (DB pool usage or [[Programming Fundamentals First Words#Queue|queue]] depth).
 
-> [!question]- Why did the average hide the broken apply flow?
+> [!question]- Why did the average hide the broken checkout flow?
 > 97 % of fast requests dominate the mean. The slow 3 % only show up in a high percentile like p99.
 
 > [!question]- Metrics say errors are up. What tells you which service and query caused it?
 > A distributed trace for a failing request (spans per hop), plus logs joined by the request ID.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `percentiles.ts` passes `tsc --strict` and printed `{ mean: 108.5, p50: 50, p95: 50, p99: 2000 }`. The story's numbers come from that script, not from a real incident.
 
 ## Related

@@ -17,20 +17,20 @@ tags: [web, http, javascript]
 
 # Web Platform Fetch API
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > The [[Programming Fundamentals First Words#Request|request]] finished but the [[Programming Fundamentals First Words#Server|server]] replied with a failure. Why did the page still try to draw a card?
 
 > [!example]- Walk through the answer
-> Receiving a reply and getting a successful status are separate checks. Inspect the status before treating the body as a job.
+> Receiving a reply and getting a successful status are separate checks. Inspect the status before treating the body as a dish.
 
 > [!abstract] In one breath
 > `fetch(url, options)` sends an HTTP request and resolves with a `Response` as soon as the headers arrive. It **rejects only when the request itself fails** (network, CORS, abort), never on 404 or 500, so every call needs an `ok` check, and the body can be read only once.
 
 ## The story
 
-The job board's search page needs jobs from `https://api.jobboard.example`. The first version is one line, `await (await fetch(url)).json()`.
+Saffron's search page needs dishes from `https://api.saffron.example`. The first version is one line, `await (await fetch(url)).json()`.
 Then it shows a blank list on a 404, crashes on an [[Programming Fundamentals First Words#HTML|HTML]] error page, hangs forever on a slow server, and never sends the [[Programming Fundamentals First Words#Session|session]] cookie.
-This note builds the one wrapper, `api()`, that every job board call goes through.
+This note builds the one wrapper, `api()`, that every delivery app call goes through.
 
 ## The picture
 
@@ -38,9 +38,9 @@ This note builds the one wrapper, `api()`, that every job board call goes throug
 sequenceDiagram
   participant UI as Search page
   participant F as fetch()
-  participant API as api.jobboard.example
-  UI->>F: fetch("/jobs?tag=react", options)
-  F->>API: GET /jobs?tag=react (+ Origin, + cookies if allowed)
+  participant API as api.saffron.example
+  UI->>F: fetch("/dishes?tag=react", options)
+  F->>API: GET /dishes?tag=react (+ Origin, + cookies if allowed)
   alt network down / CORS refused / aborted
     F-->>UI: promise REJECTS (TypeError / AbortError / TimeoutError)
   else any HTTP status, even 404 or 500
@@ -66,22 +66,22 @@ const result = await response.json();               // reading the body is a sec
 ```
 [^1]
 
-**In the job board:**
+**In Saffron:**
 ```ts
-const res = await fetch("https://api.jobboard.example/jobs/nope");
+const res = await fetch("https://api.saffron.example/dishes/nope");
 res.ok;      // false: no exception was thrown
 res.status;  // 404
-await res.json();  // { error: "job_not_found" }: error bodies are readable too
+await res.json();  // { error: "dish_not_found" }: error bodies are readable too
 ```
 
 ### 2. Sending data
 Set `method`, `headers` and `body`. A body can be a string, `FormData`, `URLSearchParams`, `Blob`, `ArrayBuffer`, a typed array or a stream.[^2]
 
 ```ts
-await fetch("https://api.jobboard.example/applications", {
+await fetch("https://api.saffron.example/orders", {
   method: "POST",
   headers: { "Content-Type": "application/json" },   // otherwise it goes as text/plain
-  body: JSON.stringify({ jobId: "j1", email: "ada@example.com" }),
+  body: JSON.stringify({ dishId: "j1", email: "ada@example.com" }),
 });
 ```
 Query strings come from `URLSearchParams`, because `GET` has no body (see [[Web Platform HTTP Methods]]).
@@ -95,7 +95,7 @@ await res.json();  // TypeError: Failed to execute 'json' on 'Response': body st
 ```
 
 ### 4. Credentials and mode
-| Option | Values | Default | For the job board |
+| Option | Values | Default | For Saffron |
 |---|---|---|---|
 | `credentials` | `omit`, `same-origin`, `include` | `same-origin` | `include`: the API is another origin and needs the session cookie |
 | `mode` | `cors`, `same-origin`, `no-cors` | `cors` | leave it; `no-cors` gives an unreadable *opaque* response |
@@ -128,11 +128,11 @@ AbortSignal.any([c.signal, AbortSignal.timeout(5000)]);   // whichever fires fir
 
 ## Real implementation
 
-The wrapper the job board uses. It sets `Accept`, encodes [[Programming Fundamentals First Words#JSON|JSON]], sends cookies, adds a timeout, throws a typed error on non-2xx, and skips the body on `204`.
+The wrapper Saffron uses. It sets `Accept`, encodes [[Programming Fundamentals First Words#JSON|JSON]], sends cookies, adds a timeout, throws a typed error on non-2xx, and skips the body on `204`.
 
 > [!example]- `apps/web/src/lib/api-client.ts`: the one fetch wrapper
 > ```ts
-> export const API_URL = "https://api.jobboard.example";
+> export const API_URL = "https://api.saffron.example";
 >
 > export class ApiError extends Error {
 >   readonly status: number;             // the HTTP status, e.g. 409
@@ -175,7 +175,7 @@ The wrapper the job board uses. It sets `Accept`, encodes [[Programming Fundamen
 > }
 > ```
 
-**Why it lives in `apps/web/src/lib/`:** every feature imports it, so the cookie, timeout and error rules are written once. Its callers are in `apps/web/src/features/jobs/jobs-api.ts` (see [[Web Platform HTTP Methods]]).
+**Why it lives in `apps/web/src/lib/`:** every feature imports it, so the cookie, timeout and error rules are written once. Its callers are in `apps/web/src/features/dishes/dishes-api.ts` (see [[Web Platform HTTP Methods]]).
 
 > [!tip] Validate what comes back
 > `as T` is a promise to the compiler, not a check. Parse responses with a [[_Zod|Zod]] schema from `packages/validators` when the API isn't fully trusted. A data-fetching library like [[_TanStack Query|TanStack Query]] would call `api()` and add caching and retries on top.
@@ -214,7 +214,8 @@ The wrapper the job board uses. It sets `Accept`, encodes [[Programming Fundamen
 > [!question]- How do you give `fetch` a 5-second limit?
 > `signal: AbortSignal.timeout(5000)`. It rejects with a `TimeoutError`.
 
-> [!ai] Verified (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2, Node 24.22.3)
+> [!ai]- Earlier checks (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2, Node 24.22.3)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `api-client.ts` passes `tsc --strict` (DOM lib). Its type-stripped build ran in Chrome against a local API: `404` threw `ApiError` with the body, `429` exposed `retryAfter: "30"`, a 300 ms `timeoutMs` on a 3 s route rejected with `TimeoutError`, a caller's `abort()` rejected with `AbortError`, and a no-CORS route rejected with `TypeError: Failed to fetch`. The error strings in this note are real Chrome output. In Node 24, a refused connection rejected with `TypeError: fetch failed`.
 
 ## Related

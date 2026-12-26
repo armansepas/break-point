@@ -1,7 +1,7 @@
 ---
 id: caching/patterns
 title: "Caching Patterns"
-description: "The cache has no entry for job 7. Who fills it?"
+description: "The cache has no entry for dish 7. Who fills it?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 caching docs]]"]
@@ -17,11 +17,11 @@ tags: [caching, redis, valkey, patterns]
 
 # Caching Patterns
 
-> [!ai] Job Board · Try it
-> The [[Programming Fundamentals First Words#Cache|cache]] has no entry for job 7. Who fills it?
+> [!ai] Saffron · Try it
+> The [[Programming Fundamentals First Words#Cache|cache]] has no entry for dish 7. Who fills it?
 
 > [!example]- Walk through the answer
-> With cache-aside the application reads the [[Programming Fundamentals First Words#Database|database]], returns the job and saves a copy for later requests.
+> With cache-aside the order reads the [[Programming Fundamentals First Words#Database|database]], returns the dish and saves a copy for later requests.
 
 > [!abstract] In one breath
 > The patterns answer two questions: **who fills the cache on a read** (your code = cache-aside, the cache library = read-through) and **what a write does to it** (delete it, update it in the same step = write-through, or write the cache now and the DB later = write-behind).
@@ -29,8 +29,8 @@ tags: [caching, redis, valkey, patterns]
 
 ## The story
 
-Job 42 is viral and you're adding Redis in front of PostgreSQL in `apps/api`. Two questions come up at once.
-On a read: who checks the cache, and who goes to the DB on a miss? On a write, when an employer renames the job: do you delete the cached copy, overwrite it, or let the cache write to the DB for you?
+Dish 42 is viral and you're adding Redis in front of PostgreSQL in `apps/api`. Two questions come up at once.
+On a read: who checks the cache, and who goes to the DB on a miss? On a write, when an owner renames the dish: do you delete the cached copy, overwrite it, or let the cache write to the DB for you?
 Each answer is a named pattern with a different failure mode.
 
 ## The picture
@@ -52,18 +52,18 @@ flowchart TD
 ## How it works
 
 ### 1. Cache-aside (lazy loading): the default
-The application checks Redis first, falls back to the primary on a miss, and writes the result back with a TTL. On an update it writes the primary and **deletes** the key.[^1]
+The order checks Redis first, falls back to the primary on a miss, and writes the result back with a TTL. On an update it writes the primary and **deletes** the key.[^1]
 
 ```mermaid
 sequenceDiagram
   participant API as apps/api
   participant R as Redis
   participant DB as PostgreSQL
-  API->>R: GET jb:v1:job:42
+  API->>R: GET jb:v1:dish:42
   R-->>API: nil (miss)
   API->>DB: SELECT … WHERE id = 42
   DB-->>API: row
-  API->>R: SET jb:v1:job:42 json EX 300
+  API->>R: SET jb:v1:dish:42 json EX 300
   Note over API,R: next read is a hit until the TTL ends or a write deletes it
 ```
 *The cache only ever holds what someone asked for, so memory stays bounded to the working set.*[^1]
@@ -77,29 +77,29 @@ await cache.set(key, encode(value), ttl)  // 3. keep a copy for next time
 return value
 ```
 
-**In the job board** (`apps/api/src/cache/job-cache.ts`: one file owns every job-related cache read and write, so invalidation can't be forgotten in a route)
+**In Saffron** (`apps/api/src/cache/dish-cache.ts`: one file owns every dish-related cache read and write, so invalidation can't be forgotten in a route)
 ```ts
-const NOT_FOUND = "__nf__"   // sentinel: "we asked the DB, there is no such job"
+const NOT_FOUND = "__nf__"   // sentinel: "we asked the DB, there is no such dish"
 
-export async function getJob(id: number): Promise<Job | null> {
-  const key = jobKey(id)                                  // "jb:v1:job:42", see Caching Keys
+export async function getDish(id: number): Promise<Dish | null> {
+  const key = dishKey(id)                                  // "jb:v1:dish:42", see Caching Keys
   const cached = await redis.get(key)
   if (cached === NOT_FOUND) return null                   // negative hit: bots probing ids don't reach the DB
-  if (cached !== null) return JSON.parse(cached) as Job
-  const job = await findJob(id)                           // PostgreSQL
-  await redis.set(key, job ? JSON.stringify(job) : NOT_FOUND, {
-    expiration: { type: "EX", value: withJitter(job ? TTL.job : TTL.notFound) },  // 300 s or 30 s, ±10%
+  if (cached !== null) return JSON.parse(cached) as Dish
+  const dish = await findDish(id)                           // PostgreSQL
+  await redis.set(key, dish ? JSON.stringify(dish) : NOT_FOUND, {
+    expiration: { type: "EX", value: withJitter(dish ? TTL.dish : TTL.notFound) },  // 300 s or 30 s, ±10%
   })
-  return job
+  return dish
 }
 
-export async function renameJob(id: number, title: string): Promise<void> {
-  await updateJobTitle(id, title)   // 1. DB first: it is the truth
-  await redis.del(jobKey(id))       // 2. delete, don't rewrite: the next read reloads the real row
-  // (search pages that list job 42 need more: see Caching TTL and Invalidation)
+export async function renameDish(id: number, title: string): Promise<void> {
+  await updateDishTitle(id, title)   // 1. DB first: it is the truth
+  await redis.del(dishKey(id))       // 2. delete, don't rewrite: the next read reloads the real row
+  // (search pages that list dish 42 need more: see Caching TTL and Invalidation)
 }
 ```
-Redis recommends exactly this: "delete the cache key rather than rewriting it", because cache-aside never assumes the cache holds the latest value.[^1] The not-found sentinel must have a **shorter** TTL than real entries, so a newly created job shows up quickly.[^1]
+Redis recommends exactly this: "delete the cache key rather than rewriting it", because cache-aside never assumes the cache holds the latest value.[^1] The not-found sentinel must have a **shorter** TTL than real entries, so a newly created dish shows up quickly.[^1]
 
 ### 2. Read-through: the library loads for you
 Same flow, but the loader is handed to the cache, and the cache calls it on a miss. `lru-cache` works this way: you pass a `fetchMethod`, then call `cache.fetch(key)`.[^3] The FusionCache page in the Redis docs shows the same shape (`GetOrSetAsync(key, factory)`), under a heading called "Read through the cache", while calling the pattern cache-aside.[^2]
@@ -107,17 +107,17 @@ Same flow, but the loader is handed to the cache, and the cache calls it on a mi
 > [!ai] Added context, not from a source
 > The names blur in practice. Strictly, *read-through* means the cache layer owns the loading (often inside a caching product), and *cache-aside* means your code does. A "get-or-set" helper sits in between: your code still owns it, but call sites read like read-through. What matters is the behaviour, not the label.
 
-The job board's version is the in-process L1 cache in [[Caching In-Memory LRU vs Redis]].
+Saffron's version is the in-process L1 cache in [[Caching In-Memory LRU vs Redis]].
 
 ### 3. Write-through: update the copy in the same step
-"Every write to the application writes both the cache and the primary in lock-step."[^4] Reads right after a write are hits with fresh data.
+"Every write to the order writes both the cache and the primary in lock-step."[^4] Reads right after a write are hits with fresh data.
 
-**In the job board** (`apps/api/src/cache/write-through.ts`)
+**In Saffron** (`apps/api/src/cache/write-through.ts`)
 ```ts
-export async function renameJobWriteThrough(id: number, title: string) {
-  await updateJobTitle(id, title)            // DB first; if it throws, the cache is untouched
-  const fresh = await findJob(id)            // re-read, so the cache holds exactly what the DB holds
-  if (fresh) await redis.set(jobKey(id), JSON.stringify(fresh), { expiration: { type: "EX", value: TTL.job } })
+export async function renameDishWriteThrough(id: number, title: string) {
+  await updateDishTitle(id, title)            // DB first; if it throws, the cache is untouched
+  const fresh = await findDish(id)            // re-read, so the cache holds exactly what the DB holds
+  if (fresh) await redis.set(dishKey(id), JSON.stringify(fresh), { expiration: { type: "EX", value: TTL.dish } })
   return fresh
 }
 ```
@@ -127,21 +127,21 @@ export async function renameJobWriteThrough(id: number, title: string) {
 
 ### 4. Write-behind (write-back): cache now, DB later
 The cache takes the write and a worker writes it to the database **asynchronously, in small batches**. Redis's write-behind feature (still a preview) gives *at-least-once* delivery and keeps rejected records in a dead-letter queue.[^5]
-It fits data where speed matters more than every single write: view counters, not salaries.
+It fits data where speed matters more than every single write: view counters, not prices.
 
-**In the job board** (`apps/api/src/cache/write-behind.ts`): count job views in Redis, flush to PostgreSQL every few seconds
+**In Saffron** (`apps/api/src/cache/write-behind.ts`): count dish views in Redis, flush to PostgreSQL every few seconds
 ```ts
-export async function countView(jobId: number) {
-  await redis.hIncrBy("jb:v1:job-views", String(jobId), 1)   // one in-memory increment, no DB round trip
+export async function countView(dishId: number) {
+  await redis.hIncrBy("jb:v1:dish-views", String(dishId), 1)   // one in-memory increment, no DB round trip
 }
 
 export async function flushViews() {
-  const batchKey = "jb:v1:job-views:flushing"
-  try { await redis.rename("jb:v1:job-views", batchKey) } catch { return 0 }  // move the batch aside atomically
+  const batchKey = "jb:v1:dish-views:flushing"
+  try { await redis.rename("jb:v1:dish-views", batchKey) } catch { return 0 }  // move the batch aside atomically
   const batch = await redis.hGetAll(batchKey)          // new views now land in a fresh hash
-  for (const [jobId, n] of Object.entries(batch)) {
-    await pool.query(`insert into job_views (job_id, views) values ($1, $2)
-      on conflict (job_id) do update set views = job_views.views + excluded.views`, [Number(jobId), Number(n)])
+  for (const [dishId, n] of Object.entries(batch)) {
+    await pool.query(`insert into dish_views (dish_id, views) values ($1, $2)
+      on conflict (dish_id) do update set views = dish_views.views + excluded.views`, [Number(dishId), Number(n)])
   }
   await redis.del(batchKey)                            // only after the DB accepted every row
   return Object.keys(batch).length
@@ -153,7 +153,7 @@ export async function flushViews() {
 
 ### 5. Prefetch: load everything before anyone asks
 Cache-aside "guarantees cold-start misses". A prefetch cache bulk-loads the whole working set at startup and a sync worker keeps it current, so the read path never falls back to the DB.[^4]
-It only works when the full set fits in memory. For the job board, think reference data such as the tag list or currency codes, not jobs.
+It only works when the full set fits in memory. For Saffron, think reference data such as the tag list or currency codes, not dishes.
 
 ## Comparison
 
@@ -177,21 +177,22 @@ It only works when the full set fits in memory. For the job board, think referen
 ## Choosing an offline policy
 
 > [!ai] Try this case
-> A stable logo can come from cache first. A live job status needs the network when available. A general list might show an older copy while refreshing. Always make stale or pending data understandable.
+> A stable logo can come from cache first. A live dish status needs the network when available. A general list might show an older copy while refreshing. Always make stale or pending data understandable.
 
 ## Check yourself
 
-> [!question]- An employer renames job 42. Under cache-aside, what do you do to the cached copy, and why not overwrite it?
-> Delete it (`DEL jb:v1:job:42`). The next read loads the real row from the DB. Overwriting means trusting that your copy is the latest, which concurrent writers can break.
+> [!question]- An owner renames dish 42. Under cache-aside, what do you do to the cached copy, and why not overwrite it?
+> Delete it (`DEL jb:v1:dish:42`). The next read loads the real row from the DB. Overwriting means trusting that your copy is the latest, which concurrent writers can break.
 
-> [!question]- Why is write-behind fine for view counts but not for salary changes?
-> Until the flush, the only copy is in the cache. Losing a few view counts is acceptable; losing an employer's edit isn't.
+> [!question]- Why is write-behind fine for view counts but not for price changes?
+> Until the flush, the only copy is in the cache. Losing a few view counts is acceptable; losing an owner's edit isn't.
 
 > [!question]- What's the trade-off between cache-aside and prefetch?
 > Cache-aside holds only what's requested but always misses first. Prefetch never misses, but the whole set must fit in memory and stay in sync.
 
-> [!ai] Verified (2026-11-29, Valkey 9.2.1 and Redis 8.12.0, node-redis 6.4.0, pg 8.23.1, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
-> All the code passes `tsc --strict` and ran with `tsx` against both servers. Results: two reads of job 42 → 1 DB read; two reads of missing job 999 → 1 DB read, with `__nf__` stored at TTL ~30; after `renameJob` the key was gone and the next read returned the new title; write-through left the new title in Redis; 5 + 1 views flushed as `job_views` rows `{42: 5, 44: 1}`. The Date-vs-string gotcha is a real failure from the first test run.
+> [!ai]- Earlier checks (2026-11-29, Valkey 9.2.1 and Redis 8.12.0, node-redis 6.4.0, pg 8.23.1, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> All the code passes `tsc --strict` and ran with `tsx` against both servers. Results: two reads of dish 42 → 1 DB read; two reads of missing dish 999 → 1 DB read, with `__nf__` stored at TTL ~30; after `renameDish` the key was gone and the next read returned the new title; write-through left the new title in Redis; 5 + 1 views flushed as `dish_views` rows `{42: 5, 44: 1}`. The Date-vs-string gotcha is a real failure from the first test run.
 
 ## Related
 

@@ -1,7 +1,7 @@
 ---
 id: typescript/mapped-and-conditional-types
 title: "TypeScript Mapped and Conditional Types"
-description: "Every job field needs a matching error message slot. Must we write the field names twice?"
+description: "Every dish field needs a matching error message slot. Must we write the field names twice?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
@@ -17,32 +17,32 @@ tags: [enriched, typescript, language]
 
 # TypeScript Mapped and Conditional Types
 
-> [!ai] Job Board · Try it
-> Every job field needs a matching error message slot. Must we write the field names twice?
+> [!ai] Saffron · Try it
+> Every dish field needs a matching error message slot. Must we write the field names twice?
 
 > [!example]- Walk through the answer
-> Derive the slots by visiting the job’s keys. Adding a new field can then update the error shape too.
+> Derive the slots by visiting the dish’s keys. Adding a new field can then update the error shape too.
 
 > [!abstract] In one breath
 > A **mapped type** loops over the keys of a type to build a new one (`{ [K in keyof T]: … }`). A **conditional type** is an `if` for types (`T extends X ? A : B`). Together they are how `Partial`, `ReturnType` and the other utility types are built, and how you write your own when none fits.
 
 ## The story
 
-The job board's search page has a filter for some `Job` fields: free text for `title`, a min/max range for `salaryMin`, a toggle for `remote`. The filter shape follows the field's type.
-The URL-state code also needs a setter per filter: `setRemote`, `setLocation`.
-Hand-writing both lists means updating three places for every new filter. Computing them from `Job` keeps them in step. This note is the **basics**: enough to read library [[Programming Fundamentals First Words#Type|types]] and write small helpers.
+Saffron's search page has a filter for some `Dish` fields: free text for `title`, a min/max range for `priceMin`, a toggle for `vegan`. The filter shape follows the field's type.
+The URL-state code also needs a setter per filter: `setVegan`, `setLocation`.
+Hand-writing both lists means updating three places for every new filter. Computing them from `Dish` keeps them in step. This note is the **basics**: enough to read library [[Programming Fundamentals First Words#Type|types]] and write small helpers.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  JOB["Job"] --> KEYS["keyof Job<br/>'title' | 'remote' | 'salaryMin' | …"]
+  DISH["Dish"] --> KEYS["keyof Dish<br/>'title' | 'vegan' | 'priceMin' | …"]
   KEYS --> MAP["mapped type<br/>for each key K"]
-  MAP --> COND{"conditional type<br/>on Job[K]"}
+  MAP --> COND{"conditional type<br/>on Dish[K]"}
   COND -->|"boolean"| B["boolean toggle"]
   COND -->|"number"| N["{ min?, max? }"]
   COND -->|"string"| S["search text"]
-  B --> OUT["JobFilters"]
+  B --> OUT["DishFilters"]
   N --> OUT
   S --> OUT
 ```
@@ -56,38 +56,38 @@ flowchart TB
 **Pattern**
 ```ts
 type Flags<T> = { [K in keyof T]: boolean }   // same keys, every value becomes boolean
-type JobFieldFlags = Flags<Pick<Job, "title" | "remote">>   // { title: boolean; remote: boolean }
+type DishFieldFlags = Flags<Pick<Dish, "title" | "vegan">>   // { title: boolean; vegan: boolean }
 ```
 
 **Modifiers:** add or remove `readonly` and `?` with `+` or `-`.[^1]
 ```ts
-type Mutable<T> = { -readonly [K in keyof T]: T[K] }   // strips readonly (Job's id becomes writable)
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }   // strips readonly (Dish's id becomes writable)
 type MyPartial<T> = { [K in keyof T]?: T[K] }          // this is how Partial is built
 ```
 
 ### 2. Conditional types: `if` for types
 "When the type on the left of the `extends` is assignable to the one on the right, then you'll get the type in the first branch."[^2]
 
-**In the job board** (`apps/web/src/jobs/filters.ts`)
+**In Saffron** (`apps/web/src/dishes/filters.ts`)
 ```ts
 type FilterFor<V> =
-  V extends boolean ? boolean :                       // remote → toggle
-  V extends number  ? { min?: number; max?: number } : // salary → range
+  V extends boolean ? boolean :                       // vegan → toggle
+  V extends number  ? { min?: number; max?: number } : // price → range
   V extends string  ? string :                         // title → search text
   never
 
-export type JobFilters = {
-  [K in "title" | "remote" | "salaryMin" | "seniority"]?: FilterFor<Job[K]>
+export type DishFilters = {
+  [K in "title" | "vegan" | "priceMin" | "heatLevel"]?: FilterFor<Dish[K]>
 }
-// = { title?: string; remote?: boolean; salaryMin?: { min?: number; max?: number }; seniority?: string }
+// = { title?: string; vegan?: boolean; priceMin?: { min?: number; max?: number }; heatLevel?: string }
 ```
-Notice `seniority` became `string`, not the four literals. That's distribution, step 4.
+Notice `heatLevel` became `string`, not the four literals. That's distribution, step 4.
 
 ### 3. `infer`: pull a type out
 `infer X` declares a new type variable inside the `extends` check, filled in by matching.[^3]
 ```ts
 type ElementOf<T> = T extends readonly (infer U)[] ? U : never
-type Tag = ElementOf<Job["tags"]>   // string
+type Tag = ElementOf<Dish["tags"]>   // string
 ```
 `ReturnType`, `Parameters` and `Awaited` (see [[TypeScript Utility Types]]) are built this way.
 
@@ -100,27 +100,27 @@ type A = ToArray<string | number>          // string[] | number[]   (per member)
 type ToArrayNonDist<T> = [T] extends [any] ? T[] : never   // brackets switch it off
 type B = ToArrayNonDist<string | number>   // (string | number)[]
 ```
-So `FilterFor<Seniority>` ran four times, giving `string | string | string | string` = `string`. If you wanted a dropdown of the four values instead, add a branch for literal unions or special-case `seniority`.
+So `FilterFor<HeatLevel>` ran four times, giving `string | string | string | string` = `string`. If you wanted a dropdown of the four values instead, add a branch for literal unions or special-case `heatLevel`.
 
 ### 5. Key remapping with `as` and template literal types
-A **template literal type** builds string types like template strings: `` `job:${"created" | "closed"}` `` is `"job:created" | "job:closed"`.[^5]
+A **template literal type** builds string types like template strings: `` `dish:${"created" | "closed"}` `` is `"dish:created" | "dish:closed"`.[^5]
 `as` inside a mapped type renames keys (TypeScript 4.1+). Mapping a key to `never` removes it.[^1]
 
-**In the job board:** setters for URL filter state, and a type without dates for JSON.
+**In Saffron:** setters for URL filter state, and a type without dates for JSON.
 ```ts
 type Setters<T> = { [K in keyof T as `set${Capitalize<string & K>}`]: (value: T[K]) => void }
-type FilterSetters = Setters<Pick<Job, "remote" | "location">>
-// { setRemote: (value: boolean) => void; setLocation: (value: string) => void }
+type FilterSetters = Setters<Pick<Dish, "vegan" | "location">>
+// { setVegan: (value: boolean) => void; setLocation: (value: string) => void }
 
 type WithoutDates<T> = { [K in keyof T as T[K] extends Date ? never : K]: T[K] }
-// WithoutDates<Job> has every key except postedAt
+// WithoutDates<Dish> has every key except postedAt
 ```
 `string & K` keeps only string keys. Without it: *TS2344: Type 'K' does not satisfy the constraint 'string'*, because `keyof T` can also hold number and symbol keys.
 
 > [!example]- One more: keys whose value is a given type
 > ```ts
 > type KeysOfType<T, V> = { [K in keyof T]: T[K] extends V ? K : never }[keyof T]
-> type NumericJobKeys = KeysOfType<Job, number>   // "salaryMin" | "salaryMax"
+> type NumericDishKeys = KeysOfType<Dish, number>   // "priceMin" | "priceMax"
 > ```
 > Map each key to itself or `never`, then index with `[keyof T]` to collect the survivors.
 
@@ -145,7 +145,7 @@ A bulk action can proceed only if every selected state is open. Asking which alt
 
 A conditional with T directly on the left distributes over union members. Wrap both sides in singleton tuples to test the entire union once. The difference is visible with a mixed state.[^dec16]
 
-**Try it** · Predict the result, then run `job.ts` using the [[_TypeScript#Run the examples|scratch commands]].
+**Try it** · Predict the result, then run `dish.ts` using the [[_TypeScript#Run the examples|scratch commands]].
 
 ```ts
 // A mixed state fails the all-open policy.
@@ -162,7 +162,8 @@ console.log(one, all, empty);
 
 #level/senior A distributive conditional applied to never produces never because there are no members. A wrapped never extends every type. Guard the empty case explicitly if an empty selection should be denied. Conditional infer binds the matching part of a type, such as the row inside an array.[^dec16]
 
-> [!ai] Verified on 2026-12-16
+> [!ai]- Earlier checks on 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `open false false`.
 
 Continue with [[TypeScript Recursive Types]].
@@ -175,7 +176,7 @@ Continue with [[TypeScript Recursive Types]].
 ## Renaming fields while mapping
 
 > [!ai] Try this case
-> From title and salary we want handlers named onTitle and onSalary. Visit each original key, generate its new name and preserve its original value type for the handler’s argument.
+> From title and price we want handlers named onTitle and onPrice. Visit each original key, generate its new name and preserve its original value type for the handler’s argument.
 
 ## Check yourself
 
@@ -185,11 +186,12 @@ Continue with [[TypeScript Recursive Types]].
 > [!question]- What does `infer` do?
 > It introduces a type [[Programming Fundamentals First Words#Variable|variable]] inside a conditional type's `extends` clause, filled in by pattern-matching, e.g. the element type of an array.
 
-> [!question]- Why did `FilterFor<Seniority>` become `string`?
-> The conditional distributes over the union `"junior" | "mid" | …`. Each member matches `string`, so the results collapse to `string`.
+> [!question]- Why did `FilterFor<HeatLevel>` become `string`?
+> The conditional distributes over the union `"mild" | "medium" | …`. Each member matches `string`, so the results collapse to `string`.
 
-> [!ai] Verified (2026-11-29, typescript 7.0.2)
-> Every result in the comments (`JobFilters`, `FilterSetters`, `WithoutDates`, `ToArray`, `ToArrayNonDist`, `NumericJobKeys`, `ElementOf`, the template-literal event union, and `IsString<string | number>` → `"text" | "other"`) was checked with `Equal<…>` assertions under `tsc --strict`. The TS2344 error without `string & K` is real output.
+> [!ai]- Earlier checks (2026-11-29, typescript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Every result in the comments (`DishFilters`, `FilterSetters`, `WithoutDates`, `ToArray`, `ToArrayNonDist`, `NumericDishKeys`, `ElementOf`, the template-literal event union, and `IsString<string | number>` → `"text" | "other"`) was checked with `Equal<…>` assertions under `tsc --strict`. The TS2344 error without `string & K` is real output.
 
 ## Related
 

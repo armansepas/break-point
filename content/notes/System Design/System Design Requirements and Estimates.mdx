@@ -1,7 +1,7 @@
 ---
 id: system-design/requirements-and-estimates
 title: "System Design Requirements and Estimates"
-description: "One thousand candidates each open ten listings a day. What does that tell us about capacity?"
+description: "One thousand customers each open ten listings a day. What does that tell us about capacity?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 system-design docs]]"]
@@ -17,8 +17,8 @@ tags: [system-design, requirements, estimation, slo]
 
 # System Design Requirements and Estimates
 
-> [!ai] Job Board · Try it
-> One thousand candidates each open ten listings a day. What does that tell us about capacity?
+> [!ai] Saffron · Try it
+> One thousand customers each open ten listings a day. What does that tell us about capacity?
 
 > [!example]- Walk through the answer
 > That is ten thousand listing views per day. It does not tell us how many arrive during the busiest minute. Estimate that separately.
@@ -28,7 +28,7 @@ tags: [system-design, requirements, estimation, slo]
 
 ## The story
 
-The product owner says: "Make the job board scale." Scale to what? 10 users or 10 million? Reads or writes?
+The product owner says: "Make Saffron scale." Scale to what? 10 users or 10 million? Reads or writes?
 Without numbers you either over-build (shards for 50 GB) or under-build (one VM for a launch on TV).
 So you spend the first 10 minutes on requirements and an envelope calculation. Every later note uses these numbers.
 
@@ -49,10 +49,10 @@ flowchart LR
 ### 1. Functional requirements: the verbs
 List the user-visible actions, then cut to the few that matter for this design.
 
-**In the job board** (from [[_Job Board|Job Board]]):
-- Candidates **search** jobs by keyword, location, seniority, and **view** a job.
-- Candidates **apply** (multi-step form) and **save** jobs.
-- Employers **post** and **edit** jobs and **see applications**.
+**In Saffron** (from [[_Saffron|Saffron]]):
+- Customers **search** dishes by keyword, location, heatLevel, and **view** a dish.
+- Customers **checkout** (multi-step form) and **save** dishes.
+- Owners **post** and **edit** dishes and **see orders**.
 - Out of scope for now: chat assistant, admin analytics.
 
 ### 2. Non-functional requirements: SLIs and SLOs
@@ -62,14 +62,14 @@ List the user-visible actions, then cut to the few that matter for this design.
 
 **Pattern:** `SLI ≤ target` over a window.[^2]
 
-**In the job board** (targets are our choice, not from a source):
+**In Saffron** (targets are our choice, not from a source):
 
 | SLI | SLO | Why this one |
 |---|---|---|
-| search latency, p99 | \< 300 ms over 28 days | candidates bounce on slow search |
-| apply success rate | ≥ 99.9 % of valid submissions stored | losing an application is the worst bug |
-| freshness: job edit → visible in search | \< 60 s for 99 % of edits | employers re-check right after editing |
-| availability of job pages | 99.9 % of requests succeed | the public face of the product |
+| search latency, p99 | \< 300 ms over 28 days | customers bounce on slow search |
+| checkout success rate | ≥ 99.9 % of valid submissions stored | losing an order is the worst bug |
+| freshness: dish edit → visible in search | \< 60 s for 99 % of edits | owners re-check right after editing |
+| availability of dish pages | 99.9 % of requests succeed | the public face of the product |
 
 The SRE book prefers percentiles over means and says users "prefer a slightly slower system to one with high variance".[^3] See [[System Design Observability]].
 
@@ -87,14 +87,14 @@ peak QPS      = average QPS × peak factor (2–10×, measure it when you can)
 storage/year  = writes/day × bytes per write × 365
 ```
 
-**In the job board** (`scripts/estimate.ts`, all inputs are assumptions)
+**In Saffron** (`scripts/estimate.ts`, all inputs are assumptions)
 ```ts
-const dau = 1e6                      // assumed daily active candidates
-const reads = dau * (10 + 20)        // 10 searches + 20 job views per user per day
+const dau = 1e6                      // assumed daily active customers
+const reads = dau * (10 + 20)        // 10 searches + 20 dish views per user per day
 const avgReadQps = reads / 8.64e4    // ≈ 347
 const peakReadQps = avgReadQps * 3   // ≈ 1,042 with an assumed 3× peak
-const writeQps = 5e4 / 8.64e4        // 50k applications/day ≈ 0.58 per second
-const jobsBytes = 2e5 * 5e3          // 200k open jobs × 5 KB = 1 GB
+const writeQps = 5e4 / 8.64e4        // 50k orders/day ≈ 0.58 per second
+const dishesBytes = 2e5 * 5e3          // 200k open dishes × 5 KB = 1 GB
 const appsPerYear = 5e4 * 365 * 1e4  // 10 KB each ≈ 182.5 GB/year
 ```
 
@@ -103,8 +103,8 @@ const appsPerYear = 5e4 * 365 * 1e4  // 10 KB each ≈ 182.5 GB/year
 | peak reads | ~1,000 QPS | a few app servers; reads dominate |
 | writes | \< 1 QPS | one Postgres primary is plenty for writes |
 | read : write | ~600 : 1 | caching and read replicas pay off; sharding writes does not |
-| all open jobs | ~1 GB | the whole catalog fits in RAM, in a cache, and in a search index |
-| applications | ~180 GB/year | partition by month eventually, not shard (see [[System Design Databases and Sharding]]) |
+| all open dishes | ~1 GB | the whole catalog fits in RAM, in a cache, and in a search index |
+| orders | ~180 GB/year | partition by month eventually, not shard (see [[System Design Databases and Sharding]]) |
 
 ### 4. Latency numbers to reason with
 Peter Norvig's table of approximate timings: main memory fetch 100 ns, read 1 MB sequentially from memory 250 µs, disk seek 8 ms, read 1 MB sequentially from disk 20 ms, US–Europe round trip 150 ms.[^5]
@@ -125,8 +125,8 @@ Peter Norvig's table of approximate timings: main memory fetch 100 ns, read 1 MB
 
 ## Check yourself
 
-> [!question]- Functional or non-functional: "an employer's job edit shows in search within 60 s"?
-> Non-functional (freshness). The functional part is "employers can edit jobs".
+> [!question]- Functional or non-functional: "an owner's dish edit shows in search within 60 s"?
+> Non-functional (freshness). The functional part is "owners can edit dishes".
 
 > [!question]- Reads are 600× writes. Which building blocks does that point to?
 > [[Programming Fundamentals First Words#Cache|Caches]], a CDN and read replicas. Write-scaling (sharding the primary) isn't needed yet.
@@ -134,12 +134,13 @@ Peter Norvig's table of approximate timings: main memory fetch 100 ns, read 1 MB
 > [!question]- Why round 1 KB up to 2 KB in an estimate?
 > To stay on the safe side and keep the math in easy powers of ten. A design that fits with rounded-up numbers fits for real.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
-> The full estimate script passes `tsc --strict` and `node` printed: reads/day 3.00e+7, avg read QPS 347, peak 1,042, write QPS 0.58, ratio 600, jobs 1 GB, applications 182.5 GB/year. The inputs are invented assumptions for the exercise, not measurements.
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The full estimate script passes `tsc --strict` and `node` printed: reads/day 3.00e+7, avg read QPS 347, peak 1,042, write QPS 0.58, ratio 600, dishes 1 GB, orders 182.5 GB/year. The inputs are invented assumptions for the exercise, not measurements.
 
 ## Related
 
-[[System Design Overview]] · [[System Design Observability]] · [[System Design Interview Playbook]] · [[_Job Board|Job Board]]
+[[System Design Overview]] · [[System Design Observability]] · [[System Design Interview Playbook]] · [[_Saffron|Saffron]]
 
 [^1]: [[src 2026-11-29 system-design docs]]: SRE workbook ch. 12 (Initial Requirements, Calculations)
 [^2]: [[src 2026-11-29 system-design docs]]: SRE book ch. 4 (Indicators, Objectives, Agreements)

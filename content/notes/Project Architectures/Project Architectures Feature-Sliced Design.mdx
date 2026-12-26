@@ -1,7 +1,7 @@
 ---
 id: project-architectures/feature-sliced-design
 title: "Project Architectures Feature-Sliced Design"
-description: "A page needs a job card and a Save action. Should the low-level card import the entire page?"
+description: "A page needs a dish card and a Save action. Should the low-level card import the entire page?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 project-architectures docs]]"]
@@ -17,8 +17,8 @@ tags: [architecture, frontend, fsd, nextjs, react]
 
 # Project Architectures Feature-Sliced Design
 
-> [!ai] Job Board · Try it
-> A page needs a job card and a Save action. Should the low-level card import the entire page?
+> [!ai] Saffron · Try it
+> A page needs a dish card and a Save action. Should the low-level card import the entire page?
 
 > [!example]- Walk through the answer
 > Compose the card and action above them. Keep lower-level pieces independent of the particular page using them.
@@ -28,7 +28,7 @@ tags: [architecture, frontend, fsd, nextjs, react]
 
 ## The story
 
-The job board's web app has `components/` with 90 files. `JobCard` imports `SaveJobButton`, which imports `useJobs`, which imports `JobCard` for a preview.
+Saffron's web app has `components/` with 90 files. `DishCard` imports `SaveDishButton`, which imports `useDishes`, which imports `DishCard` for a preview.
 Nobody can say what's safe to delete, and new people put files wherever the last person did.
 FSD gives every file one obvious home and makes the forbidden imports detectable by a linter.
 
@@ -36,10 +36,10 @@ FSD gives every file one obvious home and makes the forbidden imports detectable
 
 ```mermaid
 flowchart TB
-  APP["app · routing, providers, global styles"] --> PAGES["pages · job-list, job-detail"]
+  APP["app · routing, providers, global styles"] --> PAGES["pages · dish-list, dish-detail"]
   PAGES --> WIDGETS["widgets · big self-contained UI blocks"]
-  WIDGETS --> FEATURES["features · save-job, apply-to-job"]
-  FEATURES --> ENTITIES["entities · job, company, user"]
+  WIDGETS --> FEATURES["features · save-dish, place-order"]
+  FEATURES --> ENTITIES["entities · dish, restaurant, user"]
   ENTITIES --> SHARED["shared · ui, api, lib, config"]
 ```
 *Arrows are allowed imports. A layer may use anything below it, never above, never a sibling slice on the same layer.*[^1]
@@ -49,27 +49,27 @@ flowchart TB
 ### 1. Layers: how much a module is allowed to know
 FSD has seven layers, "from top to bottom": App, Processes (deprecated), Pages, Widgets, Features, Entities, Shared.[^1]
 
-| Layer | FSD's definition | In the job board |
+| Layer | FSD's definition | In Saffron |
 |---|---|---|
 | App | "everything that makes the app run — routing, entrypoints, global styles, providers" | providers, root layout |
-| Pages | "full pages or large parts of a page in nested routing" | `job-list`, `job-detail` |
-| Widgets | "large self-contained chunks of functionality or UI" | a job search panel (not needed yet) |
-| Features | "*reused* implementations of entire product features" | `save-job` |
-| Entities | "business entities that the project works with" | `job` |
-| Shared | "reusable functionality … detached from the specifics of the project/business" | `ui/button`, `api/jobs-api`, `lib/format-money` |
+| Pages | "full pages or large parts of a page in nested routing" | `dish-list`, `dish-detail` |
+| Widgets | "large self-contained chunks of functionality or UI" | a menu search panel (not needed yet) |
+| Features | "*reused* implementations of entire product features" | `save-dish` |
+| Entities | "business entities that the project works with" | `dish` |
+| Shared | "reusable functionality … detached from the specifics of the project/business" | `ui/button`, `api/dishes-api`, `lib/format-money` |
 
 [^1]
 "You don't have to use every layer … most frontend projects will have at least the Shared, Pages, and App layers."[^2]
 
 ### 2. Slices and segments
-**Slices** split a layer by business domain (`entities/job`, `features/save-job`). "Slices cannot use other slices on the same layer".[^1]
+**Slices** split a layer by business domain (`entities/dish`, `features/save-dish`). "Slices cannot use other slices on the same layer".[^1]
 **Segments** split a slice by purpose: `ui`, `api`, `model`, `lib`, `config`.[^1] App and Shared have segments but no slices.
 
 ```text
-src/entities/job/
-├─ model/job.ts        # the frontend's Job type + toJob(dto)
-├─ ui/job-card.tsx     # how a job looks
-└─ index.ts            # public API: JobCard, toJob, Job
+src/entities/dish/
+├─ model/dish.ts        # the frontend's Dish type + toDish(dto)
+├─ ui/dish-card.tsx     # how a dish looks
+└─ index.ts            # public API: DishCard, toDish, Dish
 ```
 
 ### 3. The import rule
@@ -78,47 +78,47 @@ src/entities/job/
 **Pattern:** the upper layer composes; lower layers expose slots.
 FSD: "compose them at a higher level (`pages` / `app`). This approach uses **Inversion of Control (IoC)** patterns".[^3]
 
-**In the job board**: `JobCard` (entity) must not import `SaveJobButton` (feature). It takes a slot instead:
+**In Saffron**: `DishCard` (entity) must not import `SaveDishButton` (feature). It takes a slot instead:
 ```tsx
-// src/entities/job/ui/job-card.tsx
+// src/entities/dish/ui/dish-card.tsx
 // `actions` is a slot: the page plugs features in, so the entity never imports a feature.
-export function JobCard({ job, actions }: { job: Job; actions?: ReactNode }) {
+export function DishCard({ dish, actions }: { dish: Dish; actions?: ReactNode }) {
   return (
     <article>
-      <h2><a href={`/jobs/${job.id}`}>{job.title}</a></h2>
-      {/* …salary line… */}
+      <h2><a href={`/dishes/${dish.id}`}>{dish.title}</a></h2>
+      {/* …price line… */}
       {actions}
     </article>
   )
 }
 ```
 ```tsx
-// src/_pages/job-list/ui/job-list-page.tsx
+// src/_pages/dish-list/ui/dish-list-page.tsx
 // The page composes entity + feature: the layer above wires the layers below.
-{jobs.map((job) => <JobCard key={job.id} job={job} actions={<SaveJobButton jobId={job.id} />} />)}
+{dishes.map((dish) => <DishCard key={dish.id} dish={dish} actions={<SaveDishButton dishId={dish.id} />} />)}
 ```
 
 ### 4. Public API: one `index.ts` per slice
 A public API is "a *contract* between a group of modules, like a slice, and the code that uses it".[^4] Export by name: "Only the necessary parts of the slice should be exposed".[^4]
 
 ```ts
-// src/entities/job/index.ts
+// src/entities/dish/index.ts
 // Public API: the only door into this slice.
-export { JobCard } from './ui/job-card'
-export { toJob, type Job } from './model/job'
+export { DishCard } from './ui/dish-card'
+export { toDish, type Dish } from './model/dish'
 ```
 When entities really reference each other, FSD's `@x` notation (`entities/A/@x/B.ts`) is a public API just for B. "only use this notation on the Entities layer".[^4]
 
 ### 5. v2.1: pages first
 "In v2.1, we recommend starting with pages, and possibly even stopping there."[^5] Keep code in the page until a second page needs it, then move it down.
-Here `get-open-jobs.ts` stays in `_pages/job-list/api/` (one user). `entities/job` and `features/save-job` exist because **both** pages use them.
+Here `get-open-dishes.ts` stays in `_pages/dish-list/api/` (one user). `entities/dish` and `features/save-dish` exist because **both** pages use them.
 
 ### 6. With Next.js: rename to `_app` and `_pages`
 "To avoid conflicts, rename **both** `app` and `pages` FSD layers to `_app` and `_pages`, regardless of which router you use."[^6] Next's own `app/` folder then holds only route files that re-export pages:
 
 ```tsx
-// app/jobs/[id]/page.tsx: routing file only
-export { JobDetailPage as default } from '@/_pages/job-detail'
+// app/dishes/[id]/page.tsx: routing file only
+export { DishDetailPage as default } from '@/_pages/dish-detail'
 ```
 The full tree is in [[Project Architectures Folder Structures for Next.js and Hono]].
 
@@ -126,12 +126,12 @@ The full tree is in [[Project Architectures Folder Structures for Next.js and Ho
 FSD ships a linter, Steiger (*no topic yet*). Planted violations produced:
 ```text
 ✘ Forbidden import from higher layer "features".                                    (entity → feature)
-✘ Forbidden sidestep of public API when importing from "@/entities/job/model/job".  (deep import)
+✘ Forbidden sidestep of public API when importing from "@/entities/dish/model/dish".  (deep import)
 ```
 
 ## Use it when / skip it when
 
-FSD "is right for your project if: You're doing **frontend** … You're building an **application**, not a library".[^7]
+FSD "is right for your project if: You're doing **frontend** … You're building an **order**, not a library".[^7]
 
 | Use it when | Skip it when |
 |---|---|
@@ -151,8 +151,9 @@ FSD "is right for your project if: You're doing **frontend** … You're building
 > [!warning] Server-only code in a shared `index.ts`
 > In the App Router, exporting server-only code from a slice's `index.ts` can pull it into the client bundle. FSD's fix: add `index.server.ts` for server-only exports.[^6]
 
-> [!ai] Verified (2026-11-29, Next.js 16.4.6, React 19.3.1, TypeScript 7.0.2, steiger 0.10.0 + @feature-sliced/steiger-plugin 0.8.2)
-> The job board tree (`app/` routes re-exporting `src/_pages/*`, plus `features/save-job`, `entities/job` and `shared/*`) passed `next build` with routes `/` (static) and `/jobs/[id]` (dynamic), and passed `tsc`. Steiger reported "No problems found!" with the typo rule off. Planting the two bad imports produced the two errors shown above.
+> [!ai]- Earlier checks (2026-11-29, Next.js 16.4.6, React 19.3.1, TypeScript 7.0.2, steiger 0.10.0 + @feature-sliced/steiger-plugin 0.8.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Saffron tree (`app/` routes re-exporting `src/_pages/*`, plus `features/save-dish`, `entities/dish` and `shared/*`) passed `next build` with routes `/` (static) and `/dishes/[id]` (dynamic), and passed `tsc`. Steiger reported "No problems found!" with the typo rule off. Planting the two bad imports produced the two errors shown above.
 
 ## Finding a feature in a large project
 
@@ -161,14 +162,14 @@ FSD "is right for your project if: You're doing **frontend** … You're building
 
 ## Check yourself
 
-> [!question]- `JobCard` needs a "Save" button. Why can't it import `SaveJobButton`?
-> `JobCard` is on entities and `SaveJobButton` on features, which is higher. The page passes the button in through a slot (`actions`).
+> [!question]- `DishCard` needs a "Save" button. Why can't it import `SaveDishButton`?
+> `DishCard` is on entities and `SaveDishButton` on features, which is higher. The page passes the button in through a slot (`actions`).
 
 > [!question]- A data loader is used by one page only. Where does it go in v2.1?
-> In that page's slice (`_pages/job-list/api/`). Move it down only when a second consumer appears.
+> In that page's slice (`_pages/dish-list/api/`). Move it down only when a second consumer appears.
 
 > [!question]- What's the difference between a slice and a segment?
-> A slice splits a layer by business domain (`job`, `save-job`). A segment splits a slice by technical purpose (`ui`, `model`, `api`).
+> A slice splits a layer by business domain (`dish`, `save-dish`). A segment splits a slice by technical purpose (`ui`, `model`, `api`).
 
 ## Related
 

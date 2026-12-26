@@ -1,7 +1,7 @@
 ---
 id: system-design/reliability-patterns
 title: "System Design Reliability Patterns"
-description: "A slow logo provider makes the entire jobs page hang. What can fail independently?"
+description: "A slow logo provider makes the entire dishes page hang. What can fail independently?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 system-design docs]]"]
@@ -17,19 +17,19 @@ tags: [system-design, reliability, resilience, retries]
 
 # System Design Reliability Patterns
 
-> [!ai] Job Board · Try it
-> A slow logo provider makes the entire jobs page hang. What can fail independently?
+> [!ai] Saffron · Try it
+> A slow logo provider makes the entire dishes page hang. What can fail independently?
 
 > [!example]- Walk through the answer
-> Set a deadline for the image [[Programming Fundamentals First Words#Request|request]] and show a placeholder. Keep the essential listing and Apply action available.
+> Set a deadline for the image [[Programming Fundamentals First Words#Request|request]] and show a placeholder. Keep the essential listing and Checkout action available.
 
 > [!abstract] In one breath
 > Remote calls fail and, worse, hang. Put a **timeout** on every call, **[[Programming Fundamentals First Words#Retry|retry]]** only transient errors a few times with **jittered backoff**, stop calling a [[Programming Fundamentals First Words#Dependency|dependency]] that keeps failing (**circuit breaker**), and **shed load** before you fall over. Without these, one slow dependency turns into a full outage, a **cascading failure**.
 
 ## The story
 
-The job board's [[Programming Fundamentals First Words#API|API]] calls a CV-parsing service when a candidate uploads a CV. Picture the day that service slows from 200 ms to 30 s (a teaching scenario).
-API requests wait, connections pile up, the API's worker pool fills, and now **job search** fails too, though it never touches the CV parser.
+Saffron's [[Programming Fundamentals First Words#API|API]] calls a CV-parsing service when a customer uploads a CV. Picture the day that service slows from 200 ms to 30 s (a teaching scenario).
+API requests wait, connections pile up, the API's worker pool fills, and now **menu search** fails too, though it never touches the CV parser.
 Every API [[Programming Fundamentals First Words#Server|server]] retries 3 times, so the parser gets 3× the traffic exactly while it's struggling. It never recovers until someone restarts everything.
 
 ## The picture
@@ -75,7 +75,7 @@ Marc Brooker's simulations compared variants: "Full Jitter" and "Decorrelated Ji
 const delay = Math.floor(Math.random() * Math.min(capMs, baseMs * 2 ** attempt))
 ```
 
-**In the job board** (`packages/http/src/with-retry.ts`, wraps every call to the CV parser)
+**In Saffron** (`packages/http/src/with-retry.ts`, wraps every call to the CV parser)
 ```ts
 for (let attempt = 0; ; attempt++) {
   try {
@@ -134,7 +134,7 @@ stateDiagram-v2
 ```
 *Closed passes calls through; open fails fast; half-open lets one trial through.*[^5]
 
-**In the job board** (`packages/http/src/circuit-breaker.ts`, one breaker per dependency)
+**In Saffron** (`packages/http/src/circuit-breaker.ts`, one breaker per dependency)
 ```ts
 async call<T>(fn: () => Promise<T>): Promise<T> {
   if (this.state === "open") {
@@ -163,9 +163,9 @@ When the CV-parser breaker is open, the upload still succeeds; the CV is queued 
 **Load shedding** rejects some work early so the rest succeeds. One effective approach: return **503** "to any incoming request when there are more than a given number of client requests in flight".[^1]
 AWS frames it as **goodput** vs throughput: goodput is the part of the traffic "handled without errors and with low enough latency".[^6]
 
-**Graceful degradation** does less work per request: search a cache instead of the full index, hide "similar jobs".[^1]
+**Graceful degradation** does less work per request: search a cache instead of the full index, hide "similar dishes".[^1]
 
-**In the job board:** under overload, keep `POST /applications` (critical), shed "similar jobs" and analytics first. Stripe does the same by reserving capacity for critical requests.[^7]
+**In Saffron:** under overload, keep `POST /orders` (critical), shed "similar dishes" and analytics first. Stripe does the same by reserving capacity for critical requests.[^7]
 
 > [!tip] Exercise the degraded path
 > "The code path you never use is the code path that (often) doesn't work." Run a few servers near overload, or test with the dependency switched off, on purpose.[^1]
@@ -176,7 +176,7 @@ AWS frames it as **goodput** vs throughput: goodput is the part of the traffic "
 > Browser retries, API retries, DB driver retries: 3 × 3 × 3 = 27× load during an outage. Choose one layer (usually the one closest to the caller that knows if the operation is idempotent).[^2]
 
 > [!warning] No jitter on scheduled jobs
-> A nightly "close expired jobs" cron on 20 servers at 00:00 is a self-made spike. AWS adds jitter "to all timers, periodic jobs, and other delayed work".[^2]
+> A nightly "close expired dishes" cron on 20 servers at 00:00 is a self-made spike. AWS adds jitter "to all timers, periodic dishes, and other delayed work".[^2]
 
 ## Check yourself
 
@@ -189,7 +189,8 @@ AWS frames it as **goodput** vs throughput: goodput is the part of the traffic "
 > [!question]- What happens in the half-open state?
 > One trial call is allowed. Success closes the circuit; failure opens it again for another cool-down.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `withRetry` and `CircuitBreaker` pass `tsc --strict`. `node:test` tests: transient errors retried then succeeded (3 calls, 2 sleeps); a non-retryable error made 1 call; a hung call was cut by `AbortSignal.timeout` and rejected with `TimeoutError` after 2 tries; the breaker tripped after 3 failures, failed fast without calling the dependency, closed after a successful half-open trial and re-opened after a failed one. The article shows its formulas as images, which the text capture lost, so the exact `random(0, min(cap, base × 2^attempt))` form here is our reading of "Full Jitter", not a quote.
 
 ## Related

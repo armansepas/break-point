@@ -17,7 +17,7 @@ tags: [web-scraping, python, http, httpx]
 
 # Web Scraping Fetching with httpx
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A fetch returns a sign-in page instead of listings. Did it succeed?
 
 > [!example]- Walk through the answer
@@ -26,12 +26,14 @@ tags: [web-scraping, python, http, httpx]
 > [!abstract] In one breath
 > **httpx** is a Python HTTP client: it sends the GET and hands back status, headers and body. For scraping, make **one `httpx.Client`** per run with your User-Agent, explicit timeouts and `follow_redirects=True`, and call `raise_for_status()` before you parse (httpx 0.29.0, 2026-11).
 
+Before running the examples, [[Web Scraping Overview#Start the practice menu|start the local menu]].
+
 ## The story
 
-The first job-board script was `httpx.get(url).text` in a loop. Three things went wrong:
+The first saffron script was `httpx.get(url).text` in a loop. Three things went wrong:
 - It opened a **new connection for every request**, slow for you and wasteful for the server.
-- A redirect came back as a `301` with an empty body, and the parser happily found zero jobs.
-- An error page (`503`) got parsed as if it were jobs.
+- A redirect came back as a `301` with an empty body, and the parser happily found zero dishes.
+- An error page (`503`) got parsed as if it were dishes.
 
 A configured `Client` plus `raise_for_status()` fixes all three.
 
@@ -39,14 +41,14 @@ A configured `Client` plus `raise_for_status()` fixes all three.
 
 ```mermaid
 sequenceDiagram
-  participant S as fake_jobs.py
+  participant S as fake_dishes.py
   participant C as httpx.Client (pool)
-  participant W as realpython.github.io
-  S->>C: client.get("/fake-jobs/")
+  participant W as 127.0.0.1:8765
+  S->>C: client.get("/fake-dishes/")
   C->>W: GET + User-Agent (new TCP + TLS)
   W-->>C: 200 OK, HTML
   C-->>S: Response
-  S->>C: client.get("/fake-jobs/jobs/…-0.html")
+  S->>C: client.get("/dishes/…-0.html")
   C->>W: GET (reuses the same connection)
   W-->>C: 200 OK
   Note over C,W: one handshake, many requests
@@ -64,9 +66,9 @@ with httpx.Client(headers={...}, timeout=..., follow_redirects=True) as client: 
     response = client.get(url)    # every request shares the config and the pool
 ```
 
-**In the job board** (`scripts/scrape/scrape/http.py`: one place for "how we talk HTTP", imported by every step)
+**In Saffron** (`scripts/scrape/scrape/http.py`: one place for "how we talk HTTP", imported by every step)
 ```python
-USER_AGENT = "JobBoardPracticeBot/0.1 (+https://example.com/bot; learning project)"
+USER_AGENT = "SaffronPracticeBot/0.1 (+https://example.com/bot; learning project)"
 
 def make_client(**overrides: Any) -> httpx.Client:   # Any: from typing
     return httpx.Client(
@@ -117,7 +119,7 @@ This split drives retries: timeouts and 503s are worth retrying, a 404 is not. S
 ### 6. Async, for many pages at once
 `httpx.AsyncClient` has the same API with `await`.[^5] Concurrency is where scrapers get rude, so put a **semaphore** (a counter that lets only N tasks in at once) around each request.
 
-**In the job board** (`scripts/scrape/scrape/details.py`: fetches each job's detail page for its description)
+**In Saffron** (`scripts/scrape/scrape/details.py`: fetches each dish's detail page for its description)
 ```python
 async def fetch_description(client: httpx.AsyncClient, gate: asyncio.Semaphore, url: str) -> str:
     async with gate:                         # at most N requests in flight to this host
@@ -151,13 +153,14 @@ Sync `Client` vs `AsyncClient`: pick sync for one site at polite speed (simpler 
 > [!question]- Why does a scraper use `httpx.Client` instead of `httpx.get`?
 > Connection pooling (reuses TCP/TLS per host) and shared config (User-Agent, timeouts, redirects) for every request.
 
-> [!question]- You get 0 jobs and status 301. What's wrong?
+> [!question]- You get 0 dishes and status 301. What's wrong?
 > httpx doesn't follow redirects by default. Set `follow_redirects=True` on the client.
 
 > [!question]- Which exception means "the server answered, but with an error"?
 > `httpx.HTTPStatusError`, raised by `raise_for_status()`. Network failures are `httpx.RequestError`.
 
-> [!ai] Verified (2026-11-29, httpx 0.29.0, httpcore 1.0.9, Python 3.14.10)
+> [!ai]- Earlier checks (2026-11-29, httpx 0.29.0, httpcore 1.0.9, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `make_client`, `fetch_html` and `details.py` pass `mypy --strict` and `pyright`. Real runs: the 301 + `next_request` from `http://github.com/`, `httpx.Client().timeout` printing `Timeout(timeout=5.0)`, and the async fetch of 4 sandbox detail pages in 1.8 s.
 
 ## Related

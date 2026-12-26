@@ -1,7 +1,7 @@
 ---
 id: programming-fundamentals/memory-stack-and-heap
 title: "Programming Fundamentals Memory, Stack and Heap"
-description: "A salary calculation finishes. Why can the page still show the job title?"
+description: "A price calculation finishes. Why can the page still show the dish title?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
@@ -17,11 +17,11 @@ tags: [programming-fundamentals, memory, runtime, v8, python, go]
 
 # Programming Fundamentals Memory, Stack and Heap
 
-> [!ai] Job Board · Try it
-> A salary calculation finishes. Why can the page still show the job title?
+> [!ai] Saffron · Try it
+> A price calculation finishes. Why can the page still show the dish title?
 
 > [!example]- Walk through the answer
-> The calculation’s temporary names can go away while the page still holds a reference to the job. Follow who can reach the data.
+> The calculation’s temporary names can go away while the page still holds a reference to the dish. Follow who can reach the data.
 
 > [!abstract] In one breath
 > A running program keeps two kinds of memory: the **call [[Programming Fundamentals First Words#Stack|stack]]**, one short-lived frame per active [[Programming Fundamentals First Words#Function|function]] call, and the **heap**, a big pool where objects live as long as something can still reach them.
@@ -29,7 +29,7 @@ tags: [programming-fundamentals, memory, runtime, v8, python, go]
 
 ## The story
 
-The job board's admin page shows a job, and the editor "raises" its salary in a preview. Suddenly the **real** job shows the new salary too, before anyone pressed Save.
+Saffron's admin page shows a dish, and the editor "raises" its price in a preview. Suddenly the **real** dish shows the new price too, before anyone pressed Save.
 A week later the [[Programming Fundamentals First Words#API|API]]'s memory climbs until the [[Programming Fundamentals First Words#Process|process]] is killed, even though "JavaScript has a garbage collector".
 Both bugs come from the same model: what lives where, who points at it, and when it can be freed.
 
@@ -39,14 +39,14 @@ Both bugs come from the same model: what lives where, who points at it, and when
 flowchart LR
   subgraph stack["Call stack (LIFO, one frame per call)"]
     F3["raise(j)<br/>j = ref ●"]
-    F2["previewRaise()<br/>job = ref ●<br/>a = 100000"]
+    F2["previewRaise()<br/>dish = ref ●<br/>a = 100000"]
     F1["main()"]
     F3 --- F2 --- F1
   end
   subgraph heap["Heap (objects, freed by GC)"]
-    O1["Job { title, salaryMax, tags: ● }"]
+    O1["Dish { title, priceMax, tags: ● }"]
     O2["tags: ['go']"]
-    O3["old Job, unreachable"]
+    O3["old Dish, unreachable"]
   end
   F2 -- "reference" --> O1
   F3 -- "same reference" --> O1
@@ -82,41 +82,41 @@ let a = 100_000
 let b = a          // copies the number
 b += 5_000         // a is still 100000
 
-const same = job   // copies the REFERENCE: one object, two names
-same.salaryMax = 130_000
-job.salaryMax      // 130000
+const same = dish   // copies the REFERENCE: one object, two names
+same.priceMax = 130_000
+dish.priceMax      // 130000
 ```
 
 **In the admin preview** (`src/memory.ts`): passing to a function copies the reference ("call by sharing").
 ```ts
-function raise(j: Job) { j.salaryMax += 10_000 }               // mutates the caller's object
-function replace(j: Job) { j = { ...j, salaryMax: 0 } }        // rebinds the local name only
-raise(job); replace(job)                                       // job changed once, by raise()
+function raise(j: Dish) { j.priceMax += 10_000 }               // mutates the caller's object
+function replace(j: Dish) { j = { ...j, priceMax: 0 } }        // rebinds the local name only
+raise(dish); replace(dish)                                       // dish changed once, by raise()
 
-const shallow = { ...job }
-shallow.tags.push("sql")      // job.tags changed too: spread copies one level
-const deep = structuredClone(job)
-deep.tags.push("k8s")         // job.tags untouched: a deep copy
+const shallow = { ...dish }
+shallow.tags.push("sql")      // dish.tags changed too: spread copies one level
+const deep = structuredClone(dish)
+deep.tags.push("k8s")         // dish.tags untouched: a deep copy
 ```
-The preview bug was a spread copy of a job, then a push into its shared `tags` array. A `structuredClone` (or not mutating) fixes it. See [[JavaScript Collections and Immutability]].
+The preview bug was a spread copy of a dish, then a push into its shared `tags` array. A `structuredClone` (or not mutating) fixes it. See [[JavaScript Collections and Immutability]].
 
 | Language | Assigning a struct/object | To share, you… |
 |---|---|---|
 | JavaScript / TypeScript | copies a reference | do nothing (already shared) |
 | Python | binds another name to the same object | do nothing (already shared) |
-| Go | **copies the whole struct** | pass a pointer, `&job` |
+| Go | **copies the whole struct** | pass a pointer, `&dish` |
 
 **Go contrast** (`go-escape/main.go`): structs are values, so a function gets a copy unless you pass a pointer.
 ```go
-func raiseCopy(j Job) Job { j.SalaryMax += 5_000; return j } // changes the copy only
-func raiseInPlace(j *Job)  { j.SalaryMax += 10_000 }         // changes the caller's Job
+func raiseCopy(j Dish) Dish { j.PriceMax += 5_000; return j } // changes the copy only
+func raiseInPlace(j *Dish)  { j.PriceMax += 10_000 }         // changes the caller's Dish
 ```
 
 ### 4. Who decides stack or heap?
 In JavaScript and Python you never choose. Go's compiler decides with **escape analysis**: a local stays in the function's stack frame unless it might be used after the function returns.[^5]
 ```go
-func newJob(title string) *Job {
-	j := Job{Title: title}
+func newDish(title string) *Dish {
+	j := Dish{Title: title}
 	return &j // the pointer outlives the frame
 }
 // $ go build -gcflags='-m -l' .
@@ -136,13 +136,13 @@ The Go FAQ is clear that this is about speed, not correctness: "From a correctne
 - **CPython** frees most objects the moment their count reaches 0, and its cyclic collector finds unreachable cycles.[^3]
 - **Go** uses a non-moving mark-sweep GC. `GOGC` "determines the trade-off between GC CPU and memory".[^5]
 
-**In the job board** (`src/gc-demo.ts`, run with `node --expose-gc`): a job and its company point at each other, and the cycle is still collected once nothing reachable points at it.
+**In Saffron** (`src/gc-demo.ts`, run with `node --expose-gc`): a dish and its restaurant point at each other, and the cycle is still collected once nothing reachable points at it.
 ```ts
 function makeCycle(): WeakRef<object> {
-  const company = { name: "Acme", jobs: [] as object[] }
-  const job = { title: "Backend Engineer", company }   // job → company
-  company.jobs.push(job)                               // company → job: a cycle
-  return new WeakRef(job)                              // a weak reference doesn't keep it alive
+  const restaurant = { name: "Acme", dishes: [] as object[] }
+  const dish = { title: "Bean Bowl", restaurant }   // dish → restaurant
+  restaurant.dishes.push(dish)                               // restaurant → dish: a cycle
+  return new WeakRef(dish)                              // a weak reference doesn't keep it alive
 }
 const ref = makeCycle()
 setTimeout(() => { gc(); console.log(ref.deref()) }, 0) // undefined: mark-and-sweep freed the cycle
@@ -151,10 +151,10 @@ setTimeout(() => { gc(); console.log(ref.deref()) }, 0) // undefined: mark-and-s
 ### 6. Leaks in a garbage-collected language
 A GC frees what's **unreachable**, not what's **unneeded**. The API's memory leak was a module-level cache:
 ```ts
-const viewCache = new Map<string, Job>()            // module scope = reachable forever
-function view(j: Job) { viewCache.set(j.id, j) }    // grows with every job ever viewed
+const viewCache = new Map<string, Dish>()            // module scope = reachable forever
+function view(j: Dish) { viewCache.set(j.id, j) }    // grows with every dish ever viewed
 
-const viewCount = new WeakMap<Job, number>()        // weak keys: entry goes when the Job does
+const viewCount = new WeakMap<Dish, number>()        // weak keys: entry goes when the Dish does
 ```
 Fix it with a size limit (an LRU, see [[Caching In-Memory LRU vs Redis]]), a TTL, or a `WeakMap` when the key is the object itself.
 
@@ -164,7 +164,7 @@ Fix it with a size limit (an LRU, see [[Caching In-Memory LRU vs Redis]]), a TTL
 > MDN: "It is also not possible to programmatically trigger garbage collection in JavaScript". `--expose-gc` is a debugging flag, not an API.[^2]
 
 > [!warning] `const` doesn't freeze the object
-> `const job = {…}` stops you rebinding `job`. It doesn't stop `job.salaryMax = 0`. Use `Object.freeze` or readonly types to stop mutation.
+> `const dish = {…}` stops you rebinding `dish`. It doesn't stop `dish.priceMax = 0`. Use `Object.freeze` or readonly types to stop mutation.
 
 ## Finding a retained card
 
@@ -178,8 +178,8 @@ Fix it with a size limit (an LRU, see [[Caching In-Memory LRU vs Redis]]), a TTL
 
 ## Check yourself
 
-> [!question]- Why did changing the preview change the real job?
-> `{ ...job }` is a shallow copy: the new object still references the same `tags` array, so pushing to it changes both.
+> [!question]- Why did changing the preview change the real dish?
+> `{ ...dish }` is a shallow copy: the new object still references the same `tags` array, so pushing to it changes both.
 
 > [!question]- Reference counting vs mark-and-sweep: which one leaks a cycle?
 > Reference counting: each object in the cycle keeps the other's count above zero. Mark-and-sweep starts from the roots, so an unreachable cycle is never marked and gets swept.
@@ -187,7 +187,8 @@ Fix it with a size limit (an LRU, see [[Caching In-Memory LRU vs Redis]]), a TTL
 > [!question]- Your Node API has a GC. How can it still leak?
 > Something reachable (a global Map, a listener, a closure) keeps referencing objects you no longer need. The GC can't know you won't use them again.
 
-> [!ai] Verified (2026-11-30, Node 26.13.1, TypeScript 7.0.2, Python 3.14.10, Go 1.27.4)
+> [!ai]- Earlier checks (2026-11-30, Node 26.13.1, TypeScript 7.0.2, Python 3.14.10, Go 1.27.4)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `src/memory.ts` and `src/gc-demo.ts` pass `tsc --strict` and print the values in the comments. The WeakRef was `undefined` after `gc()`. `src/refcount.py` shows `sys.getrefcount` going 2 → 3, and a two-object cycle that survives `del` but is collected by `gc.collect()`. The Go escape output (`moved to heap: j`) is real `-gcflags='-m -l'` output. The 12,500-frame depth and the 1000 recursion limit are measured on this machine, not documented constants.
 
 ## Related

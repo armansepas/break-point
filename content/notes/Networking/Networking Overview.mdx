@@ -1,7 +1,7 @@
 ---
 id: networking/overview
 title: "Networking Overview"
-description: "Mina opens a job and sees a blank screen. Did the request even reach the site?"
+description: "Mina opens a dish and sees a blank screen. Did the request even reach the site?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 networking docs]]"]
@@ -17,20 +17,20 @@ tags: [networking, tcp-ip]
 
 # Networking Overview
 
-> [!ai] Job Board · Try it
-> Mina opens a job and sees a blank screen. Did the [[Programming Fundamentals First Words#Request|request]] even reach the site?
+> [!ai] Saffron · Try it
+> Mina opens a dish and sees a blank screen. Did the [[Programming Fundamentals First Words#Request|request]] even reach the site?
 
 > [!example]- Walk through the answer
 > Separate finding the address, connecting, asking for the page and receiving its reply. A failure at each step leaves different evidence.
 
 > [!abstract] In one breath
-> The Internet is four layers stacked on each other: **link** (one hop on a wire or Wi-Fi), **internet** (IP: addresses and best-effort delivery), **transport** (TCP or UDP: ports, and reliability if you want it) and **application** (DNS, TLS, [[Programming Fundamentals First Words#HTTP|HTTP]]).
+> The Internet is four layers stacked on each other: **link** (one hop on a wire or Wi-Fi), **internet** (IP: addresses and best-effort delivery), **transport** (TCP or UDP: ports, and reliability if you want it) and **order** (DNS, TLS, [[Programming Fundamentals First Words#HTTP|HTTP]]).
 > Every "my site is down" problem lives in one of those layers, and knowing which one tells you which tool to reach for.
 
 ## The story
 
-The job board ([[_Job Board|Job Board]]) is going live at `https://jobs.example.com`. A candidate on café Wi-Fi opens `/jobs?tag=react`.
-Between their tap and the first job card there are a DNS lookup, a TCP or QUIC handshake, a TLS handshake, an HTTP request, NGINX, and the `apps/web` and `apps/api` processes.
+Saffron ([[_Saffron|Saffron]]) is going live at `https://dishes.example.com`. A customer on café Wi-Fi opens `/dishes?tag=react`.
+Between their tap and the first dish card there are a DNS lookup, a TCP or QUIC handshake, a TLS handshake, an HTTP request, NGINX, and the `apps/web` and `apps/api` processes.
 When it breaks ("works on my machine", "502", "certificate error", "slow on mobile"), you need a map of those hops. This topic is that map, one hop per note.
 
 ## The picture
@@ -40,7 +40,7 @@ flowchart TB
   subgraph app["Application layer"]
     A1["DNS: name → IP"]
     A2["TLS: encrypt + prove identity"]
-    A3["HTTP: GET /jobs?tag=react"]
+    A3["HTTP: GET /dishes?tag=react"]
   end
   subgraph tr["Transport layer"]
     T1["TCP: reliable byte stream"]
@@ -58,14 +58,14 @@ flowchart TB
 
 ## How it works
 
-### 1. Four layers, each with one job
+### 1. Four layers, each with one dish
 RFC 1122 names exactly four layers for the Internet architecture.[^1] The older 7-layer **OSI model** is a teaching model; the Internet's application layer "essentially combines" OSI's top layers.[^1]
 
-| Layer | Its one job | Examples | The job board's version |
+| Layer | Its one dish | Examples | Saffron's version |
 |---|---|---|---|
-| Application | what the programs say | DNS, HTTP, TLS | `GET /api/jobs` |
+| Order | what the programs say | DNS, HTTP, TLS | `GET /api/dishes` |
 | Transport | which program, and reliability | TCP, UDP | TCP to port 443 |
-| Internet | which machine, across many networks | IPv4, IPv6, ICMP | packets to `jobs.example.com`'s IP |
+| Internet | which machine, across many networks | IPv4, IPv6, ICMP | packets to `dishes.example.com`'s IP |
 | Link | the next hop only | Ethernet, Wi-Fi | café Wi-Fi to the café router |
 
 ### 2. IP promises nothing
@@ -77,10 +77,10 @@ That is a design choice: the layers above add reliability only when they need it
 
 ```text
 [ Wi-Fi frame [ IP header [ TCP header [ TLS record [ HTTP request ] ] ] ] ]
-  link          internet    transport    application (TLS wraps HTTP)
+  link          internet    transport    order (TLS wraps HTTP)
 ```
 
-**In the job board:** the HTTP text `GET /jobs?tag=react` gets encrypted into TLS records, cut into TCP segments for port 443, and put in IP packets addressed to the server.
+**In Saffron:** the HTTP text `GET /dishes?tag=react` gets encrypted into TLS records, cut into TCP segments for port 443, and put in IP packets addressed to the server.
 Every router on the way only reads the IP header. Only NGINX, at the end, opens the TLS and reads the HTTP.[^2]
 
 ### 4. One request, every hop
@@ -90,20 +90,20 @@ This is the whole topic in one diagram. Each row is explained in a later note.
 sequenceDiagram
   participant B as Browser
   participant R as DNS resolver
-  participant N as NGINX (jobs.example.com)
+  participant N as NGINX (dishes.example.com)
   participant W as apps/web
   participant A as apps/api
-  B->>R: jobs.example.com A/AAAA?
+  B->>R: dishes.example.com A/AAAA?
   R-->>B: 203.0.113.10 (cached for the TTL)
   B->>N: TCP SYN to :443
   N-->>B: SYN-ACK
-  B->>N: ACK + TLS ClientHello (SNI jobs.example.com, ALPN h2)
+  B->>N: ACK + TLS ClientHello (SNI dishes.example.com, ALPN h2)
   N-->>B: ServerHello, certificate chain, Finished
-  B->>N: GET /jobs?tag=react (HTTP/2, encrypted)
+  B->>N: GET /dishes?tag=react (HTTP/2, encrypted)
   N->>W: proxy_pass (HTTP/1.1, plain, on localhost)
   W->>N: page
   N-->>B: 200 OK + Alt-Svc h3 (next time: HTTP/3 over QUIC)
-  B->>N: GET /api/jobs?tag=react
+  B->>N: GET /api/dishes?tag=react
   N->>A: upstream api (round-robin)
   A->>N: JSON
   N-->>B: 200 (maybe from NGINX's cache)
@@ -135,7 +135,7 @@ sequenceDiagram
 > [!question]- Which layer adds reliability (retransmits, ordering) on the Internet?
 > The transport layer, and only if you choose TCP (or QUIC on top of UDP). IP itself makes no delivery guarantees.
 
-> [!question]- Does a router in the middle of the Internet read the HTTP path `/jobs`?
+> [!question]- Does a router in the middle of the Internet read the HTTP path `/dishes`?
 > No. Routers forward by the IP header. Above that, the TLS layer encrypts the HTTP, so only the TLS [[Programming Fundamentals First Words#Endpoint|endpoint]] (NGINX) can read the path.
 
 > [!ai] Added context, not from a source

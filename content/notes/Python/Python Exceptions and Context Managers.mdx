@@ -17,7 +17,7 @@ tags: [enriched, python, exceptions, context-managers]
 
 # Python Exceptions and Context Managers
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Reading a damaged file raises an error halfway through. Who closes the file?
 
 > [!example]- Walk through the answer
@@ -28,9 +28,9 @@ tags: [enriched, python, exceptions, context-managers]
 
 ## The story
 
-The nightly clean of `data/raw/jobs.jsonl` meets real data: a salary of `"lots"`, a seniority of `"boss"`.
+The nightly clean of `data/raw/dishes.jsonl` meets real data: a price of `"lots"`, a heatLevel of `"boss"`.
 Two needs pull in opposite directions. The nightly run should **skip** bad rows and keep going; a one-off import should **fail loudly, listing every bad row at once**, not just the first.
-And when the run crashes halfway through writing `data/processed/jobs.jsonl`, the web app must never read half a file.
+And when the run crashes halfway through writing `data/processed/dishes.jsonl`, the web app must never read half a file.
 
 ## The picture
 
@@ -65,11 +65,11 @@ finally:
     cleanup()                  # every path, even an uncaught exception
 ```
 
-**In the job board** (real output on 3.15.2)
+**In Saffron** (real output on 3.15.2)
 ```python
 def demo(text: str) -> None:
     try:
-        s = normalize_seniority(text)        # from scripts/scrape/src/scrape/clean.py
+        s = normalize_heatLevel(text)        # from scripts/scrape/src/scrape/clean.py
     except CleanError as e:
         print("bad:", e, "| field =", e.field)
     else:
@@ -77,14 +77,14 @@ def demo(text: str) -> None:
     finally:
         print("  (finally always runs)")
 
-demo("Sr.")    # ok: senior            /  (finally always runs)
-demo("boss")   # bad: seniority: cannot clean 'boss' | field = seniority  /  (finally always runs)
+demo("Sr.")    # ok: hot            /  (finally always runs)
+demo("boss")   # bad: heatLevel: cannot clean 'boss' | field = heatLevel  /  (finally always runs)
 ```
 
 ### 2. Your own exception classes
 Derive from `Exception` (or a subclass), never `BaseException`, keep them simple, give them attributes handlers need, and end the name in `Error`.[^3][^4]
 
-**In the job board** (`scripts/scrape/src/scrape/errors.py`: one place for the scraper's error types)
+**In Saffron** (`scripts/scrape/src/scrape/errors.py`: one place for the scraper's error types)
 ```python
 class CleanError(ValueError):          # a ValueError, so generic `except ValueError` still catches it
     """One raw field could not be cleaned."""
@@ -105,7 +105,7 @@ class CleanError(ValueError):          # a ValueError, so generic `except ValueE
 ### 3. Chaining: `raise … from`
 Raising inside an `except` attaches the original exception automatically ("During handling of the above exception, another exception occurred"). `raise New(...) from exc` says the new error is a **direct consequence** of `exc`; `from None` hides the original.[^5]
 
-**In the job board**
+**In Saffron**
 ```python
 def parse_posted(text: str) -> date:
     try:
@@ -116,37 +116,37 @@ def parse_posted(text: str) -> date:
 ```python
 parse_posted("08/04/2021")   # CleanError; e.__cause__ = ValueError("Invalid isoformat string: '08/04/2021'")
 ```
-`clean.py`'s `normalize_seniority` uses `raise CleanError("seniority", text) from None`: the `KeyError` from the alias dict is an implementation detail. Real 3.15.2 attributes: `__cause__` is `None`, `__suppress_context__` is `True`, and `__context__` still holds `KeyError('boss')` for debuggers.
+`clean.py`'s `normalize_heatLevel` uses `raise CleanError("heatLevel", text) from None`: the `KeyError` from the alias dict is an implementation detail. Real 3.15.2 attributes: `__cause__` is `None`, `__suppress_context__` is `True`, and `__context__` still holds `KeyError('boss')` for debuggers.
 
 ### 4. Many errors at once: `ExceptionGroup` and `except*`
 An `ExceptionGroup` wraps a list of exceptions so they can be raised together; it's an exception itself.[^6] `except*` pulls out only the members of a matching type and lets the rest propagate.[^6]
 `e.add_note("…")` attaches extra context after the fact; tracebacks print notes after the message.[^7]
 
-**In the job board** (`scripts/scrape/src/scrape/load.py`: the strict, "tell me everything" import)
+**In Saffron** (`scripts/scrape/src/scrape/load.py`: the strict, "tell me everything" import)
 ```python
-def load_strict(rows: Iterable[dict[str, str]]) -> list[Job]:
-    jobs: list[Job] = []
+def load_strict(rows: Iterable[dict[str, str]]) -> list[Dish]:
+    dishes: list[Dish] = []
     errors: list[CleanError] = []
     for n, row in enumerate(rows, start=1):
         try:
-            job = clean(row)
+            dish = clean(row)
         except CleanError as e:
             e.add_note(f"row {n}: {row.get('url', '?')}")   # context the raiser didn't have
             errors.append(e)
         else:
-            jobs.append(job)
+            dishes.append(dish)
     if errors:
         raise ExceptionGroup(f"{len(errors)} bad row(s)", errors)
-    return jobs
+    return dishes
 ```
 ```python
 try:
-    load_strict(rows)              # the 4 sample rows + one copy with seniority "boss"
+    load_strict(rows)              # the 4 sample rows + one copy with heatLevel "boss"
 except* CleanError as eg:          # eg is an ExceptionGroup holding only the CleanErrors
     for e in eg.exceptions:
         print("-", e, e.__notes__)
-# - salary: cannot clean 'lots' ['row 4: https://realpython.github.io/fake-jobs/jobs/fitness-centre-manager-3.html']
-# - seniority: cannot clean 'boss' ['row 5: https://realpython.github.io/fake-jobs/jobs/senior-python-developer-0.html']
+# - price: cannot clean 'lots' ['row 4: http://127.0.0.1:8765/dishes/tomato-soup-3.html']
+# - heatLevel: cannot clean 'boss' ['row 5: http://127.0.0.1:8765/dishes/lemon-rice-bowl-0.html']
 ```
 The nightly run uses the lenient `clean_all()` generator instead, which skips and records bad rows (see [[Python Iterators and Generators]]).
 
@@ -174,7 +174,7 @@ sequenceDiagram
 ```
 *Entry and exit are paired by the language, so cleanup can't be forgotten.*[^10][^11]
 
-**In the job board** (`scripts/scrape/src/scrape/files.py`: safe output, used by every step that writes to `data/processed/`)
+**In Saffron** (`scripts/scrape/src/scrape/files.py`: safe output, used by every step that writes to `data/processed/`)
 ```python
 class Timer:
     def __init__(self, label: str) -> None:
@@ -209,23 +209,23 @@ def atomic_write(path: Path) -> Iterator[IO[str]]:
         f.close()
         os.replace(tmp, path)      # success: swap the finished file in
 ```
-Real output: a crash inside `with atomic_write(out) as f:` left the previous 3-line `jobs.jsonl` untouched and no `.tmp` behind.
+Real output: a crash inside `with atomic_write(out) as f:` left the previous 3-line `dishes.jsonl` untouched and no `.tmp` behind.
 
-| Tool | Does | In the job board |
+| Tool | Does | In Saffron |
 |---|---|---|
 | `contextmanager` | generator → context manager | `atomic_write`, above |
 | `suppress(*excs)` | ignore those exceptions, continue after the block | `with suppress(FileNotFoundError): old.unlink()` |
-| `ExitStack()` | enter a **variable** number of context managers, exit them all | one `atomic_write` per seniority, decided by the data |
+| `ExitStack()` | enter a **variable** number of context managers, exit them all | one `atomic_write` per heatLevel, decided by the data |
 | `closing(obj)` | call `obj.close()` on exit | close an abandoned generator early |
 [^12]
 
 ```python
-with ExitStack() as stack:          # however many seniorities the data has
+with ExitStack() as stack:          # however many heatLevels the data has
     files = {s: stack.enter_context(atomic_write(Path(f"data/processed/{s}.jsonl")))
-             for s in {j.seniority for j in cleaned}}
+             for s in {j.heatLevel for j in cleaned}}
     for j in cleaned:
-        files[j.seniority].write(j.title + "\n")
-# → lead.jsonl, mid.jsonl, senior.jsonl, all committed together at the end of the block
+        files[j.heatLevel].write(j.title + "\n")
+# → lead.jsonl, medium.jsonl, hot.jsonl, all committed together at the end of the block
 ```
 
 ## Gotchas
@@ -239,7 +239,7 @@ with ExitStack() as stack:          # however many seniorities the data has
 > [!warning] `except*` always hands you a group
 > Inside `except* CleanError as eg`, `eg` is an `ExceptionGroup`, not a `CleanError`; loop over `eg.exceptions`. You can't mix `except` and `except*` in one `try`.[^6]
 
-## Diagnose it in the Job Board
+## Diagnose it in Saffron
 
 > [!ai] Exercise · [[Python Tracebacks and Debugging]]
 > Returning from a finally clause can discard a pending error. This turns a failed import into an apparent success and can trigger a SyntaxWarning.
@@ -257,7 +257,8 @@ with ExitStack() as stack:          # however many seniorities the data has
 > [!question]- What makes `atomic_write` safe when the block crashes?
 > The exception is re-raised at the `yield`, so the `except` branch closes and deletes the temp file; the real file is only replaced (`os.replace`) on success.
 
-> [!ai] Verified (2026-11-30, CPython 3.15.2, mypy 2.4.1, pyright 1.1.414)
+> [!ai]- Earlier checks (2026-11-30, CPython 3.15.2, mypy 2.4.1, pyright 1.1.414)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `errors.py`, `load.py` and `files.py` pass `mypy --strict` and `pyright` (0 errors). All outputs shown were printed by `uv run python` on 3.15.2: `try`/`else`/`finally`, `__cause__`/`__context__`/`__suppress_context__`, `except*` with notes, bracketless `except`, the `as` `SyntaxError`, the `finally` `SyntaxWarning`, `Timer`, the crash-safe `atomic_write`, `suppress` and `ExitStack`. `parse_posted` is a teaching example, not in `clean.py`.
 
 ## Related

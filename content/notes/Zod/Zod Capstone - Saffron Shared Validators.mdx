@@ -1,0 +1,1499 @@
+---
+id: zod/capstone-job-board-shared-validators
+title: "Zod Capstone - Saffron Shared Validators"
+description: "The browser accepts a title the server rejects. How do we make the rule consistent?"
+type: capstone
+status: draft
+sources: ["[[src 2026-11-29 zod docs]]"]
+topics: ["[[_Zod|Zod]]"]
+uses: ["[[_TypeScript|TypeScript]]", "[[_Node Backend|Node Backend]]", "[[_TanStack Form|TanStack Form]]"]
+created: 2026-11-29
+updated: 2026-12-26
+verified:
+review_after: 2027-05-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [mid, senior]
+aliases: [Zod delivery app capstone, Saffron shared validators, Shared Zod schemas, "Zod Capstone - Job Board Shared Validators"]
+tags: [capstone, zod, validation, saffron]
+---
+
+# Zod Capstone - Saffron Shared Validators
+
+> [!ai] Saffron · Try it
+> The browser accepts a title the server rejects. How do we make the rule consistent?
+
+> [!example]- Walk through the answer
+> Share the definition and run the same blank, whitespace and valid samples on both sides. The server still checks every request.
+
+> [!abstract] What we're building
+> The Zod half of `packages/validators`: one set of [[Programming Fundamentals First Words#Schema|schemas]] for `Dish`, `Restaurant`, `User` and `Order` that the checkout form, the [[Programming Fundamentals First Words#API|API]] and the [[Programming Fundamentals First Words#Database|database]] input all reuse, plus the query-string filters and one error shape for every 400.
+> It puts the whole topic together: enums from shared lists, string formats, [[Programming Fundamentals First Words#Object|objects]] reshaped with `omit`/`pick`/`exactPartial`/`extend`, cross-field refinements that fire at the right time, per-step schemas composed into one, coercion and transforms with different input and output [[Programming Fundamentals First Words#Type|types]], and issues turned into field-keyed messages.
+
+## The project
+
+- **Who it's for:** [[_Saffron|Saffron]]'s own developers. The owner's "post a dish" form, the customer's checkout form, `GET /dishes?vegan=true&priceMin=50000`, `POST /orders` and the DB insert all check data with the same rules, so a rule changed once changes everywhere.
+- **What it does:** validates every input that enters Saffron, turns query strings into typed filters, turns JSON dates back into `Date`s for the API client, and reports every failure as `{ "schedule[0].end": "End date must be on or after the start date" }`.
+- **Stack:** Zod 4.6.7 (npm `latest`, 2026-11-29; unchanged since the [[src 2026-11-29 zod docs|source note]]), TypeScript 7.0.2, Node.js 26.13.1 running the `.ts` files and `node --test` directly. It lives in the same package as the [[TypeScript Capstone - Saffron Domain and API Client]], whose files it imports unchanged.
+
+| Feature | Concept it uses | Learn it in |
+|---|---|---|
+| Role, heatLevel, status and currency checked at runtime | `z.enum` over the shared `as const` lists | [[Zod Primitives and Strings]] |
+| Slugs, websites, emails | `.regex()`, `z.httpUrl()`, `z.email()`, `.trim()`, `.toLowerCase()` | [[Zod Primitives and Strings]] |
+| `restaurantId` may be missing, never `undefined` | `.exactOptional()` | *not in the lessons* (docs: Optionals)[^3] |
+| Create vs update vs list card | `.omit()`, `.pick()`, `.extend()`, `.exactPartial()` | [[Zod Objects and Arrays]] |
+| `priceMax >= priceMin`, end after start | `.refine()` with `path` and `when` | [[Zod Refinements and Transforms]] |
+| The checkout form's steps, composed | per-step schemas in one `z.object`, `.extend()` | [[Zod Objects and Arrays]] |
+| The form holds `""`, the DB never stores it | object `.transform()`, `z.input` vs `z.output` | [[Zod Refinements and Transforms]] |
+| `?vegan=true&priceMin=50000` → typed filters | `z.stringbool()`, `z.coerce.number<string>()`, `.transform()`, `.default()` | [[Zod Primitives and Strings]] · [[Zod Refinements and Transforms]] |
+| One error shape for the form and the 400 | `issue.path` → `"schedule[0].end"` | [[Zod Error Messages]] |
+| The API client gets real `Date`s and the right status shape | `z.discriminatedUnion`, `.enum`, transform string → `Date` | [[Zod Objects and Arrays]] · [[Zod Refinements and Transforms]] |
+| Every untrusted body checked without `try/catch` | `.safeParse()` | [[Zod Basics]] |
+
+## The finished shape
+
+```mermaid
+flowchart LR
+  C["constants.ts<br/>(TypeScript slice)"] --> E["schemas/enums.ts"]
+  E --> CO["restaurant.ts"]
+  E --> J["dish.ts"]
+  E --> A["order.ts"]
+  E --> F["dish-filters.ts"]
+  J --> R["responses.ts"]
+  A --> R
+  R -->|"satisfies SaffronSchemas"| CL["api-client.ts<br/>(TypeScript slice)"]
+  A --> WEB["apps/web checkout form<br/>(TanStack Form slice)"]
+  FE["field-errors.ts"] --> WEB
+  J --> API["apps/api<br/>(stubbed here)"]
+  F --> API
+  A --> API
+  FE --> API
+  API -->|"parsed data only"| DB["packages/db<br/>(stubbed here)"]
+```
+*Arrows are imports. Every app gets its rules from `schemas/`, and nothing reaches the database before a schema has parsed it.*
+
+```text
+saffron/
+└─ packages/
+   ├─ config/tsconfig.base.json      # strict + exactOptionalPropertyTypes (TypeScript slice, unchanged)
+   └─ validators/                    # @saffron/validators
+      ├─ package.json                # CHANGED: zod moves to dependencies, tests run in subfolders
+      ├─ tsconfig.json               # unchanged (TypeScript slice)
+      └─ src/
+         ├─ constants.ts … saffron-api.ts   # the TypeScript slice's files, unchanged
+         ├─ index.ts                 # CHANGED: one line re-exports ./schemas
+         └─ schemas/                 # this slice
+            ├─ enums.ts              # z.enum per shared list, idSchema
+            ├─ restaurant.ts            # restaurantSchema, restaurantCreateSchema, userSchema
+            ├─ dish.ts                # dishFields, price rule, dishSchema, dishCreateSchema, dishUpdateSchema
+            ├─ order.ts        # step schemas, orderFormSchema, orderCreateSchema
+            ├─ dish-filters.ts        # dishFiltersSchema, queryToObject
+            ├─ field-errors.ts       # toFieldName, toFieldErrors, validationErrorBody
+            ├─ responses.ts          # dishCardSchema, orderResponseSchema, saffronSchemas
+            ├─ index.ts              # the schemas' public surface
+            ├─ stub-api.ts           # STAND-IN for apps/api + packages/db (tests only)
+            ├─ type-tests.ts         # compile-time tests (tsc only)
+            ├─ schemas.test.ts       # runtime tests: each schema alone
+            └─ stub-api.test.ts      # runtime tests: whole requests, through the real client
+```
+
+| File | Its job | Why it lives there |
+|---|---|---|
+| `validators/package.json` | `zod` as a runtime dependency; test glob reaches `src/schemas/` | the schemas now run in the apps, not only in tests |
+| `src/index.ts` | adds `export * from "./schemas/index.ts"` | apps keep importing `@saffron/validators` only |
+| `schemas/enums.ts` | one `z.enum` per shared list, and `idSchema` | every other schema file needs them; the lists stay in `constants.ts` |
+| `schemas/restaurant.ts` | `Restaurant` and `User` | small entities with only field rules |
+| `schemas/dish.ts` | the dish fields once, the price rule once, three derived schemas | all dish variants in one diff, so they can't drift |
+| `schemas/order.ts` | the checkout flow's steps and the composed form | the form slice imports exactly this file's exports |
+| `schemas/dish-filters.ts` | the query-string schema and its helper | its input type (strings) is unlike any other schema's |
+| `schemas/field-errors.ts` | issues → `{ formErrors, fieldErrors }` | the form and the API both import it, so it can't live in either |
+| `schemas/responses.ts` | the real schemas for the TypeScript slice's client | they depend on dish and order schemas, and on the client's types |
+| `schemas/index.ts` | re-exports the schema files | one place to see the slice's public surface |
+| `schemas/stub-api.ts` | in-memory API + DB with real routes | lets the tests run whole requests; not exported |
+| `schemas/type-tests.ts` | `Equal`/`Assignable` checks against the TypeScript slice's types | a type drift fails `tsc` before any test runs |
+| `schemas/*.test.ts` | runtime tests with `node --test` | next to the code, no build step |
+
+### Lining up with the other slices
+
+| Slice | What it owns | What this note does with it |
+|---|---|---|
+| [[TypeScript Capstone - Saffron Domain and API Client]] | `constants.ts`, `domain.ts`, `dto.ts`, `api-client.ts`, `saffron-api.ts` | imports them unchanged; `type-tests.ts` proves each schema's output **is** its type, and `saffronSchemas` replaces its test stubs |
+| [[TanStack Form Capstone - Multi-Step Checkout]] | the checkout UI in `apps/web` | supplies `orderSteps` and `orderFormSchema` with the same messages; the field names follow Saffron guide (table in Chapter 5) |
+| `apps/api`, the Hono slice (*no topic yet*) | real routes and middleware | `stub-api.ts` plays it with the same Request → Response shape |
+| `packages/db`, the [[_SQL\|SQL]] topic's Drizzle side (no capstone yet) | tables, inserts, queries | `stub-api.ts` keeps dishes in a `Map`; `insertDish` only accepts parsed `NewDish` |
+| [[Auth Concepts Capstone - Saffron Token API]] | who the user is | the stub hardcodes `userId: "u-stub"` |
+
+Added by this slice (allowed by Saffron rules): `idSchema` (the spec doesn't fix an id format, so it's "a non-empty string" until `packages/db` decides), the filter names `q`, `priceMin`, `tags`, `page`, and the field-error body shape.
+
+## The build, as a story
+
+Each chapter goes: **we want → first idea → why it breaks → so instead → the file → now we have**.
+
+### Chapter 1: One list, one enum
+
+- **We want:** `"ceo"` as a role, or `"principal"` as a heatLevel, rejected at runtime with a readable message.
+- **First idea:** `z.enum(["mild", "medium", "hot", "extra"])` written inline in `dish.ts`.
+- **Why it breaks:** the TypeScript slice already has `HEATLEVELS` in `constants.ts` for the types and the dropdowns. A second list drifts the day someone adds `"principal"` to one of them.
+- **So instead:** pass the shared `as const` list to `z.enum`. Zod infers the exact literals only from an inline array or an `as const` one, and `constants.ts` already uses `as const`.[^1]
+
+**Create `packages/validators/src/schemas/enums.ts`:** the runtime side of every shared list.
+```ts
+// One z.enum per `as const` list from constants.ts (the TypeScript slice's file).
+// The list stays the single source: the type, the dropdown and the runtime check all read it.
+export const roleSchema = z.enum(ROLES)
+export const heatLevelSchema = z.enum(HEATLEVELS)
+export const dishStatusSchema = z.enum(DISH_STATUSES)
+```
+
+**Now we have:** `roleSchema.safeParse("ceo")` fails with `Invalid option: expected one of "customer"|"owner"|"admin"`, and `type-tests.ts` proves `z.output<typeof roleSchema>` is exactly the TypeScript slice's `Role`.
+
+### Chapter 2: Restaurant and user, with the right formats
+
+- **We want:** a restaurant slug that works in a URL, a website that's a real web page, and `restaurantId` only on owners.
+- **First idea:** `z.string()` everywhere, `z.url()` for the website, and `restaurantId: idSchema.optional()`.
+- **Why it breaks:**
+  - `z.url()` accepts `mailto:` links; only `z.httpUrl()` insists on `http`/`https` (see [[Zod Primitives and Strings]]).[^2]
+  - `.optional()` outputs `restaurantId?: string | undefined`. The shared tsconfig has `exactOptionalPropertyTypes`, where the domain's `restaurantId?: string` means "missing, never `undefined`", so the type test fails.
+- **So instead:** `.regex()` for the slug, `z.httpUrl()` for the website, and `.exactOptional()`: "To allow an absent key without allowing an explicit `undefined`, use `.exactOptional()`".[^3] It isn't in the lessons; it's the one-line fix the TypeScript capstone also found.
+
+**Create `packages/validators/src/schemas/restaurant.ts`** (the user part):
+```ts
+export const userSchema = z.object({
+  id: idSchema,
+  email: z.email("Not a valid email"),
+  name: z.string().trim().min(2, "At least 2 characters"),
+  role: roleSchema,
+  // owners only. exactOptional: the key may be missing, but never `undefined`,
+  // which is what the domain's `restaurantId?: string` means under exactOptionalPropertyTypes
+  restaurantId: idSchema.exactOptional(),
+})
+```
+
+**Now we have:** `{ slug: "Acme Labs", website: "mailto:hi@acme.dev" }` gives `slug: "Lowercase letters, digits and dashes only"` and `website: "Must be an http(s) link"`, and a user with `restaurantId: undefined` is rejected.
+
+### Chapter 3: Dish, then create and update without copies
+
+- **We want:** three dish shapes: the stored dish, "post a dish" (no `id`, `postedAt`, `status` or `embedding`; the server sets those) and "edit a dish" (any subset, but not `restaurantId`).
+- **First idea:** write `dishSchema` with its price rule, then derive: `dishSchema.omit({ id: true, … })` and `dishCreateSchema.partial()`.
+- **Why it breaks:** two ways, both real.
+  1. Reshaping a refined object throws at import time: `.omit() cannot be used on object schemas containing refinements` (same for `.pick()`, `.partial()`, `.exactPartial()`). The docs say it of `.partial()`: "it throws on an object carrying its own refinement".[^4]
+  2. `.partial()` makes every field `T | undefined`, so the update schema no longer matches the TypeScript slice's `DishPatch`, and the price function stops type-checking: *TS2345: … is not assignable to type '\{ priceMin?: number; priceMax?: number; \}' with 'exactOptionalPropertyTypes: true'*.
+- **So instead:** keep **`dishFields`** with no object-level rule, derive every variant from it, and attach the rule to each result. Use `.exactPartial()`, which is `.partial()` with `exactOptional()` on every field.[^4]
+
+```mermaid
+flowchart TD
+  JF["dishFields<br/>(no refine)"] -->|".refine(price)"| JS["dishSchema<br/>stored dish"]
+  JF -->|".omit(serverOwned)<br/>.refine(price)"| JC["dishCreateSchema<br/>POST /dishes"]
+  JF -->|".omit(serverOwned + restaurantId)<br/>.exactPartial().refine(price)"| JU["dishUpdateSchema<br/>PATCH /dishes/:id"]
+  JF -->|".pick(prices).exactPartial()"| SAL["prices<br/>(used by when)"]
+  JF -->|".pick(card fields)<br/>.extend(postedAt, restaurantName)"| CARD["dishCardSchema<br/>GET /dishes response"]
+```
+*One object, five schemas. Refinements go on last, because reshaping a refined object throws.*[^4]
+
+**Pattern**
+```ts
+const fields = z.object({ /* … */ })                          // no .refine() here
+export const full = fields.refine(rule, opts)                 // then refine each variant
+export const create = fields.omit({ id: true }).refine(rule, opts)
+export const update = fields.omit({ id: true }).exactPartial().refine(rule, opts)
+```
+
+**Create `packages/validators/src/schemas/dish.ts`** (the derived schemas):
+```ts
+// What the server owns: it sets id, postedAt and status; the AI slice sets embedding.
+const serverOwned = { id: true, postedAt: true, status: true, embedding: true } as const
+
+// "Post a dish": POST /dishes and the owner's form.
+export const dishCreateSchema = dishFields.omit(serverOwned).refine(priceInOrder, priceRule)
+
+// "Edit a dish": PATCH /dishes/:id. Any subset of the create fields, but a dish can't move
+// to another restaurant. exactPartial: a key that is sent is never `undefined`.
+export const dishUpdateSchema = dishFields
+  .omit({ ...serverOwned, restaurantId: true })
+  .exactPartial()
+  .refine(priceInOrder, priceRule)
+```
+
+Because `z.object` strips unknown keys,[^4] a client that sends `id: "hacked"` or `status: "open"` to `POST /dishes` just loses them, and a PATCH with `restaurantId` is reduced to `{}`. Tags are cleaned on the way in: `[" React ", "TypeScript"]` becomes `["react", "typescript"]` (`.trim().toLowerCase()`).[^2]
+
+> [!warning] `.extend()` on a refined object: the docs and 4.6.7 differ
+> The docs say "Regular `.extend()` will throw an error when used on schemas with refinements" and point to `.safeExtend()`.[^5] In 4.6.7, adding a **new** key worked and kept the refinement; only **overwriting** a key threw (`Cannot overwrite keys on object schemas containing refinements. Use .safeExtend() instead.`). We avoid the question: nothing here extends a refined object. [[Zod Objects and Arrays]] repeats the docs' wording.
+
+**Now we have:** `type-tests.ts` passes `Equal<z.output<typeof dishCreateSchema>, NewDish>` and `Equal<z.output<typeof dishUpdateSchema>, DishPatch>`: the schemas and the TypeScript slice's types are the same shapes, checked by the compiler.
+
+### Chapter 4: Cross-field rules that show up at the right time
+
+- **We want:** "Max price can't be below min price" under the max-price field, and "End date must be on or after the start date" under the right dish's end date.
+- **First idea:** a plain `.refine()` with `path`, as in [[Zod Refinements and Transforms]].
+- **Why it breaks:** a refine runs only when no *non-continuable* issue happened first.[^6] Testing showed what that means in 4.6.7:
+
+| Other problem in the same object | Code | Plain refine runs? |
+|---|---|---|
+| `title: ""` (too short) | `too_small` | ✅ yes |
+| `start: "2024-5-1"` (bad format) | `invalid_format` | ✅ yes, and compares the bad string |
+| `heatLevel: ""` (select not picked yet) | `invalid_value` | ❌ no |
+| `vegan` missing, `title: 42` | `invalid_type` | ❌ no |
+
+  So the owner who hasn't picked a heatLevel yet doesn't see the price error, and a customer who types `2024-5-1` gets *two* errors: "Use YYYY-MM-DD" and a misleading "end before start".
+- **So instead:** the `when` option decides when the refine runs. The docs' Zod pattern: pick the fields the rule reads and run it when *they* parse.[^6]
+
+```mermaid
+flowchart TD
+  P["object parsed,<br/>issues collected"] --> W{"refine has when?"}
+  W -->|"no"| NC{"any non-continuable issue?<br/>wrong type, missing key, bad enum value"}
+  NC -->|"yes"| SKIP["refine skipped"]
+  NC -->|"no"| RUN["refine runs"]
+  W -->|"yes"| WF{"when(payload) true?"}
+  WF -->|"yes"| RUN
+  WF -->|"no"| SKIP
+```
+*With `when`, our function decides instead of the default rule. Ours says "run if the prices (or dates) themselves are valid".*[^6]
+
+**Pattern** (from the docs)
+```ts
+const schema = base.refine(rule, {
+  path: ["confirmPassword"],
+  when(payload) {                                   // run if just these two fields are valid
+    return base.pick({ password: true, confirmPassword: true }).safeParse(payload.value).success
+  },
+})
+```
+
+**In Saffron** (`src/schemas/dish.ts`):
+```ts
+// Just the two prices, each optional: "are the prices themselves valid?"
+const prices = dishFields.pick({ priceMin: true, priceMax: true }).exactPartial()
+
+const priceRule = {
+  error: "Max price can't be below min price",
+  path: ["priceMax"], // show it under the max field, not on the whole form
+  // By default a refine is skipped while any field has a wrong type, a missing key or a
+  // value outside an enum, so an unpicked heatLevel would hide this message. Run it as soon
+  // as the prices are valid, and never on a body that isn't an object.
+  when: (payload: z.core.ParsePayload) => prices.safeParse(payload.value).success,
+}
+```
+`priceInOrder` only compares when both values are there, because a PATCH may send one of them. Chapter 9 handles the PATCH that sends only one.
+
+> [!warning] The surprise, found by testing: `when` let the refine see `undefined`
+> The first `when` was the docs' Zod Mini variant: "no issue has `priceMin` or `priceMax` as its first path key". A `POST /dishes` with a body that isn't JSON then **crashed** the handler: `TypeError: Cannot read properties of undefined (reading 'priceMin')`.
+> **Why:** the only issue was "expected object, received undefined", at path `[]`, so the check said "run", and the refine read a property of `undefined`. The docs warn that `when` "can absolutely be abused in ways that will increase the probability of uncaught errors".[^6]
+> **Fix:** the `prices.safeParse(payload.value)` version above fails on anything that isn't an object, so the refine never sees one.
+
+**In the checkout form** (`src/schemas/order.ts`), the same shape for dates:
+```ts
+const bothDates = scheduleFields.pick({ start: true, end: true })
+
+export const scheduleEntrySchema = scheduleFields.refine(
+  (dish) => dish.end >= dish.start, // ISO dates compare correctly as strings
+  {
+    error: "End date must be on or after the start date",
+    path: ["end"], // two fields, so the rule lives on the object; `path` puts it under `end`
+    // A bad format ("2024-5-1") does NOT stop a refine, so comparing it would add a second,
+    // misleading error. Compare only when both dates are real ISO dates.
+    when: (payload) => bothDates.safeParse(payload.value).success,
+  },
+)
+```
+
+> [!warning] This corrects [[Zod Refinements and Transforms]]
+> That lesson says a bad `end` date stops the date-order refine. In 4.6.7 a format error is continuable, so the refine runs; it only *looks* skipped when the string comparison happens to pass (e.g. `"not-a-date" >= "2022-05-01"` is true). The test `a malformed start gets ONE message` pins the behavior.
+
+**Now we have:** `{ heatLevel: "", priceMin: 90000, priceMax: 70000 }` reports both the heatLevel and the price at once, and `start: "2024-5-1"` gets only "Use YYYY-MM-DD".
+
+### Chapter 5: The checkout flow: steps composed into one
+
+- **We want:** the [[TanStack Form Capstone - Multi-Step Checkout|TanStack Form capstone]]'s checkout flow to validate each step on "Next" and the whole thing on "Send", and the API to accept the same data, all from one file.
+- **First idea:** the form keeps its own `checkout-schema.ts`, the API writes its own.
+- **Why it breaks:** two copies of "end ≥ start". Also the form capstone's names (`mapLink`, `plan.dishes[i].title`) don't match Saffron guide (`mapLinkUrl`, `schedule[i].title`), so its data couldn't reach the API as-is.
+- **So instead:** one schema per step, keyed by the top-level field it fills, composed with `z.object(orderSteps)`. The API's version is the same object `.extend()`ed with `dishId`, which comes from the URL, not a field.[^5]
+
+```mermaid
+flowchart TB
+  P["personalSchema<br/>step 1"] --> FORM["orderFormSchema<br/>z.object(orderSteps)"]
+  X["scheduleSchema<br/>step 2: array of scheduleEntrySchema"] --> FORM
+  FORM -->|".extend({ dishId })"| CREATE["orderCreateSchema<br/>POST /orders"]
+  P --> RESP["orderResponseSchema<br/>(Chapter 8)"]
+  X --> RESP
+```
+*The steps are the source. The form, the API and the response schema all compose them, so a rule lives in one place.*
+
+**One trap: the empty mapLink field.** The form holds `""` for an empty input, but the stored order should have no `mapLinkUrl` at all (the domain says `mapLinkUrl?: string`).
+- `z.httpUrl().optional()` rejects `""` (see [[Zod Primitives and Strings]]).
+- `z.preprocess("" → undefined)` with `.optional()` drops the key at runtime, but its output type is `string | undefined`, which `exactOptionalPropertyTypes` rejects (*TS2375*).
+- So the field accepts `""`, and an object `.transform()` drops the key. The **input** type allows `""`; the **output** never has it.[^8]
+
+**Create `packages/validators/src/schemas/order.ts`** (step 1 and the composition):
+```ts
+export const personalSchema = z
+  .object({
+    name: z.string().trim().min(2, "At least 2 characters"),
+    email: z.email("Not a valid email"),
+    // An empty input holds "", so "" must pass. Anything else must be a web page.
+    mapLinkUrl: z.union([z.literal(""), z.httpUrl("Must be an http(s) link")]).exactOptional(),
+  })
+  // The form may send "", the stored order never has it: drop the key instead.
+  .transform(({ mapLinkUrl, ...rest }) => (mapLinkUrl ? { ...rest, mapLinkUrl } : rest))
+
+// Each step keyed by the top-level field it fills, so the form can validate one step at a time.
+export const orderSteps = { personal: personalSchema, schedule: scheduleSchema }
+
+// The whole checkout form: the steps composed, so a skipped step still fails the final submit.
+export const orderFormSchema = z.object(orderSteps)
+```
+Empty dates get their own message through an error function, which sees the issue's `input`:[^12]
+```ts
+const isoDay = (label: string) =>
+  z.iso.date({
+    error: (iss) => (iss.input === "" || iss.input === undefined ? `${label} is required` : "Use YYYY-MM-DD"),
+  })
+```
+
+**What the TanStack Form capstone would change to import these** (its note isn't edited here):
+
+| TanStack Form capstone today | `@saffron/validators` |
+|---|---|
+| `checkout-schema.ts` with its own schemas | `import { orderSteps, orderFormSchema, type OrderFormValues }` |
+| `personal.mapLink`, `z.url()` | `personal.mapLinkUrl`, `z.httpUrl()` |
+| group `plan` with `dishes[i].{restaurant, title, start, end}` | group `schedule`, an array of `{restaurant, title, start, end}` |
+| `start`/`end`: `z.string().min(1)` | `z.iso.date()` with "Start date is required" / "Use YYYY-MM-DD" |
+| `delivery` step (`method`, `dropoff`, `startDate`) | not in Saffron's `Order`: stays in the form slice, or gets added to the spec first |
+| messages "At least 2 characters", "Not a valid email", "Add at least one dish", "End date must be on or after the start date" | the same |
+| `type Order = z.input<…>` | `OrderFormValues = z.input<typeof orderFormSchema>` |
+
+**Now we have:** `orderSteps.personal` and `orderSteps.schedule` validate alone, the composed schema names nested errors `personal.email` and `schedule[0].end`, and `{ mapLinkUrl: "" }` comes out as no key. Run against `@tanstack/form-core` 1.33.6, a `FormGroupApi` named `schedule` (an array value) blocked "Next" and put the date error on the `schedule[0].end` field (see Verified).
+
+### Chapter 6: Query-string filters: strings in, types out
+
+- **We want:** `GET /dishes?vegan=true&priceMin=50000&tags=react,ts` as `{ vegan: true, priceMin: 50000, tags: ["react", "ts"], page: 1 }`.
+- **First idea:** `z.boolean()` and `z.number()`, or `z.coerce.boolean()` and `z.coerce.number()`.
+- **Why it breaks:**
+  - every query value is a string, so `z.boolean()` rejects `"true"`;
+  - `z.coerce.boolean()` is `Boolean(input)`, so `"false"` becomes `true`;[^7]
+  - `z.coerce.number()` has input type `unknown`, so `z.input` stops describing the query;[^7]
+  - `priceMin=` (an empty box) coerces to `0` and silently filters on it.
+- **So instead:** `z.stringbool()` ("true"/"false"/"yes"/"no"/… → boolean, anything else an error),[^7] `z.coerce.number<string>()` (input type `string`),[^7] a `.transform()` for the comma list, `.default(1)` for the page,[^9] and a tiny `queryToObject` that drops empty values before parsing.
+
+```mermaid
+flowchart TB
+  URL["?vegan=true&priceMin=50000<br/>&tags=React,%20ts&priceMin="] -->|"queryToObject"| IN["z.input<br/>{ vegan: 'true', priceMin: '50000', tags: 'React, ts' }"]
+  IN -->|"dishFiltersSchema.safeParse"| OUT["z.output<br/>{ vegan: true, priceMin: 50000, tags: ['react','ts'], page: 1 }"]
+  IN -->|"vegan=maybe, page=0"| ERR["400<br/>fieldErrors.vegan, fieldErrors.page"]
+```
+*The input type is all strings; the output type is what the handler wants. `type-tests.ts` checks both sides.*[^8]
+
+**Create `packages/validators/src/schemas/dish-filters.ts`** (the schema):
+```ts
+export const dishFiltersSchema = z.object({
+  q: z.string().trim().min(2, "Search for at least 2 characters").exactOptional(),
+  vegan: z.stringbool().exactOptional(), // "true"/"false"/"yes"/"no"… → boolean; "maybe" → error
+  heatLevel: heatLevelSchema.exactOptional(),
+  // <string>: the input is a string, not `unknown`, so z.input stays honest
+  priceMin: z.coerce.number<string>().int("Whole numbers only").min(0).exactOptional(),
+  tags: z
+    .string()
+    .transform((s) => s.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean)) // "React, ts" → ["react","ts"]
+    .exactOptional(),
+  page: z.coerce.number<string>().int().min(1, "Pages start at 1").default(1),
+})
+```
+
+| Field | `z.input` | `z.output` |
+|---|---|---|
+| `vegan` | `string \| undefined` | `boolean \| undefined` |
+| `priceMin` | `string \| undefined` | `number \| undefined` |
+| `tags` | `string \| undefined` | `string[] \| undefined` |
+| `page` | `string \| undefined` | `number` (the default fills it) |
+
+**Now we have:** typed filters for the handler, and `?vegan=maybe&priceMin=lots&page=0` returns three field errors instead of a wrong result. The output also fits the TypeScript slice's `DishSearch`, so the client can send parsed filters back.
+
+### Chapter 7: One error shape for the form and the 400
+
+- **We want:** `{ "personal.email": "Not a valid email", "schedule[0].end": "…" }`, used by the API's 400 body and pluggable into the form's server-error slot.
+- **First idea:** `z.flattenError(error)`.
+- **Why it breaks:** it's made for flat schemas.[^11] On the order it gives `fieldErrors: { personal: ["Not a valid email"], schedule: ["End date must be on or after the start date"] }`: the index and the field are gone, so no input can show it.
+- **So instead:** map each issue's `path` to the name TanStack Form uses for that field (the mapper from [[Zod Error Messages]]), keep the first message per field, and collect path-less issues as `formErrors`. `z.prettifyError` prints the same `schedule[0].end` style for logs.[^11]
+
+**Create `packages/validators/src/schemas/field-errors.ts`** (the core):
+```ts
+// ["schedule", 0, "end"] → "schedule[0].end", the name TanStack Form gives that field.
+export function toFieldName(path: readonly PropertyKey[]): string {
+  return path.reduce<string>((name, key) => {
+    if (typeof key === "number") return `${name}[${key}]` // array index
+    return name ? `${name}.${String(key)}` : String(key) // object key
+  }, "")
+}
+```
+
+```mermaid
+sequenceDiagram
+  actor C as Customer
+  participant F as Checkout form (apps/web)
+  participant A as POST /orders
+  participant S as orderCreateSchema
+  participant E as validationErrorBody
+  C->>F: Send
+  F->>A: JSON body
+  A->>S: safeParse(body as unknown)
+  alt invalid
+    S-->>A: ZodError with issues and paths
+    A->>E: issues to field names
+    E-->>A: error, formErrors, fieldErrors
+    A-->>F: 400 with that body
+    F-->>C: message under schedule[0].end
+  else valid
+    S-->>A: parsed data, no empty mapLinkUrl
+    A-->>F: 201 Order
+  end
+```
+*The form shows server errors with the same keys it uses for its own fields: in TanStack Form, `onSubmitAsync` returns `{ form: body.formErrors[0], fields: body.fieldErrors }` (see [[TanStack Form Validation]]).*
+
+The 400 holds messages and field names only. Zod leaves input values out of issues by default, "to prevent unintentional logging of potentially sensitive input data", so nothing the customer typed is echoed back.[^12]
+
+**Now we have:** one `ValidationErrorBody` type, the same for every endpoint.
+
+### Chapter 8: Real response schemas for the TypeScript slice's client
+
+- **We want:** `api.listDishes()` and `api.checkout()` from the TypeScript slice returning real `Date`s and the right order shape, checked at runtime.
+- **First idea:** keep the stub schemas in that slice's test file.
+- **Why it breaks:** stubs check nothing real (`id: z.string()`, no date order), and that slice says "The Zod slice supplies the real schemas".
+- **So instead:**
+  - `dishCardSchema` is `dishFields.pick(…)` plus `.extend()` that overwrites `postedAt` with "ISO string in, `Date` out". `.extend()` can overwrite keys, which is safe here because `dishFields` has no refinement.[^5][^8]
+  - `orderResponseSchema` is a `z.discriminatedUnion("status", …)`, one object per status like the TypeScript slice's union.[^13] Its literals come from `orderStatusSchema.enum`, so a typo is a compile error.[^1]
+  - `satisfies SaffronSchemas` fails to compile if any schema's output isn't what the endpoint promises.
+
+**Create `packages/validators/src/schemas/responses.ts`** (the union and the wiring):
+```ts
+const S = orderStatusSchema.enum // { submitted: "submitted", … }: a typo is a compile error
+
+// One shape per status, picked by the `status` key, like the TypeScript slice's union.
+export const orderResponseSchema = z.discriminatedUnion("status", [
+  z.object({ ...orderBase, status: z.literal(S.submitted) }),
+  z.object({ ...orderBase, status: z.literal(S.checking), operator: z.string() }),
+  z.object({ ...orderBase, status: z.literal(S.rejected), reason: z.string() }),
+  z.object({ ...orderBase, status: z.literal(S.confirmation), price: z.int().min(0), currency: currencySchema }),
+])
+
+// The real schemas for the TypeScript slice's API client. `satisfies` fails to compile
+// if any schema's OUTPUT isn't exactly what that endpoint promises.
+export const saffronSchemas = {
+  listDishes: dishListResponseSchema,
+  getOrder: orderResponseSchema,
+  checkout: orderResponseSchema,
+} satisfies SaffronSchemas
+```
+
+**Now we have:** `createSaffronApi(client, saffronSchemas)` compiles, and its results carry `Date`s.
+
+### Chapter 9: A stand-in API to run it all
+
+- **We want:** to prove the schemas work as an API uses them, without Hono or a database, which other slices own.
+- **First idea:** test every schema alone and trust the wiring.
+- **Why it breaks:** the PATCH rule only shows up in a real request. `{ priceMax: 50000 }` passes `dishUpdateSchema` (there's no `priceMin` to compare with), but the stored dish has `priceMin: 70000`.
+- **So instead:** a tiny `createStubApi()` with Request → Response routes, in-memory `Map`s for the DB, and the TypeScript slice's real client pointed at it through an injected `fetch`. The PATCH route merges the patch into the stored dish and parses the **whole** dish again.
+
+```mermaid
+sequenceDiagram
+  participant E as Owner
+  participant H as PATCH /dishes/j1 (stub)
+  participant U as dishUpdateSchema
+  participant J as dishSchema
+  participant D as dishes Map (stub DB)
+  E->>H: priceMax 50000
+  H->>D: get j1, priceMin is 70000
+  H->>U: safeParse(patch)
+  U-->>H: ok, nothing to compare
+  H->>J: safeParse(stored merged with patch)
+  J-->>H: priceMax issue
+  H-->>E: 400, fieldErrors.priceMax
+  Note over D: nothing written
+```
+*A partial schema can only check what was sent. The full schema, on the merged result, is the real guard.*
+
+**Create `packages/validators/src/schemas/stub-api.ts`** (the PATCH route):
+```ts
+      const patch = dishUpdateSchema.safeParse(await readJson(req))
+      if (!patch.success) return json(validationErrorBody(patch.error), 400)
+      // A patch with only priceMax can't be compared with a priceMin it doesn't have.
+      // Merge with the stored dish, then check the WHOLE dish again.
+      const merged = dishSchema.safeParse({ ...current, ...patch.data })
+      if (!merged.success) return json(validationErrorBody(merged.error), 400)
+```
+Every route reads the body as `unknown` and hands it to `.safeParse()`, which returns a result instead of throwing.[^10] `insertDish(input: NewDish)` is typed with the parsed shape, so the fake DB can't be called with an unchecked body.
+
+> [!ai] Added context, not from a source
+> "Same shape as a Hono handler" means `(Request) => Response`, the Fetch API types. Hono handlers return a `Response`, so moving these routes into `apps/api` is mostly a copy; the Hono slice (*no topic yet*) owns that. `Response.json()` serializes `Date`s with `toJSON()`, which is why the wire carries ISO strings.
+
+**Now we have:** the whole request path for dishes and orders runs in a test in about 100 ms.
+
+### Chapter 10: The package, and tests at two levels
+
+- **We want:** the schemas type-checked against the TypeScript slice, and behavior tests that run with no build.
+- **First idea:** keep the TypeScript slice's `package.json` as it is.
+- **Why it breaks:** `zod` is a dev dependency there (only its tests used it), but now `apps/web` and `apps/api` run Zod code from this package. And `node --test src/*.test.ts` doesn't look inside `src/schemas/`.
+- **So instead:** `zod` moves to `dependencies`, and the test script uses a glob: `node --test "src/**/*.test.ts"`.
+  - `type-tests.ts`: `Equal`/`Assignable` checks, including **input vs output** (`z.input<…>["page"]` is `string | undefined`, `z.output<…>["page"]` is `number`) and a `@ts-expect-error` that a PATCH can't send `title: undefined`.
+  - `schemas.test.ts`: each schema alone (18 tests).
+  - `stub-api.test.ts`: whole requests through the TypeScript slice's client (8 tests).
+
+**Now we have:** `npm run typecheck` and `npm test` cover both slices of the package: 38 tests (12 from the TypeScript slice, 26 from this one).
+
+## Run it
+
+```bash
+npm i                                   # at the monorepo root (npm workspaces)
+npm run typecheck -w @saffron/validators
+npm test -w @saffron/validators
+```
+**You should see:** `tsc` exit with no output, then `ℹ tests 38` and `ℹ pass 38`.
+
+## Verified
+
+> [!ai]- Earlier checks (2026-11-29): type-checked and run
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> **Versions:** `zod` 4.6.7 (npm `latest` on 2026-11-29, same as the source note; docs re-fetched from `colinhacks/zod` main at `43f0ef43ff`), TypeScript 7.0.2 (`tsc -p .` and `tsc -p . --strict`, the shared base with `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, exit 0), Node.js 26.13.1, `@types/node` 24.19.4, npm 11.20.0, in an npm-workspaces copy of the monorepo with the TypeScript slice's 14 files extracted unchanged from its note.
+> **`node --test "src/**/*.test.ts"`: 38 of 38 passed**, among them:
+> 1. Reshaping a refined object throws (`.omit()` and `.partial()` messages checked).
+> 2. `heatLevel: ""` plus bad prices reports both errors with `when`, and only heatLevel without it.
+> 3. `start: "2024-5-1"` gets one message, not a second "end before start".
+> 4. `mapLinkUrl: ""` goes in, no key comes out; nothing empty is stored.
+> 5. `?vegan=true&priceMin=50000&tags=React,%20ts&heatLevel=hot` parses to `{ vegan: true, priceMin: 50000, tags: ["react","ts"], heatLevel: "hot", page: 1 }`; `priceMin=` means no filter.
+> 6. `POST /dishes` with a body that isn't JSON is a 400 (this test found the crash in Chapter 4).
+> 7. `PATCH /dishes/j1 { priceMax: 50000 }` is a 400 and writes nothing; `{ restaurantId: "c2" }` is stripped.
+> 8. `POST /orders` returns `fieldErrors` keyed `personal.name`, `personal.mapLinkUrl`, `schedule[0].end`.
+> 9. Through the TypeScript slice's client: `listDishes` cards and `checkout` results carry real `Date`s, and its `statusLabel` works on the result.
+>
+> **Type-level:** every line of `type-tests.ts` holds. Flipping one claim (`z.output<…>["page"]` to `string`), using `.partial()` instead of `.exactPartial()`, or `.optional()` instead of `.exactOptional()` on `restaurantId` each made `tsc` fail (TS2344 or TS2345). The Chapter 5 claim about `z.preprocess` + `.optional()` was checked the same way (TS2375).
+> **TanStack Form check (not in the package):** with `@tanstack/form-core` 1.33.6 in a separate workspace, `validators.onSubmit: orderFormSchema` put "Not a valid email" on `personal.email` and the date error on `schedule[0].end`; a `FormGroupApi` named `personal` blocked and then allowed `onGroupSubmit`; one named `schedule` (an array value) did the same, and "Add at least one dish" landed on the `schedule` field's errors. That script used `as any` on the group options and was run, not type-checked.
+> **Not verified:** React, the real Hono API, Drizzle or PostgreSQL, a browser. The "Run it" commands ran from a workspace root holding only `packages/config`, `packages/validators` and the form-core check, not the full monorepo.
+
+## The code
+
+All 14 files this slice adds or changes, exactly as verified. The TypeScript slice's other files (`constants.ts`, `domain.ts`, `dto.ts`, `order.ts`, `result.ts`, `assert-never.ts`, `api-client.ts`, `saffron-api.ts`, `type-tests.ts`, the two tests, `tsconfig.json`) are unchanged; see [[TypeScript Capstone - Saffron Domain and API Client]].
+
+> [!example]- `packages/validators/package.json`: the package: zod as a dependency, the test glob
+> ```json
+> {
+>   "name": "@saffron/validators",
+>   "version": "0.0.0",
+>   "private": true,
+>   "type": "module",
+>   "exports": {
+>     ".": "./src/index.ts"
+>   },
+>   "scripts": {
+>     "typecheck": "tsc -p .",
+>     "test": "node --test \"src/**/*.test.ts\""
+>   },
+>   "dependencies": {
+>     "zod": "4.6.7"
+>   },
+>   "devDependencies": {
+>     "@types/node": "24.19.4",
+>     "typescript": "7.0.2"
+>   }
+> }
+> ```
+
+> [!example]- `packages/validators/src/index.ts`: the public surface, one line added
+> ```ts
+> // The package's public surface: apps import from "@saffron/validators" only.
+> export * from "./api-client.ts"
+> export * from "./order.ts"
+> export * from "./assert-never.ts"
+> export * from "./constants.ts"
+> export * from "./domain.ts"
+> export * from "./dto.ts"
+> export * from "./saffron-api.ts"
+> export * from "./result.ts"
+> export * from "./schemas/index.ts" // added by the Zod slice: the runtime schemas
+> ```
+
+> [!example]- `packages/validators/src/schemas/enums.ts`: the shared lists as z.enum
+> ```ts
+> import * as z from "zod"
+> import { ORDER_STATUSES, CURRENCIES, DISH_STATUSES, ROLES, HEATLEVELS } from "../constants.ts"
+>
+> // One z.enum per `as const` list from constants.ts (the TypeScript slice's file).
+> // The list stays the single source: the type, the dropdown and the runtime check all read it.
+> export const roleSchema = z.enum(ROLES)
+> export const heatLevelSchema = z.enum(HEATLEVELS)
+> export const dishStatusSchema = z.enum(DISH_STATUSES)
+> export const orderStatusSchema = z.enum(ORDER_STATUSES)
+> export const currencySchema = z.enum(CURRENCIES)
+>
+> // Ids are strings in the domain. Their exact format belongs to packages/db.
+> export const idSchema = z.string().min(1, "Missing id")
+> ```
+
+> [!example]- `packages/validators/src/schemas/restaurant.ts`: Restaurant and User
+> ```ts
+> import * as z from "zod"
+> import { idSchema, roleSchema } from "./enums.ts"
+>
+> export const restaurantSchema = z.object({
+>   id: idSchema,
+>   name: z.string().trim().min(2, "At least 2 characters").max(100),
+>   // the URL part: /restaurants/acme-labs
+>   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Lowercase letters, digits and dashes only"),
+>   website: z.httpUrl("Must be an http(s) link"), // not z.url(): that also accepts mailto:
+> })
+>
+> // "Add a restaurant": the server picks the id.
+> export const restaurantCreateSchema = restaurantSchema.omit({ id: true })
+>
+> export const userSchema = z.object({
+>   id: idSchema,
+>   email: z.email("Not a valid email"),
+>   name: z.string().trim().min(2, "At least 2 characters"),
+>   role: roleSchema,
+>   // owners only. exactOptional: the key may be missing, but never `undefined`,
+>   // which is what the domain's `restaurantId?: string` means under exactOptionalPropertyTypes
+>   restaurantId: idSchema.exactOptional(),
+> })
+> ```
+
+> [!example]- `packages/validators/src/schemas/dish.ts`: dish fields, the price rule, create and update
+> ```ts
+> import * as z from "zod"
+> import { currencySchema, idSchema, dishStatusSchema, heatLevelSchema } from "./enums.ts"
+>
+> const tagNameSchema = z.string().trim().toLowerCase().min(1, "Empty tag").max(30, "Tags are 30 characters max")
+>
+> // The plain fields, with NO object-level rule. Every dish schema is derived from this one,
+> // because .omit(), .pick() and .partial() throw on an object that already has a .refine().
+> export const dishFields = z.object({
+>   id: idSchema,
+>   restaurantId: idSchema,
+>   title: z.string().trim().min(3, "At least 3 characters").max(120),
+>   description: z.string().trim().min(20, "Tell customers a bit more (20+ characters)"),
+>   location: z.string().trim().min(2, "Where is the dish?"),
+>   vegan: z.boolean(),
+>   heatLevel: heatLevelSchema,
+>   priceMin: z.int("Whole numbers only").min(0, "Can't be negative"),
+>   priceMax: z.int("Whole numbers only").min(0, "Can't be negative"),
+>   currency: currencySchema,
+>   tags: z.array(tagNameSchema).max(10, "At most 10 tags"),
+>   postedAt: z.date(),
+>   status: dishStatusSchema,
+>   embedding: z.array(z.number()).nullable(), // null until the AI slice computes it
+> })
+>
+> // The cross-field rule, written once and attached to every schema that has prices.
+> // Both may be missing in a PATCH, so it only compares when both are there.
+> function priceInOrder(dish: { priceMin?: number; priceMax?: number }): boolean {
+>   return dish.priceMin === undefined || dish.priceMax === undefined || dish.priceMax >= dish.priceMin
+> }
+>
+> // Just the two prices, each optional: "are the prices themselves valid?"
+> const prices = dishFields.pick({ priceMin: true, priceMax: true }).exactPartial()
+>
+> const priceRule = {
+>   error: "Max price can't be below min price",
+>   path: ["priceMax"], // show it under the max field, not on the whole form
+>   // By default a refine is skipped while any field has a wrong type, a missing key or a
+>   // value outside an enum, so an unpicked heatLevel would hide this message. Run it as soon
+>   // as the prices are valid, and never on a body that isn't an object.
+>   when: (payload: z.core.ParsePayload) => prices.safeParse(payload.value).success,
+> }
+>
+> // What the server owns: it sets id, postedAt and status; the AI slice sets embedding.
+> const serverOwned = { id: true, postedAt: true, status: true, embedding: true } as const
+>
+> // A stored dish (what packages/db returns).
+> export const dishSchema = dishFields.refine(priceInOrder, priceRule)
+>
+> // "Post a dish": POST /dishes and the owner's form.
+> export const dishCreateSchema = dishFields.omit(serverOwned).refine(priceInOrder, priceRule)
+>
+> // "Edit a dish": PATCH /dishes/:id. Any subset of the create fields, but a dish can't move
+> // to another restaurant. exactPartial: a key that is sent is never `undefined`.
+> export const dishUpdateSchema = dishFields
+>   .omit({ ...serverOwned, restaurantId: true })
+>   .exactPartial()
+>   .refine(priceInOrder, priceRule)
+> ```
+
+> [!example]- `packages/validators/src/schemas/order.ts`: the checkout flow's steps, composed
+> ```ts
+> import * as z from "zod"
+> import { idSchema } from "./enums.ts"
+>
+> // Step 1 · About you
+> export const personalSchema = z
+>   .object({
+>     name: z.string().trim().min(2, "At least 2 characters"),
+>     email: z.email("Not a valid email"),
+>     // An empty input holds "", so "" must pass. Anything else must be a web page.
+>     mapLinkUrl: z.union([z.literal(""), z.httpUrl("Must be an http(s) link")]).exactOptional(),
+>   })
+>   // The form may send "", the stored order never has it: drop the key instead.
+>   .transform(({ mapLinkUrl, ...rest }) => (mapLinkUrl ? { ...rest, mapLinkUrl } : rest))
+>
+> // <input type="date"> sends "" when empty and "YYYY-MM-DD" otherwise.
+> const isoDay = (label: string) =>
+>   z.iso.date({
+>     error: (iss) => (iss.input === "" || iss.input === undefined ? `${label} is required` : "Use YYYY-MM-DD"),
+>   })
+>
+> // One scheduled dish. Field names from Saffron guide: schedule [{restaurant, title, start, end}].
+> const scheduleFields = z.object({
+>   restaurant: z.string().trim().min(1, "Restaurant is required"),
+>   title: z.string().trim().min(1, "Dish title is required"),
+>   start: isoDay("Start date"),
+>   end: isoDay("End date"),
+> })
+> const bothDates = scheduleFields.pick({ start: true, end: true })
+>
+> export const scheduleEntrySchema = scheduleFields.refine(
+>   (dish) => dish.end >= dish.start, // ISO dates compare correctly as strings
+>   {
+>     error: "End date must be on or after the start date",
+>     path: ["end"], // two fields, so the rule lives on the object; `path` puts it under `end`
+>     // A bad format ("2024-5-1") does NOT stop a refine, so comparing it would add a second,
+>     // misleading error. Compare only when both dates are real ISO dates.
+>     when: (payload) => bothDates.safeParse(payload.value).success,
+>   },
+> )
+>
+> // Step 2 · Meal schedule
+> export const scheduleSchema = z
+>   .array(scheduleEntrySchema)
+>   .min(1, "Add at least one dish")
+>   .max(10, "List at most 10 dishes")
+>
+> // Each step keyed by the top-level field it fills, so the form can validate one step at a time.
+> export const orderSteps = { personal: personalSchema, schedule: scheduleSchema }
+>
+> // The whole checkout form: the steps composed, so a skipped step still fails the final submit.
+> export const orderFormSchema = z.object(orderSteps)
+>
+> // POST /orders: the form plus the dish it's for (from the URL, not a form field).
+> export const orderCreateSchema = orderFormSchema.extend({ dishId: idSchema })
+>
+> // The form holds what the user typed: the INPUT type ("" allowed for mapLinkUrl).
+> export type OrderFormValues = z.input<typeof orderFormSchema>
+> ```
+
+> [!example]- `packages/validators/src/schemas/dish-filters.ts`: query string in, typed filters out
+> ```ts
+> import * as z from "zod"
+> import { heatLevelSchema } from "./enums.ts"
+>
+> // GET /dishes?q=react&vegan=true&heatLevel=hot&priceMin=50000&tags=react,ts&page=2
+> // Every query value is a string. The INPUT type says so; the OUTPUT type is what the code wants.
+> export const dishFiltersSchema = z.object({
+>   q: z.string().trim().min(2, "Search for at least 2 characters").exactOptional(),
+>   vegan: z.stringbool().exactOptional(), // "true"/"false"/"yes"/"no"… → boolean; "maybe" → error
+>   heatLevel: heatLevelSchema.exactOptional(),
+>   // <string>: the input is a string, not `unknown`, so z.input stays honest
+>   priceMin: z.coerce.number<string>().int("Whole numbers only").min(0).exactOptional(),
+>   tags: z
+>     .string()
+>     .transform((s) => s.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean)) // "React, ts" → ["react","ts"]
+>     .exactOptional(),
+>   page: z.coerce.number<string>().int().min(1, "Pages start at 1").default(1),
+> })
+>
+> export type DishFiltersInput = z.input<typeof dishFiltersSchema> // all strings, all optional
+> export type DishFilters = z.output<typeof dishFiltersSchema> // booleans, numbers, arrays; page always set
+>
+> // URLSearchParams → a plain object for the schema. An empty value ("priceMin=") means
+> // "no filter": left in, z.coerce.number would turn "" into 0 and filter on it.
+> export function queryToObject(params: URLSearchParams): Record<string, string> {
+>   const out: Record<string, string> = {}
+>   for (const [key, value] of params) {
+>     if (value.trim() !== "") out[key] = value
+>   }
+>   return out
+> }
+> ```
+
+> [!example]- `packages/validators/src/schemas/field-errors.ts`: issues to field-keyed messages
+> ```ts
+> import type * as z from "zod"
+>
+> // One shape for every validation failure: the form shows it, and the API sends it as a 400.
+> export interface FieldErrors {
+>   formErrors: string[] // issues with no field (path [])
+>   fieldErrors: Record<string, string> // "schedule[0].end" → its first message
+> }
+>
+> export interface ValidationErrorBody extends FieldErrors {
+>   error: "validation"
+> }
+>
+> // ["schedule", 0, "end"] → "schedule[0].end", the name TanStack Form gives that field.
+> export function toFieldName(path: readonly PropertyKey[]): string {
+>   return path.reduce<string>((name, key) => {
+>     if (typeof key === "number") return `${name}[${key}]` // array index
+>     return name ? `${name}.${String(key)}` : String(key) // object key
+>   }, "")
+> }
+>
+> export function toFieldErrors(error: z.ZodError): FieldErrors {
+>   const formErrors: string[] = []
+>   const fieldErrors: Record<string, string> = {}
+>   for (const issue of error.issues) {
+>     if (issue.path.length === 0) formErrors.push(issue.message)
+>     else fieldErrors[toFieldName(issue.path)] ??= issue.message // keep the first message per field
+>   }
+>   return { formErrors, fieldErrors }
+> }
+>
+> // The 400 body. Messages and field names only: Zod leaves input values out of issues by default.
+> export function validationErrorBody(error: z.ZodError): ValidationErrorBody {
+>   return { error: "validation", ...toFieldErrors(error) }
+> }
+> ```
+
+> [!example]- `packages/validators/src/schemas/responses.ts`: response schemas for the TypeScript slice's client
+> ```ts
+> import * as z from "zod"
+> import type { SaffronSchemas } from "../saffron-api.ts"
+> import { scheduleSchema, personalSchema } from "./order.ts"
+> import { orderStatusSchema, currencySchema, idSchema } from "./enums.ts"
+> import { dishFields } from "./dish.ts"
+>
+> // JSON has no Date: the server sends ISO strings, the app wants Dates.
+> // Input string, output Date, so z.input and z.output differ here too.
+> const isoDateTime = z.iso.datetime().transform((s) => new Date(s))
+>
+> // One card in the dish list: picked from the dish fields, so a renamed field breaks here too.
+> export const dishCardSchema = dishFields
+>   .pick({
+>     id: true,
+>     title: true,
+>     location: true,
+>     vegan: true,
+>     heatLevel: true,
+>     priceMin: true,
+>     priceMax: true,
+>     currency: true,
+>   })
+>   .extend({ postedAt: isoDateTime, restaurantName: z.string() }) // overwrite: string on the wire
+>
+> export const dishListResponseSchema = z.object({
+>   items: z.array(dishCardSchema),
+>   page: z.int().min(1),
+>   total: z.int().min(0),
+> })
+>
+> // The fields every stored order has, reused by each status below.
+> const orderBase = {
+>   id: idSchema,
+>   dishId: idSchema,
+>   userId: idSchema,
+>   personal: personalSchema,
+>   schedule: scheduleSchema,
+>   createdAt: isoDateTime,
+> }
+>
+> const S = orderStatusSchema.enum // { submitted: "submitted", … }: a typo is a compile error
+>
+> // One shape per status, picked by the `status` key, like the TypeScript slice's union.
+> export const orderResponseSchema = z.discriminatedUnion("status", [
+>   z.object({ ...orderBase, status: z.literal(S.submitted) }),
+>   z.object({ ...orderBase, status: z.literal(S.checking), operator: z.string() }),
+>   z.object({ ...orderBase, status: z.literal(S.rejected), reason: z.string() }),
+>   z.object({ ...orderBase, status: z.literal(S.confirmation), price: z.int().min(0), currency: currencySchema }),
+> ])
+>
+> // The real schemas for the TypeScript slice's API client. `satisfies` fails to compile
+> // if any schema's OUTPUT isn't exactly what that endpoint promises.
+> export const saffronSchemas = {
+>   listDishes: dishListResponseSchema,
+>   getOrder: orderResponseSchema,
+>   checkout: orderResponseSchema,
+> } satisfies SaffronSchemas
+> ```
+
+> [!example]- `packages/validators/src/schemas/index.ts`: the schemas' public surface
+> ```ts
+> // The Zod half of @saffron/validators. Re-exported from ../index.ts.
+> export * from "./order.ts"
+> export * from "./restaurant.ts"
+> export * from "./enums.ts"
+> export * from "./field-errors.ts"
+> export * from "./dish-filters.ts"
+> export * from "./dish.ts"
+> export * from "./responses.ts"
+> ```
+
+> [!example]- `packages/validators/src/schemas/stub-api.ts`: stand-in for apps/api and packages/db
+> ```ts
+> import type { Order } from "../order.ts"
+> import type { Restaurant, Dish } from "../domain.ts"
+> import type { DishCard, NewDish } from "../dto.ts"
+> import { orderCreateSchema } from "./order.ts"
+> import { validationErrorBody } from "./field-errors.ts"
+> import { dishFiltersSchema, queryToObject } from "./dish-filters.ts"
+> import { dishCreateSchema, dishSchema, dishUpdateSchema } from "./dish.ts"
+>
+> // A STAND-IN, not part of the package's public surface. It plays apps/api (owned by the
+> // Hono slice) and packages/db (owned by the SQL/Drizzle slice) with in-memory Maps, so the
+> // tests can run a whole request. Same shape as a Hono handler: a Request in, a Response out.
+>
+> const PAGE_SIZE = 20
+> const json = (body: unknown, status = 200) => Response.json(body, { status }) // Dates → ISO strings
+>
+> async function readJson(req: Request): Promise<unknown> {
+>   try {
+>     return await req.json()
+>   } catch {
+>     return undefined // not JSON: the schema reports it like any other bad body
+>   }
+> }
+>
+> export function createStubApi(seed: { restaurants: Restaurant[]; dishes: Dish[] }) {
+>   const restaurants = new Map(seed.restaurants.map((c) => [c.id, c]))
+>   const dishes = new Map(seed.dishes.map((j) => [j.id, j]))
+>   const orders = new Map<string, Order>()
+>   let counter = 0
+>   const newId = (prefix: string) => `${prefix}${++counter}`
+>
+>   // packages/db stand-in: it only ever receives PARSED input, then adds the server-owned fields.
+>   function insertDish(input: NewDish): Dish {
+>     const dish: Dish = { ...input, id: newId("j"), postedAt: new Date(), status: "draft", embedding: null }
+>     dishes.set(dish.id, dish)
+>     return dish
+>   }
+>
+>   function toCard(dish: Dish): DishCard {
+>     const { id, title, location, vegan, heatLevel, priceMin, priceMax, currency, postedAt } = dish
+>     const restaurantName = restaurants.get(dish.restaurantId)?.name ?? "Unknown restaurant"
+>     return { id, title, location, vegan, heatLevel, priceMin, priceMax, currency, postedAt, restaurantName }
+>   }
+>
+>   async function handle(req: Request): Promise<Response> {
+>     const url = new URL(req.url)
+>     const [, resource, id] = url.pathname.split("/") // "/dishes/j1" → ["", "dishes", "j1"]
+>
+>     // GET /dishes?vegan=true&priceMin=50000: strings in, typed filters out
+>     if (req.method === "GET" && resource === "dishes" && !id) {
+>       const parsed = dishFiltersSchema.safeParse(queryToObject(url.searchParams))
+>       if (!parsed.success) return json(validationErrorBody(parsed.error), 400)
+>       const f = parsed.data // vegan: boolean, priceMin: number, tags: string[], page: number
+>       const hits = [...dishes.values()].filter(
+>         (j) =>
+>           j.status === "open" &&
+>           (f.vegan === undefined || j.vegan === f.vegan) &&
+>           (f.heatLevel === undefined || j.heatLevel === f.heatLevel) &&
+>           (f.priceMin === undefined || j.priceMax >= f.priceMin) && // pays at least this much
+>           (f.tags === undefined || f.tags.every((t) => j.tags.includes(t))) &&
+>           (f.q === undefined || j.title.toLowerCase().includes(f.q.toLowerCase())),
+>       )
+>       const items = hits.slice((f.page - 1) * PAGE_SIZE, f.page * PAGE_SIZE).map(toCard)
+>       return json({ items, page: f.page, total: hits.length })
+>     }
+>
+>     // POST /dishes: the same schema the owner's form uses
+>     if (req.method === "POST" && resource === "dishes" && !id) {
+>       const parsed = dishCreateSchema.safeParse(await readJson(req))
+>       if (!parsed.success) return json(validationErrorBody(parsed.error), 400)
+>       return json(insertDish(parsed.data), 201)
+>     }
+>
+>     // PATCH /dishes/:id
+>     if (req.method === "PATCH" && resource === "dishes" && id) {
+>       const current = dishes.get(id)
+>       if (!current) return json({ error: "not-found" }, 404)
+>       const patch = dishUpdateSchema.safeParse(await readJson(req))
+>       if (!patch.success) return json(validationErrorBody(patch.error), 400)
+>       // A patch with only priceMax can't be compared with a priceMin it doesn't have.
+>       // Merge with the stored dish, then check the WHOLE dish again.
+>       const merged = dishSchema.safeParse({ ...current, ...patch.data })
+>       if (!merged.success) return json(validationErrorBody(merged.error), 400)
+>       dishes.set(id, merged.data)
+>       return json(merged.data)
+>     }
+>
+>     // POST /orders: the checkout form's schemas, plus the dishId
+>     if (req.method === "POST" && resource === "orders" && !id) {
+>       const parsed = orderCreateSchema.safeParse(await readJson(req))
+>       if (!parsed.success) return json(validationErrorBody(parsed.error), 400)
+>       if (!dishes.has(parsed.data.dishId)) {
+>         return json({ error: "validation", formErrors: ["This dish no longer exists"], fieldErrors: {} }, 400)
+>       }
+>       // userId comes from the session in the real API (the auth slice); the stub hardcodes it
+>       const app: Order = {
+>         ...parsed.data,
+>         id: newId("a"),
+>         userId: "u-stub",
+>         status: "submitted",
+>         createdAt: new Date(),
+>       }
+>       orders.set(app.id, app)
+>       return json(app, 201)
+>     }
+>
+>     // GET /orders/:id
+>     if (req.method === "GET" && resource === "orders" && id) {
+>       const app = orders.get(id)
+>       return app ? json(app) : json({ error: "not-found" }, 404)
+>     }
+>
+>     return json({ error: "not-found" }, 404)
+>   }
+>
+>   return { handle, dishes, orders }
+> }
+> ```
+
+> [!example]- `packages/validators/src/schemas/type-tests.ts`: compile-time tests
+> ```ts
+> // Compile-time tests: `tsc` fails if any line here is wrong. Nothing here runs.
+> import type * as z from "zod"
+> import type { Order } from "../order.ts"
+> import type { Role, HeatLevel } from "../constants.ts"
+> import type { Dish, User } from "../domain.ts"
+> import type { DishCard, DishPatch, DishSearch, NewOrder, NewDish } from "../dto.ts"
+> import type { orderCreateSchema, orderFormSchema } from "./order.ts"
+> import type { userSchema } from "./restaurant.ts"
+> import type { roleSchema, heatLevelSchema } from "./enums.ts"
+> import type { dishFiltersSchema } from "./dish-filters.ts"
+> import type { dishCreateSchema, dishSchema, dishUpdateSchema } from "./dish.ts"
+> import type { orderResponseSchema, dishCardSchema } from "./responses.ts"
+>
+> // Same helpers as the TypeScript slice's type-tests.ts.
+> type Equal<A, B> = (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false
+> type Expect<T extends true> = T
+> type Assignable<A, B> = [A] extends [B] ? true : false
+>
+> type Filters = typeof dishFiltersSchema
+>
+> export type Tests = [
+>   // the enums ARE the TypeScript slice's unions
+>   Expect<Equal<z.output<typeof roleSchema>, Role>>,
+>   Expect<Equal<z.output<typeof heatLevelSchema>, HeatLevel>>,
+>
+>   // the schemas produce exactly the TypeScript slice's shapes (no drift between the halves)
+>   Expect<Equal<z.output<typeof dishCreateSchema>, NewDish>>,
+>   Expect<Equal<z.output<typeof dishUpdateSchema>, DishPatch>>, // exactPartial: no `| undefined`
+>   Expect<Assignable<z.output<typeof dishSchema>, Dish>>, // Dish only adds `readonly id`
+>   Expect<Assignable<z.output<typeof userSchema>, User>>, // exactOptional fits `restaurantId?: string`
+>   Expect<Assignable<z.output<typeof orderCreateSchema>, NewOrder>>,
+>   Expect<Assignable<z.output<typeof orderResponseSchema>, Order>>,
+>   Expect<Assignable<z.output<typeof dishCardSchema>, DishCard>>,
+>
+>   // query filters: strings go in, typed values come out
+>   Expect<Equal<z.input<Filters>["vegan"], string | undefined>>,
+>   Expect<Equal<z.output<Filters>["vegan"], boolean | undefined>>,
+>   Expect<Equal<z.input<Filters>["priceMin"], string | undefined>>,
+>   Expect<Equal<z.output<Filters>["priceMin"], number | undefined>>,
+>   Expect<Equal<z.output<Filters>["tags"], string[] | undefined>>,
+>   Expect<Equal<z.input<Filters>["page"], string | undefined>>, // .default(1): optional going in…
+>   Expect<Equal<z.output<Filters>["page"], number>>, // …always there coming out
+>   Expect<Assignable<z.output<Filters>, DishSearch>>, // the client's search type accepts parsed filters
+>
+>   // the response schema turns the wire's ISO string into a Date
+>   Expect<Equal<z.input<typeof dishCardSchema>["postedAt"], string>>,
+>   Expect<Equal<z.output<typeof dishCardSchema>["postedAt"], Date>>,
+> ]
+>
+> // The form holds the INPUT type: "" is a legal mapLink value while typing.
+> export const emptyForm: z.input<typeof orderFormSchema> = {
+>   personal: { name: "", email: "", mapLinkUrl: "" },
+>   schedule: [],
+> }
+>
+> // @ts-expect-error exactPartial: a PATCH may leave title out, but never send `undefined`
+> export const badPatch: z.output<typeof dishUpdateSchema> = { title: undefined }
+> ```
+
+> [!example]- `packages/validators/src/schemas/schemas.test.ts`: each schema alone
+> ```ts
+> import assert from "node:assert/strict"
+> import { test } from "node:test"
+> import type * as z from "zod"
+> import { orderCreateSchema, orderFormSchema, orderSteps } from "./order.ts"
+> import { restaurantSchema, userSchema } from "./restaurant.ts"
+> import { roleSchema } from "./enums.ts"
+> import { toFieldErrors, toFieldName } from "./field-errors.ts"
+> import { dishFiltersSchema, queryToObject } from "./dish-filters.ts"
+> import { dishCreateSchema, dishFields, dishUpdateSchema } from "./dish.ts"
+>
+> const goodDish = {
+>   restaurantId: "c1",
+>   title: "Tofu Wrap",
+>   description: "Build Saffron's search page with React and TypeScript.",
+>   location: "Berlin",
+>   vegan: true,
+>   heatLevel: "hot",
+>   priceMin: 70000,
+>   priceMax: 90000,
+>   currency: "EUR",
+>   tags: [" React ", "TypeScript"],
+> }
+>
+> const goodEntry = { restaurant: "Acme", title: "Tofu Wrap", start: "2022-01-01", end: "2024-06-30" }
+>
+> // Run a schema that must fail, and return its issues as { "field.name": "message" }.
+> function errorsOf(schema: z.ZodType, input: unknown): Record<string, string> {
+>   const r = schema.safeParse(input)
+>   assert.ok(!r.success, "expected the input to be rejected")
+>   return toFieldErrors(r.error).fieldErrors
+> }
+>
+> test("enums reject values outside the list", () => {
+>   assert.equal(roleSchema.safeParse("owner").success, true)
+>   assert.match(roleSchema.safeParse("ceo").error!.issues[0]!.message, /expected one of "customer"\|"owner"\|"admin"/)
+> })
+>
+> test("restaurant and user use the right string formats", () => {
+>   assert.deepEqual(errorsOf(restaurantSchema, { id: "c1", name: "Acme", slug: "Acme Labs", website: "mailto:hi@acme.dev" }), {
+>     slug: "Lowercase letters, digits and dashes only",
+>     website: "Must be an http(s) link",
+>   })
+>   // exactOptional: missing is fine, an explicit undefined is not
+>   assert.equal(userSchema.safeParse({ id: "u1", email: "sara@example.com", name: "Sara", role: "customer" }).success, true)
+>   assert.equal(userSchema.safeParse({ id: "u1", email: "sara@example.com", name: "Sara", role: "customer", restaurantId: undefined }).success, false)
+> })
+>
+> test("dish create: trims and lowercases tags, strips server-owned keys", () => {
+>   const r = dishCreateSchema.parse({ ...goodDish, id: "hacked", status: "open" })
+>   assert.deepEqual(r.tags, ["react", "typescript"])
+>   assert.equal("id" in r, false) // z.object strips keys it doesn't know
+>   assert.equal("status" in r, false)
+> })
+>
+> test("reshaping a refined object throws, so we derive from the plain fields", () => {
+>   const refined = dishFields.refine(() => true)
+>   assert.throws(() => refined.omit({ id: true }), /\.omit\(\) cannot be used on object schemas containing refinements/)
+>   assert.throws(() => refined.partial(), /\.partial\(\) cannot be used on object schemas containing refinements/)
+> })
+>
+> test("priceMax >= priceMin, reported on priceMax", () => {
+>   assert.deepEqual(errorsOf(dishCreateSchema, { ...goodDish, priceMin: 90000, priceMax: 70000 }), {
+>     priceMax: "Max price can't be below min price",
+>   })
+> })
+>
+> test("the price rule still runs while heatLevel is unpicked (`when`)", () => {
+>   assert.deepEqual(errorsOf(dishCreateSchema, { ...goodDish, heatLevel: "", priceMin: 90000, priceMax: 70000 }), {
+>     heatLevel: 'Invalid option: expected one of "mild"|"medium"|"hot"|"extra"',
+>     priceMax: "Max price can't be below min price",
+>   })
+>   // without `when`, the same input only reports heatLevel
+>   const noWhen = dishFields.refine((j) => j.priceMax >= j.priceMin, { error: "x", path: ["priceMax"] })
+>   const r = noWhen.safeParse({ ...goodDish, id: "j1", postedAt: new Date(), status: "open", embedding: null, heatLevel: "", priceMin: 90000, priceMax: 70000 })
+>   assert.deepEqual(r.error!.issues.map((i) => i.path.join(".")), ["heatLevel"])
+> })
+>
+> test("the price rule waits while a price itself is invalid", () => {
+>   assert.deepEqual(errorsOf(dishCreateSchema, { ...goodDish, priceMin: 90000, priceMax: 70000.5 }), {
+>     priceMax: "Whole numbers only",
+>   })
+> })
+>
+> test("dish update: any subset, compared only when both prices are sent", () => {
+>   assert.deepEqual(dishUpdateSchema.parse({ title: "Hot Tofu Wrap" }), { title: "Hot Tofu Wrap" })
+>   assert.equal(dishUpdateSchema.safeParse({ priceMax: 1 }).success, true) // nothing to compare with here
+>   assert.deepEqual(errorsOf(dishUpdateSchema, { priceMin: 5, priceMax: 1 }), { priceMax: "Max price can't be below min price" })
+>   assert.deepEqual(dishUpdateSchema.parse({ restaurantId: "c2" }), {}) // can't move a dish: the key is stripped
+> })
+>
+> test("each order step validates alone, with its own messages", () => {
+>   assert.deepEqual(errorsOf(orderSteps.personal, { name: "A", email: "sara@", mapLinkUrl: "mailto:x@y.z" }), {
+>     name: "At least 2 characters",
+>     email: "Not a valid email",
+>     mapLinkUrl: "Must be an http(s) link",
+>   })
+> })
+>
+> test("an empty schedule list is a form-level issue of that step", () => {
+>   const r = orderSteps.schedule.safeParse([])
+>   assert.equal(r.error!.issues[0]!.message, "Add at least one dish")
+>   assert.deepEqual(toFieldErrors(r.error!).formErrors, ["Add at least one dish"]) // path [] inside the step
+> })
+>
+> test("mapLinkUrl: the form's '' goes in, no key comes out", () => {
+>   const out = orderSteps.personal.parse({ name: "Sara Lee", email: "sara@example.com", mapLinkUrl: "" })
+>   assert.deepEqual(out, { name: "Sara Lee", email: "sara@example.com" })
+>   assert.deepEqual(
+>     orderSteps.personal.parse({ name: "Sara Lee", email: "sara@example.com", mapLinkUrl: "https://sara.dev" }),
+>     { name: "Sara Lee", email: "sara@example.com", mapLinkUrl: "https://sara.dev" },
+>   )
+> })
+>
+> test("schedule dates: required, ISO, and end after start", () => {
+>   assert.deepEqual(errorsOf(orderSteps.schedule, [{ ...goodEntry, start: "", end: "2024-2-1" }]), {
+>     "[0].start": "Start date is required",
+>     "[0].end": "Use YYYY-MM-DD",
+>   })
+>   assert.deepEqual(errorsOf(orderSteps.schedule, [goodEntry, { ...goodEntry, start: "2024-05-01", end: "2023-01-01" }]), {
+>     "[1].end": "End date must be on or after the start date",
+>   })
+>   // a malformed start gets ONE message, not a second "end before start" from comparing it
+>   assert.deepEqual(errorsOf(orderSteps.schedule, [{ ...goodEntry, start: "2024-5-1", end: "2023-01-01" }]), {
+>     "[0].start": "Use YYYY-MM-DD",
+>   })
+> })
+>
+> test("the composed form reports nested errors with TanStack Form field names", () => {
+>   const fields = errorsOf(orderFormSchema, {
+>     personal: { name: "Sara Lee", email: "nope" },
+>     schedule: [{ ...goodEntry, end: "2020-01-01" }],
+>   })
+>   assert.deepEqual(fields, {
+>     "personal.email": "Not a valid email",
+>     "schedule[0].end": "End date must be on or after the start date",
+>   })
+> })
+>
+> test("the create schema adds dishId to the composed form", () => {
+>   const r = orderCreateSchema.parse({
+>     dishId: "j1",
+>     personal: { name: "Sara Lee", email: "sara@example.com", mapLinkUrl: "" },
+>     schedule: [goodEntry],
+>   })
+>   assert.deepEqual(r, { dishId: "j1", personal: { name: "Sara Lee", email: "sara@example.com" }, schedule: [goodEntry] })
+> })
+>
+> test("query filters: strings in, typed values out", () => {
+>   const params = new URLSearchParams("vegan=true&priceMin=50000&tags=React,%20ts&heatLevel=hot")
+>   assert.deepEqual(dishFiltersSchema.parse(queryToObject(params)), {
+>     vegan: true,
+>     priceMin: 50000,
+>     tags: ["react", "ts"],
+>     heatLevel: "hot",
+>     page: 1, // the default
+>   })
+>   assert.equal(dishFiltersSchema.parse({ vegan: "no" }).vegan, false) // stringbool, not Boolean("no")
+> })
+>
+> test("query filters: an empty value means no filter, not 0", () => {
+>   const params = new URLSearchParams("priceMin=&vegan=")
+>   assert.deepEqual(dishFiltersSchema.parse(queryToObject(params)), { page: 1 })
+>   assert.equal(dishFiltersSchema.parse({ priceMin: "" }).priceMin, 0) // why queryToObject drops it
+> })
+>
+> test("query filters: bad values are field errors", () => {
+>   assert.deepEqual(errorsOf(dishFiltersSchema, { vegan: "maybe", priceMin: "lots", page: "0" }), {
+>     vegan:
+>       'Invalid option: expected one of "true"|"1"|"yes"|"on"|"y"|"enabled"|"false"|"0"|"no"|"off"|"n"|"disabled"',
+>     priceMin: "Invalid input: expected number, received NaN",
+>     page: "Pages start at 1",
+>   })
+> })
+>
+> test("toFieldName builds dotted names with [index]", () => {
+>   assert.equal(toFieldName(["schedule", 0, "end"]), "schedule[0].end")
+>   assert.equal(toFieldName(["personal", "email"]), "personal.email")
+>   assert.equal(toFieldName([]), "")
+> })
+> ```
+
+> [!example]- `packages/validators/src/schemas/stub-api.test.ts`: whole requests through the real client
+> ```ts
+> import assert from "node:assert/strict"
+> import { test } from "node:test"
+> import { createApiClient, type FetchLike } from "../api-client.ts"
+> import { statusLabel } from "../order.ts"
+> import type { Restaurant, Dish } from "../domain.ts"
+> import { createSaffronApi } from "../saffron-api.ts"
+> import type { ValidationErrorBody } from "./field-errors.ts"
+> import { saffronSchemas } from "./responses.ts"
+> import { createStubApi } from "./stub-api.ts"
+>
+> const acme: Restaurant = { id: "c1", name: "Acme", slug: "acme", website: "https://acme.dev" }
+>
+> const dish = (over: Partial<Dish>): Dish => ({
+>   id: "j1",
+>   restaurantId: "c1",
+>   title: "Tofu Wrap",
+>   description: "Build Saffron's search page with React and TypeScript.",
+>   location: "Berlin",
+>   vegan: true,
+>   heatLevel: "hot",
+>   priceMin: 70000,
+>   priceMax: 90000,
+>   currency: "EUR",
+>   tags: ["react", "typescript"],
+>   postedAt: new Date("2026-11-20T09:00:00.000Z"),
+>   status: "open",
+>   embedding: null,
+>   ...over,
+> })
+>
+> // A fresh stub per test, plus the TypeScript slice's real client pointed at it.
+> function setup() {
+>   const stub = createStubApi({
+>     restaurants: [acme],
+>     dishes: [
+>       dish({ id: "j1" }),
+>       dish({ id: "j2", title: "Bean Bowl", vegan: false, tags: ["go"], priceMin: 60000, priceMax: 75000 }),
+>       dish({ id: "j3", title: "Mild Tofu Wrap", heatLevel: "mild", priceMin: 40000, priceMax: 48000 }),
+>       dish({ id: "j4", title: "Old Posting", status: "closed" }),
+>     ],
+>   })
+>   const fetch: FetchLike = (url, init) => stub.handle(new Request(url, init)) // no network, no server
+>   const api = createSaffronApi(createApiClient({ baseUrl: "https://api.example.test", fetch }), saffronSchemas)
+>   const call = (method: string, path: string, body?: unknown) =>
+>     stub.handle(
+>       new Request(`https://api.example.test${path}`, {
+>         method,
+>         headers: { "content-type": "application/json" },
+>         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+>       }),
+>     )
+>   return { stub, api, call }
+> }
+>
+> const goodOrder = {
+>   dishId: "j1",
+>   personal: { name: "Sara Lee", email: "sara@example.com", mapLinkUrl: "" },
+>   schedule: [{ restaurant: "Acme", title: "Tofu Wrap", start: "2022-01-01", end: "2024-06-30" }],
+> }
+>
+> test("GET /dishes?vegan=true&priceMin=50000 filters with typed values", async () => {
+>   const { call } = setup()
+>   const res = await call("GET", "/dishes?vegan=true&priceMin=50000")
+>   const body = (await res.json()) as { items: { id: string }[]; total: number }
+>   assert.equal(res.status, 200)
+>   assert.deepEqual(body.items.map((j) => j.id), ["j1"]) // j2 isn't vegan, j3 pays too little, j4 is closed
+> })
+>
+> test("GET /dishes with a bad filter is a 400 with field-keyed messages", async () => {
+>   const { call } = setup()
+>   const res = await call("GET", "/dishes?vegan=maybe&page=0")
+>   const body = (await res.json()) as ValidationErrorBody
+>   assert.equal(res.status, 400)
+>   assert.equal(body.error, "validation")
+>   assert.deepEqual(Object.keys(body.fieldErrors), ["vegan", "page"])
+> })
+>
+> test("the TypeScript slice's client + our response schemas: Dates come back as Dates", async () => {
+>   const { api } = setup()
+>   const r = await api.listDishes({ vegan: true, heatLevel: "mild" })
+>   assert.ok(r.ok)
+>   assert.deepEqual(r.data.items.map((j) => j.title), ["Mild Tofu Wrap"])
+>   assert.ok(r.data.items[0]!.postedAt instanceof Date) // the wire had a string
+>   assert.equal(r.data.items[0]!.restaurantName, "Acme")
+> })
+>
+> test("POST /dishes: the create schema guards the fake DB, and the 400 names the fields", async () => {
+>   const { call, stub } = setup()
+>   const bad = await call("POST", "/dishes", { ...dish({}), id: undefined, title: "", priceMin: 90000, priceMax: 70000 })
+>   assert.equal(bad.status, 400)
+>   assert.deepEqual(((await bad.json()) as ValidationErrorBody).fieldErrors, {
+>     title: "At least 3 characters",
+>     priceMax: "Max price can't be below min price",
+>   })
+>   const { id, postedAt, status, embedding, ...input } = dish({}) // what an owner sends
+>   const ok = await call("POST", "/dishes", { ...input, title: "Garlic Bread" })
+>   const created = (await ok.json()) as Dish
+>   assert.equal(ok.status, 201)
+>   assert.equal(created.status, "draft") // server-owned fields come from the server
+>   assert.equal(stub.dishes.get(created.id)?.title, "Garlic Bread")
+> })
+>
+> test("POST /dishes with a body that isn't JSON is a 400, not a crash", async () => {
+>   const { stub } = setup()
+>   const res = await stub.handle(new Request("https://api.example.test/dishes", { method: "POST", body: "{oops" }))
+>   assert.equal(res.status, 400)
+>   assert.deepEqual(((await res.json()) as ValidationErrorBody).formErrors, ["Invalid input: expected object, received undefined"])
+> })
+>
+> test("PATCH /dishes/:id merges, then checks the whole dish again", async () => {
+>   const { call, stub } = setup()
+>   // priceMax alone passes the update schema, but the stored priceMin is 70000
+>   const bad = await call("PATCH", "/dishes/j1", { priceMax: 50000 })
+>   assert.equal(bad.status, 400)
+>   assert.deepEqual(((await bad.json()) as ValidationErrorBody).fieldErrors, { priceMax: "Max price can't be below min price" })
+>   assert.equal(stub.dishes.get("j1")?.priceMax, 90000) // nothing was written
+>   const ok = await call("PATCH", "/dishes/j1", { priceMax: 95000, restaurantId: "c2" })
+>   assert.equal(ok.status, 200)
+>   assert.equal(stub.dishes.get("j1")?.priceMax, 95000)
+>   assert.equal(stub.dishes.get("j1")?.restaurantId, "c1") // restaurantId isn't patchable: stripped
+> })
+>
+> test("POST /orders: the checkout form's errors, keyed like its fields", async () => {
+>   const { call } = setup()
+>   const res = await call("POST", "/orders", {
+>     ...goodOrder,
+>     personal: { name: "S", email: "sara@example.com", mapLinkUrl: "ftp://x" },
+>     schedule: [{ restaurant: "Acme", title: "Soup", start: "2024-05-01", end: "2023-01-01" }],
+>   })
+>   assert.equal(res.status, 400)
+>   assert.deepEqual(await res.json(), {
+>     error: "validation",
+>     formErrors: [],
+>     fieldErrors: {
+>       "personal.name": "At least 2 characters",
+>       "personal.mapLinkUrl": "Must be an http(s) link",
+>       "schedule[0].end": "End date must be on or after the start date",
+>     },
+>   })
+> })
+>
+> test("checkout through the client: a typed, submitted Order with no empty mapLinkUrl", async () => {
+>   const { api, stub } = setup()
+>   const r = await api.checkout(goodOrder)
+>   assert.ok(r.ok)
+>   assert.equal(r.data.status, "submitted")
+>   assert.ok(r.data.createdAt instanceof Date)
+>   assert.match(statusLabel(r.data), /^Submitted on \d{4}-\d{2}-\d{2}$/) // the TypeScript slice's helper
+>   assert.equal("mapLinkUrl" in stub.orders.get(r.data.id)!.personal, false) // "" never stored
+>   const again = await api.getOrder(r.data.id)
+>   assert.ok(again.ok)
+>   assert.equal(again.data.id, r.data.id)
+> })
+> ```
+
+## Mistakes we avoided
+
+| Tempting shortcut | Where it would have bitten us | Chapter |
+|---|---|---|
+| `z.enum([...])` written inline next to the TS types | a second list that drifts from `constants.ts` | 1 |
+| `.optional()` under `exactOptionalPropertyTypes` | outputs `T \| undefined`, so the domain types stop matching | 2, 3 |
+| refine first, then `.omit()` / `.partial()` | throws when the module loads | 3 |
+| a plain refine for prices | hidden while heatLevel is unpicked; a double error for bad dates | 4 |
+| a hand-rolled `when` that checks issue paths | crashed on a non-object body | 4 |
+| `z.coerce.boolean()` for `?vegan=false` | `"false"` becomes `true` | 6 |
+| passing `priceMin=` straight to `z.coerce.number()` | filters on `0` | 6 |
+| `z.flattenError` for the order | `schedule[0].end` collapses to `schedule` | 7 |
+| trusting the PATCH schema alone | `priceMax` below the stored `priceMin` gets written | 9 |
+| a folder-per-slice copy of the schemas (`apps/api/schemas`, `apps/web/schemas`) | three sets of rules; the point of `packages/validators` is one | all |
+
+## What we'd do next
+
+- **Codecs for the filters (not in the lessons):** `dishFiltersSchema` only goes one way. `z.encode()` throws on any `.transform()`, but codecs such as `z.stringbool()` (now "internally re-implemented as a codec") can turn typed filters back into a query string, so `apps/web` builds links with the same rules the API reads them with. See the docs: [https://zod.dev/codecs](https://zod.dev/codecs).[^14]
+- **A second language:** our messages are English strings on each check. Zod's built-in locales (`z.config(en())`) sit *below* check-level messages in the precedence order, so they would only translate Zod's defaults; ours would have to move into an error map first.[^15]
+- **Ask the TanStack Form capstone to switch** to `@saffron/validators` with the name changes in Chapter 5, and decide whether `position` belongs in Saffron guide.
+
+## Check yourself
+
+> [!question]- Why is `dishFields` not refined, when every dish schema we export is?
+> `.omit()`, `.pick()`, `.partial()` and `.exactPartial()` throw on an object that already has a refinement. Deriving from the plain fields and refining each result keeps one source of fields and one source of the rule.
+
+> [!question]- `?priceMin=` reaches the API. What happens, and why?
+> `queryToObject` drops the empty value, so there's no price filter. Passed straight to `z.coerce.number()`, `""` would become `0` and filter on it.
+
+> [!question]- What is `z.input` vs `z.output` of `personalSchema`'s `mapLinkUrl`, and who cares?
+> Input: an optional string, `""` allowed (what the form holds). Output: the key is missing or a real http(s) URL (what the DB stores). The form types its values with `z.input`; the API stores `z.output`.
+
+> [!question]- A PATCH sends only `priceMax`. Why isn't `dishUpdateSchema` enough?
+> It has no `priceMin` to compare with. The handler merges the patch into the stored dish and parses the result with `dishSchema`, which has both.
+
+## Related
+
+[[_Zod|Zod]] · [[_Saffron|Saffron]] · [[TypeScript Capstone - Saffron Domain and API Client]] · [[TanStack Form Capstone - Multi-Step Checkout]] · [[Zod Refinements and Transforms]] · [[Zod Error Messages]] · [[Node Backend Testing]]
+
+[^1]: [[src 2026-11-29 zod docs]]: api (Enums: "always pass the array directly into the `z.enum()` function, or use `as const`"; `.enum`)
+[^2]: [[src 2026-11-29 zod docs]]: api (Strings: `.trim()`, `.toLowerCase()`, `.regex()`; String formats: URLs, Emails)
+[^3]: [[src 2026-11-29 zod docs]]: api (Optionals → Exact optionals). Re-fetched 2026-11-29; not quoted in the source note yet.
+[^4]: [[src 2026-11-29 zod docs]]: api (Objects: unknown keys stripped; `.pick()`, `.omit()`, `.partial()`, `.exactPartial()`; `z.deepPartial()`: "Like `.partial()`, it throws on an object carrying its own refinement")
+[^5]: [[src 2026-11-29 zod docs]]: api (`.extend()`: "If the two schemas share keys, B will override A"; `.safeExtend()`)
+[^6]: [[src 2026-11-29 zod docs]]: api (Refinements → `path`, `when`: "By default, refinements don't run if any *non-continuable* issues have already been encountered")
+[^7]: [[src 2026-11-29 zod docs]]: api (Coercion: "Any truthy value is coerced to `true`", "The input type of these coerced schemas is `unknown` by default", the generic parameter; Stringbools)
+[^8]: [[src 2026-11-29 zod docs]]: api (Transforms, Pipes, `z.input()` and `z.output()`); basics ("the input & output types of a schema can diverge")
+[^9]: [[src 2026-11-29 zod docs]]: api (Defaults)
+[^10]: [[src 2026-11-29 zod docs]]: basics (Handling errors: `.safeParse()` returns a plain result object)
+[^11]: [[src 2026-11-29 zod docs]]: error-formatting (`z.flattenError()`: "the majority of schemas are *flat*"; `z.prettifyError()`)
+[^12]: [[src 2026-11-29 zod docs]]: error-customization (the `error` param as a function; Include input in issues)
+[^13]: [[src 2026-11-29 zod docs]]: api (Discriminated unions)
+[^14]: Zod docs, codecs page ([https://zod.dev/codecs](https://zod.dev/codecs), raw `packages/docs/content/codecs.mdx` at `43f0ef43ff`, fetched 2026-11-29): "If any `.transform()` exists anywhere in your schema, attempting a `z.encode()` operation will throw a *runtime error*"; stringbool "has since been internally re-implemented as a codec". Not in the source note yet.
+[^15]: [[src 2026-11-29 zod docs]]: error-customization (Internationalization, Error precedence)
+
+> [!lesson-nav] Zod · 8 of 8
+> [[Zod Scenario - Validate Menu Updates from a POS Webhook|← Previous]] · [[_Zod|Topic map]] · [[_TanStack Form|Next → TanStack Form]]

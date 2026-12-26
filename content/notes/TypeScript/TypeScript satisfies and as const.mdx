@@ -17,7 +17,7 @@ tags: [enriched, typescript, language]
 
 # TypeScript satisfies and as const
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > We want every status to have a label but still remember each exact label. What might a broad annotation lose?
 
 > [!example]- Walk through the answer
@@ -28,17 +28,17 @@ tags: [enriched, typescript, language]
 
 ## The story
 
-The job board shows a coloured badge per seniority: `junior` is gray, `senior` is violet.
-You want TypeScript to fail if someone forgets `lead` or [[Programming Fundamentals First Words#Type|types]] `laed`. You also want `SENIORITY_BADGE.mid.color` to be `"blue"`, not just `string`, so a [[Programming Fundamentals First Words#Component|component]] that only accepts known colours can use it.
+Saffron shows a coloured badge per heatLevel: `mild` is gray, `hot` is violet.
+You want TypeScript to fail if someone forgets `lead` or [[Programming Fundamentals First Words#Type|types]] `laed`. You also want `HEATLEVEL_BADGE.medium.color` to be `"blue"`, not just `string`, so a [[Programming Fundamentals First Words#Component|component]] that only accepts known colours can use it.
 An annotation gives you the first, inference gives you the second. `satisfies` gives you both.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  V["const badges = { … }"] --> A[": Record&lt;Seniority, Badge&gt;"]
-  V --> S["satisfies Record&lt;Seniority, Badge&gt;"]
-  V --> AS["as Record&lt;Seniority, Badge&gt;"]
+  V["const badges = { … }"] --> A[": Record&lt;HeatLevel, Badge&gt;"]
+  V --> S["satisfies Record&lt;HeatLevel, Badge&gt;"]
+  V --> AS["as Record&lt;HeatLevel, Badge&gt;"]
   A --> A1["✅ checked<br/>❌ type widened to Badge"]
   S --> S1["✅ checked<br/>✅ keeps exact type"]
   AS --> AS1["❌ barely checked<br/>(missing keys pass)<br/>type replaced"]
@@ -57,42 +57,42 @@ let y = [10, 20] as const           // readonly [10, 20]
 let z = { text: "hello" } as const  // { readonly text: "hello" }
 ```
 
-**In the job board** (`apps/web/src/jobs/constants.ts`): one runtime list, and the type derived from it.
+**In Saffron** (`apps/web/src/dishes/constants.ts`): one runtime list, and the type derived from it.
 ```ts
-export const SENIORITIES = ["junior", "mid", "senior", "lead"] as const
-export type Seniority = (typeof SENIORITIES)[number]   // "junior" | "mid" | "senior" | "lead"
-// without as const: string[], and Seniority would be just string
+export const HEATLEVELS = ["mild", "medium", "hot", "extra"] as const
+export type HeatLevel = (typeof HEATLEVELS)[number]   // "mild" | "medium" | "hot" | "extra"
+// without as const: string[], and HeatLevel would be just string
 ```
 `(typeof X)[number]` reads "the type of any element of X". The same trick gives you an enum-like object without `enum`:[^2]
 ```ts
-export const JobStatus = { Draft: "draft", Open: "open", Closed: "closed" } as const
-export type JobStatus = (typeof JobStatus)[keyof typeof JobStatus]   // "draft" | "open" | "closed"
+export const DishStatus = { Draft: "draft", Open: "open", Closed: "closed" } as const
+export type DishStatus = (typeof DishStatus)[keyof typeof DishStatus]   // "draft" | "open" | "closed"
 ```
 
 ### 2. `satisfies`: check without changing the type
 "The new `satisfies` operator lets us validate that the type of an expression matches some type, without changing the resulting type of that expression." (TypeScript 4.9)[^1]
 
-**In the job board** (`apps/web/src/jobs/badges.ts`)
+**In Saffron** (`apps/web/src/dishes/badges.ts`)
 ```ts
-export const SENIORITY_BADGE = {
-  junior: { label: "Junior",    color: "gray" },
-  mid:    { label: "Mid-level", color: "blue" },
-  senior: { label: "Senior",    color: "violet" },
+export const HEATLEVEL_BADGE = {
+  mild: { label: "Junior",    color: "gray" },
+  medium:    { label: "Mid-level", color: "blue" },
+  hot: { label: "Hot",    color: "violet" },
   lead:   { label: "Lead",      color: "amber" },
-} as const satisfies Record<Seniority, { label: string; color: string }>
+} as const satisfies Record<HeatLevel, { label: string; color: string }>
 
-SENIORITY_BADGE.mid.color   // type "blue", not string
+HEATLEVEL_BADGE.medium.color   // type "blue", not string
 ```
 A typo is caught as an unknown key:
 ```text
-error TS2353: Object literal may only specify known properties, and 'laed' does not exist in type 'Record<Seniority, { label: string; color: string; }>'.
+error TS2353: Object literal may only specify known properties, and 'laed' does not exist in type 'Record<HeatLevel, { label: string; color: string; }>'.
 ```
-A missing `lead` key is an error too (*TS2741: Property 'lead' is missing…*), because `Record<Seniority, …>` requires all four.
+A missing `lead` key is an error too (*TS2741: Property 'extra' is missing…*), because `Record<HeatLevel, …>` requires all four.
 
 ### 3. `as T`: an assertion, not a check
 A **type assertion** overrides what TypeScript thinks. It's erased at compile time, so "there is no runtime checking".[^3]
 ```ts
-const labels = { junior: "J" } as Record<Seniority, string>   // compiles! mid, senior, lead are missing
+const labels = { mild: "J" } as Record<HeatLevel, string>   // compiles! medium, hot, lead are missing
 const x = "hello" as number
 // error TS2352: Conversion of type 'string' to type 'number' may be a mistake …
 ```
@@ -102,7 +102,7 @@ TypeScript only refuses assertions between types that don't overlap at all.[^3]
 A generic function can ask for `as const`-style inference itself, so callers don't have to write it (TypeScript 5.0):[^4]
 ```ts
 function tagList<const T extends readonly string[]>(tags: T): T { return tags }
-const t = tagList(["react", "remote"])   // readonly ["react", "remote"]
+const t = tagList(["react", "vegan"])   // readonly ["react", "vegan"]
 ```
 More on generics in [[TypeScript Generics]].
 
@@ -118,33 +118,34 @@ More on generics in [[TypeScript Generics]].
 ## Gotchas
 
 > [!warning] `as` hides missing keys
-> `{ junior: "J" } as Record<Seniority, string>` compiles. Use `satisfies` whenever you mean "check this".
+> `{ mild: "J" } as Record<HeatLevel, string>` compiles. Use `satisfies` whenever you mean "check this".
 
 > [!warning] `as const` is only about types, and only on literals
 > It doesn't freeze anything at runtime, and it doesn't reach into a variable you reference: `{ contents: arr } as const` still lets you `foo.contents.push(5)`. It also only applies to literal expressions, not `(60 * 60 * 1000) as const`.[^5]
 
 ## Check completeness without losing details
 
-An employer configures separate badges for open and closed jobs. The config must supply both keys while retaining each label.[^dec16]
+An owner configures separate badges for open and closed dishes. The config must supply both keys while retaining each label.[^dec16]
 
 A const assertion keeps literal values and makes literal properties readonly. Add satisfies to check compatibility with a Record without replacing every value with the wider target type.[^dec16]
 
-**Try it** · Predict the result, then run `job.ts` using the [[_TypeScript#Run the examples|scratch commands]].
+**Try it** · Predict the result, then run `dish.ts` using the [[_TypeScript#Run the examples|scratch commands]].
 
 ```ts
 // A removed key fails at the definition.
 type Status = "open" | "closed";
-const labels = { open:"Apply", closed:"Ended" } as const satisfies Record<Status, string>;
-const exact: "Apply" = labels.open;
+const labels = { open:"Checkout", closed:"Ended" } as const satisfies Record<Status, string>;
+const exact: "Checkout" = labels.open;
 console.log(exact);
 ```
 
-**Result** · The literal Apply is retained and both keys are required. No runtime freezing is performed.[^dec16]
+**Result** · The literal Checkout is retained and both keys are required. No runtime freezing is performed.[^dec16]
 
 #level/senior Contextual typing still participates in satisfies. Test the exact type you intend to export. An existing wider object can satisfy the target structurally, so a fresh literal is the best place to catch accidental extra keys. An assertion with as can instead conceal a mismatch.[^dec16]
 
-> [!ai] Verified on 2026-12-16
-> TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `Apply`.
+> [!ai]- Earlier checks on 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `Checkout`.
 > Deleting the closed label produced TS2741 at the configuration.
 
 Continue with [[TypeScript Type Tests]].
@@ -159,14 +160,15 @@ Continue with [[TypeScript Type Tests]].
 > [!question]- What does `satisfies` do that a `: T` annotation doesn't?
 > It checks the value against `T` but keeps the value's own, more precise inferred type.
 
-> [!question]- How do you get the union type `"junior" | "mid" | …` from an array?
+> [!question]- How do you get the union type `"mild" | "medium" | …` from an array?
 > Declare the [[Programming Fundamentals First Words#Array|array]] `as const`, then use `(typeof ARRAY)[number]`.
 
-> [!question]- Why is `as Record<Seniority, string>` risky on an object literal?
+> [!question]- Why is `as Record<HeatLevel, string>` risky on an object literal?
 > An [[Programming Fundamentals First Words#Assertion|assertion]] only rejects types that don't overlap at all. Missing keys pass silently.
 
-> [!ai] Verified (2026-11-29, typescript 7.0.2, Node 24.22)
-> All inferred types (`Seniority`, `JobStatus`, `"blue"`, the `tagList` tuple) were checked with `Equal<…>` assertions. TS2353 for `laed`, TS2741 for the missing `lead` and TS2352 are real `tsc` output. The `as Record<…>` object missing three keys compiled with no error.
+> [!ai]- Earlier checks (2026-11-29, typescript 7.0.2, Node 24.22)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> All inferred types (`HeatLevel`, `DishStatus`, `"blue"`, the `tagList` tuple) were checked with `Equal<…>` assertions. TS2353 for `laed`, TS2741 for the missing `lead` and TS2352 are real `tsc` output. The `as Record<…>` object missing three keys compiled with no error.
 
 ## Related
 

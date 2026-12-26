@@ -1,7 +1,7 @@
 ---
 id: web-scraping/storing-results
 title: "Web Scraping Storing Results"
-description: "The same job arrives again tomorrow. How do we keep one current record?"
+description: "The same dish arrives again tomorrow. How do we keep one current record?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 web-scraping docs]]"]
@@ -17,8 +17,8 @@ tags: [web-scraping, python, csv, json]
 
 # Web Scraping Storing Results
 
-> [!ai] Job Board · Try it
-> The same job arrives again tomorrow. How do we keep one current record?
+> [!ai] Saffron · Try it
+> The same dish arrives again tomorrow. How do we keep one current record?
 
 > [!example]- Walk through the answer
 > Store the source and stable external ID together. Update the existing record and keep the date it was observed.
@@ -26,11 +26,13 @@ tags: [web-scraping, python, csv, json]
 > [!abstract] In one breath
 > Save scraped records in a shape the next tool can read: **CSV** for spreadsheets and pandas, **[[Programming Fundamentals First Words#JSON|JSON]] Lines** (one JSON object per line) for code and streaming. Give every record a stable **key** (`source_url`) and dedupe on it before saving.
 
+Before running the examples, [[Web Scraping Overview#Start the practice menu|start the local menu]].
+
 ## The story
 
-The crawl returns 100 `ScrapedJob`s, then the script ends and they're gone. The job board needs them in two places:
-- the **pandas** analysis in `scripts/scrape/` (salary stats, trending locations), which loves a CSV;
-- the **DB seeding** step that loads `Job` rows into PostgreSQL, which wants typed records it can stream.
+The crawl returns 100 `ScrapedDish`s, then the script ends and they're gone. Saffron needs them in two places:
+- the **pandas** analysis in `scripts/scrape/` (price stats, trending locations), which loves a CSV;
+- the **DB seeding** step that loads `Dish` rows into PostgreSQL, which wants typed records it can stream.
 
 So the script writes both, from the same deduped list.
 
@@ -38,12 +40,12 @@ So the script writes both, from the same deduped list.
 
 ```mermaid
 flowchart TB
-  C["crawl_pages() / parse_listing()<br/>ScrapedJob stream"] --> D["dedupe by source_url"]
-  D --> CSV["data/jobs.csv<br/>header + 100 rows"]
-  D --> JL["data/jobs.jsonl<br/>100 lines"]
+  C["crawl_pages() / parse_listing()<br/>ScrapedDish stream"] --> D["dedupe by source_url"]
+  D --> CSV["data/dishes.csv<br/>header + 100 rows"]
+  D --> JL["data/dishes.jsonl<br/>100 lines"]
   CSV --> PD["pandas<br/>pd.read_csv"]
   JL --> DB["DB seed script<br/>Drizzle / PostgreSQL"]
-  JL --> RB["read_jsonl()<br/>back to ScrapedJob"]
+  JL --> RB["read_jsonl()<br/>back to ScrapedDish"]
 ```
 *One clean list, two formats, each picked for the tool that reads it.*
 
@@ -58,64 +60,64 @@ flowchart TB
 | **Database** | the real app, queries, updates | that's another slice: [[_PostgreSQL\|PostgreSQL]], [[_Drizzle ORM\|Drizzle ORM]] |
 
 ### 2. Dedupe on a stable key
-Pages shift and retries repeat, so the same job can arrive twice. Keep the first one per `source_url`:
+Pages shift and retries repeat, so the same dish can arrive twice. Keep the first one per `source_url`:
 ```python
-def dedupe(jobs: Iterable[ScrapedJob]) -> list[ScrapedJob]:
-    by_url: dict[str, ScrapedJob] = {}
-    for job in jobs:
-        by_url.setdefault(job.source_url, job)   # first one wins
+def dedupe(dishes: Iterable[ScrapedDish]) -> list[ScrapedDish]:
+    by_url: dict[str, ScrapedDish] = {}
+    for dish in dishes:
+        by_url.setdefault(dish.source_url, dish)   # first one wins
     return list(by_url.values())                 # dicts keep insertion order → page order survives
-# dedupe(jobs + jobs) → 100
+# dedupe(dishes + dishes) → 100
 ```
 
 ### 3. CSV with `csv.DictWriter`
-**In the job board** (`scripts/scrape/scrape/store.py`: the only module that knows file formats)
+**In Saffron** (`scripts/scrape/scrape/store.py`: the only module that knows file formats)
 ```python
-FIELDNAMES = [f.name for f in fields(ScrapedJob)]    # column order = dataclass field order
+FIELDNAMES = [f.name for f in fields(ScrapedDish)]    # column order = dataclass field order
 
-def write_csv(jobs: Iterable[ScrapedJob], path: Path) -> None:
+def write_csv(dishes: Iterable[ScrapedDish], path: Path) -> None:
     with path.open("w", newline="", encoding="utf-8") as f:   # newline="" is required, see below
         writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
         writer.writeheader()
-        writer.writerows(asdict(job) for job in jobs)
+        writer.writerows(asdict(dish) for dish in dishes)
 ```
-Real first rows: the comma in the company name is quoted for you.
+Real first rows: the comma in the restaurant name is quoted for you.
 ```text
-title,company_name,location,posted_at,source_url
-Senior Python Developer,"Payne, Roberts and Davis","Stewartbury, AA",2021-04-08,https://realpython.github.io/fake-jobs/jobs/senior-python-developer-0.html
+title,restaurant_name,location,posted_at,source_url
+Lemon Rice Bowl,"Olive, Rice and Thyme","Stewartbury, AA",2021-04-08,http://127.0.0.1:8765/dishes/lemon-rice-bowl-0.html
 ```
 Without `newline=""`, "newlines embedded inside quoted fields will not be interpreted correctly", and Windows gets an extra `\r` per row.[^1]
 
 ### 4. JSON Lines with `json.dumps`
 ```python
-def write_jsonl(jobs: Iterable[ScrapedJob], path: Path) -> None:
+def write_jsonl(dishes: Iterable[ScrapedDish], path: Path) -> None:
     with path.open("w", encoding="utf-8") as f:
-        for job in jobs:                                         # one object per line
-            f.write(json.dumps(asdict(job), ensure_ascii=False) + "\n")
+        for dish in dishes:                                         # one object per line
+            f.write(json.dumps(asdict(dish), ensure_ascii=False) + "\n")
 
-def read_jsonl(path: Path) -> list[ScrapedJob]:
+def read_jsonl(path: Path) -> list[ScrapedDish]:
     with path.open(encoding="utf-8") as f:
-        return [ScrapedJob(**json.loads(line)) for line in f if line.strip()]
+        return [ScrapedDish(**json.loads(line)) for line in f if line.strip()]
 ```
 `ensure_ascii` defaults to `True`, which escapes non-ASCII: `"Zürich"`. With `False` the file stays readable: `"Zürich"`.[^2]
 
-Because `write_jsonl` takes any [[Programming Fundamentals First Words#Iterable|iterable]], you can pass the crawl generator straight in and each job hits the disk as its page arrives:
+Because `write_jsonl` takes any [[Programming Fundamentals First Words#Iterable|iterable]], you can pass the crawl generator straight in and each dish hits the disk as its page arrives:
 ```python
 write_jsonl(crawl_pages(client, start_url), Path("data/crawl.jsonl"))   # 100 lines, written page by page
 ```
 
 ### 5. Read it back in pandas
 ```python
-pd.read_csv("data/jobs.csv").shape                  # (100, 5)
-pd.read_json("data/jobs.jsonl", lines=True).shape   # (100, 5): lines=True reads JSON Lines
+pd.read_csv("data/dishes.csv").shape                  # (100, 5)
+pd.read_json("data/dishes.jsonl", lines=True).shape   # (100, 5): lines=True reads JSON Lines
 ```
 The analysis itself belongs to [[_pandas|pandas]].
 
 ## Real implementation
 
-> [!example]- `scripts/scrape/fake_jobs.py`: the whole running example, start to finish
+> [!example]- `scripts/scrape/fake_dishes.py`: the whole running example, start to finish
 > ```python
-> """scripts/scrape/fake_jobs.py: collect the Fake Python sandbox jobs into data/jobs.{csv,jsonl}."""
+> """scripts/scrape/fake_dishes.py: collect the Saffron Menu sandbox dishes into data/dishes.{csv,jsonl}."""
 > from pathlib import Path
 >
 > from scrape.http import make_client
@@ -124,7 +126,7 @@ The analysis itself belongs to [[_pandas|pandas]].
 > from scrape.retry import get_with_retry
 > from scrape.store import dedupe, write_csv, write_jsonl
 >
-> START_URL = "https://realpython.github.io/fake-jobs/"
+> START_URL = "http://127.0.0.1:8765/"
 > OUT = Path("data")
 >
 > def main() -> None:
@@ -134,15 +136,15 @@ The analysis itself belongs to [[_pandas|pandas]].
 >         if not allowed(robots, START_URL):
 >             raise SystemExit(f"robots.txt disallows {START_URL}")
 >         html = get_with_retry(client, START_URL).text
->     jobs = dedupe(parse_listing(html, base_url=START_URL))
->     write_csv(jobs, OUT / "jobs.csv")
->     write_jsonl(jobs, OUT / "jobs.jsonl")
->     print(f"saved {len(jobs)} jobs; first: {jobs[0]}")
+>     dishes = dedupe(parse_listing(html, base_url=START_URL))
+>     write_csv(dishes, OUT / "dishes.csv")
+>     write_jsonl(dishes, OUT / "dishes.jsonl")
+>     print(f"saved {len(dishes)} dishes; first: {dishes[0]}")
 >
 > if __name__ == "__main__":
 >     main()
 > ```
-> Run it from `scripts/scrape/` with `uv run python fake_jobs.py`. Output: `saved 100 jobs; first: ScrapedJob(title='Senior Python Developer', …)`.
+> Run it from `scripts/scrape/` with `uv run python fake_dishes.py`. Output: `saved 100 dishes; first: ScrapedDish(title='Lemon Rice Bowl', …)`.
 
 > [!example]- `scripts/scrape/scrape/store.py`: full file
 > ```python
@@ -152,30 +154,30 @@ The analysis itself belongs to [[_pandas|pandas]].
 > from dataclasses import asdict, fields
 > from pathlib import Path
 >
-> from scrape.models import ScrapedJob
+> from scrape.models import ScrapedDish
 >
-> FIELDNAMES = [f.name for f in fields(ScrapedJob)]
+> FIELDNAMES = [f.name for f in fields(ScrapedDish)]
 >
-> def dedupe(jobs: Iterable[ScrapedJob]) -> list[ScrapedJob]:
->     by_url: dict[str, ScrapedJob] = {}
->     for job in jobs:
->         by_url.setdefault(job.source_url, job)
+> def dedupe(dishes: Iterable[ScrapedDish]) -> list[ScrapedDish]:
+>     by_url: dict[str, ScrapedDish] = {}
+>     for dish in dishes:
+>         by_url.setdefault(dish.source_url, dish)
 >     return list(by_url.values())
 >
-> def write_csv(jobs: Iterable[ScrapedJob], path: Path) -> None:
+> def write_csv(dishes: Iterable[ScrapedDish], path: Path) -> None:
 >     with path.open("w", newline="", encoding="utf-8") as f:
 >         writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
 >         writer.writeheader()
->         writer.writerows(asdict(job) for job in jobs)
+>         writer.writerows(asdict(dish) for dish in dishes)
 >
-> def write_jsonl(jobs: Iterable[ScrapedJob], path: Path) -> None:
+> def write_jsonl(dishes: Iterable[ScrapedDish], path: Path) -> None:
 >     with path.open("w", encoding="utf-8") as f:
->         for job in jobs:
->             f.write(json.dumps(asdict(job), ensure_ascii=False) + "\n")
+>         for dish in dishes:
+>             f.write(json.dumps(asdict(dish), ensure_ascii=False) + "\n")
 >
-> def read_jsonl(path: Path) -> list[ScrapedJob]:
+> def read_jsonl(path: Path) -> list[ScrapedDish]:
 >     with path.open(encoding="utf-8") as f:
->         return [ScrapedJob(**json.loads(line)) for line in f if line.strip()]
+>         return [ScrapedDish(**json.loads(line)) for line in f if line.strip()]
 > ```
 
 ## Gotchas
@@ -183,8 +185,8 @@ The analysis itself belongs to [[_pandas|pandas]].
 > [!warning] CSV turns everything into text
 > `posted_at` comes back from `csv.DictReader` as the string `"2021-04-08"`, and an empty field as `""`, not `None`. Parse types when you read (pandas does some of this for you), or use JSON Lines when types matter.
 
-> [!warning] Mapping to the Job Board model is a later step
-> `ScrapedJob` uses the `Job` names (`title`, `location`, `postedAt` as `posted_at`) plus `company_name` and `source_url`. Turning `company_name` into a `Company` row and a `companyId` belongs to the DB slice ([[_Drizzle ORM|Drizzle ORM]]), not the scraper.
+> [!warning] Mapping to Saffron model is a later step
+> `ScrapedDish` uses the `Dish` names (`title`, `location`, `postedAt` as `posted_at`) plus `restaurant_name` and `source_url`. Turning `restaurant_name` into a `Restaurant` row and a `restaurantId` belongs to the DB slice ([[_Drizzle ORM|Drizzle ORM]]), not the scraper.
 
 ## Check yourself
 
@@ -195,14 +197,15 @@ The analysis itself belongs to [[_pandas|pandas]].
 > JSON Lines: each line is a complete record, so everything written before the crash is still valid and you can append more.
 
 > [!question]- What's the dedupe key here, and why that one?
-> `source_url`: it's unique per job and doesn't change between runs, unlike list position.
+> `source_url`: it's unique per dish and doesn't change between runs, unlike list position.
 
-> [!ai] Verified (2026-11-29, Python 3.14.10 `csv`/`json`, pandas 3.1.1)
-> `store.py` and `fake_jobs.py` pass `mypy --strict` and `pyright`. Real output: the CSV header and first row shown, 100 JSONL lines, `read_jsonl` giving back 100 `ScrapedJob`s, `dedupe(jobs + jobs)` = 100, the `ensure_ascii` comparison, both pandas shapes `(100, 5)`, and the streamed crawl writing 100 lines.
+> [!ai]- Earlier checks (2026-11-29, Python 3.14.10 `csv`/`json`, pandas 3.1.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `store.py` and `fake_dishes.py` pass `mypy --strict` and `pyright`. Real output: the CSV header and first row shown, 100 JSONL lines, `read_jsonl` giving back 100 `ScrapedDish`s, `dedupe(dishes + dishes)` = 100, the `ensure_ascii` comparison, both pandas shapes `(100, 5)`, and the streamed crawl writing 100 lines.
 
 ## Related
 
-[[Web Scraping Pagination]] · [[Web Scraping Parsing HTML]] · [[_pandas|pandas]] · [[_PostgreSQL|PostgreSQL]] · [[_Drizzle ORM|Drizzle ORM]] · [[_Job Board|Job Board]]
+[[Web Scraping Pagination]] · [[Web Scraping Parsing HTML]] · [[_pandas|pandas]] · [[_PostgreSQL|PostgreSQL]] · [[_Drizzle ORM|Drizzle ORM]] · [[_Saffron|Saffron]]
 
 [^1]: [[src 2026-11-29 web-scraping docs]]: Python 3.14 `csv` (DictWriter, footnote 1 on `newline=''`)
 [^2]: [[src 2026-11-29 web-scraping docs]]: Python 3.14 `json` (`ensure_ascii`)

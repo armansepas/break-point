@@ -1,7 +1,7 @@
 ---
 id: caching/ttl-and-invalidation
 title: "Caching TTL and Invalidation"
-description: "A recruiter closes a job. How long could it remain in a saved search result?"
+description: "A manager closes a dish. How long could it remain in a saved search result?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 caching docs]]"]
@@ -17,11 +17,11 @@ tags: [caching, redis, valkey]
 
 # Caching TTL and Invalidation
 
-> [!ai] Job Board · Try it
-> A recruiter closes a job. How long could it remain in a saved search result?
+> [!ai] Saffron · Try it
+> A manager closes a dish. How long could it remain in a saved search result?
 
 > [!example]- Walk through the answer
-> An expiry limits reuse by time. Explicit removal can shorten the delay, but remember every list that contains the job.
+> An expiry limits reuse by time. Explicit removal can shorten the delay, but remember every list that contains the dish.
 
 > [!abstract] In one breath
 > A **TTL** is your promise about the worst case: no copy is older than this. **Invalidation** is how you do better than the worst case, by dropping copies when the data changes.
@@ -29,9 +29,9 @@ tags: [caching, redis, valkey]
 
 ## The story
 
-An employer fixes a typo in job 42's salary. With only a 5-minute TTL, candidates see the wrong number for up to 5 minutes.
+An owner fixes a typo in dish 42's price. With only a 5-minute TTL, customers see the wrong number for up to 5 minutes.
 With only invalidation and no TTL, one forgotten code path (a bulk import, a manual SQL fix) leaves a wrong copy **forever**.
-And the search pages that list job 42 hold their own copies. Deleting `job:42` doesn't touch them.
+And the search pages that list dish 42 hold their own copies. Deleting `dish:42` doesn't touch them.
 
 ## The picture
 
@@ -51,12 +51,12 @@ stateDiagram-v2
 ### 1. TTL bounds staleness
 "The TTL is the upper bound on how long a stale value can be served." A shorter TTL means fewer hits and more DB load; a longer one means more stale reads between writes.[^1] Pick it from the business: how wrong can this be, and for how long?
 
-**In the job board** (`apps/api/src/cache/ttl.ts`: all TTLs in one place, so they're tuned together)
+**In Saffron** (`apps/api/src/cache/ttl.ts`: all TTLs in one place, so they're tuned together)
 ```ts
 export const TTL = {
-  job: 300,        // 5 min: job text rarely changes, and writes invalidate it anyway
-  search: 60,      // 1 min: new jobs should show up in search fast
-  notFound: 30,    // shorter than job, so a newly created id becomes visible quickly
+  dish: 300,        // 5 min: dish text rarely changes, and writes invalidate it anyway
+  search: 60,      // 1 min: new dishes should show up in search fast
+  notFound: 30,    // shorter than dish, so a newly created id becomes visible quickly
 } as const
 ```
 The not-found TTL follows Redis's advice: cache "not found" sentinels, but keep them shorter than positive entries.[^1]
@@ -76,32 +76,32 @@ Expired keys go two ways: *passively* when someone reads them, and *actively* by
 ### 3. Invalidation strategies
 | Strategy | How | Use it for |
 |---|---|---|
-| **TTL only** | nothing on write | data where a known delay is fine (salary stats) |
-| **delete on write** | `DEL` the key after the DB write | one entity: `job:42` |
+| **TTL only** | nothing on write | data where a known delay is fine (price stats) |
+| **delete on write** | `DEL` the key after the DB write | one entity: `dish:42` |
 | **update on write** | write-through, see [[Caching Patterns]] | hot keys read right after writing |
 | **versioned keys** | put a version in the key, bump it with `INCR` | a whole family: every search page |
 | **tags** | store a tag's "cleared at" time; treat older entries as expired | FusionCache's `RemoveByTagAsync` does this[^4] |
 | **events** | the server tells clients a key changed | Redis/Valkey client-side caching, see [[Caching In-Memory LRU vs Redis]] |
 
 ### 4. Versioned keys: retire a whole family at once
-You can't cheaply find "every search page that contains job 42". So don't. Put a **list version** in every search key and bump it on any job write. Old keys are never read again and expire on their own TTL.
+You can't cheaply find "every search page that contains dish 42". So don't. Put a **list version** in every search key and bump it on any dish write. Old keys are never read again and expire on their own TTL.
 
-**In the job board** (`apps/api/src/cache/job-cache.ts`)
+**In Saffron** (`apps/api/src/cache/dish-cache.ts`)
 ```ts
-export async function renameJob(id: number, title: string) {
-  await updateJobTitle(id, title)          // 1. DB first
-  await redis.del(jobKey(id))              // 2. drop the one entity
-  await redis.incr(jobListVersionKey)      // 3. retire every search page: "…:search:1:…" → "…:search:2:…"
+export async function renameDish(id: number, title: string) {
+  await updateDishTitle(id, title)          // 1. DB first
+  await redis.del(dishKey(id))              // 2. drop the one entity
+  await redis.incr(dishListVersionKey)      // 3. retire every search page: "…:search:1:…" → "…:search:2:…"
 }
 
-export async function searchJobsCached(q: JobSearch) {
+export async function searchDishesCached(q: DishSearch) {
   const normal = normalizeSearch(q)
-  const version = Number((await redis.get(jobListVersionKey)) ?? 0)   // read the current version first
-  const key = jobSearchKey(normal, version)
+  const version = Number((await redis.get(dishListVersionKey)) ?? 0)   // read the current version first
+  const key = dishSearchKey(normal, version)
   // …cache-aside as usual
 }
 ```
-Real run: after the rename, the next search missed (one new DB read) and Redis held both `jb:v1:jobs:search:1:6cdc…` and `jb:v1:jobs:search:2:6cdc…`; the old one just waits for its 60 s TTL.
+Real run: after the rename, the next search missed (one new DB read) and Redis held both `jb:v1:dishes:search:1:6cdc…` and `jb:v1:dishes:search:2:6cdc…`; the old one just waits for its 60 s TTL.
 
 > [!tip] FusionCache's tag trick is the same idea
 > `RemoveByTagAsync("product")` doesn't scan or delete. It writes one marker holding a timestamp, and any entry with that tag older than the marker counts as expired the next time it's read.[^4]
@@ -113,7 +113,7 @@ MDN: "There is no way to delete responses on an intermediate server that have be
 ## Gotchas
 
 > [!warning] The delete-then-stale-set race
-> Reader A misses and reads the **old** row. The writer updates the DB and deletes the key (nothing there yet). Reader A then `SET`s its old row. Real run: the [[Programming Fundamentals First Words#Cache|cache]] said "Backend Engineer", the DB said "Backend Engineer (Node)", stuck for 300 s.
+> Reader A misses and reads the **old** row. The writer updates the DB and deletes the key (nothing there yet). Reader A then `SET`s its old row. Real run: the [[Programming Fundamentals First Words#Cache|cache]] said "Bean Bowl", the DB said "Bean Bowl (Node)", stuck for 300 s.
 > The TTL caps the damage. That cap is exactly why you never cache without one.
 
 > [!ai] Added context, not from a source
@@ -127,13 +127,14 @@ MDN: "There is no way to delete responses on an intermediate server that have be
 > [!question]- Why keep a TTL even when every write invalidates?
 > Some writes bypass your code (imports, manual SQL, the race above). The TTL guarantees a wrong copy heals within a known time.
 
-> [!question]- A job changes. How do you clear every cached search page that might list it?
+> [!question]- A dish changes. How do you clear every cached search page that might list it?
 > Don't look for them. Keep a list version in the search keys and `INCR` it; old keys are never read again and expire on their TTL.
 
 > [!question]- You `SET` a key that had a TTL, without `EX`. What's its TTL now?
 > None (`TTL` returns `-1`). Plain `SET` discards the old TTL; use `KEEPTTL` or pass `EX` again.
 
-> [!ai] Verified (2026-11-29, Valkey 9.2.1 and Redis 8.12.0, node-redis 6.4.0, PostgreSQL 19.0)
+> [!ai]- Earlier checks (2026-11-29, Valkey 9.2.1 and Redis 8.12.0, node-redis 6.4.0, PostgreSQL 19.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `redis-cli`/`valkey-cli` on both servers: `SET … EX 300` → `TTL` 300; plain `SET` → `-1`; `SET … KEEPTTL` → 300 kept; `HINCRBY` after `EXPIRE 60` → TTL still 60; `EXPIRE … 30 GT` → `0`, TTL stays 60; missing key → `-2`. The list-version bump and the stale-set race were run with `tsx`; outputs are quoted above.
 
 ## Related

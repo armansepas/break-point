@@ -17,7 +17,7 @@ tags: [networking, http, quic]
 
 # Networking HTTP Versions
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A page loads a title and many logos. Why can the connection affect when the title appears?
 
 > [!example]- Walk through the answer
@@ -29,9 +29,9 @@ tags: [networking, http, quic]
 
 ## The story
 
-The job board's search page loads the [[Programming Fundamentals First Words#HTML|HTML]], a [[Programming Fundamentals First Words#CSS|CSS]] file, a few scripts, `/api/jobs?tag=react` and twenty company logos.
+Saffron's search page loads the [[Programming Fundamentals First Words#HTML|HTML]], a [[Programming Fundamentals First Words#CSS|CSS]] file, a few scripts, `/api/dishes?tag=react` and twenty restaurant logos.
 On café Wi-Fi with some packet loss, HTTP/1.1 waits for each [[Programming Fundamentals First Words#Response|response]] before sending the next request on a connection, so the browser opens several connections.
-HTTP/2 sends everything at once on one connection, until a single lost packet freezes all of it. HTTP/3 fixes that last part. All three run on the job board's NGINX at the same time.
+HTTP/2 sends everything at once on one connection, until a single lost packet freezes all of it. HTTP/3 fixes that last part. All three run on Saffron's NGINX at the same time.
 
 ## The picture
 
@@ -56,13 +56,13 @@ flowchart TB
 
 ### 1. One set of semantics, three wire formats
 RFC 9110 defines what HTTP *means*: methods, status codes, fields. RFC 9112, 9113 and 9114 each define one wire format for it.[^1] "HTTP/3 supports the same semantics over a new transport protocol: QUIC."[^1]
-So `GET /api/jobs?tag=react` → `200` with `Cache-Control: public, max-age=30` means the same thing in every version. Your app code rarely knows which one was used.
+So `GET /api/dishes?tag=react` → `200` with `Cache-Control: public, max-age=30` means the same thing in every version. Your app code rarely knows which one was used.
 
 ### 2. HTTP/1.1: text, one at a time
-A real HTTP/1.1 exchange with the job board's NGINX, typed by hand over a TCP socket:
+A real HTTP/1.1 exchange with Saffron's NGINX, typed by hand over a TCP socket:
 ```text
 GET / HTTP/1.1
-Host: jobs.example.com          ← required: picks the site (see NGINX Basics)
+Host: dishes.example.com          ← required: picks the site (see NGINX Basics)
 Connection: close
 
 HTTP/1.1 200 OK
@@ -71,7 +71,7 @@ Content-Type: text/plain
 Content-Length: 12               ← how the client knows where the body ends
 Connection: close
 
-jobs server
+dishes server
 ```
 - **Persistent connections** keep the TCP connection open between requests. They're the default in HTTP/1.1.[^3]
 - **Pipelining** (sending the next request before the answer arrives) exists, but "is not activated by default in modern browsers".[^3]
@@ -83,15 +83,15 @@ HTTP/2 "allows interleaving of messages on the same connection and uses an effic
 - Headers are compressed (HPACK), so repeated cookies and user agents cost almost nothing.
 - Browsers use it only over TLS, and agree on it inside the TLS handshake through **ALPN** (`h2`).
 
-**In the job board:** three requests over one connection (real `curl --http2 --parallel -v`, trimmed):
+**In Saffron:** three requests over one connection (real `curl --http2 --parallel -v`, trimmed):
 ```text
 * ALPN: server accepted h2
-* [HTTP/2] [1] OPENED stream for https://jobs.example.com/healthz?a
-* Reusing existing https: connection with host jobs.example.com
-* [HTTP/2] [3] OPENED stream for https://jobs.example.com/healthz?b
-* [HTTP/2] [5] OPENED stream for https://jobs.example.com/healthz?c
+* [HTTP/2] [1] OPENED stream for https://dishes.example.com/healthz?a
+* Reusing existing https: connection with host dishes.example.com
+* [HTTP/2] [3] OPENED stream for https://dishes.example.com/healthz?b
+* [HTTP/2] [5] OPENED stream for https://dishes.example.com/healthz?c
 ```
-Stream IDs 1, 3, 5 are odd because "streams initiated by a client MUST use odd-numbered stream identifiers".[^5] HTTP/2 also replaces the request line with pseudo-headers: curl sent `:method: GET`, `:scheme: https`, `:authority: jobs.example.com`, `:path: /healthz`.
+Stream IDs 1, 3, 5 are odd because "streams initiated by a client MUST use odd-numbered stream identifiers".[^5] HTTP/2 also replaces the request line with pseudo-headers: curl sent `:method: GET`, `:scheme: https`, `:authority: dishes.example.com`, `:path: /healthz`.
 
 The catch is in RFC 9113 itself: "TCP head-of-line blocking is not addressed by this protocol."[^4]
 
@@ -102,7 +102,7 @@ sequenceDiagram
   participant B as Browser
   participant N as NGINX
   Note over B,N: HTTP/2: streams 1, 3, 5 share ONE TCP byte stream
-  N->>B: packet: stream 1 (jobs JSON)
+  N->>B: packet: stream 1 (dishes JSON)
   N--xB: packet: stream 3 (logo), LOST
   N->>B: packet: stream 5 (CSS), arrives but TCP holds it
   Note over B: TCP delivers nothing past the gap, so all 3 streams wait
@@ -124,7 +124,7 @@ Alt-Svc: h3=":443"; ma=86400
 ```
 `h3` is the protocol, `":443"` the UDP port (same host), and `ma` how many seconds to remember it.[^7]
 
-**In the job board** (real `curl` results against NGINX 1.31.10):
+**In Saffron** (real `curl` results against NGINX 1.31.10):
 ```text
 --http1.1    -> HTTP/1.1 200
 --http2      -> HTTP/2 200
@@ -142,7 +142,7 @@ Alt-Svc: h3=":443"; ma=86400
 | Head-of-line blocking | HTTP and TCP | TCP | none across streams |
 | Encryption | optional | TLS in practice | always (TLS 1.3 inside QUIC) |
 | Negotiated via | — | ALPN `h2` | `Alt-Svc` (then ALPN `h3`) |
-| Job board hop | NGINX → apps (localhost) | browser → NGINX | browser → NGINX (repeat visits) |
+| Saffron hop | NGINX → apps (localhost) | browser → NGINX | browser → NGINX (repeat visits) |
 
 ## Gotchas
 
@@ -169,7 +169,8 @@ Alt-Svc: h3=":443"; ma=86400
 > [!ai] Added context, not from a source
 > The firewall and UDP 443 warning, the localhost multiplexing argument and the phone Wi-Fi → 4G example are general operating knowledge. HPACK is named in RFC 9113 but wasn't studied in detail here.
 
-> [!ai] Verified (2026-11-29, curl 8.23.0 with nghttp2 1.71.0 and ngtcp2 1.26.0/nghttp3 1.19.0, `nginx:1.31.10`)
+> [!ai]- Earlier checks (2026-11-29, curl 8.23.0 with nghttp2 1.71.0 and ngtcp2 1.26.0/nghttp3 1.19.0, `nginx:1.31.10`)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > All three versions returned 200 from the same NGINX `server` (`listen … ssl` + `listen … quic reuseport` + `http2 on`). The HTTP/1.1 exchange is a real raw socket capture, the stream IDs 1/3/5 and the pseudo-headers are real `curl -v` output, and the `Alt-Svc` header was present on every response. The lab ran on port 28443 instead of 443.
 
 ## Related

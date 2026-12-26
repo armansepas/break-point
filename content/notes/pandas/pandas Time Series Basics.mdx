@@ -1,7 +1,7 @@
 ---
 id: pandas/time-series-basics
 title: "pandas Time Series Basics"
-description: "There were no applications on Tuesday. Should the chart leave a gap or show zero?"
+description: "There were no orders on Tuesday. Should the chart leave a gap or show zero?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 pandas docs]]"]
@@ -17,8 +17,8 @@ tags: [pandas, python, data-analysis, time-series]
 
 # pandas Time Series Basics
 
-> [!ai] Job Board · Try it
-> There were no applications on Tuesday. Should the chart leave a gap or show zero?
+> [!ai] Saffron · Try it
+> There were no orders on Tuesday. Should the chart leave a gap or show zero?
 
 > [!example]- Walk through the answer
 > Confirm Tuesday’s collection ran. A complete day with no submissions means zero. A failed import means unknown.
@@ -29,7 +29,7 @@ tags: [pandas, python, data-analysis, time-series]
 
 ## The story
 
-The admin dashboard needs two trend lines: **jobs posted per month** and **applications per week**, plus a smoothed 4-week line so one busy week doesn't look like a boom.
+The admin dashboard needs two trend lines: **dishes posted per month** and **orders per week**, plus a smoothed 4-week line so one busy week doesn't look like a boom.
 And for the "trending tags" widget: **how often each tag appears per month**.
 Grouping by `postedAt.dt.month` would work until the data spans two years and January 2026 merges with January 2027.
 
@@ -38,7 +38,7 @@ Grouping by `postedAt.dt.month` would work until the data spans two years and Ja
 ```mermaid
 flowchart TB
   A["apps<br/>createdAt (UTC)"] -->|"set_index + sort_index"| B["DatetimeIndex"]
-  B -->|"resample('W-MON').count()"| C["applications per week"]
+  B -->|"resample('W-MON').count()"| C["orders per week"]
   C -->|"rolling(4, min_periods=1).sum()"| D["4-week rolling total"]
   B -->|"resample('ME').count()"| E["per month"]
   E -->|"pct_change()"| F["month over month %"]
@@ -47,18 +47,18 @@ flowchart TB
 
 ## How it works
 
-Snippets live in `scripts/scrape/analysis/trends.py`. `jobs` and `apps` are cleaned as in [[pandas Text and Dates]] (`postedAt` and `createdAt` parsed).
+Snippets live in `scripts/scrape/analysis/trends.py`. `dishes` and `apps` are cleaned as in [[pandas Text and Dates]] (`postedAt` and `createdAt` parsed).
 
 ### 1. A DatetimeIndex
 ```python
-posted = jobs.dropna(subset=["postedAt"]).set_index("postedAt").sort_index()   # NaT rows can't be placed in time
+posted = dishes.dropna(subset=["postedAt"]).set_index("postedAt").sort_index()   # NaT rows can't be placed in time
 ```
 Sort it: on an unsorted index, a date slice whose [[Programming Fundamentals First Words#Endpoint|endpoints]] aren't exact keys raises `KeyError: 'Value based partial slicing on non-monotonic DatetimeIndexes with non-existing keys is not allowed.'` (real run).
 
 ### 2. Select by date strings
 "Partial string indexing": a year or month string selects the whole period, and slice endpoints are included.[^3]
 ```python
-posted.loc["2026-09", "title"]               # ['Backend Engineer', 'Staff Engineer', 'ML Engineer']
+posted.loc["2026-09", "title"]               # ['Bean Bowl', 'Garlic Bread', 'Miso Soup']
 posted.loc["2026-09":"2026-10", "title"]     # September AND October
 ```
 Use `.loc` for this. `frame["2026-09"]` on rows "is no longer supported".[^3]
@@ -84,7 +84,7 @@ posted.resample("MS").size().index[:2]   # 2026-08-01, 2026-09-01: same buckets,
 
 The aliases come from the offset alias table. `M`, `Q`, `Y` were removed in 3.0.[^4]
 
-### 4. Weekly applications and a rolling line
+### 4. Weekly orders and a rolling line
 ```python
 a = apps.set_index("createdAt").sort_index()     # tz-aware: datetime64[us, UTC]
 weekly = a.resample("W-MON")["id"].count()
@@ -106,7 +106,7 @@ monthly.pct_change().round(2).tolist()        # [nan, -0.2, -0.5, 0.5]
 ### 6. Group by period without moving the index: `pd.Grouper`
 `pd.Grouper(key=..., freq=...)` does a resample inside `groupby` or `pivot_table`, so the timestamp can stay a column.[^6]
 ```python
-tags = jobs.assign(tag=jobs["tags"].str.split("|")).explode("tag")
+tags = dishes.assign(tag=dishes["tags"].str.split("|")).explode("tag")
 trend = tags.pivot_table(index=pd.Grouper(key="postedAt", freq="ME"), columns="tag",
                          values="id", aggfunc="count", fill_value=0)
 trend[["python", "sql", "react"]]
@@ -145,7 +145,8 @@ Useful as a full calendar to `reindex` against, so missing months appear as 0.
 > [!question]- What does `min_periods=1` change in `rolling(4)`?
 > The first three windows have fewer than 4 values; with `min_periods=1` they still produce a sum instead of `NaN`.
 
-> [!ai] Verified (2026-11-29, pandas 3.1.1, Python 3.14.10)
+> [!ai]- Earlier checks (2026-11-29, pandas 3.1.1, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every snippet ran on the example data, and the outputs are copied from the run, including the weekly labels, the `pct_change` list and the tag trend grid.
 
 ## Related

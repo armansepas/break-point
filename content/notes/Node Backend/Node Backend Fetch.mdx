@@ -1,7 +1,7 @@
 ---
 id: node-backend/fetch
 title: "Node Backend Fetch"
-description: "A company service never replies. How long should the job page wait?"
+description: "A restaurant service never replies. How long should the dish page wait?"
 type: howto
 status: draft
 sources: ["[[src 2026-11-29 node-backend docs]]"]
@@ -17,18 +17,18 @@ tags: [node, backend, http, fetch]
 
 # Node Backend Fetch
 
-> [!ai] Job Board · Try it
-> A company service never replies. How long should the job page wait?
+> [!ai] Saffron · Try it
+> A restaurant service never replies. How long should the dish page wait?
 
 > [!example]- Walk through the answer
-> Give the [[Programming Fundamentals First Words#Request|request]] a deadline and decide whether the card can display without company details. Test a delayed reply.
+> Give the [[Programming Fundamentals First Words#Request|request]] a deadline and decide whether the card can display without restaurant details. Test a delayed reply.
 
 > [!abstract] In one breath
 > Node has the browser's `fetch()` built in (stable since v21, powered by undici). It **only rejects on network failures**: a 404 or 500 is a normal `Response`, so always check `res.ok`. Always pass a timeout with `AbortSignal.timeout()`.
 
 ## The story
 
-The job board imports jobs from partner companies, which publish a [[Programming Fundamentals First Words#JSON|JSON]] feed. The importer calls the feed [[Programming Fundamentals First Words#URL|URL]] from `apps/api`.
+Saffron imports dishes from partner restaurants, which publish a [[Programming Fundamentals First Words#JSON|JSON]] feed. The importer calls the feed [[Programming Fundamentals First Words#URL|URL]] from `apps/api`.
 Two things go wrong in production: a partner's [[Programming Fundamentals First Words#Server|server]] answers `500` and the importer happily parses an [[Programming Fundamentals First Words#HTML|HTML]] error page, and a partner's server hangs and the importer waits forever.
 Both are one line each to prevent.
 
@@ -51,7 +51,7 @@ flowchart TD
 ### 1. The basics
 **Pattern:** same API as the browser.[^1][^2]
 ```ts
-const res = await fetch('https://partner.example/jobs.json', {
+const res = await fetch('https://partner.example/dishes.json', {
   method: 'GET',
   headers: { accept: 'application/json' },
   signal: AbortSignal.timeout(5_000),      // abort after 5 s
@@ -65,9 +65,9 @@ const data = await res.json()
 - `AbortSignal.timeout(ms)` aborts after `ms` milliseconds.[^1]
 - `AbortSignal.any([a, b])` aborts when **either** signal does, e.g. "5 s timeout *or* the server is shutting down".[^1]
 
-**In the job board API** (`src/partners.ts`):
+**In Saffron’s API** (`src/partners.ts`):
 ```ts
-export async function fetchPartnerJobs(feedUrl: string, signal?: AbortSignal): Promise<PartnerJob[]> {
+export async function fetchPartnerDishes(feedUrl: string, signal?: AbortSignal): Promise<PartnerDish[]> {
   const timeout = AbortSignal.timeout(5_000)
   const res = await fetch(feedUrl, {
     headers: { accept: 'application/json' },
@@ -77,8 +77,8 @@ export async function fetchPartnerJobs(feedUrl: string, signal?: AbortSignal): P
     // The partner failed, not us: a 502 Bad Gateway for our own caller.
     throw new HttpError(502, 'PARTNER_FEED', `Partner feed answered ${res.status}`)
   }
-  const data = (await res.json()) as { jobs: PartnerJob[] }   // validate with Zod in real code
-  return data.jobs
+  const data = (await res.json()) as { dishes: PartnerDish[] }   // validate with Zod in real code
+  return data.dishes
 }
 ```
 
@@ -87,7 +87,7 @@ Run against a local fake feed on Node 26.13.1:
 
 | Situation | What you get |
 |---|---|
-| feed answers 200 | `[ { externalId: 'p1', title: 'SRE', company: 'Acme' } ]` |
+| feed answers 200 | `[ { externalId: 'p1', title: 'SRE', restaurant: 'Acme' } ]` |
 | feed answers 500 | no rejection from `fetch`; our check throws `HttpError: Partner feed answered 500` |
 | feed never answers | `TimeoutError: The operation was aborted due to timeout` (after 5 s) |
 | nothing listening on the port | `TypeError: fetch failed`, with `err.cause.code === 'ECONNREFUSED'` |
@@ -124,7 +124,8 @@ Connection pooling, proxies and keep-alive settings live in undici's `Dispatcher
 > [!question]- `fetch` rejected with `TypeError: fetch failed`. Where is the real reason?
 > In `err.cause`, e.g. a system error with `code: 'ECONNREFUSED'`.
 
-> [!ai] Verified (2026-11-29, Node 26.13.1, undici 8.12.4, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, Node 26.13.1, undici 8.12.4, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `src/partners.ts` type-checks. Every row of the failure table is real output of `demo/fetch-demo.ts` against a local `node:http` fake feed (the 5 s timeout made the run take 5.2 s). A first attempt used port 1 for "nothing listening" and got `bad port` instead (fetch blocks some ports), so the demo uses port 3999. `test/app.test.ts` covers the 500 → 502 mapping with a mocked `fetch`.
 
 ## Related

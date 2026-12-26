@@ -1,7 +1,7 @@
 ---
 id: typescript/types-and-interfaces
 title: "TypeScript Types and Interfaces"
-description: "A job must have an ID and title but may lack salary. Which omission should stop us?"
+description: "A dish must have an ID and title but may lack price. Which omission should stop us?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
@@ -17,20 +17,20 @@ tags: [enriched, typescript, language]
 
 # TypeScript Types and Interfaces
 
-> [!ai] Job Board · Try it
-> A job must have an ID and title but may lack salary. Which omission should stop us?
+> [!ai] Saffron · Try it
+> A dish must have an ID and title but may lack price. Which omission should stop us?
 
 > [!example]- Walk through the answer
-> Reject the missing title. Mark salary optional and decide how the card displays an unknown amount.
+> Reject the missing title. Mark price optional and decide how the card displays an unknown amount.
 
 > [!abstract] In one breath
 > An **[[Programming Fundamentals First Words#Object|object]] [[Programming Fundamentals First Words#Type|type]]** describes the properties a value must have. You can name it with a `type` alias or an `interface`: they are almost interchangeable, but only `interface` can be re-opened and only `type` can name unions and other non-object types.
 
 ## The story
 
-The job board's domain model (see [[_Job Board|Job Board]]) has `Job`, `Company` and `Application`. Every page, API route and test touches them.
-Writing `{ title: string; salaryMin: number; … }` inline in 20 places means 20 places to update when you add `currency`.
-So you name each shape once in `apps/web/src/jobs/types.ts`, and everything imports it.
+Saffron's domain model (see [[_Saffron|Saffron]]) has `Dish`, `Restaurant` and `Order`. Every page, API route and test touches them.
+Writing `{ title: string; priceMin: number; … }` inline in 20 places means 20 places to update when you add `currency`.
+So you name each shape once in `apps/web/src/dishes/types.ts`, and everything imports it.
 
 ## The picture
 
@@ -48,7 +48,7 @@ flowchart TD
 ### 1. Object types: required, optional, readonly
 **Pattern**
 ```ts
-interface Company {
+interface Restaurant {
   id: string          // required
   website?: string    // optional: may be missing
   readonly slug: string  // can't be reassigned (a type-check only, nothing at runtime)
@@ -56,27 +56,27 @@ interface Company {
 ```
 [^2]
 
-**In the job board** (`apps/web/src/jobs/types.ts`): the shared model, with literal unions for the fixed choices.
+**In Saffron** (`apps/web/src/dishes/types.ts`): the shared model, with literal unions for the fixed choices.
 ```ts
-export type Seniority = "junior" | "mid" | "senior" | "lead"
-export type JobStatus = "draft" | "open" | "closed"
+export type HeatLevel = "mild" | "medium" | "hot" | "extra"
+export type DishStatus = "draft" | "open" | "closed"
 
-export interface Job {
+export interface Dish {
   readonly id: string            // ids never change after creation
-  companyId: string
+  restaurantId: string
   title: string
   location: string
-  remote: boolean
-  seniority: Seniority           // only these four strings are allowed
-  salaryMin: number
-  salaryMax: number
+  vegan: boolean
+  heatLevel: HeatLevel           // only these four strings are allowed
+  priceMin: number
+  priceMax: number
   currency: "EUR" | "USD" | "GBP"
   tags: string[]
   postedAt: Date
-  status: JobStatus
+  status: DishStatus
 }
 ```
-`job.id = "x"` now fails with *Cannot assign to 'id' because it is a read-only property*.
+`dish.id = "x"` now fails with *Cannot assign to 'id' because it is a read-only property*.
 
 ### 2. `type` vs `interface`
 
@@ -95,20 +95,20 @@ export interface Job {
 ### 3. Combining shapes: `extends` and `&`
 An **intersection** (`A & B`) is a type with every property of both.[^3]
 
-**In the job board:** the job detail page needs the company too.
+**In Saffron:** the dish detail page needs the restaurant too.
 ```ts
-interface JobWithCompany extends Job {   // interface style
-  company: Company
+interface DishWithRestaurant extends Dish {   // interface style
+  restaurant: Restaurant
 }
-type JobCard = Pick<Job, "id" | "title"> & { companyName: string }   // type style
+type DishCard = Pick<Dish, "id" | "title"> & { restaurantName: string }   // type style
 ```
 `Pick` is a utility type, covered in [[TypeScript Utility Types]].
 
 ### 4. Excess property checks catch typos
 A fresh **object literal** gets an extra check: any property the target type doesn't know is an error.[^4]
 ```ts
-const acme: Company = { id: "c1", name: "Acme", slug: "acme", webiste: "…" }
-// error: Object literal may only specify known properties, and 'webiste' does not exist in type 'Company'
+const acme: Restaurant = { id: "c1", name: "Acme", slug: "acme", webiste: "…" }
+// error: Object literal may only specify known properties, and 'webiste' does not exist in type 'Restaurant'
 ```
 A [[Programming Fundamentals First Words#Variable|variable]] that already exists skips this check, which is why the scraped row in [[TypeScript Overview]] could carry an extra `source` field.
 
@@ -118,15 +118,15 @@ A [[Programming Fundamentals First Words#Variable|variable]] that already exists
 > `interface B extends A { x: string }` when `A` has `x: number` is an error (*incorrectly extends*). The intersection `A & { x: string }` gives no error, and `x` becomes `never`, so nothing can be assigned to it.[^5]
 
 > [!warning] Aliases don't create new types
-> `type CompanyId = string` is just another name for `string`. A `JobId` can still be passed where a `CompanyId` is expected.[^1]
+> `type RestaurantId = string` is just another name for `string`. A `DishId` can still be passed where a `RestaurantId` is expected.[^1]
 
 ## Read access and shared ownership
 
-Two panels share one job. One panel can edit it and the other should only display it.[^dec16]
+Two panels share one dish. One panel can edit it and the other should only display it.[^dec16]
 
 #level/mid A readonly property prevents reassignment through that particular reference. Nested arrays and other writable aliases can still change the same underlying data.[^dec16]
 
-**Try it** · Predict the result, then run `job.ts` using the [[_TypeScript#Run the examples|scratch commands]].
+**Try it** · Predict the result, then run `dish.ts` using the [[_TypeScript#Run the examples|scratch commands]].
 
 ```ts
 // Compare a shared view with a copied array.
@@ -141,7 +141,8 @@ console.log(panel.tags.length, snapshot.length);
 
 #level/senior Use readonly arrays to restrict mutation through a public API. For a stable snapshot, copy every mutable layer that the source may later change. A fresh literal gets extra checks for excess fields, while an existing compatible object can pass through.[^dec16]
 
-> [!ai] Verified on 2026-12-16
+> [!ai]- Earlier checks on 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `2 1`.
 > Calling `panel.tags.push` failed with TS2339, while the write through source succeeded.
 
@@ -150,25 +151,26 @@ Continue with [[TypeScript Inference and Literal Types]].
 ## Describing a card shape
 
 > [!ai] Try this case
-> An interface and a type alias can both describe a job with an ID and title. An alias can also name alternatives such as open or closed. An interface can accept another compatible declaration of the same name. Pick the behavior your public contract needs.
+> An interface and a type alias can both describe a dish with an ID and title. An alias can also name alternatives such as open or closed. An interface can accept another compatible declaration of the same name. Pick the behavior your public contract needs.
 
 ## Check yourself
 
-> [!question]- Which can describe `"junior" | "mid"`: a `type` or an `interface`?
+> [!question]- Which can describe `"mild" | "medium"`: a `type` or an `interface`?
 > Only a `type`. Interfaces describe object shapes only.
 
 > [!question]- Why would a library export an `interface` rather than a `type`?
 > Interfaces can be re-opened (declaration merging), so users can add fields, for example to a global or a plugin's config.
 
-> [!question]- What happens to `{ title, salry }` assigned directly to a `Job` variable?
+> [!question]- What happens to `{ title, salry }` assigned directly to a `Dish` variable?
 > An excess [[Programming Fundamentals First Words#Property|property]] error: object literals are checked for unknown keys.
 
-> [!ai] Verified (2026-11-29, typescript 7.0.2, `strict` + `exactOptionalPropertyTypes`)
-> The `Job`/`Company` model, `JobWithCompany` and `JobCard` type-check. The read-only, *Duplicate identifier*, *incorrectly extends* and excess-property errors are real `tsc` output (checked with `@ts-expect-error`). `(A & { x: string })["x"]` was checked to equal `never`.
+> [!ai]- Earlier checks (2026-11-29, typescript 7.0.2, `strict` + `exactOptionalPropertyTypes`)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The `Dish`/`Restaurant` model, `DishWithRestaurant` and `DishCard` type-check. The read-only, *Duplicate identifier*, *incorrectly extends* and excess-property errors are real `tsc` output (checked with `@ts-expect-error`). `(A & { x: string })["x"]` was checked to equal `never`.
 
 ## Related
 
-[[TypeScript Unions and Narrowing]] · [[TypeScript Utility Types]] · [[TypeScript Overview]] · [[_Job Board|Job Board]]
+[[TypeScript Unions and Narrowing]] · [[TypeScript Utility Types]] · [[TypeScript Overview]] · [[_Saffron|Saffron]]
 
 [^1]: [[src 2026-11-29 typescript docs]]: handbook Everyday Types (Type Aliases; Interfaces; Differences Between Type Aliases and Interfaces)
 [^2]: [[src 2026-11-29 typescript docs]]: handbook Object Types (Optional Properties; `readonly` Properties)

@@ -1,7 +1,7 @@
 ---
 id: pandas/3-changes-and-copy-on-write
 title: "pandas 3 Changes and Copy-on-Write"
-description: "Mina edits a filtered salary report. Should that silently change the original table?"
+description: "Mina edits a filtered price report. Should that silently change the original table?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 pandas docs]]"]
@@ -17,8 +17,8 @@ tags: [pandas, python, data-analysis, migration]
 
 # pandas 3 Changes and Copy-on-Write
 
-> [!ai] Job Board · Try it
-> Mina edits a filtered salary report. Should that silently change the original [[Programming Fundamentals First Words#Table|table]]?
+> [!ai] Saffron · Try it
+> Mina edits a filtered price report. Should that silently change the original [[Programming Fundamentals First Words#Table|table]]?
 
 > [!example]- Walk through the answer
 > Decide which table should receive the change. Assign directly to that table and compare both afterward.
@@ -29,17 +29,17 @@ tags: [pandas, python, data-analysis, migration]
 
 ## The story
 
-You copy a cleaning snippet from a 2022 blog post into the job board analysis: `jobs["salaryMax"][jobs["salaryMax"] > 500_000] = 99_000`.
-It used to fix the 990,000 typo. On pandas 3 it prints a warning and **changes nothing**, so the typo flows into the admin dashboard's salary stats.
+You copy a cleaning snippet from a 2022 blog post into Saffron analysis: `dishes["priceMax"][dishes["priceMax"] > 500_000] = 99_000`.
+It used to fix the 990,000 typo. On pandas 3 it prints a warning and **changes nothing**, so the typo flows into the admin dashboard's price stats.
 This note is the list of such traps, each with its fix.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  A["jobs"] -->|"jobs['salaryMax']"| B["col<br/>(behaves as a copy)"]
-  B -->|"col.iloc[1] = 99000"| C["col changes<br/>jobs does not"]
-  A -->|"jobs.loc[mask, 'salaryMax'] = 99000"| D["jobs changes<br/>(one call on the object itself)"]
+  A["dishes"] -->|"dishes['priceMax']"| B["col<br/>(behaves as a copy)"]
+  B -->|"col.iloc[1] = 99000"| C["col changes<br/>dishes does not"]
+  A -->|"dishes.loc[mask, 'priceMax'] = 99000"| D["dishes changes<br/>(one call on the object itself)"]
 ```
 *The only way to change an object is to call the setter on that object directly.*[^1]
 
@@ -48,18 +48,18 @@ flowchart TD
 ### 1. Copy-on-Write (CoW): derived objects never write back
 **The rule:** any indexing result or method result "always *behaves as if* it were a copy". Under the hood pandas shares memory and copies only when you write, which is where the name comes from.[^1]
 ```python
-jobs = pd.DataFrame({"title": ["Data Analyst", "ML Engineer"], "salaryMax": [55_000, 990_000]})
-col = jobs["salaryMax"]
+dishes = pd.DataFrame({"title": ["Fruit Salad", "Miso Soup"], "priceMax": [55_000, 990_000]})
+col = dishes["priceMax"]
 col.iloc[1] = 99_000
-jobs["salaryMax"].tolist()   # [55000, 990000]  ← untouched
+dishes["priceMax"].tolist()   # [55000, 990000]  ← untouched
 col.tolist()                 # [55000, 99000]
 ```
 
 ### 2. Chained assignment never works
 **Chained assignment** means setting a value through two indexing steps in a row. Under CoW the first step is a copy, so the second step writes into that throw-away copy.[^2]
 ```python
-jobs["salaryMax"][jobs["salaryMax"] > 500_000] = 99_000   # ⚠ ChainedAssignmentError warning, no change
-jobs.loc[jobs["salaryMax"] > 500_000, "salaryMax"] = 99_000  # ✅ one .loc call: rows, column
+dishes["priceMax"][dishes["priceMax"] > 500_000] = 99_000   # ⚠ ChainedAssignmentError warning, no change
+dishes.loc[dishes["priceMax"] > 500_000, "priceMax"] = 99_000  # ✅ one .loc call: rows, column
 ```
 `SettingWithCopyWarning` is gone, and the old defensive `.copy()` calls are no longer needed.[^1]
 
@@ -97,8 +97,8 @@ In 3.1, numeric input (`to_datetime([1], unit="s")`) also defaults to microsecon
 ### 5. `inplace` is deprecated where it never helped (3.1)
 For `drop`, `rename`, `reset_index`, `set_index`, `dropna`, `drop_duplicates`, `sort_values`, `sort_index`, `query`, `eval` and `rename_axis`, `inplace=True` just reassigned the result anyway. 3.1 deprecates it.[^7]
 ```python
-jobs.reset_index(inplace=True)   # Pandas4Warning: The inplace keyword in DataFrame.reset_index is deprecated…
-jobs = jobs.reset_index()        # ✅ same cost, and it chains
+dishes.reset_index(inplace=True)   # Pandas4Warning: The inplace keyword in DataFrame.reset_index is deprecated…
+dishes = dishes.reset_index()        # ✅ same cost, and it chains
 ```
 `fillna` and `replace` keep `inplace`, because they can really update values in place.[^7]
 
@@ -144,7 +144,8 @@ The docs' own path: **first upgrade to pandas 2.3 and fix every warning, then up
 > [!question]- Your epoch export suddenly shows numbers 1000× smaller. Why?
 > Dates now default to microsecond resolution. Call `.dt.as_unit("ns")` before `astype("int64")`, or avoid integer casts.
 
-> [!ai] Verified (2026-11-29, pandas 3.1.1, PyArrow 26.0.1, Python 3.14.10)
+> [!ai]- Earlier checks (2026-11-29, pandas 3.1.1, PyArrow 26.0.1, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every snippet ran. Real outputs: `ChainedAssignmentError` was recorded and the value stayed 990000; `Pandas4Warning` for `reset_index(inplace=True)`; the `TypeError` text for `s[0] = 2.5`; `freq="M"` raised "'M' is no longer supported for offsets. Please use 'ME' instead."; `to_numpy().flags.writeable` was `False`. The `filterwarnings("error", …)` line really turns chained assignment into a raised `ChainedAssignmentError`, and the `get_loc` and reassign fixes from the table produced the expected values.
 
 ## Related

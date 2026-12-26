@@ -16,7 +16,7 @@ tags: [enriched, fastapi]
 
 # FastAPI Integration Tests
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A handler works when called directly but fails through the app. What did the direct test skip?
 
 > [!example]- Walk through the answer
@@ -26,19 +26,19 @@ tags: [enriched, fastapi]
 
 ## The pattern
 
-TestClient enters application lifespan inside a with block. It runs the ASGI application in process. This suite keeps PostgreSQL and Redis real except for one forced failure at the Redis write.[^1]
+TestClient enters application lifespan inside a with block. It runs the ASGI order in process. This suite keeps PostgreSQL and Redis real except for one forced failure at the Redis write.[^1]
 
-## In the Job Board
+## In Saffron
 
 In `test_board.py`
 
 ```python
         def submit(_: int) -> int:
-            return c.post(path + "/applications", headers=auth("candidate")).status_code
+            return c.post(path + "/orders", headers=auth("customer")).status_code
 
         with ThreadPoolExecutor(2) as pool:
             assert sorted(pool.map(submit, range(2))) == [201, 409]
-        assert c.get("/jobs/review/counts", headers=editor).json()[str(jid)] == 1
+        assert c.get("/dishes/review/counts", headers=editor).json()[str(jid)] == 1
 
     # Run only against an isolated lab with no other producers or workers.
     with (
@@ -72,13 +72,13 @@ In `test_board.py`
 > def test_boundary() -> None:
 >     with TestClient(app) as c:
 >         assert c.get("/live").json() == {"alive": True}
->         assert c.get("/jobs").status_code == 401
->         assert c.get("/jobs", headers=auth("unknown")).status_code == 401
->         assert c.get("/jobs?limit=51", headers=auth("editor")).status_code == 422
+>         assert c.get("/dishes").status_code == 401
+>         assert c.get("/dishes", headers=auth("unknown")).status_code == 401
+>         assert c.get("/dishes?limit=51", headers=auth("editor")).status_code == 422
 >         for bad in ({"title": " "}, {"title": "QA", "org": 2}):
->             assert c.post("/jobs", headers=auth("editor"), json=bad).status_code == 422
+>             assert c.post("/dishes", headers=auth("editor"), json=bad).status_code == 422
 >         assert (
->             c.post("/jobs", headers=auth("candidate"), json={"title": "QA"}).status_code
+>             c.post("/dishes", headers=auth("customer"), json={"title": "QA"}).status_code
 >             == 403
 >         )
 >
@@ -88,12 +88,12 @@ In `test_board.py`
 >         editor = auth("editor")
 >         other = auth("other")
 >         result = c.post(
->             "/jobs", headers=editor, json={"title": " QA ", "description": "x"}
+>             "/dishes", headers=editor, json={"title": " QA ", "description": "x"}
 >         )
 >         assert result.status_code == 201
 >         jid = result.json()["id"]
 >         assert result.json() == {"id": jid, "title": "QA", "description": "x"}
->         path = f"/jobs/{jid}"
+>         path = f"/dishes/{jid}"
 >         assert (
 >             c.patch(path, headers=other, json={"description": "bad"}).status_code == 404
 >         )
@@ -105,18 +105,18 @@ In `test_board.py`
 >             is None
 >         )
 >         assert (
->             c.get(f"/jobs?after={jid - 1}&limit=1", headers=editor).json()[0]["id"]
+>             c.get(f"/dishes?after={jid - 1}&limit=1", headers=editor).json()[0]["id"]
 >             == jid
 >         )
->         assert c.get(f"/jobs?after={jid}", headers=editor).json() == []
->         assert c.get("/jobs", headers=other).json() == []
+>         assert c.get(f"/dishes?after={jid}", headers=editor).json() == []
+>         assert c.get("/dishes", headers=other).json() == []
 >
 >         def submit(_: int) -> int:
->             return c.post(path + "/applications", headers=auth("candidate")).status_code
+>             return c.post(path + "/orders", headers=auth("customer")).status_code
 >
 >         with ThreadPoolExecutor(2) as pool:
 >             assert sorted(pool.map(submit, range(2))) == [201, 409]
->         assert c.get("/jobs/review/counts", headers=editor).json()[str(jid)] == 1
+>         assert c.get("/dishes/review/counts", headers=editor).json()[str(jid)] == 1
 >
 >     # Run only against an isolated lab with no other producers or workers.
 >     with (
@@ -127,7 +127,7 @@ In `test_board.py`
 >     engine = create_engine(settings().database_url.get_secret_value())
 >     with engine.connect() as db:
 >         aid = db.execute(
->             text("SELECT application_id FROM event WHERE NOT delivered")
+>             text("SELECT order_id FROM event WHERE NOT delivered")
 >         ).scalar_one()
 >     engine.dispose()
 >     assert asyncio.run(deliver()) == aid
@@ -144,10 +144,11 @@ Change the other token’s organization to 1. The cross-tenant [[Programming Fun
 
 ## Design review #level/senior
 
-> [!ai] Application decision
+> [!ai] Order decision
 > Two concurrent callers test the outcome without forcing a particular interleaving. To study a precise race add synchronization at the contested operation and observe locks. A passing in-process test does not exercise proxy headers, TLS or network timeouts.
 
-> [!ai] Verified · 2026-12-16
+> [!ai]- Earlier checks · 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The linked [[FastAPI Local Lab]] ran on Python 3.15.3, FastAPI 0.168.1, Pydantic 2.14.4 and SQLAlchemy 2.1.10. The changes proposed above are exercises.
 
 ## Check yourself
@@ -160,7 +161,7 @@ Change the other token’s organization to 1. The cross-tenant [[Programming Fun
 
 ## Related
 
-[[FastAPI Application Workflow]] · [[Python pytest Isolation]] · [[FastAPI Local Lab]] · [[_FastAPI]]
+[[FastAPI Order Workflow]] · [[Python pytest Isolation]] · [[FastAPI Local Lab]] · [[_FastAPI]]
 
 [^1]: [[src 2026-12-16 fastapi and pydantic]] · [[src 2026-12-16 sqlalchemy and alembic]] · [[src 2026-12-16 python libraries]] — FastAPI testing lifespan, Starlette TestClient via FastAPI, pytest and unittest.mock.
 

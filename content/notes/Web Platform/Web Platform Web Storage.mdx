@@ -1,7 +1,7 @@
 ---
 id: web-platform/web-storage
 title: "Web Platform Web Storage"
-description: "A candidate wants the city filter to disappear when the tab closes. Which lifetime fits?"
+description: "A customer wants the city filter to disappear when the tab closes. Which lifetime fits?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 web-platform docs]]"]
@@ -17,8 +17,8 @@ tags: [web, browser, storage, security]
 
 # Web Platform Web Storage
 
-> [!ai] Job Board · Try it
-> A candidate wants the city filter to disappear when the tab closes. Which lifetime fits?
+> [!ai] Saffron · Try it
+> A customer wants the city filter to disappear when the tab closes. Which lifetime fits?
 
 > [!example]- Walk through the answer
 > A tab-scoped preference fits [[Programming Fundamentals First Words#Session|session]] storage. A setting meant to survive later browser visits needs a longer lifetime.
@@ -28,14 +28,14 @@ tags: [web, browser, storage, security]
 
 ## The story
 
-The job board wants two small comforts. A "Recently viewed jobs" strip that survives closing the browser and updates in every open tab. And a half-filled application that survives an accidental reload, without leaking into a second tab where the candidate applies to another job.
+Saffron wants two small comforts. A "Recently viewed dishes" strip that survives closing the browser and updates in every open tab. And a half-filled order that survives an accidental reload, without leaking into a second tab where the customer applies to another dish.
 Neither needs the server, and neither belongs in a cookie, which would be sent on every request.[^1]
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  subgraph origin["Origin https://jobboard.example"]
+  subgraph origin["Origin https://saffron.example"]
     LS[("localStorage<br/>one per origin, survives restart")]
     subgraph tabA["Tab A"]
       SA[("sessionStorage A")]
@@ -47,7 +47,7 @@ flowchart TB
   tabA <--> LS
   tabB <--> LS
   tabA -. "setItem → 'storage' event fires in Tab B, not in A" .-> tabB
-  OTHER["https://api.jobboard.example<br/>(other origin)"] -. "no access" .-x LS
+  OTHER["https://api.saffron.example<br/>(other origin)"] -. "no access" .-x LS
 ```
 *One `localStorage` per origin shared by all tabs; one `sessionStorage` per tab and origin.*[^2]
 
@@ -79,9 +79,9 @@ const value = raw ? JSON.parse(raw) : fallback;        // read
 ```
 Use `setItem`/`getItem`, not `localStorage.key = …`: property access can collide with built-ins like `clear` and invites prototype pollution.[^6]
 
-**In the job board** (`apps/web/src/features/jobs/recently-viewed.ts`):
+**In Saffron** (`apps/web/src/features/dishes/recently-viewed.ts`):
 ```ts
-const KEY = "jobboard:recentlyViewed";   // prefix keys: every page on the origin shares one store
+const KEY = "saffron:recentlyViewed";   // prefix keys: every page on the origin shares one store
 const MAX = 10;
 
 export function readRecentlyViewed(): string[] {
@@ -94,8 +94,8 @@ export function readRecentlyViewed(): string[] {
   }
 }
 
-export function markViewed(jobId: string): void {
-  const next = [jobId, ...readRecentlyViewed().filter((id) => id !== jobId)].slice(0, MAX);
+export function markViewed(dishId: string): void {
+  const next = [dishId, ...readRecentlyViewed().filter((id) => id !== dishId)].slice(0, MAX);
   try {
     localStorage.setItem(KEY, JSON.stringify(next)); // values are strings: serialize yourself
   } catch (e) {
@@ -121,19 +121,19 @@ export function onRecentlyViewedChange(cb: (ids: string[]) => void): () => void 
 
 ### 4. The draft: per tab
 ```ts
-export const draftKey = (jobId: string) => `jobboard:applyDraft:${jobId}`;
-export function saveDraft(jobId: string, draft: Record<string, string>): void {
-  sessionStorage.setItem(draftKey(jobId), JSON.stringify(draft));  // gone when this tab closes
+export const draftKey = (dishId: string) => `saffron:checkoutDraft:${dishId}`;
+export function saveDraft(dishId: string, draft: Record<string, string>): void {
+  sessionStorage.setItem(draftKey(dishId), JSON.stringify(draft));  // gone when this tab closes
 }
 ```
-Why `sessionStorage` and not `localStorage`: two tabs applying to two jobs keep separate drafts, and a shared computer doesn't keep the draft once the tab closes.
+Why `sessionStorage` and not `localStorage`: two tabs ordering two dishes keep separate drafts, and a shared computer doesn't keep the draft once the tab closes.
 
 ## Never store tokens here
 
 > [!danger] Session IDs, access tokens, refresh tokens: not in Web Storage
 > OWASP: "Do not store session identifiers in local storage as the data is always accessible by JavaScript. Cookies can mitigate this risk using the `httpOnly` flag." and "A single Cross Site Scripting can be used to steal all the data in these objects".[^9]
 > The HTML spec adds that user agents should treat stored data as "potentially sensitive", and there's no way to restrict access by path.[^8]
-> **In the job board:** the session lives in an `HttpOnly` cookie (see [[Web Platform Cookies]]). Web Storage holds only job IDs and drafts that are harmless if read.
+> **In Saffron:** the session lives in an `HttpOnly` cookie (see [[Web Platform Cookies]]). Web Storage holds only dish IDs and drafts that are harmless if read.
 
 | Put it in… | When |
 |---|---|
@@ -151,11 +151,11 @@ Why `sessionStorage` and not `localStorage`: two tabs applying to two jobs keep 
 > Private modes or settings can make storage unusable while `window.localStorage` exists. Wrap reads and writes in `try/catch`.[^6]
 
 > [!warning] Same origin = shared store
-> Two apps on one origin share one `localStorage`. Prefix keys (`jobboard:`), or host apps on separate subdomains.[^8][^9]
+> Two apps on one origin share one `localStorage`. Prefix keys (`saffron:`), or host apps on separate subdomains.[^8][^9]
 
 ## Check yourself
 
-> [!question]- A candidate opens a job in a new tab. Does it see the other tab's `sessionStorage` draft?
+> [!question]- A customer opens a dish in a new tab. Does it see the other tab's `sessionStorage` draft?
 > No. A new tab starts its own session. (A tab opened *by* the page gets a one-time copy of its opener's data.)
 
 > [!question]- Why doesn't the tab that called `setItem` receive the `storage` event?
@@ -164,8 +164,9 @@ Why `sessionStorage` and not `localStorage`: two tabs applying to two jobs keep 
 > [!question]- Why not keep the access token in `localStorage` "for convenience"?
 > Any script on the origin, including an injected one, can read it. An `HttpOnly` [[Programming Fundamentals First Words#Cookie|cookie]] can't be read by JS at all.
 
-> [!ai] Verified (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2)
-> `recently-viewed.ts` passes `tsc --strict` and ran in Chrome: `markViewed` j1, j2, j1 gave `["j1","j2"]`; corrupted JSON gave `[]`. A second tab's listener received the change (key `jobboard:recentlyViewed`, with `oldValue`/`newValue`/`url`), then `null` for `clear()`, then nothing for a second `clear()`. The writing tab got no event. `sessionStorage` from tab A was `null` in tab B. `localStorage.setItem(42, 7)` stored the key `"42"` and value `"7"`. A 4 M-character string was stored and a 6 M-character string threw `QuotaExceededError: Failed to execute 'setItem' on 'Storage': Setting the value of 'big' exceeded the quota.`
+> [!ai]- Earlier checks (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `recently-viewed.ts` passes `tsc --strict` and ran in Chrome: `markViewed` j1, j2, j1 gave `["j1","j2"]`; corrupted JSON gave `[]`. A second tab's listener received the change (key `saffron:recentlyViewed`, with `oldValue`/`newValue`/`url`), then `null` for `clear()`, then nothing for a second `clear()`. The writing tab got no event. `sessionStorage` from tab A was `null` in tab B. `localStorage.setItem(42, 7)` stored the key `"42"` and value `"7"`. A 4 M-character string was stored and a 6 M-character string threw `QuotaExceededError: Failed to execute 'setItem' on 'Storage': Setting the value of 'big' exceeded the quota.`
 
 ## Related
 

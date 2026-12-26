@@ -17,7 +17,7 @@ tags: [web, http, security]
 
 # Web Platform CORS and Preflight
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A search works from one website but another cannot read the reply. What changed?
 
 > [!example]- Walk through the answer
@@ -28,7 +28,7 @@ tags: [web, http, security]
 
 ## The story
 
-The job board's page is on `https://jobboard.example` and its API on `https://api.jobboard.example`: different hosts, so different origins.
+Saffron's page is on `https://saffron.example` and its API on `https://api.saffron.example`: different hosts, so different origins.
 The first deploy shows `Access to fetch … has been blocked by CORS policy` in the console, while the same call works in `curl`.
 `curl` doesn't enforce CORS; browsers do. The API has to say which origins may read it, which methods and headers they may use, and whether cookies are allowed.
 
@@ -36,14 +36,14 @@ The first deploy shows `Access to fetch … has been blocked by CORS policy` in 
 
 ```mermaid
 sequenceDiagram
-  participant P as Page (jobboard.example)
+  participant P as Page (saffron.example)
   participant B as Browser
-  participant API as api.jobboard.example
-  P->>B: fetch POST /applications<br/>Content-Type: application/json
+  participant API as api.saffron.example
+  P->>B: fetch POST /orders<br/>Content-Type: application/json
   Note over B: not a "simple" request → preflight first
-  B->>API: OPTIONS /applications<br/>Origin, Access-Control-Request-Method: POST,<br/>Access-Control-Request-Headers: content-type
+  B->>API: OPTIONS /orders<br/>Origin, Access-Control-Request-Method: POST,<br/>Access-Control-Request-Headers: content-type
   API-->>B: 204 + Allow-Origin, Allow-Methods,<br/>Allow-Headers, Allow-Credentials, Max-Age
-  B->>API: POST /applications (+ Origin, + cookies)
+  B->>API: POST /orders (+ Origin, + cookies)
   API-->>B: 201 + Access-Control-Allow-Origin + Allow-Credentials
   B-->>P: Response is readable
   Note over B: within Max-Age, the next POST skips the OPTIONS
@@ -70,12 +70,12 @@ flowchart TD
 ```
 *In practice almost every JSON API call is preflighted: `application/json` alone triggers it.*[^1]
 
-**In the job board:**
+**In Saffron:**
 | Call | Preflight? | Why |
 |---|---|---|
-| `GET /jobs?tag=react` | no | safe method, no custom headers |
-| `POST /applications` with JSON | **yes** | `Content-Type: application/json` |
-| `PUT /me/saved-jobs/j1` | **yes** | `PUT` isn't a simple method |
+| `GET /dishes?tag=react` | no | safe method, no custom headers |
+| `POST /orders` with JSON | **yes** | `Content-Type: application/json` |
+| `PUT /me/saved-dishes/j1` | **yes** | `PUT` isn't a simple method |
 | any call with `Authorization: Bearer …` | **yes** | `Authorization` isn't safelisted |
 
 ### 2. The response headers
@@ -94,7 +94,7 @@ flowchart TD
 **Pattern:** answer the preflight, then decorate every response.
 ```http
 HTTP/1.1 204 No Content
-Access-Control-Allow-Origin: https://jobboard.example
+Access-Control-Allow-Origin: https://saffron.example
 Access-Control-Allow-Credentials: true
 Access-Control-Allow-Methods: GET, POST, PUT, DELETE
 Access-Control-Allow-Headers: Content-Type
@@ -102,9 +102,9 @@ Access-Control-Max-Age: 7200
 Vary: Origin
 ```
 
-**In the job board** (`apps/api/src/cors.ts`, written against the standard `Request`/`Response`, so it fits [[_Hono|Hono]] or any Fetch-style server):
+**In Saffron** (`apps/api/src/cors.ts`, written against the standard `Request`/`Response`, so it fits [[_Hono|Hono]] or any Fetch-style server):
 ```ts
-const ALLOWED = new Set(["https://jobboard.example", "http://localhost:3000"]); // exact origins, no wildcard
+const ALLOWED = new Set(["https://saffron.example", "http://localhost:3000"]); // exact origins, no wildcard
 
 export function withCors(req: Request, res: Response): Response {
   const origin = req.headers.get("Origin");
@@ -121,7 +121,7 @@ export function withCors(req: Request, res: Response): Response {
 
 > [!example]- `apps/api/src/cors.ts`: the full file, with the preflight handler
 > ```ts
-> const ALLOWED = new Set(["https://jobboard.example", "http://localhost:3000"]); // exact origins, no wildcard
+> const ALLOWED = new Set(["https://saffron.example", "http://localhost:3000"]); // exact origins, no wildcard
 >
 > export function preflight(req: Request): Response {
 >   const origin = req.headers.get("Origin");
@@ -175,11 +175,11 @@ With `credentials: "include"`:
 
 ### 4. When `*` is fine
 The Fetch spec says `Access-Control-Allow-Origin: *` is safe for anything a random device could already fetch with `curl` or `wget`: public data not protected by a firewall or IP allowlist.[^4]
-**In the job board:** a public `GET /jobs` feed for partners could use `*` with no credentials. The signed-in API can't.
+**In Saffron:** a public `GET /dishes` feed for partners could use `*` with no credentials. The signed-in API can't.
 
 ### 5. Preflight caching
 `Access-Control-Max-Age` caps differ by browser: Firefox 24 hours (86400 s), Chromium 2 hours (7200 s) since v76. The default is 5 seconds.[^3]
-The job board sends `7200`: Chromium caps anything higher at that value anyway, and a 2-hour-old preflight answer is short enough to roll out a CORS change.
+Saffron sends `7200`: Chromium caps anything higher at that value anyway, and a 2-hour-old preflight answer is short enough to roll out a CORS change.
 
 ## Gotchas
 
@@ -202,17 +202,18 @@ The job board sends `7200`: Chromium caps anything higher at that value anyway, 
 
 ## Check yourself
 
-> [!question]- Why does `POST /applications` with a JSON body trigger a preflight, but a plain HTML form post doesn't?
+> [!question]- Why does `POST /orders` with a JSON body trigger a preflight, but a plain HTML form post doesn't?
 > `application/json` isn't one of the three simple content types. Forms could always post cross-origin, so they stay "simple".
 
 > [!question]- The API answers `Access-Control-Allow-Origin: *` and the page uses `credentials: "include"`. What happens?
 > The browser blocks the response. Credentialed requests need the exact origin and `Access-Control-Allow-Credentials: true`.
 
-> [!question]- Does CORS protect `POST /applications` from a malicious site?
+> [!question]- Does CORS protect `POST /orders` from a malicious site?
 > Not by itself: the browser may still send the request. CSRF protection comes from `SameSite` cookies and server-side checks.
 
-> [!ai] Verified (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2, Node 24.22.3)
-> `cors.ts` passes `tsc --strict` and a Node test: the preflight answered `204` with the echoed origin, rejected `https://evil.example` with `403`, and `withCors` produced `Vary: Accept-Encoding, Origin`. In Chrome against a local API on another port: `GET /jobs` went with no preflight; `POST` JSON sent `OPTIONS` with `Access-Control-Request-Method: POST` and `Access-Control-Request-Headers: content-type`, and with `Max-Age: 600` the second `POST` skipped it; an `OPTIONS` without CORS headers made `fetch` reject with `TypeError: Failed to fetch` and the `POST` was never sent; `Allow-Origin: *` plus `credentials: "include"` was blocked while the same call without credentials returned `200`; a route without CORS headers was still logged by the server.
+> [!ai]- Earlier checks (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2, Node 24.22.3)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `cors.ts` passes `tsc --strict` and a Node test: the preflight answered `204` with the echoed origin, rejected `https://evil.example` with `403`, and `withCors` produced `Vary: Accept-Encoding, Origin`. In Chrome against a local API on another port: `GET /dishes` went with no preflight; `POST` JSON sent `OPTIONS` with `Access-Control-Request-Method: POST` and `Access-Control-Request-Headers: content-type`, and with `Max-Age: 600` the second `POST` skipped it; an `OPTIONS` without CORS headers made `fetch` reject with `TypeError: Failed to fetch` and the `POST` was never sent; `Allow-Origin: *` plus `credentials: "include"` was blocked while the same call without credentials returned `200`; a route without CORS headers was still logged by the server.
 
 ## Related
 

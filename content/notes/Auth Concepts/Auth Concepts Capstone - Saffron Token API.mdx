@@ -1,7 +1,7 @@
 ---
 id: auth-concepts/capstone-job-board-token-api
-title: "Auth Concepts Capstone - Job Board Token API"
-description: "After sign-out an old request still tries to save a job. What should the API do?"
+title: "Auth Concepts Capstone - Saffron Token API"
+description: "After sign-out an old request still tries to save a dish. What should the API do?"
 type: capstone
 status: draft
 sources: ["[[src 2026-11-29 auth-concepts docs]]"]
@@ -13,29 +13,29 @@ verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
-aliases: [Auth capstone, Job board token API, Refresh token rotation capstone]
+aliases: [Auth capstone, Saffron token API, Refresh token rotation capstone, "Auth Concepts Capstone - Job Board Token API"]
 tags: [capstone, auth, security, jwt, tokens, rbac]
 ---
 
-# Auth Concepts Capstone - Job Board Token API
+# Auth Concepts Capstone - Saffron Token API
 
-> [!ai] Job Board · Try it
-> After sign-out an old [[Programming Fundamentals First Words#Request|request]] still tries to save a job. What should the [[Programming Fundamentals First Words#API|API]] do?
+> [!ai] Saffron · Try it
+> After sign-out an old [[Programming Fundamentals First Words#Request|request]] still tries to save a dish. What should the [[Programming Fundamentals First Words#API|API]] do?
 
 > [!example]- Walk through the answer
 > Check the [[Programming Fundamentals First Words#Session|session]] or credential according to the revocation policy. Reject invalid access and leave the saved list unchanged.
 
 > [!abstract] What we're building
-> The job board API's sign-in for the mobile app: a 10-minute JWT access token, a rotating refresh token with reuse detection, and role + ownership checks so candidates and employers only touch what's theirs. A 19-test suite against real PostgreSQL proves it.
+> Saffron’s API's sign-in for the mobile app: a 10-minute JWT access token, a rotating refresh token with reuse detection, and role + ownership checks so customers and owners only touch what's theirs. A 19-test suite against real PostgreSQL proves it.
 > It puts the topic together: password login, JWT minting and verification, access/refresh tokens, rotation, reuse detection, deny-by-default RBAC, and ownership checks.
 
 ## The project
 
-- **Who it's for:** the job board's mobile app. Ada (candidate) browses her saved jobs; Sam (employer at Acme) posts and edits Acme's jobs; Gus (employer at Globex) must never touch Acme's.
+- **Who it's for:** Saffron's mobile app. Ada (customer) browses her saved dishes; Sam (owner at Acme) posts and edits Acme's dishes; Gus (owner at Globex) must never touch Acme's.
 - **What it does:** `POST /api/auth/login` returns two tokens. Every other `/api/*` route needs `Authorization: Bearer <access token>`. `POST /api/auth/refresh` swaps a refresh token for a fresh pair, and `POST /api/auth/logout` ends the sign-in.
 - **Stack (as of 2026-11-29):** Node 24.22.3, [[_Hono|Hono]] 4.13.23 + `@hono/node-server` 2.1.11, `jose` 6.2.18, `pg` 8.23.1 on [[_PostgreSQL|PostgreSQL]] 19.0, `argon2` 0.45.2, Vitest 5.1.2, TypeScript 7.0.2. `jose`, `pg`, `argon2` and Vitest have *no topic yet*.
-- **Slice boundaries:** the [[_Job Board|Job Board]] spec puts the API in `apps/api` (Hono on Node), and that's where this lives. Users, jobs and saved jobs are a stub array (`stub-data.ts`); the real tables belong to the [[_Drizzle ORM|Drizzle ORM]] slice in `packages/db`. Only the `refresh_token` table is real here, because rotation *is* database behavior.
-- **Added for this slice:** the mobile app is used by employers too (the topic's lessons only had candidates on it), and `refresh_token` gains an `issued_at` column for the idle limit.
+- **Slice boundaries:** [[_Saffron|Saffron]] spec puts the API in `apps/api` (Hono on Node), and that's where this lives. Users, dishes and saved dishes are a stub array (`stub-data.ts`); the real tables belong to the [[_Drizzle ORM|Drizzle ORM]] slice in `packages/db`. Only the `refresh_token` table is real here, because rotation *is* database behavior.
+- **Added for this slice:** the mobile app is used by owners too (the topic's lessons only had customers on it), and `refresh_token` gains an `issued_at` column for the idle limit.
 
 | Feature | Concept it uses | Learn it in |
 |---|---|---|
@@ -44,8 +44,8 @@ tags: [capstone, auth, security, jwt, tokens, rbac]
 | Signed in for weeks without a long-lived access token | access vs refresh tokens | [[Auth Concepts Access and Refresh Tokens]] |
 | A replayed refresh token kills the sign-in | rotation, families, reuse detection | [[Auth Concepts Access and Refresh Tokens]] |
 | Tokens kept out of web storage; no CSRF defense needed here | Bearer header vs cookies, keychain | [[Auth Concepts Token Storage and XSS]] · [[Auth Concepts CSRF and SameSite]] |
-| Candidates and employers see different routes | roles → permissions, deny by default | [[Auth Concepts RBAC]] |
-| Sam edits only Acme's jobs | ownership check (ReBAC-style rule) | [[Auth Concepts RBAC]] |
+| Customers and owners see different routes | roles → permissions, deny by default | [[Auth Concepts RBAC]] |
+| Sam edits only Acme's dishes | ownership check (ReBAC-style rule) | [[Auth Concepts RBAC]] |
 | Why the web app doesn't do this | sessions vs tokens | [[Auth Concepts Sessions and Cookies]] · [[Auth Concepts Overview]] |
 
 OAuth/OIDC has no feature here ([[Auth Concepts OAuth and OIDC]]). It comes back in Chapter 1's warning, because it is the stricter way to do the login step.
@@ -65,17 +65,17 @@ flowchart LR
   FAM --> DB[("PostgreSQL<br/>refresh_token")]
   ROT --> DB
   MW --> VER["jwt.ts<br/>verifyAccessToken"]
-  MW --> JOBS["jobs/routes.ts"]
-  JOBS --> RBAC["packages/auth/rbac.ts<br/>hasPermission, canUpdateJob"]
+  MW --> DISHES["dishes/routes.ts"]
+  DISHES --> RBAC["packages/auth/rbac.ts<br/>hasPermission, canUpdateDish"]
 ```
-*Refresh tokens only ever reach the `/api/auth` routes and the database; the job routes see only the access token. RFC 6749: refresh tokens "are never sent to resource servers".*[^1]
+*Refresh tokens only ever reach the `/api/auth` routes and the database; the dish routes see only the access token. RFC 6749: refresh tokens "are never sent to resource servers".*[^1]
 
 ```text
-job-board/
+saffron/
 ├─ package.json                  # npm workspaces: apps/*, packages/*
 ├─ packages/
 │  ├─ auth/
-│  │  ├─ package.json            # @job-board/auth, exports ./rbac
+│  │  ├─ package.json            # @saffron/auth, exports ./rbac
 │  │  └─ rbac.ts                 # roles → permissions, ownership (from the RBAC lesson, unchanged)
 │  └─ db/
 │     └─ refresh_token.sql       # the one real table this slice owns
@@ -85,24 +85,24 @@ job-board/
    ├─ src/
    │  ├─ server.ts               # Node entry: pool, keys, serve()
    │  ├─ app.ts                  # createApp(): public routes, then the auth wall
-   │  ├─ stub-data.ts            # users, jobs, saved jobs (Drizzle slice owns the real ones)
+   │  ├─ stub-data.ts            # users, dishes, saved dishes (Drizzle slice owns the real ones)
    │  ├─ auth/
    │  │  ├─ password.ts          # Argon2id login (from the Password Hashing lesson, unchanged)
    │  │  ├─ jwt.ts               # mint and verify access tokens
    │  │  ├─ refresh.ts           # issue, rotate (atomic), detect reuse, revoke
    │  │  ├─ middleware.ts        # requireAuth, requirePermission
    │  │  └─ routes.ts            # /login, /refresh, /logout
-   │  └─ jobs/
-   │     └─ routes.ts            # /saved-jobs, /jobs, /jobs/:id
+   │  └─ dishes/
+   │     └─ routes.ts            # /saved-dishes, /dishes, /dishes/:id
    └─ test/
       └─ auth-flow.test.ts       # 19 tests over HTTP, real PostgreSQL
 ```
 
 | File | Its job | Why it lives there |
 |---|---|---|
-| `package.json` (root) | declares the workspaces | so `@job-board/auth` resolves as a package, like in the real monorepo |
+| `package.json` (root) | declares the workspaces | so `@saffron/auth` resolves as a package, like in the real monorepo |
 | `packages/auth/package.json` | names the package and its `./rbac` export | the web app can import the same rules later |
-| `packages/auth/rbac.ts` | the permission map and `canUpdateJob` | shared: the web UI and the API must ask the same question |
+| `packages/auth/rbac.ts` | the permission map and `canUpdateDish` | shared: the web UI and the API must ask the same question |
 | `packages/db/refresh_token.sql` | the `refresh_token` table | schema lives with the database package, per the spec |
 | `apps/api/package.json` | pinned dependencies, `dev`/`typecheck`/`test` scripts | one deployable app, its own dependencies |
 | `apps/api/tsconfig.json` | strict settings for `tsc` | per app, since the web app needs different ones |
@@ -114,7 +114,7 @@ job-board/
 | `apps/api/src/auth/refresh.ts` | every refresh-token SQL statement | the rotation rules are easiest to audit in one file |
 | `apps/api/src/auth/middleware.ts` | "who is this?" and "may they?" | reused by every protected route |
 | `apps/api/src/auth/routes.ts` | the three public endpoints | the only routes that see passwords and refresh tokens |
-| `apps/api/src/jobs/routes.ts` | job endpoints with their permission checks | one file per feature area |
+| `apps/api/src/dishes/routes.ts` | dish endpoints with their permission checks | one file per feature area |
 | `apps/api/test/auth-flow.test.ts` | the end-to-end proof | outside `src/`, so it never ships |
 
 ## The build, as a story
@@ -126,7 +126,7 @@ Each chapter goes: **we want → first idea → why it breaks → so instead →
 - **We want:** Ada opens the app on Monday and is still signed in next week, without typing her password every 10 minutes.
 - **First idea:** at login, return one JWT that lasts 30 days.
 - **Why it breaks:** a JWT stays valid until `exp`, even after logout or a password change.[^2] A token stolen from a backup or a log works for the rest of the 30 days, and the server has no row to delete.
-- **So instead:** two tokens with two jobs.[^1]
+- **So instead:** two tokens with two dishes.[^1]
   - **Access token:** a 10-minute ES256 JWT sent on every call and checked without a DB lookup.
   - **Refresh token:** a random 256-bit string, stored only as a hash, sent only to `/api/auth/refresh`.
   - Each sign-in starts a **family** with a 30-day end date that rotation never extends.[^3]
@@ -134,7 +134,7 @@ Each chapter goes: **we want → first idea → why it breaks → so instead →
 Thinking, one decision per line:
 - The access token is checked on every request → it must be cheap to verify → a signed JWT, verified with the public key.
 - The refresh token is used rarely but is the bigger prize → it must be revocable → an opaque string looked up in PostgreSQL.
-- Claims are readable by anyone with the token[^4] → only `sub`, `role` and `company_id` go in, never an email.
+- Claims are readable by anyone with the token[^4] → only `sub`, `role` and `restaurant_id` go in, never an email.
 
 **Create `packages/db/refresh_token.sql`:** the table from [[Auth Concepts Access and Refresh Tokens]], plus `issued_at` for the idle limit in Chapter 5.
 ```sql
@@ -143,13 +143,13 @@ Thinking, one decision per line:
   used_at     timestamptz,                         -- set when rotated; a second use = reuse = theft
 ```
 
-**Create `apps/api/src/auth/jwt.ts`:** the lesson's minting code, plus the `company_id` claim that ownership checks need.
+**Create `apps/api/src/auth/jwt.ts`:** the lesson's minting code, plus the `restaurant_id` claim that ownership checks need.
 ```ts
 export const ACCESS_TTL_SECONDS = 600              // 10 min: the longest a stolen or stale token works
 
-  // role and company_id ride in the token so each request needs no DB lookup.
-  // Anyone can read them, so nothing private goes here. A missing companyId is dropped by JSON.
-  return new SignJWT({ role: user.role, company_id: user.companyId })
+  // role and restaurant_id ride in the token so each request needs no DB lookup.
+  // Anyone can read them, so nothing private goes here. A missing restaurantId is dropped by JSON.
+  return new SignJWT({ role: user.role, restaurant_id: user.restaurantId })
     .setProtectedHeader({ alg: "ES256", typ: "at+jwt" }) // typ: an access token, not an ID token
     // … iss, aud, sub, iat, jti as in the JWT lesson
     .setExpirationTime(`${ACCESS_TTL_SECONDS}s`)
@@ -176,7 +176,7 @@ The response borrows the field names of an OAuth token response (`access_token`,
 
 ### Chapter 2: Check the token on every request, deny by default
 
-- **We want:** every job route knows who is calling, and nothing slips through unchecked.
+- **We want:** every dish route knows who is calling, and nothing slips through unchecked.
 - **First idea:** each handler reads the `Authorization` header and calls `decodeJwt()`.
 - **Why it breaks:** `decodeJwt()` checks nothing, so a token with `alg: none` and `role: admin` would pass ([[Auth Concepts JWT]]). And a per-handler check is one forgotten line away from an open route. OWASP: check "on every request", through one central mechanism.[^8]
 - **So instead:** one middleware that runs `jwtVerify` with every option from the JWT lesson, mounted once in front of everything except `/api/auth`.
@@ -213,7 +213,7 @@ export const requireAuth = (publicKey: CryptoKey) =>
   // Deny by default: every route registered after this line needs a valid access token,
   // including paths that don't exist (401, not 404, for anonymous callers)
   app.use(requireAuth(deps.keys.publicKey))
-  app.route("/", jobRoutes)
+  app.route("/", dishRoutes)
 ```
 
 > [!warning] Found by breaking it: the order of two lines is a security decision
@@ -227,22 +227,22 @@ export const requireAuth = (publicKey: CryptoKey) =>
 > [!tip] Why there's no CSRF token here
 > The API reads credentials only from the `Authorization` header, which no browser adds on its own. CSRF needs a credential the browser sends automatically, like a [[Programming Fundamentals First Words#Cookie|cookie]] ([[Auth Concepts CSRF and SameSite]]). The price is that the app must store the tokens itself: in the OS keychain, never in web storage ([[Auth Concepts Token Storage and XSS]]).
 
-### Chapter 3: Candidates and employers, and only your own company's jobs
+### Chapter 3: Customers and owners, and only your own restaurant's dishes
 
-- **We want:** Ada can list her saved jobs but can't post jobs. Sam can post and edit Acme's jobs. Gus can't touch Acme's.
-- **First idea:** in each handler, `if (user.role !== "employer") return 403`.
-- **Why it breaks:** a role check says "employers may edit jobs", so Gus (an employer) could edit Acme's job by changing the ID in the URL. OWASP calls this horizontal privilege escalation, "an especially common weakness".[^10] And role-name checks drift as roles are added.
+- **We want:** Ada can list her saved dishes but can't post dishes. Sam can post and edit Acme's dishes. Gus can't touch Acme's.
+- **First idea:** in each handler, `if (user.role !== "owner") return 403`.
+- **Why it breaks:** a role check says "owners may edit dishes", so Gus (an owner) could edit Acme's dish by changing the ID in the URL. OWASP calls this horizontal privilege escalation, "an especially common weakness".[^10] And role-name checks drift as roles are added.
 - **So instead:** two questions, both from [[Auth Concepts RBAC]], with `packages/auth/rbac.ts` reused unchanged:
-  1. Does the role have the **permission**? `requirePermission("job:create")` as route middleware.
-  2. Is this **object** theirs? `canUpdateJob(user, job)` compares `user.companyId` with `job.companyId`.
+  1. Does the role have the **permission**? `requirePermission("dish:create")` as route middleware.
+  2. Is this **object** theirs? `canUpdateDish(user, dish)` compares `user.restaurantId` with `dish.restaurantId`.
 
 ```mermaid
 flowchart TD
-  R["PATCH /api/jobs/j_acme_1<br/>Bearer token"] --> A{"requireAuth:<br/>valid access token?"}
+  R["PATCH /api/dishes/j_acme_1<br/>Bearer token"] --> A{"requireAuth:<br/>valid access token?"}
   A -->|"no"| E401["401"]
-  A -->|"yes: user from claims"| F{"job exists?"}
+  A -->|"yes: user from claims"| F{"dish exists?"}
   F -->|"no"| E404["404"]
-  F -->|"yes"| C{"canUpdateJob:<br/>job:update-any, or<br/>job:update-own AND same company?"}
+  F -->|"yes"| C{"canUpdateDish:<br/>dish:update-any, or<br/>dish:update-own AND same restaurant?"}
   C -->|"no"| E403["403 + log"]
   C -->|"yes"| OK["200: update"]
 ```
@@ -256,41 +256,41 @@ flowchart TD
     }
 ```
 
-**Create `apps/api/src/jobs/routes.ts`:** three routes, three kinds of check.
+**Create `apps/api/src/dishes/routes.ts`:** three routes, three kinds of check.
 ```ts
-  .get("/saved-jobs", requirePermission("savedJob:manage-own"), (c) => {
+  .get("/saved-dishes", requirePermission("savedDish:manage-own"), (c) => {
     const me = c.get("user")
-    return c.json(savedJobs.filter((s) => s.userId === me.id)) // look up by owner, never by an ID from the URL
+    return c.json(savedDishes.filter((s) => s.userId === me.id)) // look up by owner, never by an ID from the URL
   })
-  .post("/jobs", requirePermission("job:create"), async (c) => {
+  .post("/dishes", requirePermission("dish:create"), async (c) => {
     // … read me and body, 400 if the title is missing
-    // companyId comes from the token, never from the body: Sam can't post "as" Globex
-    const job = { id: crypto.randomUUID(), companyId: me.companyId, title: body.title, status: "draft" as const }
+    // restaurantId comes from the token, never from the body: Sam can't post "as" Globex
+    const dish = { id: crypto.randomUUID(), restaurantId: me.restaurantId, title: body.title, status: "draft" as const }
     // … save, 201
   })
-  .patch("/jobs/:id", async (c) => {
-    // … read me, find the job, 404 if missing
-    if (!canUpdateJob(me, job)) {
+  .patch("/dishes/:id", async (c) => {
+    // … read me, find the dish, 404 if missing
+    if (!canUpdateDish(me, dish)) {
       // … log the denial
       return c.json({ error: "forbidden" }, 403)
     }
     // … apply the change, 200
   })
 ```
-"My saved jobs" queries by the caller's ID, as OWASP recommends, so there's no ID to tamper with.[^13]
+"My saved dishes" queries by the caller's ID, as OWASP recommends, so there's no ID to tamper with.[^13]
 
 **Now we have:**
 
-| Request | Ada (candidate) | Sam (Acme) | Gus (Globex) |
+| Request | Ada (customer) | Sam (Acme) | Gus (Globex) |
 |---|---|---|---|
-| `GET /api/saved-jobs` | 200, only her row | 403 | — |
-| `POST /api/jobs` (body says `companyId: "c_globex"`) | 403 | 201, saved as `c_acme` | — |
-| `PATCH /api/jobs/j_acme_1` | 403 | 200 | 403, logged |
+| `GET /api/saved-dishes` | 200, only her row | 403 | — |
+| `POST /api/dishes` (body says `restaurantId: "c_globex"`) | 403 | 201, saved as `c_acme` | — |
+| `PATCH /api/dishes/j_acme_1` | 403 | 200 | 403, logged |
 
 Every cell is a test result.
 
 > [!warning] The role in the token is up to 10 minutes stale
-> Role and company come from the token, so changing them in the database doesn't reach requests right away. The test *a company change reaches the token at the next refresh* moves Sam to Globex. His old token could still edit Acme's job (200). After one refresh, the new token said `c_globex`: Acme's job gave 403, Globex's gave 200.
+> Role and restaurant come from the token, so changing them in the database doesn't reach requests right away. The test *a restaurant change reaches the token at the next refresh* moves Sam to Globex. His old token could still edit Acme's dish (200). After one refresh, the new token said `c_globex`: Acme's dish gave 403, Globex's gave 200.
 > That 10-minute window is the price of not reading the DB on every request ([[Auth Concepts RBAC]], [!ai] box). The refresh route re-reads the user row, so the window never exceeds the access token's life.
 
 ### Chapter 4: Refresh, and rotate on every use
@@ -413,7 +413,7 @@ The suite was checked by breaking the code on purpose. Each break was caught:
 |---|---|
 | `app.use(requireAuth(...))` moved above the auth routes | 15 of 19 (nobody could log in) |
 | reuse detected but the family not revoked | 2 (replay and racing-refresh tests) |
-| `companyId` taken from the request body | 1 (posting a job) |
+| `restaurantId` taken from the request body | 1 (posting a dish) |
 | select-then-update `rotate()` | 2 (the direct race test, and the idle test, since that version also skipped the idle check) |
 
 > [!warning] The HTTP-level race test didn't catch the broken rotate
@@ -424,10 +424,10 @@ The suite was checked by breaking the code on purpose. Each break was caught:
 ## Run it
 
 ```bash
-# job-board/: the root package.json declares the workspaces
+# saffron/: the root package.json declares the workspaces
 npm i
 npm install-scripts approve argon2 esbuild && npm rebuild argon2 esbuild  # npm 11 asks before native install scripts run
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/job_board_test
+export DATABASE_URL=postgres://postgres:postgres@localhost:5432/saffron_test
 psql "$DATABASE_URL" -f packages/db/refresh_token.sql
 cd apps/api
 npm run typecheck   # tsc -p .
@@ -440,18 +440,19 @@ npm run dev         # http://localhost:8787/api
 | Request | Response |
 |---|---|
 | `POST /api/auth/login` as Ada | `{"access_token":"eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCJ9…", …}` |
-| `GET /api/saved-jobs` with her token | `[{"userId":"u_ada","jobId":"j_acme_1",…}] 200` |
-| `POST /api/jobs` with her token | `{"error":"forbidden"} 403`, and the server logs `authz denied { userId: 'u_ada', … permission: 'job:create' }` |
+| `GET /api/saved-dishes` with her token | `[{"userId":"u_ada","dishId":"j_acme_1",…}] 200` |
+| `POST /api/dishes` with her token | `{"error":"forbidden"} 403`, and the server logs `authz denied { userId: 'u_ada', … permission: 'dish:create' }` |
 | `POST /api/auth/refresh` with RT1 | a new pair with RT2 |
 | the same RT1 again | `{"error":"invalid_grant"} 400`, and the server logs `refresh token reuse: family revoked` |
 | RT2 | `{"error":"invalid_grant"} 400` |
 
 ## Verified
 
-> [!ai] Verified (2026-11-29): type-checked, tested and run
+> [!ai]- Earlier checks (2026-11-29): type-checked, tested and run
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > **Versions:** Node 24.22.3, TypeScript 7.0.2, hono 4.13.23, @hono/node-server 2.1.11, jose 6.2.18, pg 8.23.1, argon2 0.45.2, vitest 5.1.2, tsx 4.23.15, @types/node 26.6.11, @types/pg 8.23.1, PostgreSQL 19.0, in an npm-workspaces copy of the tree above.
 > - `tsc -p .` (strict, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`) passes with no errors over `src/` and `test/`.
-> - `vitest run`: **19/19 passed**. Login: same answer for wrong password and unknown email · 10-minute ES256 `at+jwt` token, opaque refresh token, `Cache-Control: no-store` · no `company_id` for candidates. Access token: no token, garbage, or refresh token as Bearer → 401 · unknown path → 401 without a token, 404 with one · expired 15 min ago → 401 · `alg: none` and attacker-key tokens → 401. RBAC: saved jobs (own rows only; employer 403) · posting (candidate 403; body `companyId` ignored) · editing (owner 200, other company 403 and logged, candidate 403, missing 404) · company change applies at next refresh. Refresh: rotation · replay revokes the family and is logged · other devices unaffected · 4 tokens, 1 end date · idle 8 days → dead, not logged · logout kills refresh, access token still 200 · racing refreshes: one 200, one 400, family revoked · direct `rotate()` race: 20 pairs, always one winner.
+> - `vitest run`: **19/19 passed**. Login: same answer for wrong password and unknown email · 10-minute ES256 `at+jwt` token, opaque refresh token, `Cache-Control: no-store` · no `restaurant_id` for customers. Access token: no token, garbage, or refresh token as Bearer → 401 · unknown path → 401 without a token, 404 with one · expired 15 min ago → 401 · `alg: none` and attacker-key tokens → 401. RBAC: saved dishes (own rows only; owner 403) · listing (customer 403; body `restaurantId` ignored) · editing (owner 200, other restaurant 403 and logged, customer 403, missing 404) · restaurant change applies at next refresh. Refresh: rotation · replay revokes the family and is logged · other devices unaffected · 4 tokens, 1 end date · idle 8 days → dead, not logged · logout kills refresh, access token still 200 · racing refreshes: one 200, one 400, family revoked · direct `rotate()` race: 20 pairs, always one winner.
 > - The four deliberate bugs in Chapter 6 were each applied, run and reverted. The 49/50 vs 0/50 fork counts come from a separate script calling the naive and the real `rotate()` 50 times each.
 > - `server.ts` ran under `tsx` and answered the `curl` requests in "Run it" with the outputs shown.
 > - Every "Full code" box below is byte-identical to the files that passed. `rbac.ts` and `password.ts` are byte-identical to their lessons.
@@ -462,7 +463,7 @@ npm run dev         # http://localhost:8787/api
 > [!example]- Full code: `package.json`: workspaces root
 > ```json
 > {
->   "name": "job-board",
+>   "name": "saffron",
 >   "private": true,
 >   "type": "module",
 >   "workspaces": [
@@ -479,7 +480,7 @@ npm run dev         # http://localhost:8787/api
 > [!example]- Full code: `packages/auth/package.json`: the shared auth package
 > ```json
 > {
->   "name": "@job-board/auth",
+>   "name": "@saffron/auth",
 >   "private": true,
 >   "type": "module",
 >   "exports": { "./rbac": "./rbac.ts" }
@@ -488,14 +489,14 @@ npm run dev         # http://localhost:8787/api
 
 > [!example]- Full code: `packages/auth/rbac.ts`: roles, permissions, ownership (unchanged from [[Auth Concepts RBAC]])
 > ```ts
-> export type Role = "candidate" | "employer" | "admin"
-> export type User = { id: string; role: Role; companyId?: string }
+> export type Role = "customer" | "owner" | "admin"
+> export type User = { id: string; role: Role; restaurantId?: string }
 >
 > // 1. Roles → permissions. Code checks permissions, never role names.
 > const PERMISSIONS = {
->   candidate: ["job:read", "application:create", "application:read-own", "savedJob:manage-own"],
->   employer:  ["job:read", "job:create", "job:update-own", "application:read-for-own-jobs"],
->   admin:     ["job:read", "job:update-any", "analytics:read"],
+>   customer: ["dish:read", "order:create", "order:read-own", "savedDish:manage-own"],
+>   owner:  ["dish:read", "dish:create", "dish:update-own", "order:read-for-own-dishes"],
+>   admin:     ["dish:read", "dish:update-any", "analytics:read"],
 > } as const satisfies Record<Role, readonly string[]>
 >
 > export type Permission = (typeof PERMISSIONS)[Role][number]
@@ -505,11 +506,11 @@ npm run dev         # http://localhost:8787/api
 >   return granted.includes(p) // not listed → false: deny by default
 > }
 >
-> // 2. Ownership: RBAC alone can't say "only YOUR company's jobs"
-> type Job = { id: string; companyId: string }
-> export function canUpdateJob(user: User, job: Job): boolean {
->   if (hasPermission(user, "job:update-any")) return true
->   return hasPermission(user, "job:update-own") && user.companyId === job.companyId // the object-level check
+> // 2. Ownership: RBAC alone can't say "only YOUR restaurant's dishes"
+> type Dish = { id: string; restaurantId: string }
+> export function canUpdateDish(user: User, dish: Dish): boolean {
+>   if (hasPermission(user, "dish:update-any")) return true
+>   return hasPermission(user, "dish:update-own") && user.restaurantId === dish.restaurantId // the object-level check
 > }
 > ```
 
@@ -530,7 +531,7 @@ npm run dev         # http://localhost:8787/api
 > [!example]- Full code: `apps/api/package.json`: dependencies and scripts
 > ```json
 > {
->   "name": "@job-board/api",
+>   "name": "@saffron/api",
 >   "private": true,
 >   "type": "module",
 >   "scripts": {
@@ -540,7 +541,7 @@ npm run dev         # http://localhost:8787/api
 >   },
 >   "dependencies": {
 >     "@hono/node-server": "2.1.11",
->     "@job-board/auth": "*",
+>     "@saffron/auth": "*",
 >     "argon2": "0.45.2",
 >     "hono": "4.13.23",
 >     "jose": "6.2.18",
@@ -589,7 +590,7 @@ npm run dev         # http://localhost:8787/api
 >
 > const port = Number(process.env.PORT ?? 8787)
 > serve({ fetch: createApp({ db, keys }).fetch, port })
-> console.log(`job board API on http://localhost:${port}/api`)
+> console.log(`delivery app API on http://localhost:${port}/api`)
 > ```
 
 > [!example]- Full code: `apps/api/src/app.ts`: public routes, then the auth wall
@@ -597,7 +598,7 @@ npm run dev         # http://localhost:8787/api
 > import { Hono } from "hono"
 > import { requireAuth } from "./auth/middleware"
 > import { authRoutes, type Deps } from "./auth/routes"
-> import { jobRoutes } from "./jobs/routes"
+> import { dishRoutes } from "./dishes/routes"
 >
 > export function createApp(deps: Deps) {
 >   const app = new Hono().basePath("/api")
@@ -606,36 +607,36 @@ npm run dev         # http://localhost:8787/api
 >   // Deny by default: every route registered after this line needs a valid access token,
 >   // including paths that don't exist (401, not 404, for anonymous callers)
 >   app.use(requireAuth(deps.keys.publicKey))
->   app.route("/", jobRoutes)
+>   app.route("/", dishRoutes)
 >   return app
 > }
 > ```
 
-> [!example]- Full code: `apps/api/src/stub-data.ts`: stand-in users, jobs and saved jobs
+> [!example]- Full code: `apps/api/src/stub-data.ts`: stand-in users, dishes and saved dishes
 > ```ts
-> import type { User } from "@job-board/auth/rbac"
+> import type { User } from "@saffron/auth/rbac"
 > import { hashPassword } from "./auth/password"
 >
 > // Stand-ins for packages/db: the Drizzle ORM slice owns the real tables.
-> // Only the fields this slice reads; names follow the Job Board spec.
+> // Only the fields this slice reads; names follow Saffron guide.
 > export type UserRow = User & { email: string; name: string; passwordHash: string }
-> type JobRow = { id: string; companyId: string; title: string; status: "draft" | "open" | "closed" }
-> type SavedJobRow = { userId: string; jobId: string; savedAt: string }
+> type DishRow = { id: string; restaurantId: string; title: string; status: "draft" | "open" | "closed" }
+> type SavedDishRow = { userId: string; dishId: string; savedAt: string }
 >
 > export const users: UserRow[] = [
->   { id: "u_ada", email: "ada@example.com", name: "Ada", role: "candidate", passwordHash: await hashPassword("ada-correct-horse") },
->   { id: "u_sam", email: "sam@acme.example", name: "Sam", role: "employer", companyId: "c_acme", passwordHash: await hashPassword("sam-battery-staple") },
->   { id: "u_gus", email: "gus@globex.example", name: "Gus", role: "employer", companyId: "c_globex", passwordHash: await hashPassword("gus-tr0ub4dor") },
+>   { id: "u_ada", email: "ada@example.com", name: "Ada", role: "customer", passwordHash: await hashPassword("ada-correct-horse") },
+>   { id: "u_sam", email: "sam@acme.example", name: "Sam", role: "owner", restaurantId: "c_acme", passwordHash: await hashPassword("sam-battery-staple") },
+>   { id: "u_gus", email: "gus@globex.example", name: "Gus", role: "owner", restaurantId: "c_globex", passwordHash: await hashPassword("gus-tr0ub4dor") },
 > ]
 >
-> export const jobs: JobRow[] = [
->   { id: "j_acme_1", companyId: "c_acme", title: "Backend Engineer", status: "open" },
->   { id: "j_globex_1", companyId: "c_globex", title: "Data Analyst", status: "open" },
+> export const dishes: DishRow[] = [
+>   { id: "j_acme_1", restaurantId: "c_acme", title: "Bean Bowl", status: "open" },
+>   { id: "j_globex_1", restaurantId: "c_globex", title: "Fruit Salad", status: "open" },
 > ]
 >
-> export const savedJobs: SavedJobRow[] = [
->   { userId: "u_ada", jobId: "j_acme_1", savedAt: "2026-11-28T10:00:00Z" },
->   { userId: "u_other", jobId: "j_globex_1", savedAt: "2026-11-28T11:00:00Z" }, // someone else's: must never leak
+> export const savedDishes: SavedDishRow[] = [
+>   { userId: "u_ada", dishId: "j_acme_1", savedAt: "2026-11-28T10:00:00Z" },
+>   { userId: "u_other", dishId: "j_globex_1", savedAt: "2026-11-28T11:00:00Z" }, // someone else's: must never leak
 > ]
 > ```
 
@@ -673,18 +674,18 @@ npm run dev         # http://localhost:8787/api
 > [!example]- Full code: `apps/api/src/auth/jwt.ts`: mint and verify access tokens
 > ```ts
 > import { SignJWT, jwtVerify, type CryptoKey } from "jose"
-> import type { Role, User } from "@job-board/auth/rbac"
+> import type { Role, User } from "@saffron/auth/rbac"
 >
-> export const ISSUER = "https://jobs.example"       // who minted it
-> export const AUDIENCE = "https://jobs.example/api" // who may accept it
+> export const ISSUER = "https://dishes.example"       // who minted it
+> export const AUDIENCE = "https://dishes.example/api" // who may accept it
 > export const ACCESS_TTL_SECONDS = 600              // 10 min: the longest a stolen or stale token works
 >
 > export type KeyPair = { privateKey: CryptoKey; publicKey: CryptoKey }
 >
 > export async function mintAccessToken(privateKey: CryptoKey, user: User): Promise<string> {
->   // role and company_id ride in the token so each request needs no DB lookup.
->   // Anyone can read them, so nothing private goes here. A missing companyId is dropped by JSON.
->   return new SignJWT({ role: user.role, company_id: user.companyId })
+>   // role and restaurant_id ride in the token so each request needs no DB lookup.
+>   // Anyone can read them, so nothing private goes here. A missing restaurantId is dropped by JSON.
+>   return new SignJWT({ role: user.role, restaurant_id: user.restaurantId })
 >     .setProtectedHeader({ alg: "ES256", typ: "at+jwt" }) // typ: an access token, not an ID token
 >     .setIssuer(ISSUER)
 >     .setAudience(AUDIENCE)
@@ -706,9 +707,9 @@ npm run dev         # http://localhost:8787/api
 >   })
 >   // jose checked the signature and the registered claims. Our own claims we check by hand.
 >   if (typeof payload.sub !== "string" || typeof payload.role !== "string") throw new Error("malformed claims")
->   const companyId = typeof payload.company_id === "string" ? payload.company_id : undefined
+>   const restaurantId = typeof payload.restaurant_id === "string" ? payload.restaurant_id : undefined
 >   // The cast is safe to make: an unknown role gets no permissions (hasPermission denies it)
->   return { id: payload.sub, role: payload.role as Role, companyId }
+>   return { id: payload.sub, role: payload.role as Role, restaurantId }
 > }
 > ```
 
@@ -789,7 +790,7 @@ npm run dev         # http://localhost:8787/api
 > ```ts
 > import { createMiddleware } from "hono/factory"
 > import type { CryptoKey } from "jose"
-> import { hasPermission, type Permission, type User } from "@job-board/auth/rbac"
+> import { hasPermission, type Permission, type User } from "@saffron/auth/rbac"
 > import { verifyAccessToken } from "./jwt"
 >
 > // What the auth middleware hands to every handler after it: c.get("user")
@@ -840,7 +841,7 @@ npm run dev         # http://localhost:8787/api
 >   c.header("Cache-Control", "no-store") // RFC 6749 §5.1: token responses must never be cached
 >   c.header("Pragma", "no-cache")
 >   return c.json({
->     access_token: await mintAccessToken(keys.privateKey, user), // role + company read from the user row NOW
+>     access_token: await mintAccessToken(keys.privateKey, user), // role + restaurant read from the user row NOW
 >     token_type: "Bearer",
 >     expires_in: ACCESS_TTL_SECONDS,
 >     refresh_token: refreshToken,
@@ -879,40 +880,40 @@ npm run dev         # http://localhost:8787/api
 > }
 > ```
 
-> [!example]- Full code: `apps/api/src/jobs/routes.ts`: job routes with permission and ownership checks
+> [!example]- Full code: `apps/api/src/dishes/routes.ts`: dish routes with permission and ownership checks
 > ```ts
 > import { Hono } from "hono"
-> import { canUpdateJob } from "@job-board/auth/rbac"
+> import { canUpdateDish } from "@saffron/auth/rbac"
 > import { requirePermission, type AuthEnv } from "../auth/middleware"
-> import { jobs, savedJobs } from "../stub-data"
+> import { dishes, savedDishes } from "../stub-data"
 >
 > // Every route here runs after requireAuth (see app.ts), so c.get("user") is always set
-> export const jobRoutes = new Hono<AuthEnv>()
->   .get("/saved-jobs", requirePermission("savedJob:manage-own"), (c) => {
+> export const dishRoutes = new Hono<AuthEnv>()
+>   .get("/saved-dishes", requirePermission("savedDish:manage-own"), (c) => {
 >     const me = c.get("user")
->     return c.json(savedJobs.filter((s) => s.userId === me.id)) // look up by owner, never by an ID from the URL
+>     return c.json(savedDishes.filter((s) => s.userId === me.id)) // look up by owner, never by an ID from the URL
 >   })
->   .post("/jobs", requirePermission("job:create"), async (c) => {
+>   .post("/dishes", requirePermission("dish:create"), async (c) => {
 >     const me = c.get("user")
 >     const body: { title?: unknown } = await c.req.json().catch(() => ({}))
->     if (typeof body.title !== "string" || !me.companyId) return c.json({ error: "invalid_request" }, 400)
->     // companyId comes from the token, never from the body: Sam can't post "as" Globex
->     const job = { id: crypto.randomUUID(), companyId: me.companyId, title: body.title, status: "draft" as const }
->     jobs.push(job)
->     return c.json(job, 201)
+>     if (typeof body.title !== "string" || !me.restaurantId) return c.json({ error: "invalid_request" }, 400)
+>     // restaurantId comes from the token, never from the body: Sam can't post "as" Globex
+>     const dish = { id: crypto.randomUUID(), restaurantId: me.restaurantId, title: body.title, status: "draft" as const }
+>     dishes.push(dish)
+>     return c.json(dish, 201)
 >   })
->   .patch("/jobs/:id", async (c) => {
+>   .patch("/dishes/:id", async (c) => {
 >     const me = c.get("user")
->     const job = jobs.find((j) => j.id === c.req.param("id"))
->     if (!job) return c.json({ error: "not_found" }, 404)
->     if (!canUpdateJob(me, job)) {
+>     const dish = dishes.find((j) => j.id === c.req.param("id"))
+>     if (!dish) return c.json({ error: "not_found" }, 404)
+>     if (!canUpdateDish(me, dish)) {
 >       // role check AND ownership check, in one function from packages/auth
->       console.warn("authz denied", { userId: me.id, role: me.role, jobId: job.id, path: c.req.path })
+>       console.warn("authz denied", { userId: me.id, role: me.role, dishId: dish.id, path: c.req.path })
 >       return c.json({ error: "forbidden" }, 403)
 >     }
 >     const body: { title?: unknown } = await c.req.json().catch(() => ({}))
->     if (typeof body.title === "string") job.title = body.title
->     return c.json(job)
+>     if (typeof body.title === "string") dish.title = body.title
+>     return c.json(dish)
 >   })
 > ```
 
@@ -987,23 +988,23 @@ npm run dev         # http://localhost:8787/api
 >     expect(t.expires_in).toBe(600)
 >     expect(decodeProtectedHeader(t.access_token)).toEqual({ alg: "ES256", typ: "at+jwt" })
 >     const claims = decodeJwt(t.access_token) // readable without any key: nothing secret inside
->     expect(claims).toMatchObject({ sub: "u_sam", role: "employer", company_id: "c_acme", iss: ISSUER, aud: AUDIENCE })
+>     expect(claims).toMatchObject({ sub: "u_sam", role: "owner", restaurant_id: "c_acme", iss: ISSUER, aud: AUDIENCE })
 >     expect(claims.exp! - claims.iat!).toBe(600)
 >     expect(t.refresh_token.split(".")).toHaveLength(1) // not a JWT: a random string the DB knows
 >   })
 >
->   test("a candidate's token has no company_id claim", async () => {
+>   test("a customer's token has no restaurant_id claim", async () => {
 >     const t = await login(ADA)
->     expect(decodeJwt(t.access_token)).not.toHaveProperty("company_id")
+>     expect(decodeJwt(t.access_token)).not.toHaveProperty("restaurant_id")
 >   })
 > })
 >
 > describe("access token checks", () => {
 >   test("no token, a garbage token, or a refresh token as Bearer: 401", async () => {
 >     const t = await login(ADA)
->     expect((await get("/api/saved-jobs")).status).toBe(401)
->     expect((await get("/api/saved-jobs", "garbage")).status).toBe(401)
->     expect((await get("/api/saved-jobs", t.refresh_token)).status).toBe(401)
+>     expect((await get("/api/saved-dishes")).status).toBe(401)
+>     expect((await get("/api/saved-dishes", "garbage")).status).toBe(401)
+>     expect((await get("/api/saved-dishes", t.refresh_token)).status).toBe(401)
 >   })
 >
 >   test("deny by default: unknown paths need a token too", async () => {
@@ -1014,12 +1015,12 @@ npm run dev         # http://localhost:8787/api
 >
 >   test("expired 15 minutes ago (beyond the 30 s leeway): 401", async () => {
 >     const now = Math.floor(Date.now() / 1000)
->     const expired = await new SignJWT({ role: "candidate" })
+>     const expired = await new SignJWT({ role: "customer" })
 >       .setProtectedHeader({ alg: "ES256", typ: "at+jwt" })
 >       .setIssuer(ISSUER).setAudience(AUDIENCE).setSubject("u_ada")
 >       .setIssuedAt(now - 1500).setExpirationTime(now - 900)
 >       .sign(keys.privateKey) // OUR key: only the expiry is wrong
->     const res = await get("/api/saved-jobs", expired)
+>     const res = await get("/api/saved-dishes", expired)
 >     expect(res.status).toBe(401)
 >     expect(await res.json()).toEqual({ error: "invalid_token" })
 >   })
@@ -1030,55 +1031,55 @@ npm run dev         # http://localhost:8787/api
 >     const algNone = `${b64({ alg: "none", typ: "at+jwt" })}.${b64(claims)}.`
 >     const attacker = await generateKeyPair("ES256")
 >     const otherKey = await new SignJWT(claims).setProtectedHeader({ alg: "ES256", typ: "at+jwt" }).sign(attacker.privateKey)
->     expect((await get("/api/saved-jobs", algNone)).status).toBe(401)
->     expect((await get("/api/saved-jobs", otherKey)).status).toBe(401)
+>     expect((await get("/api/saved-dishes", algNone)).status).toBe(401)
+>     expect((await get("/api/saved-dishes", otherKey)).status).toBe(401)
 >   })
 > })
 >
 > describe("RBAC: permissions, then ownership", () => {
->   test("saved jobs: candidates only, and only their own rows", async () => {
+>   test("saved dishes: customers only, and only their own rows", async () => {
 >     const ada = await login(ADA)
 >     const sam = await login(SAM)
->     const res = await get("/api/saved-jobs", ada.access_token)
+>     const res = await get("/api/saved-dishes", ada.access_token)
 >     expect(res.status).toBe(200)
->     expect(await res.json()).toEqual([{ userId: "u_ada", jobId: "j_acme_1", savedAt: "2026-11-28T10:00:00Z" }])
->     expect((await get("/api/saved-jobs", sam.access_token)).status).toBe(403)
+>     expect(await res.json()).toEqual([{ userId: "u_ada", dishId: "j_acme_1", savedAt: "2026-11-28T10:00:00Z" }])
+>     expect((await get("/api/saved-dishes", sam.access_token)).status).toBe(403)
 >   })
 >
->   test("posting a job: employers only, and the company comes from the token, not the body", async () => {
+>   test("posting a dish: owners only, and the restaurant comes from the token, not the body", async () => {
 >     vi.spyOn(console, "warn").mockImplementation(() => {})
 >     const ada = await login(ADA)
 >     const sam = await login(SAM)
->     expect((await post("/api/jobs", { title: "Spy" }, ada.access_token)).status).toBe(403)
->     const res = await post("/api/jobs", { title: "Frontend Engineer", companyId: "c_globex" }, sam.access_token)
+>     expect((await post("/api/dishes", { title: "Spy" }, ada.access_token)).status).toBe(403)
+>     const res = await post("/api/dishes", { title: "Tofu Wrap", restaurantId: "c_globex" }, sam.access_token)
 >     expect(res.status).toBe(201)
->     expect(await res.json()).toMatchObject({ companyId: "c_acme", title: "Frontend Engineer" })
+>     expect(await res.json()).toMatchObject({ restaurantId: "c_acme", title: "Tofu Wrap" })
 >   })
 >
->   test("editing a job: only the owning company's employer", async () => {
+>   test("editing a dish: only the owning restaurant's owner", async () => {
 >     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 >     const [ada, sam, gus] = [await login(ADA), await login(SAM), await login(GUS)]
->     expect((await patch("/api/jobs/j_acme_1", { title: "Senior Backend Engineer" }, sam.access_token)).status).toBe(200)
->     expect((await patch("/api/jobs/j_acme_1", { title: "Hacked" }, gus.access_token)).status).toBe(403)
->     expect((await patch("/api/jobs/j_acme_1", { title: "Hacked" }, ada.access_token)).status).toBe(403)
->     expect((await patch("/api/jobs/nope", { title: "x" }, sam.access_token)).status).toBe(404)
->     expect(warn).toHaveBeenCalledWith("authz denied", expect.objectContaining({ userId: "u_gus", jobId: "j_acme_1" }))
+>     expect((await patch("/api/dishes/j_acme_1", { title: "Hot Bean Bowl" }, sam.access_token)).status).toBe(200)
+>     expect((await patch("/api/dishes/j_acme_1", { title: "Hacked" }, gus.access_token)).status).toBe(403)
+>     expect((await patch("/api/dishes/j_acme_1", { title: "Hacked" }, ada.access_token)).status).toBe(403)
+>     expect((await patch("/api/dishes/nope", { title: "x" }, sam.access_token)).status).toBe(404)
+>     expect(warn).toHaveBeenCalledWith("authz denied", expect.objectContaining({ userId: "u_gus", dishId: "j_acme_1" }))
 >   })
 >
->   test("a company change reaches the token at the next refresh, not before", async () => {
+>   test("a restaurant change reaches the token at the next refresh, not before", async () => {
 >     const sam = users.find((u) => u.id === "u_sam")!
 >     const before = await login(SAM)
->     sam.companyId = "c_globex" // Sam moves to Globex (in the DB)
+>     sam.restaurantId = "c_globex" // Sam moves to Globex (in the DB)
 >     try {
 >       // the OLD access token still says c_acme until it expires: the 10-minute window
->       expect((await patch("/api/jobs/j_acme_1", {}, before.access_token)).status).toBe(200)
+>       expect((await patch("/api/dishes/j_acme_1", {}, before.access_token)).status).toBe(200)
 >       const after = (await (await refresh(before.refresh_token)).json()) as Tokens
->       expect(decodeJwt(after.access_token).company_id).toBe("c_globex")
+>       expect(decodeJwt(after.access_token).restaurant_id).toBe("c_globex")
 >       vi.spyOn(console, "warn").mockImplementation(() => {})
->       expect((await patch("/api/jobs/j_acme_1", {}, after.access_token)).status).toBe(403)
->       expect((await patch("/api/jobs/j_globex_1", {}, after.access_token)).status).toBe(200)
+>       expect((await patch("/api/dishes/j_acme_1", {}, after.access_token)).status).toBe(403)
+>       expect((await patch("/api/dishes/j_globex_1", {}, after.access_token)).status).toBe(200)
 >     } finally {
->       sam.companyId = "c_acme"
+>       sam.restaurantId = "c_acme"
 >     }
 >   })
 > })
@@ -1091,7 +1092,7 @@ npm run dev         # http://localhost:8787/api
 >     expect(res.headers.get("Cache-Control")).toBe("no-store")
 >     const t2 = (await res.json()) as Tokens
 >     expect(t2.refresh_token).not.toBe(t1.refresh_token)
->     expect((await get("/api/saved-jobs", t2.access_token)).status).toBe(200)
+>     expect((await get("/api/saved-dishes", t2.access_token)).status).toBe(200)
 >   })
 >
 >   test("a replayed old token revokes the whole family, and it is logged", async () => {
@@ -1133,7 +1134,7 @@ npm run dev         # http://localhost:8787/api
 >     const t = await login(ADA)
 >     expect((await post("/api/auth/logout", { refresh_token: t.refresh_token })).status).toBe(204)
 >     expect((await refresh(t.refresh_token)).status).toBe(400)
->     expect((await get("/api/saved-jobs", t.access_token)).status).toBe(200) // the honest limit of JWTs
+>     expect((await get("/api/saved-dishes", t.access_token)).status).toBe(200) // the honest limit of JWTs
 >   })
 >
 >   test("two refreshes racing with the same token: one wins, the other looks like theft", async () => {
@@ -1160,13 +1161,13 @@ npm run dev         # http://localhost:8787/api
 | Tempting shortcut | Where it would have bitten us | Chapter |
 |---|---|---|
 | One 30-day JWT | can't revoke; a stolen token works for a month | 1 |
-| Email or salary in the JWT | anyone holding the token reads it | 1 |
+| Email or price in the JWT | anyone holding the token reads it | 1 |
 | Different errors for "no such email" and "wrong password" | attackers learn who has an account | 1 |
 | `decodeJwt()` in handlers | `alg: none` with `role: admin` gets in | 2 |
 | `requireAuth` before the public routes, or a public route after it | nobody can log in, or a route is silently open | 2 |
 | Refresh token in `localStorage` (a web build of the app) | one XSS bug ships it to the attacker | 2 |
-| `if (role === "employer")` in the PATCH handler | Gus edits Acme's job | 3 |
-| `companyId` from the request body | Sam posts jobs as Globex | 3 |
+| `if (role === "owner")` in the PATCH handler | Gus edits Acme's dish | 3 |
+| `restaurantId` from the request body | Sam posts dishes as Globex | 3 |
 | Refresh tokens reusable until expiry | a copied token works silently for 30 days | 4 |
 | Select, check in JS, then update | 49 of 50 races forked the family | 4 |
 | Successor gets `now() + 30 days` | a thief who keeps refreshing never runs out | 4 |
@@ -1180,7 +1181,7 @@ npm run dev         # http://localhost:8787/api
 - **Real keys:** load the ES256 private key from a secrets store and publish the public key as a JWKS with a `kid`, so keys can rotate without logging everyone out.
 - **Client single-flight:** in the mobile app, share one in-flight refresh promise, so the race in Chapter 5 never happens.
 - **Rate-limit `/login` and `/refresh`** (OWASP's throttling guidance isn't in the source set yet).
-- **Swap `stub-data.ts`** for the [[_Drizzle ORM|Drizzle ORM]] slice's queries, and move the users table's role and `company_id` there.
+- **Swap `stub-data.ts`** for the [[_Drizzle ORM|Drizzle ORM]] slice's queries, and move the users table's role and `restaurant_id` there.
 - **Sender-constrained tokens** (DPoP), the other option RFC 9700 allows instead of rotation, which this topic doesn't cover yet.
 
 ## Check yourself
@@ -1188,18 +1189,18 @@ npm run dev         # http://localhost:8787/api
 > [!question]- The thief replays RT1 after the app already used it. Why does Ada get logged out too?
 > The server only knows that a used token came back, not who sent it. Revoking the whole family is the only way to be sure the thief's chain dies, so RT2 dies too.
 
-> [!question]- Why does `PATCH /api/jobs/:id` call `canUpdateJob` instead of using `requirePermission("job:update-own")` as middleware?
-> The permission alone says "employers may edit *their own* jobs". Only the handler has the job, so only it can check `job.companyId` against the token's `company_id`.
+> [!question]- Why does `PATCH /api/dishes/:id` call `canUpdateDish` instead of using `requirePermission("dish:update-own")` as middleware?
+> The permission alone says "owners may edit *their own* dishes". Only the handler has the dish, so only it can check `dish.restaurantId` against the token's `restaurant_id`.
 
-> [!question]- Sam is moved from Acme to Globex in the database. How long can he still edit Acme's jobs, and why?
-> Until his current access token expires, at most 10 minutes. The company is a claim in the token; the next refresh re-reads his row and mints a token with `c_globex`.
+> [!question]- Sam is moved from Acme to Globex in the database. How long can he still edit Acme's dishes, and why?
+> Until his current access token expires, at most 10 minutes. The restaurant is a claim in the token; the next refresh re-reads his row and mints a token with `c_globex`.
 
 > [!question]- Why did the race test need to call `rotate()` directly?
 > Over HTTP, the two requests rarely reached the database at the same moment, so the broken version still passed. Calling `rotate()` in parallel made the queries overlap, and the broken version failed.
 
 ## Related
 
-[[_Auth Concepts|Auth Concepts]] · [[Auth Concepts Access and Refresh Tokens]] · [[Auth Concepts JWT]] · [[Auth Concepts RBAC]] · [[Auth Concepts Password Hashing]] · [[Auth Concepts Token Storage and XSS]] · [[Auth Concepts CSRF and SameSite]] · [[Auth Concepts OAuth and OIDC]] · [[_Job Board|Job Board]] · [[_Hono|Hono]] · [[_PostgreSQL|PostgreSQL]] · [[_Drizzle ORM|Drizzle ORM]] · [[_Better Auth|Better Auth]]
+[[_Auth Concepts|Auth Concepts]] · [[Auth Concepts Access and Refresh Tokens]] · [[Auth Concepts JWT]] · [[Auth Concepts RBAC]] · [[Auth Concepts Password Hashing]] · [[Auth Concepts Token Storage and XSS]] · [[Auth Concepts CSRF and SameSite]] · [[Auth Concepts OAuth and OIDC]] · [[_Saffron|Saffron]] · [[_Hono|Hono]] · [[_PostgreSQL|PostgreSQL]] · [[_Drizzle ORM|Drizzle ORM]] · [[_Better Auth|Better Auth]]
 
 [^1]: [[src 2026-11-29 auth-concepts docs]]: RFC 6749 §1.4 (Access Token), §1.5 (Refresh Token)
 [^2]: [[src 2026-11-29 auth-concepts docs]]: OWASP JWT (Not using JWTs; JWT revocation)

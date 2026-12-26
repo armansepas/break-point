@@ -17,27 +17,27 @@ tags: [enriched, javascript, language]
 
 # JavaScript Prototypes and Classes
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A thousand cards have the same close action. Must each card hold a separate copy of that [[Programming Fundamentals First Words#Function|function]]?
 
 > [!example]- Walk through the answer
 > The cards can share a [[Programming Fundamentals First Words#Method|method]] through a prototype. Each card still keeps its own status.
 
 > [!abstract] In one breath
-> Every [[Programming Fundamentals First Words#Object|object]] has a hidden link to another object, its **prototype**. When a [[Programming Fundamentals First Words#Property|property]] isn't found on the object, JavaScript looks along that **prototype chain**. `class` is clean [[Programming Fundamentals First Words#Syntax|syntax]] over the same mechanism, and it adds real **private fields** (`#salaryMax`) and static members.
+> Every [[Programming Fundamentals First Words#Object|object]] has a hidden link to another object, its **prototype**. When a [[Programming Fundamentals First Words#Property|property]] isn't found on the object, JavaScript looks along that **prototype chain**. `class` is clean [[Programming Fundamentals First Words#Syntax|syntax]] over the same mechanism, and it adds real **private fields** (`#priceMax`) and static members.
 
 ## The story
 
-The feed turns raw JSON into job objects with behaviour: `job.salaryRange` for the card, `job.matches("react")` for skill search.
-Four jobs each need these methods, but you don't want four copies of each function. You also want to hide `salaryMax` behind a formatted getter, so nobody renders a raw `0` as a salary.
-A `Job` class gives one shared copy of each method (on the prototype) and truly private fields.
+The feed turns raw JSON into dish objects with behaviour: `dish.priceRange` for the card, `dish.matches("react")` for skill search.
+Four dishes each need these methods, but you don't want four copies of each function. You also want to hide `priceMax` behind a formatted getter, so nobody renders a raw `0` as a price.
+A `Dish` class gives one shared copy of each method (on the prototype) and truly private fields.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  I["featured<br/>own: id, title, featuredUntil<br/>private: #salaryMax"] -->|"[[Prototype]]"| FP["FeaturedJob.prototype<br/>matches() override"]
-  FP -->|"[[Prototype]]"| JP["Job.prototype<br/>matches(), salaryRange getter"]
+  I["featured<br/>own: id, title, featuredUntil<br/>private: #priceMax"] -->|"[[Prototype]]"| FP["FeaturedDish.prototype<br/>matches() override"]
+  FP -->|"[[Prototype]]"| JP["Dish.prototype<br/>matches(), priceRange getter"]
   JP -->|"[[Prototype]]"| OP["Object.prototype<br/>toString(), hasOwnProperty()…"]
   OP -->|"[[Prototype]]"| N["null<br/>end of the chain"]
 ```
@@ -61,46 +61,46 @@ An own property with the same name **shadows** the prototype's one. Delete it, a
 ### 2. A class is a function plus a prototype
 "Classes are a template for creating objects. … Classes in JS are built on prototypes but also have some syntax and semantics that are unique to classes."[^2]
 ```js
-typeof Job                                        // "function"
-Object.getPrototypeOf(job) === Job.prototype      // true
-Object.hasOwn(job, "matches")                     // false: it lives on Job.prototype, once
+typeof Dish                                        // "function"
+Object.getPrototypeOf(dish) === Dish.prototype      // true
+Object.hasOwn(dish, "matches")                     // false: it lives on Dish.prototype, once
 ```
 Class-only rules: the body is always **strict mode**, a class must be called with `new` (else `TypeError`), and the name is in the TDZ until its line runs.[^2]
 
-### 3. The job model
-**In the job feed** (`src/job.js`: the one place that knows what a job *is*; `api.js` and the UI import it)
+### 3. The dish model
+**In the menu** (`src/dish.js`: the one place that knows what a dish *is*; `api.js` and the UI import it)
 ```js
-export class Job {
+export class Dish {
   static #count = 0                      // private static: shared by the class
-  #salaryMax                             // private field: invisible outside the class body
+  #priceMax                             // private field: invisible outside the class body
 
-  constructor({ id, title, seniority, salaryMin, salaryMax, tags = [] }) {
-    Object.assign(this, { id, title, seniority, salaryMin, tags })  // public own properties
-    this.#salaryMax = salaryMax
-    Job.#count += 1
+  constructor({ id, title, heatLevel, priceMin, priceMax, tags = [] }) {
+    Object.assign(this, { id, title, heatLevel, priceMin, tags })  // public own properties
+    this.#priceMax = priceMax
+    Dish.#count += 1
   }
 
-  get salaryRange() {                    // getter: read as job.salaryRange, computed each time
-    return this.#salaryMax ? `${this.salaryMin}–${this.#salaryMax}` : "TBD"
+  get priceRange() {                    // getter: read as dish.priceRange, computed each time
+    return this.#priceMax ? `${this.priceMin}–${this.#priceMax}` : "TBD"
   }
 
-  matches(skill) { return this.tags.includes(skill) }   // on Job.prototype
+  matches(skill) { return this.tags.includes(skill) }   // on Dish.prototype
 
-  static fromJSON(raw) { return new Job(raw) }          // on Job itself, not on instances
-  static isJob(value) { return #salaryMax in value }   // brand check (ES2022)
+  static fromJSON(raw) { return new Dish(raw) }          // on Dish itself, not on instances
+  static isDish(value) { return #priceMax in value }   // brand check (ES2022)
 }
 
-const job = Job.fromJSON(jobs[0])
-job.salaryRange        // "60000–75000"
-Object.keys(job)       // ["id", "title", "seniority", "salaryMin", "tags"]: private fields don't show
-JSON.stringify(job)    // no salaryMax either
+const dish = Dish.fromJSON(dishes[0])
+dish.priceRange        // "60000–75000"
+Object.keys(dish)       // ["id", "title", "heatLevel", "priceMin", "tags"]: private fields don't show
+JSON.stringify(dish)    // no priceMax either
 ```
 
 ### 4. Private means private
-`#salaryMax` is not a property name, it's a separate kind of slot.
-- Writing `job.#salaryMax` outside the class is a **SyntaxError** at parse time.
+`#priceMax` is not a property name, it's a separate kind of slot.
+- Writing `dish.#priceMax` outside the class is a **SyntaxError** at parse time.
 - Reading a private field from an object that doesn't have it throws a **TypeError**, instead of returning `undefined`.[^3]
-- `#salaryMax in value` asks "was this object built by `Job`?" without throwing. A spread copy `{ ...job }` fails that check.[^3]
+- `#priceMax in value` asks "was this object built by `Dish`?" without throwing. A spread copy `{ ...dish }` fails that check.[^3]
 
 | Hide data with… | Truly private? | Notes |
 |---|---|---|
@@ -111,7 +111,7 @@ JSON.stringify(job)    // no salaryMax either
 
 ### 5. Inheritance with `extends` and `super`
 ```js
-export class FeaturedJob extends Job {
+export class FeaturedDish extends Dish {
   constructor(raw, { until }) {
     super(raw)                            // must run before `this` is touched
     this.featuredUntil = until
@@ -120,34 +120,34 @@ export class FeaturedJob extends Job {
     return super.matches(skill) || skill === "featured"   // reuse the parent, then add
   }
 }
-const featured = new FeaturedJob(jobs[1], { until: "2026-12-31" })
-featured instanceof Job                    // true: Job.prototype is on its chain
+const featured = new FeaturedDish(dishes[1], { until: "2026-12-31" })
+featured instanceof Dish                    // true: Dish.prototype is on its chain
 ```
-Keep hierarchies shallow. One level (`FeaturedJob extends Job`) is fine; deeper trees get hard to change.
+Keep hierarchies shallow. One level (`FeaturedDish extends Dish`) is fine; deeper trees get hard to change.
 
 > [!ai] Composition over deep inheritance
-> A common guideline, not from MDN: if a "kind" of job differs only in data (`featured: true`), use a field instead of a subclass.
+> A common guideline, not from MDN: if a "kind" of dish differs only in data (`featured: true`), use a field instead of a subclass.
 
 ### 6. Before classes
-The same `Job`, the old way. You'll still see this in older libraries.
+The same `Dish`, the old way. You'll still see this in older libraries.
 ```js
-function OldJob(title) { this.title = title }
-OldJob.prototype.describe = function () { return `Job: ${this.title}` }
-new OldJob("Dev").describe()   // "Job: Dev"
+function OldDish(title) { this.title = title }
+OldDish.prototype.describe = function () { return `Dish: ${this.title}` }
+new OldDish("Dev").describe()   // "Dish: Dev"
 ```
 "classes do not bring a new inheritance pattern": `class` produces this same structure.[^1]
 
 ## Gotchas
 
 > [!warning] Methods lose `this` when passed around
-> `onClick={job.matches}` calls it bare. See [[JavaScript this Keyword]].
+> `onClick={dish.matches}` calls it bare. See [[JavaScript this Keyword]].
 
 > [!warning] `structuredClone` and JSON drop the class
-> A cloned or parsed job is a plain object with no `matches()` and no private fields. Re-wrap it with `Job.fromJSON(raw)` (see [[JavaScript Collections and Immutability]]).
+> A cloned or parsed dish is a plain object with no `matches()` and no private fields. Re-wrap it with `Dish.fromJSON(raw)` (see [[JavaScript Collections and Immutability]]).
 
 ## Review exercise
 
-A restored job has the expected shape but its methods throw. A prototype and a private field are separate requirements.[^lab]
+A restored dish has the expected shape but its methods throw. A prototype and a private field are separate requirements.[^lab]
 
 **Where do ordinary class methods live?** Instance methods are shared through the prototype. Public instance fields are created on each instance.
 
@@ -159,11 +159,11 @@ The default check looks for the constructor’s prototype in the chain. Object.c
 
 ```mermaid
 flowchart LR
-  A["Plain record"] --> B["Construct"] --> C["Branded job"]
+  A["Plain record"] --> B["Construct"] --> C["Branded dish"]
 ```
-*Plain record → Construct → Branded job in the example below.*[^lab]
+*Plain record → Construct → Branded dish in the example below.*[^lab]
 
-Use `src/brand.mjs` for this isolated job-feed exercise. Run `node src/brand.mjs`.
+Use `src/brand.mjs` for this isolated menu exercise. Run `node src/brand.mjs`.
 
 ```js
 import assert from "node:assert/strict"
@@ -191,27 +191,29 @@ Compare a new Listing with a structured clone.
 > [!example]- One way to check your solution
 > The instance passes the private check. The clone has neither the original class prototype nor its private slot.
 
-> [!ai] Verified on 2026-12-15
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The new runnable example passed on Node 26.15.0 with strict JavaScript checking in TypeScript 7.0.2. Browser support comes from documentation.
 
 ## Sharing card methods
 
 > [!ai] Try this case
-> Each job owns its own title. Both can use the same close method stored on a prototype. When the method is absent on the job, JavaScript checks the prototype next. A class definition gives this arrangement a familiar spelling.
+> Each dish owns its own title. Both can use the same close method stored on a prototype. When the method is absent on the dish, JavaScript checks the prototype next. A class definition gives this arrangement a familiar spelling.
 
 ## Check yourself
 
-> [!question]- Where does `job.matches` live, and why does that matter?
-> On `Job.prototype`, once for all jobs. Instances only hold data, which saves memory.
+> [!question]- Where does `dish.matches` live, and why does that matter?
+> On `Dish.prototype`, once for all dishes. Instances only hold data, which saves memory.
 
-> [!question]- What does `#salaryMax in value` give you that `instanceof Job` doesn't?
-> It checks that the object really went through `Job`'s constructor. `instanceof` only checks the prototype chain, which anyone can fake with `Object.create(Job.prototype)`.
+> [!question]- What does `#priceMax in value` give you that `instanceof Dish` doesn't?
+> It checks that the object really went through `Dish`'s constructor. `instanceof` only checks the prototype chain, which anyone can fake with `Object.create(Dish.prototype)`.
 
 > [!question]- What ends every prototype chain?
 > `null`. `Object.getPrototypeOf(Object.prototype)` is `null`.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3 and 26.13.1)
-> `src/job.js` (the code in section 3) was run against `data/jobs.json`. The chain links, `Object.keys` output, `JSON.stringify` hiding the private field, the brand check on a spread copy and on `Object.create(Job.prototype)`, shadowing, the `new`-less `TypeError` and the class TDZ were all checked with `node:assert`.
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3 and 26.13.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `src/dish.js` (the code in section 3) was run against `data/dishes.json`. The chain links, `Object.keys` output, `JSON.stringify` hiding the private field, the brand check on a spread copy and on `Object.create(Dish.prototype)`, shadowing, the `new`-less `TypeError` and the class TDZ were all checked with `node:assert`.
 
 ## Related
 
@@ -221,7 +223,7 @@ Compare a new Listing with a structured clone.
 [^2]: [[src 2026-11-29 javascript docs]]: MDN, Classes (class body strict mode, TDZ)
 [^3]: [[src 2026-11-29 javascript docs]]: MDN, Private elements
 
-[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN private elements, inheritance and class fields. The job-feed constraints and exercises are teaching examples.
+[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN private elements, inheritance and class fields. The menu constraints and exercises are teaching examples.
 
 > [!lesson-nav] JavaScript · 5 of 63
 > [[JavaScript this Keyword|← Previous]] · [[_JavaScript|Topic map]] · [[JavaScript Modules|Next → Modules]]

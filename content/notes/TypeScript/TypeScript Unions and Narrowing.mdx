@@ -1,7 +1,7 @@
 ---
 id: typescript/unions-and-narrowing
 title: "TypeScript Unions and Narrowing"
-description: "A reply contains either a job or an error. What do you inspect before reading its title?"
+description: "A reply contains either a dish or an error. What do you inspect before reading its title?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
@@ -17,8 +17,8 @@ tags: [enriched, typescript, language]
 
 # TypeScript Unions and Narrowing
 
-> [!ai] Job Board · Try it
-> A reply contains either a job or an error. What do you inspect before reading its title?
+> [!ai] Saffron · Try it
+> A reply contains either a dish or an error. What do you inspect before reading its title?
 
 > [!example]- Walk through the answer
 > Check which kind of reply arrived. Inside the success case the title becomes safe to use. That reduction of possibilities is narrowing.
@@ -28,28 +28,28 @@ tags: [enriched, typescript, language]
 
 ## The story
 
-An `Application` on the job board moves through `submitted → reviewing → rejected | offer` (see [[_Job Board|Job Board]]).
-Each state carries different data: a reviewer's name while reviewing, a reason when rejected, a salary with an offer.
-One [[Programming Fundamentals First Words#Object|object]] [[Programming Fundamentals First Words#Type|type]] with every field optional would let you read `app.salary` on a rejected application. A union of exact shapes makes that impossible, and a new status later shows you every `switch` that forgot it.
+An `Order` on Saffron moves through `submitted → checking → rejected | confirmation` (see [[_Saffron|Saffron]]).
+Each state carries different data: an operator's name while checking, a reason when rejected, a price with a confirmation.
+One [[Programming Fundamentals First Words#Object|object]] [[Programming Fundamentals First Words#Type|type]] with every field optional would let you read `app.price` on a rejected order. A union of exact shapes makes that impossible, and a new status later shows you every `switch` that forgot it.
 
 ## The picture
 
 ```mermaid
 stateDiagram-v2
   [*] --> submitted
-  submitted --> reviewing
-  reviewing --> rejected
-  reviewing --> offer
+  submitted --> checking
+  checking --> rejected
+  checking --> confirmation
   rejected --> [*]
-  offer --> [*]
+  confirmation --> [*]
 ```
-*Each state becomes one member of the `Application` union, tagged by its `status` literal.*[^1]
+*Each state becomes one member of the `Order` union, tagged by its `status` literal.*[^1]
 
 ```mermaid
 flowchart LR
-  U["app: Application<br/>(4 possible shapes)"] --> S{"switch (app.status)"}
-  S -->|"'reviewing'"| R["app.reviewer ✅"]
-  S -->|"'offer'"| O["app.salary ✅"]
+  U["app: Order<br/>(4 possible shapes)"] --> S{"switch (app.status)"}
+  S -->|"'checking'"| R["app.operator ✅"]
+  S -->|"'confirmation'"| O["app.price ✅"]
   S -->|"'rejected'"| X["app.reason ✅"]
   S -->|"default"| N["app: never<br/>(nothing left)"]
 ```
@@ -69,18 +69,18 @@ function printId(id: number | string) {
 ### 2. Narrowing with plain JavaScript checks
 **Narrowing** means refining a type to a more specific one, based on a check the code makes. The check is called a **type guard**.[^2]
 
-| Check | Narrows | Job board example |
+| Check | Narrows | Saffron example |
 |---|---|---|
-| `typeof x === "number"` | primitives | salary given as `85000` or `"80k"` |
+| `typeof x === "number"` | primitives | price given as `85000` or `"80k"` |
 | `if (!x)` (truthiness) | removes `null`, `undefined`, `""`, `0` | missing location → `"Anywhere"` |
-| `x === "open"` (equality) | literals | job status |
-| `"timezone" in x` | object shapes by property | remote vs office job |
+| `x === "open"` (equality) | literals | dish status |
+| `"timezone" in x` | object shapes by property | vegan vs office dish |
 | `x instanceof Error` | classes | the caught error in a `catch` |
 [^2]
 
-**In the job board** (`apps/web/src/jobs/format.ts`)
+**In Saffron** (`apps/web/src/dishes/format.ts`)
 ```ts
-function formatSalary(value: number | string): string {
+function formatPrice(value: number | string): string {
   if (typeof value === "number") return value.toLocaleString("en-US")  // value: number
   return value.trim()                                                   // value: string
 }
@@ -98,25 +98,25 @@ When every member has a shared property with a **literal type** (the *discrimina
 type Shape = { kind: "circle"; radius: number } | { kind: "square"; sideLength: number }
 ```
 
-**In the job board** (`apps/web/src/applications/types.ts`)
+**In Saffron** (`apps/web/src/orders/types.ts`)
 ```ts
-type Application =
+type Order =
   | { status: "submitted"; id: string; submittedAt: Date }
-  | { status: "reviewing"; id: string; reviewer: string }
+  | { status: "checking"; id: string; operator: string }
   | { status: "rejected";  id: string; reason: string }
-  | { status: "offer";     id: string; salary: number }
+  | { status: "confirmation";     id: string; price: number }
 
-function statusLabel(app: Application): string {
+function statusLabel(app: Order): string {
   switch (app.status) {                       // status is the discriminant
     case "submitted": return `Submitted on ${app.submittedAt.toISOString().slice(0, 10)}`
-    case "reviewing": return `In review by ${app.reviewer}`
+    case "checking": return `In review by ${app.operator}`
     case "rejected":  return `Rejected: ${app.reason}`
-    case "offer":     return `Offer: ${app.salary}`
+    case "confirmation":     return `Confirmation: ${app.price}`
     default:          return assertNever(app)  // app is `never` here, see below
   }
 }
 ```
-Reading `app.salary` before the `switch` fails: *[[Programming Fundamentals First Words#Property|Property]] 'salary' does not exist on type 'Application'*.
+Reading `app.price` before the `switch` fails: *[[Programming Fundamentals First Words#Property|Property]] 'price' does not exist on type 'Order'*.
 
 The same shape works for [[Programming Fundamentals First Words#API|API]] results:
 ```ts
@@ -130,7 +130,7 @@ function assertNever(x: never): never {
   throw new Error(`Unhandled case: ${JSON.stringify(x)}`)   // also guards at runtime
 }
 ```
-Add `{ status: "withdrawn"; id: string }` to `Application` and forget the `case`:
+Add `{ status: "withdrawn"; id: string }` to `Order` and forget the `case`:
 ```text
 error TS2345: Argument of type '{ status: "withdrawn"; id: string; }' is not assignable to parameter of type 'never'.
 ```
@@ -138,30 +138,30 @@ error TS2345: Argument of type '{ status: "withdrawn"; id: string; }' is not ass
 ### 5. Your own type guards: type predicates
 A function returning `x is T` (a **type predicate**) narrows its argument wherever it's used.[^5]
 ```ts
-function isOpen(job: Job): job is Job & { status: "open" } {
-  return job.status === "open"
+function isOpen(dish: Dish): dish is Dish & { status: "open" } {
+  return dish.status === "open"
 }
 ```
 Since TypeScript 5.5, simple arrow functions get an inferred predicate, so `.filter` narrows on its own:[^6]
 ```ts
-const places = ["Berlin", null, "Remote"].filter((x) => x !== null)   // string[]
+const places = ["Berlin", null, "Vegan"].filter((x) => x !== null)   // string[]
 ```
 
 ## Gotchas
 
 > [!warning] Optional fields instead of a union
-> `{ status: string; reviewer?: string; salary?: number }` compiles everywhere and catches nothing. Model states as a discriminated union.
+> `{ status: string; operator?: string; price?: number }` compiles everywhere and catches nothing. Model states as a discriminated union.
 
 > [!warning] Truthiness drops `0` and `""`
-> `if (!salaryMin)` treats a real `0` as missing. Check `=== undefined` (or `== null`) when `0` is valid.[^2]
+> `if (!priceMin)` treats a real `0` as missing. Check `=== undefined` (or `== null`) when `0` is valid.[^2]
 
 ## Preserve zero and exhaust the alternatives
 
-A salary filter must distinguish zero from no limit. A truthiness check discards both.[^dec16]
+A price filter must distinguish zero from no limit. A truthiness check discards both.[^dec16]
 
 #level/mid Test for undefined explicitly, then use a discriminant such as kind to correlate a case with its payload. After an early return, control flow excludes that case.[^dec16]
 
-**Try it** · Predict the result, then run `job.ts` using the [[_TypeScript#Run the examples|scratch commands]].
+**Try it** · Predict the result, then run `dish.ts` using the [[_TypeScript#Run the examples|scratch commands]].
 
 ```ts
 // Keep zero as an intentional limit.
@@ -181,7 +181,8 @@ console.log(show({kind:"max",value:0}));
 
 #level/senior Assign the remainder of a switch to never. Adding a variant then forces a decision at the consumer. A catch-all return would let an unhandled state look successful.[^dec16]
 
-> [!ai] Verified on 2026-12-16
+> [!ai]- Earlier checks on 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `0`.
 > Adding a min variant without a branch broke the never assignment with TS2322.
 
@@ -190,12 +191,12 @@ Continue with [[TypeScript Assertion Functions]].
 ## Three kinds of uncertainty
 
 > [!ai] Try this case
-> An untrusted reply starts as unknown, so inspect it. Using any would allow unchecked field reads. Once every possible job state has been handled, never describes what should remain.
+> An untrusted reply starts as unknown, so inspect it. Using any would allow unchecked field reads. Once every possible dish state has been handled, never describes what should remain.
 
 ## Removing possibilities
 
 > [!ai] Try this case
-> A response can be a job or an error. Check its status tag before reading a title. In the success branch the error case has been removed from consideration. This is narrowing.
+> A response can be a dish or an error. Check its status tag before reading a title. In the success branch the error case has been removed from consideration. This is narrowing.
 
 ## A newly added status
 
@@ -208,13 +209,14 @@ Continue with [[TypeScript Assertion Functions]].
 > Only operations valid for every member are allowed. Narrow with `typeof` first.
 
 > [!question]- What makes a union "discriminated"?
-> Every member has the same property with a different literal type (`status: "offer"`), so checking it picks exactly one member.
+> Every member has the same property with a different literal type (`status: "confirmation"`), so checking it picks exactly one member.
 
 > [!question]- How does `assertNever` catch a forgotten case?
 > After all cases are handled, the value is `never`. A missed case leaves a real type, which isn't assignable to `never`, so `tsc` errors.
 
-> [!ai] Verified (2026-11-29, typescript 7.0.2, Node 24.22)
-> All snippets type-check under `strict` and were run with Node (type stripping). Real output: `Submitted on 2026-11-29`, `Offer: 80000`, `85,000`, `80k`, `Anywhere`, and `.filter` → `['Berlin', 'Remote']` typed `string[]`. The TS2339 and TS2345 (`never`) errors are real `tsc` output.
+> [!ai]- Earlier checks (2026-11-29, typescript 7.0.2, Node 24.22)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> All snippets type-check under `strict` and were run with Node (type stripping). Real output: `Submitted on 2026-11-29`, `Confirmation: 80000`, `85,000`, `80k`, `Anywhere`, and `.filter` → `['Berlin', 'Vegan']` typed `string[]`. The TS2339 and TS2345 (`never`) errors are real `tsc` output.
 
 ## Related
 

@@ -20,20 +20,20 @@ tags: [scenario, web, cors, cookies, http]
 
 # Web Platform Scenario - Sign-In Works in Postman but Not in the Browser
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A manual [[Programming Fundamentals First Words#API|API]] call succeeds but browser sign-in fails. What evidence is missing?
 
 > [!example]- Walk through the answer
 > Compare the browser’s origin, credential settings, [[Programming Fundamentals First Words#Cookie|cookie]] rules and any preliminary [[Programming Fundamentals First Words#Request|request]] with the manual call. Start with the first difference.
 
 > [!abstract] In one breath
-> The job board's page (`jobboard.example`) and API (`api.jobboard.example`) are different origins. Sign-in works in Postman, but in the browser the [[Programming Fundamentals First Words#Session|session]] never sticks. You read each symptom, then fix it on purpose: `credentials: "include"` on the [[Programming Fundamentals First Words#Client|client]], credentialed CORS with an exact allowlist, an `HttpOnly` host-only session cookie, and an origin guard for state changes.
+> Saffron's page (`saffron.example`) and API (`api.saffron.example`) are different origins. Sign-in works in Postman, but in the browser the [[Programming Fundamentals First Words#Session|session]] never sticks. You read each symptom, then fix it on purpose: `credentials: "include"` on the [[Programming Fundamentals First Words#Client|client]], credentialed CORS with an exact allowlist, an `HttpOnly` host-only session cookie, and an origin guard for state changes.
 > It trains: [[Web Platform Fetch API|fetch credentials]], [[Web Platform CORS and Preflight|CORS and preflight]], [[Web Platform Cookies|cookie attributes]] and same-site vs same-origin.
 
 ## The situation
 
 > [!quote] The ask
-> "Our web app is on `https://jobboard.example` and the Hono API is on `https://api.jobboard.example`. In Postman, `POST /login` returns `204` with a `Set-Cookie`, and `GET /me` returns the user.
+> "Our web app is on `https://saffron.example` and the Hono API is on `https://api.saffron.example`. In Postman, `POST /login` returns `204` with a `Set-Cookie`, and `GET /me` returns the user.
 > In the browser, the console said 'blocked by CORS policy'. Someone added `Access-Control-Allow-Origin: *` and the error went away, but now login 'succeeds' and `/me` still returns `401`.
 > Find out why and fix it properly. And tell us honestly: should we just put a token in `localStorage`?"
 
@@ -42,22 +42,22 @@ tags: [scenario, web, cors, cookies, http]
   - in Chrome, sign in → `getMe()` returns the user → sign out → `getMe()` returns `null`;
   - the session cookie is invisible to page JavaScript (`document.cookie` is empty);
   - an origin we don't own can neither **read** `/me` nor **forge** a `POST`, even a sibling subdomain.
-- **Constraints:** web and API deploy separately (the [[_Job Board|Job Board]] keeps them as two apps). The marketing blog runs on `blog.jobboard.example`, hosted by a CMS vendor.
+- **Constraints:** web and API deploy separately ([[_Saffron|Saffron]] keeps them as two apps). The marketing blog runs on `blog.saffron.example`, hosted by a CMS vendor.
 
 ## Questions to ask first
 
 | Question | Why it matters | We assume |
 |---|---|---|
-| Are web and API on the **same site** (one registrable domain)? | `SameSite=Lax` cookies flow between same-site origins, but not cross-site[^6] | Yes: both under `jobboard.example` |
-| Which browser origins must call the API? | That's the CORS allowlist, and it's a security decision | `https://jobboard.example` in prod, `http://localhost:3000` in dev |
-| Do other subdomains exist that we don't fully control? | Same-site protection means trusting **every** subdomain[^7] | Yes: `blog.jobboard.example` |
+| Are web and API on the **same site** (one registrable domain)? | `SameSite=Lax` cookies flow between same-site origins, but not cross-site[^6] | Yes: both under `saffron.example` |
+| Which browser origins must call the API? | That's the CORS allowlist, and it's a security decision | `https://saffron.example` in prod, `http://localhost:3000` in dev |
+| Do other subdomains exist that we don't fully control? | Same-site protection means trusting **every** subdomain[^7] | Yes: `blog.saffron.example` |
 | Must the API stay directly reachable (not only through the web server)? | Decides whether a same-origin proxy is an option | Yes: it scales and deploys on its own |
 
 ## The options
 
 ```mermaid
 flowchart TD
-  P["Session doesn't stick:<br/>web and API are different origins"] --> A["A · Same-origin proxy<br/>jobboard.example/api/* → API"]
+  P["Session doesn't stick:<br/>web and API are different origins"] --> A["A · Same-origin proxy<br/>saffron.example/api/* → API"]
   P --> B["B · Bearer token in localStorage<br/>+ Authorization header"]
   P --> C["C · Credentialed CORS<br/>+ HttpOnly cookie + origin guard"]
   P --> D["D · Make the error go away<br/>(*, reflect any Origin, no-cors)"]
@@ -102,8 +102,8 @@ flowchart TD
 2. **We notice** that after `*`, login returns `204` but `/me` is `401`, **which means** the cookie was never stored. `fetch` defaults to `credentials: "same-origin"`, and on a CORS request "browsers will ignore `Set-Cookie` headers … unless the request includes credentials".[^1][^2] **So** `api()` sends `credentials: "include"`.
 3. **If we** keep `*` and add `include`, **it breaks**: credentialed requests need an explicit origin and `Access-Control-Allow-Credentials: true`.[^3] **So** CORS echoes only origins from an exact allowlist.
 4. **We notice** `POST /login` with JSON is preflighted, and "CORS-preflight requests must never include credentials".[^3][^4] **So** CORS runs **before** any auth middleware, and `OPTIONS` never needs a session.
-5. **We notice** web and API are the same site, **which means** `SameSite=Lax` still flows, and the cookie can stay host-only on `api.jobboard.example` (no `Domain`).[^5][^6] **So** we use `__Host-session` with `Secure`, `HttpOnly`, `SameSite=Lax`.
-6. **If we** "allowed every origin to be safe", **then** `blog.jobboard.example` (same site, so it gets the `Lax` cookie) could read `/me`. **So** the allowlist is exact, and it lives in one file.
+5. **We notice** web and API are the same site, **which means** `SameSite=Lax` still flows, and the cookie can stay host-only on `api.saffron.example` (no `Domain`).[^5][^6] **So** we use `__Host-session` with `Secure`, `HttpOnly`, `SameSite=Lax`.
+6. **If we** "allowed every origin to be safe", **then** `blog.saffron.example` (same site, so it gets the `Lax` cookie) could read `/me`. **So** the allowlist is exact, and it lives in one file.
 7. **We notice** CORS only hides responses: a plain form `POST` from the blog is still **sent**, with the cookie.[^7] **So** an origin guard rejects state-changing requests whose `Origin` isn't ours (`403`) or that aren't JSON (`415`), since forms can only send the three "simple" content types.[^4][^8]
 8. **We notice** our own page's requests arrive with `Sec-Fetch-Site: same-site`, not `same-origin` (observed). **So** the "same-origin only" Fetch Metadata rule from [[Auth Concepts CSRF and SameSite]] would block our own app here. The exact `Origin` check is the right tool for a split-origin setup.
 
@@ -129,7 +129,7 @@ apps/
    ├─ middleware/
    │  ├─ cors.ts                   # credentialed CORS config
    │  └─ origin-guard.ts           # blocks writes from origins we don't own
-   ├─ auth-routes.ts               # /login, /me, /logout, /applications
+   ├─ auth-routes.ts               # /login, /me, /logout, /orders
    ├─ app.ts                       # middleware order + routes
    └─ server.ts                    # starts Node
 ```
@@ -196,7 +196,7 @@ export async function getMe(): Promise<Me | null> {
 
 ```ts
 // The ONE list of browser origins allowed to call the API with cookies.
-export const ALLOWED_ORIGINS: readonly string[] = (process.env.WEB_ORIGINS ?? "https://jobboard.example")
+export const ALLOWED_ORIGINS: readonly string[] = (process.env.WEB_ORIGINS ?? "https://saffron.example")
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean); // dev: WEB_ORIGINS=http://localhost:3000
@@ -210,7 +210,7 @@ An origin is scheme + host + port, so `http://localhost:3000` and `http://localh
 **Pattern:** the preflight answer the browser needs ([[Web Platform CORS and Preflight]]).
 ```http
 HTTP/1.1 204 No Content
-Access-Control-Allow-Origin: https://jobboard.example   # exact, never * with cookies
+Access-Control-Allow-Origin: https://saffron.example   # exact, never * with cookies
 Access-Control-Allow-Credentials: true
 Access-Control-Allow-Methods: GET, POST, PUT, DELETE
 Access-Control-Allow-Headers: Content-Type
@@ -245,7 +245,7 @@ access-control-expose-headers: Location,Retry-After
 access-control-max-age: 7200
 vary: Origin, Access-Control-Request-Headers
 ```
-From `https://blog.jobboard.example` the same preflight has **no** `Access-Control-Allow-Origin`, so the browser stops there.
+From `https://blog.saffron.example` the same preflight has **no** `Access-Control-Allow-Origin`, so the browser stops there.
 
 ### Step 4: the session cookie · `apps/api/src/session.ts`
 
@@ -270,7 +270,7 @@ export function sessionCookie(id: string): string {
   ].join("; ");
 }
 ```
-- **No `Domain`:** with `Domain=jobboard.example` the cookie would also go to `blog.jobboard.example`.[^5] `__Host-` makes the browser enforce that.
+- **No `Domain`:** with `Domain=saffron.example` the cookie would also go to `blog.saffron.example`.[^5] `__Host-` makes the browser enforce that.
 - **New id on every sign-in**, which prevents session fixation.[^13]
 
 > [!example]- Full code: `apps/api/src/session.ts`
@@ -279,7 +279,7 @@ export function sessionCookie(id: string): string {
 >
 > export const SESSION_COOKIE = "__Host-session"; // __Host-: browser enforces Secure, Path=/, no Domain
 >
-> export type User = { id: string; email: string; role: "candidate" | "employer" | "admin" };
+> export type User = { id: string; email: string; role: "customer" | "owner" | "admin" };
 > const sessions = new Map<string, User>(); // in-memory for the scenario; a real API uses a DB or Redis
 >
 > export function createSession(user: User): string {
@@ -296,7 +296,7 @@ export function sessionCookie(id: string): string {
 >   return id ? sessions.get(id) ?? null : null;
 > }
 >
-> // Set-Cookie value for the session: host-only on api.jobboard.example
+> // Set-Cookie value for the session: host-only on api.saffron.example
 > export function sessionCookie(id: string): string {
 >   return [
 >     `${SESSION_COOKIE}=${id}`,
@@ -369,12 +369,12 @@ export const app = new Hono()
 
 ```mermaid
 sequenceDiagram
-  participant P as Page (jobboard.example)
+  participant P as Page (saffron.example)
   participant B as Browser
-  participant API as api.jobboard.example
+  participant API as api.saffron.example
   P->>B: login() → fetch POST /login, JSON, credentials "include"
   B->>API: OPTIONS /login (Origin, no cookies)
-  API-->>B: 204 + Allow-Origin: jobboard.example, Allow-Credentials: true
+  API-->>B: 204 + Allow-Origin: saffron.example, Allow-Credentials: true
   B->>API: POST /login (Origin, JSON body)
   Note over API: originGuard: Origin allowed, JSON → next()
   API-->>B: 204 + Set-Cookie: __Host-session=… (HttpOnly)
@@ -393,7 +393,7 @@ sequenceDiagram
 >   clearedSessionCookie, createSession, destroySession, readSessionId, sessionCookie, userFor, type User,
 > } from "./session.ts";
 >
-> const ADA: User = { id: "u1", email: "ada@example.com", role: "candidate" };
+> const ADA: User = { id: "u1", email: "ada@example.com", role: "customer" };
 >
 > export const authRoutes = new Hono()
 >   .post("/login", async (c) => {
@@ -416,10 +416,10 @@ sequenceDiagram
 >     c.header("Set-Cookie", clearedSessionCookie);         // Max-Age=0 deletes it in the browser
 >     return c.body(null, 204);
 >   })
->   .post("/applications", async (c) => {
+>   .post("/orders", async (c) => {
 >     const user = userFor(readSessionId(c.req.header("Cookie")));
 >     if (!user) return c.json({ error: "not_signed_in" }, 401);
->     c.header("Location", "/applications/a1");
+>     c.header("Location", "/orders/a1");
 >     return c.json({ id: "a1", by: user.email }, 201);
 >   });
 > ```
@@ -454,11 +454,11 @@ sequenceDiagram
 | Test | Result |
 |---|---|
 | `getMe()` before sign-in | `null` (API `401`) |
-| `login()` then `getMe()` | `{ id: "u1", email: "ada@example.com", role: "candidate" }` |
+| `login()` then `getMe()` | `{ id: "u1", email: "ada@example.com", role: "customer" }` |
 | `document.cookie` after sign-in | `""`: the cookie is `HttpOnly` |
 | wrong password | `ApiError` with `status: 401`, body `{ error: "invalid_credentials" }` |
 | sibling origin (stand-in for `blog.`) `fetch("/me", { credentials: "include" })` | `TypeError: Failed to fetch`. The server **did** get the cookie and answered `200`; the browser hid it |
-| sibling origin form `POST /applications` | `403 {"error":"origin_not_allowed"}` |
+| sibling origin form `POST /orders` | `403 {"error":"origin_not_allowed"}` |
 | `logout()` then `getMe()` | `null`, and the cookie is gone from the jar |
 
 ## Bad practices
@@ -469,7 +469,7 @@ sequenceDiagram
 | Reflect whatever `Origin` arrives, with credentials | Any origin the cookie reaches can read signed-in data (real result below) | An allowlist in `origins.ts` |
 | Auth middleware before CORS | The preflight carries no cookies, so it gets `401` and every JSON call fails[^3] | `cors` first in `app.ts` |
 | Trust CORS to stop CSRF | Simple requests (forms) are still sent with the cookie; CORS only hides the answer[^7] | `originGuard` on every write |
-| `Domain=jobboard.example` on the session cookie | Sent to every subdomain, including the vendor's blog[^5] | Host-only `__Host-` cookie |
+| `Domain=saffron.example` on the session cookie | Sent to every subdomain, including the vendor's blog[^5] | Host-only `__Host-` cookie |
 | Token in `localStorage` "to avoid CORS" | XSS reads it, and `Authorization` triggers preflights anyway[^4][^9] | `HttpOnly` cookie |
 | Allowed origins written twice (CORS file and guard file) | One gets updated, the other doesn't: random `403`s, or a hole | One `origins.ts`, read by both |
 
@@ -480,7 +480,7 @@ sequenceDiagram
 >   .route("/v4", authRoutes);                                    // ✗ and no originGuard
 > ```
 > Real Chrome results, with Ada signed in from `localhost:3000`:
-> - **A same-site sibling** (`localhost:3002`, standing in for `blog.jobboard.example`) read `/me` → `200 {"id":"u1","email":"ada@example.com",…}`. Its form `POST /applications` created `{"id":"a1","by":"ada@example.com"}`.
+> - **A same-site sibling** (`localhost:3002`, standing in for `blog.saffron.example`) read `/me` → `200 {"id":"u1","email":"ada@example.com",…}`. Its form `POST /orders` created `{"id":"a1","by":"ada@example.com"}`.
 > - **A cross-site page** (`127.0.0.1:3001`) got `401` for both, because `SameSite=Lax` held the cookie back.
 >
 > So `SameSite` saved us from strangers, but not from our own subdomains. MDN: "if you rely on same-site protection, you have to trust all your site's subdomains."[^7]
@@ -495,9 +495,9 @@ sequenceDiagram
 
 ## If they push further
 
-> [!question]- "Next year the API moves to `api.jobboard.io`. Does this still work?"
+> [!question]- "Next year the API moves to `api.saffron.io`. Does this still work?"
 > No. That's a different **site**, so a `SameSite=Lax` cookie isn't sent on our `fetch` calls, even with `credentials: "include"`.[^1][^6] `SameSite=None` would make it a third-party cookie, which browsers and extensions may block.[^13]
-> Then option A wins: proxy the API under `jobboard.example`, so the cookie is first-party again.
+> Then option A wins: proxy the API under `saffron.example`, so the cookie is first-party again.
 
 > [!question]- "Why not the Fetch Metadata check from Auth Concepts?"
 > In this layout our own page's requests arrive with `Sec-Fetch-Site: same-site` (observed in Chrome). A "same-origin only" rule ([[Auth Concepts CSRF and SameSite]]) would block our app, and allowing `same-site` trusts the blog too.
@@ -523,12 +523,13 @@ sequenceDiagram
 >
 > If the API ever moves to another domain, I'd proxy it under the web origin instead.
 
-> [!ai] Verified (2026-11-29)
+> [!ai]- Earlier checks (2026-11-29)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Versions: hono 4.13.23, @hono/node-server 2.1.11, TypeScript 7.0.2, Node 24.22.3, Bun 1.2.15 (bundled the web files for the browser), Playwright 1.65.1 driving Google Chrome 158.0.8127.36.
 > - **Types:** every file in this note passed `tsc --strict`: the API with `nodenext`, the web files with `bundler` resolution and the DOM lib. So did the test server, including the "bad version" config.
 > - **Node tests (4/4 passed), via `app.fetch`:**
 >   - the preflight headers shown in Step 3;
->   - a `blog.jobboard.example` preflight got no `Allow-Origin`;
+>   - a `blog.saffron.example` preflight got no `Allow-Origin`;
 >   - `Set-Cookie` matched `__Host-session=<43 chars>; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=604800`;
 >   - sign-out sent `Max-Age=0`, and `/me` with the old cookie was `401`;
 >   - the guard gave `403` for a sibling origin, for no `Origin` and for `Origin: null`, and `415` for `text/plain` (with `Allow-Origin` still present, so our page can read it).

@@ -1,7 +1,7 @@
 ---
 id: react/refs-and-the-dom
 title: "React Refs and the DOM"
-description: "The salary box is invalid. How can the form move the cursor there?"
+description: "The price box is invalid. How can the form move the cursor there?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 react docs]]"]
@@ -17,8 +17,8 @@ tags: [react, frontend, hooks, dom, accessibility]
 
 # React Refs and the DOM
 
-> [!ai] Job Board · Try it
-> The salary box is invalid. How can the form move the cursor there?
+> [!ai] Saffron · Try it
+> The price box is invalid. How can the form move the cursor there?
 
 > [!example]- Walk through the answer
 > Keep a ref to the actual input and focus it after the field exists. A ref lets the code reach the displayed control.
@@ -28,14 +28,14 @@ tags: [react, frontend, hooks, dom, accessibility]
 
 ## The story
 
-Power users want to press **`/`** anywhere on the jobs page and land in the search box, and a **Clear** button should empty it.
+Power users want to press **`/`** anywhere on the dishes page and land in the search box, and a **Clear** button should empty it.
 "Focus this input" is a command to the browser, not something you can describe with state. You need a handle on the real `<input>` node, but the page shouldn't reach into `SearchInput`'s internals either.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  Page["JobSearchPage<br/>searchRef = useRef()"] -- "ref prop" --> SI["SearchInput"]
+  Page["DishSearchPage<br/>searchRef = useRef()"] -- "ref prop" --> SI["SearchInput"]
   SI -- "useImperativeHandle" --> H{{"{ focus(), clear() }"}}
   SI -- "inputRef (private)" --> DOM["&lt;input&gt; DOM node"]
   Page -. "searchRef.current.focus()" .-> H
@@ -81,7 +81,7 @@ Function components receive `ref` like any other prop, so `forwardRef` is no lon
 useImperativeHandle(ref, () => ({ method() { /* … */ } }), [deps])  // what callers' ref.current becomes
 ```
 
-**In the jobs page** (`src/features/jobs/SearchInput.tsx`)
+**In the dishes page** (`src/features/dishes/SearchInput.tsx`)
 ```tsx
 export type SearchInputHandle = { focus(): void; clear(): void }
 
@@ -95,12 +95,12 @@ export function SearchInput({ ref, value, onChange }: {
     focus: () => inputRef.current?.focus(),
     clear: () => onChange(''),
   }), [onChange])
-  return <input ref={inputRef} aria-label="Search jobs" value={value}
+  return <input ref={inputRef} aria-label="Search dishes" value={value}
     onChange={(e) => onChange(e.target.value)} />
 }
 ```
 
-And the `/` shortcut, a custom hook in `src/features/jobs/useSlashToFocus.ts` (the window listener is an external system, so it's an Effect):
+And the `/` shortcut, a custom hook in `src/features/dishes/useSlashToFocus.ts` (the window listener is an external system, so it's an Effect):
 ```tsx
 export function useSlashToFocus(ref: RefObject<SearchInputHandle | null>) {
   useEffect(() => {
@@ -113,7 +113,7 @@ export function useSlashToFocus(ref: RefObject<SearchInputHandle | null>) {
 }
 ```
 ```tsx
-// in JobSearchPage
+// in DishSearchPage
 const searchRef = useRef<SearchInputHandle>(null)
 useSlashToFocus(searchRef)
 // …
@@ -127,14 +127,14 @@ useSlashToFocus(searchRef)
 Instead of an object you can pass a function `ref={(node) => …}`. Since React 19 it may return a cleanup function that runs when the element is removed.[^5]
 
 ### 6. `useId`: unique ids for accessibility
-A filter checkbox needs `id` + `<label htmlFor>`. A hardcoded `id="remote"` breaks when the component renders twice. `useId()` returns an id unique to this call in this component, and it matches between server and client rendering.[^7]
+A filter checkbox needs `id` + `<label htmlFor>`. A hardcoded `id="vegan"` breaks when the component renders twice. `useId()` returns an id unique to this call in this component, and it matches between server and client rendering.[^7]
 
 ```tsx
-// src/features/jobs/FilterPanel.tsx
-const remoteId = useId()   // e.g. "_r_0_" (the format is not an API)
+// src/features/dishes/FilterPanel.tsx
+const veganId = useId()   // e.g. "_r_0_" (the format is not an API)
 // …
-<input id={remoteId} type="checkbox" checked={filters.remoteOnly} onChange={…} />
-<label htmlFor={remoteId}>Remote only</label>
+<input id={veganId} type="checkbox" checked={filters.veganOnly} onChange={…} />
+<label htmlFor={veganId}>Vegan only</label>
 ```
 
 > [!warning] Not for list keys or cache keys
@@ -161,7 +161,7 @@ const remoteId = useId()   // e.g. "_r_0_" (the format is not an API)
 ## Following focus through a dialog
 
 > [!ai] Try this case
-> Open Apply with the keyboard and move focus into the dialog. Keep Tab within the modal while it is active. When it closes, restore focus to the original button if it still exists.
+> Open Checkout with the keyboard and move focus into the dialog. Keep Tab within the modal while it is active. When it closes, restore focus to the original button if it still exists.
 
 ## Check yourself
 
@@ -171,11 +171,12 @@ const remoteId = useId()   // e.g. "_r_0_" (the format is not an API)
 > [!question]- How does a parent focus an input inside a child component in React 19?
 > Pass a `ref` prop. The child attaches it to the `<input>`, or exposes `{ focus }` with `useImperativeHandle`.
 
-> [!question]- Why not `id="remote-only"` on the checkbox?
+> [!question]- Why not `id="vegan-only"` on the checkbox?
 > Two filter panels on one page would duplicate the id. `useId` makes a unique one.
 
-> [!ai] Verified (2026-11-29, react 19.3.1, @types/react 19.3.3, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31)
-> `SearchInput`, `useSlashToFocus` and the page pass `tsc --strict`. In a test, a `/` keydown on `window` moved focus to the input, and Clear emptied it. `useId` really returned `_r_0_` in React 19.3.1, and `getByLabelText('Remote only')` found the checkbox through that id.
+> [!ai]- Earlier checks (2026-11-29, react 19.3.1, @types/react 19.3.3, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `SearchInput`, `useSlashToFocus` and the page pass `tsc --strict`. In a test, a `/` keydown on `window` moved focus to the input, and Clear emptied it. `useId` really returned `_r_0_` in React 19.3.1, and `getByLabelText('Vegan only')` found the checkbox through that id.
 
 ## Related
 

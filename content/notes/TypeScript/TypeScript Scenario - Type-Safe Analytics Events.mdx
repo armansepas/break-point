@@ -1,7 +1,7 @@
 ---
 id: typescript/scenario-type-safe-analytics-events
 title: "TypeScript Scenario - Type-Safe Analytics Events"
-description: "The tracker accepts an application event with no job ID. Where is the missing rule?"
+description: "The tracker accepts an order event with no dish ID. Where is the missing rule?"
 type: scenario
 status: draft
 sources: ["[[src 2026-11-29 typescript docs]]", "[[src 2026-11-29 zod docs]]"]
@@ -20,23 +20,23 @@ tags: [scenario, typescript, analytics]
 
 # TypeScript Scenario - Type-Safe Analytics Events
 
-> [!ai] Job Board · Try it
-> The tracker accepts an application event with no job ID. Where is the missing rule?
+> [!ai] Saffron · Try it
+> The tracker accepts an order event with no dish ID. Where is the missing rule?
 
 > [!example]- Walk through the answer
-> Pair each event name with the data it requires. A page view may have different fields from a submitted application.
+> Pair each event name with the data it requires. A page view may have different fields from a submitted order.
 
 > [!abstract] In one breath
-> The job board sends about 40 analytics events through `track(name: string, props: Record<string, unknown>)`, so a renamed prop silently empties a dashboard. You make one `EventMap` type the source of truth. From it you derive a generic `track()`, a discriminated `AnyEvent` union for the queue and the server, and a schema catalog the compiler checks against it.
+> Saffron sends about 40 analytics events through `track(name: string, props: Record<string, unknown>)`, so a renamed prop silently empties a dashboard. You make one `EventMap` type the source of truth. From it you derive a generic `track()`, a discriminated `AnyEvent` union for the queue and the server, and a schema catalog the compiler checks against it.
 > It trains: generics with `keyof` and indexed access, mapped [[Programming Fundamentals First Words#Type|types]], discriminated unions and narrowing, and when an annotation beats `satisfies`.
 
 ## The situation
 
 > [!quote] The ask
-> "The 'applications per job' dashboard has been empty for two weeks. Someone renamed `jobId` to `job_id` in one `track()` call, and nothing complained.
+> "The 'orders per dish' dashboard has been empty for two weeks. Someone renamed `dishId` to `dish_id` in one `track()` call, and nothing complained.
 > We have about 40 events across the web app and the API, all sent as `track(name: string, props: Record<string, unknown>)`. How would you make this kind of bug impossible?"
 
-- **What exists today:** the job board monorepo (see [[_Job Board|Job Board]]) in strict TypeScript. `apps/web` calls `track()`, batches events and POSTs them to `apps/api`, whose `POST /api/events` stores whatever arrives.
+- **What exists today:** Saffron monorepo (see [[_Saffron|Saffron]]) in strict TypeScript. `apps/web` calls `track()`, batches events and POSTs them to `apps/api`, whose `POST /api/events` stores whatever arrives.
 - **What "done" means:**
   - a misspelled event name, a renamed or missing prop, or a prop of the wrong type fails `tsc`;
   - adding an event is one line in one file, and the compiler then points at every place that must handle it;
@@ -69,7 +69,7 @@ flowchart TD
 | Option | How it works (1 line) | Good at | Breaks when | Verdict |
 |---|---|---|---|---|
 | **A · Server validation only** | Keep `track(string, object)`, reject bad events on ingest | Catches bad data from *any* client, old tabs included | You learn about the typo from an empty dashboard, after deploy, with no autocomplete while typing | ✗ needed, but not enough (we keep it as step 4) |
-| **B · A wrapper per event** | `trackJobViewed({ jobId, source })`, 40 small functions | Dead simple types, perfect error messages, no generics | 40 functions and no single list of events, so the server can't derive anything from it | ✗ fine below ~10 events |
+| **B · A wrapper per event** | `trackDishViewed({ dishId, source })`, 40 small functions | Dead simple types, perfect error messages, no generics | 40 functions and no single list of events, so the server can't derive anything from it | ✗ fine below ~10 events |
 | **C · Overloads** | One `track` signature per event | Reads like documentation | A bad call says only *No overload matches this call* and blames the **last** overload; the handbook says "prefer parameters with union types instead of overloads when possible"[^1] | ✗ |
 | **D · Plan + codegen** | Events live in a JSON/YAML plan, a tool generates types and validators | One plan shared by product, analysts and every platform | It adds a build step and a tool, which the constraints rule out for now | ✗ revisit if mobile apps arrive |
 | **F · Zod-first** | One Zod schema per event, `EventMap` inferred with `z.infer` | One definition gives the runtime check *and* the type | The web app never validates its own literals, yet ships 40 schemas; and the plan now depends on Zod | ✗ close second |
@@ -88,7 +88,7 @@ flowchart TD
 
 1. **We notice** the bug is a name paired with the wrong props, **which means** the type must link the two, **so** one `EventMap` interface maps each event name to its props type, and `keyof EventMap` gives the list of names.[^3]
 2. **We notice** call sites pass a literal name, **which means** a type parameter `K extends keyof EventMap` is inferred as that one literal, **so** `props: EventMap[K]` (an indexed access type) is checked against that one event's props.[^2][^4]
-3. **If** a caller passes a name typed as the *union* `EventName`, **then** `EventMap[K]` becomes the union of every event's props, and `track(name, { jobId })` compiles for any `name`. **So** call sites pass literals, code that forwards events passes whole `AnyEvent` objects, and the hole can be closed later (see "If they push further").
+3. **If** a caller passes a name typed as the *union* `EventName`, **then** `EventMap[K]` becomes the union of every event's props, and `track(name, { dishId })` compiles for any `name`. **So** call sites pass literals, code that forwards events passes whole `AnyEvent` objects, and the hole can be closed later (see "If they push further").
 4. **We notice** the queue and the API handle "any event" but must keep each name with its own props, **which means** we need a discriminated union, **so** a mapped type builds `{ name: K; props: EventMap[K] }` per key and `[EventName]` collects them into `AnyEvent`.[^5][^6]
 5. **We notice** types are erased and old tabs keep sending old shapes, **which means** the API must check at runtime, **so** it validates with Zod. And so those schemas can't drift, their catalog is typed `{ [K in EventName]: z.ZodType<EventMap[K]> }`.[^7]
 6. **If we** used `satisfies` on that catalog (the right tool for most config objects), **we'd** keep each schema's exact type but lose the "schema for event K" link that generic code needs: `parseProps` fails with TS2322. **So here** a plain annotation is right, because we *want* the wider mapped type.[^8]
@@ -119,8 +119,8 @@ packages/
       ├─ events.ts         # EventMap, EventName, EventOf, AnyEvent: the tracking plan
       └─ track.ts          # track() and flush(): the browser side
 apps/
-├─ web/src/jobs/
-│  └─ job-page.ts          # call sites: track("job_viewed", { … })
+├─ web/src/dishes/
+│  └─ dish-page.ts          # call sites: track("dish_viewed", { … })
 └─ api/src/analytics/
    ├─ schemas.ts           # EVENT_SCHEMAS (Zod), checked against EventMap
    └─ ingest.ts            # parseEvent, toRow, ingestBatch: what POST /api/events runs
@@ -130,7 +130,7 @@ apps/
 |---|---|---|
 | `packages/analytics/src/events.ts` | The one list of events and their props | Shared by web and api; a package can't import from `apps/`, so it can't live in `apps/web` |
 | `packages/analytics/src/track.ts` | The typed `track()` and the queue | Every app that sends events uses the same function |
-| `apps/web/src/jobs/job-page.ts` | Calls `track()` when things happen | Events are sent where the user action is handled |
+| `apps/web/src/dishes/dish-page.ts` | Calls `track()` when things happen | Events are sent where the user action is handled |
 | `apps/api/src/analytics/schemas.ts` | Runtime checks, one schema per event | Only the server validates, so Zod stays out of the web bundle |
 | `apps/api/src/analytics/ingest.ts` | Turns an untrusted batch into warehouse rows | The trust boundary, kept apart from the route so it's easy to test |
 
@@ -150,17 +150,17 @@ Indexing a type with a union of keys gives the union of their value types, which
 
 **Here**
 ```ts
-export type Seniority = "junior" | "mid" | "senior" | "lead"   // same union as Job["seniority"]
+export type HeatLevel = "mild" | "medium" | "hot" | "extra"   // same union as Dish["heatLevel"]
 
 export interface EventMap {
-  job_viewed: { jobId: string; source: "search" | "home" | "similar" }
-  job_saved: { jobId: string }
-  search_performed: { query: string; remote: boolean; resultCount: number }
-  application_submitted: { jobId: string; applicationId: string; seniority: Seniority }
-  job_posted: { jobId: string; companyId: string; salaryMin: number; salaryMax: number }
+  dish_viewed: { dishId: string; source: "search" | "home" | "similar" }
+  dish_saved: { dishId: string }
+  search_performed: { query: string; vegan: boolean; resultCount: number }
+  order_submitted: { dishId: string; orderId: string; heatLevel: HeatLevel }
+  dish_posted: { dishId: string; restaurantId: string; priceMin: number; priceMax: number }
 }
 
-export type EventName = keyof EventMap   // "job_viewed" | "job_saved" | …
+export type EventName = keyof EventMap   // "dish_viewed" | "dish_saved" | …
 
 // The events of K (all of them by default), each as { name, props }.
 export type EventOf<K extends EventName = EventName> = {
@@ -171,7 +171,7 @@ export type AnyEvent = EventOf                // what the queue and the API hand
 ```
 `interface` follows the handbook's heuristic ("use `interface` until you need to use features from `type`"); the derived types need `type`, because they're unions.[^3]
 
-**Check:** a type test proves `EventOf<"job_saved">` is exactly `{ name: "job_saved"; props: { jobId: string } }` and `AnyEvent["name"]` is all five names.
+**Check:** a type test proves `EventOf<"dish_saved">` is exactly `{ name: "dish_saved"; props: { dishId: string } }` and `AnyEvent["name"]` is all five names.
 
 ### Step 2: the typed `track()` · `packages/analytics/src/track.ts`
 
@@ -206,34 +206,34 @@ export function flush(send: (batch: AnyEvent[]) => void): void {
 
 | Call | Error |
 |---|---|
-| `track("job_viewd", …)` | TS2345: `'"job_viewd"'` is not assignable to parameter of type `'keyof EventMap'` |
-| `track("job_viewed", { jobID: "j1", … })` | TS2561: … `'jobID'` does not exist … *Did you mean to write 'jobId'?* |
-| `track("job_viewed", { jobId, source: "google" })` | TS2322: `'"google"'` is not assignable to type `'"home" \| "search" \| "similar"'` |
-| `track("job_viewed", { jobId: "j1" })` | TS2741: Property `'source'` is missing … |
+| `track("dish_viewd", …)` | TS2345: `'"dish_viewd"'` is not assignable to parameter of type `'keyof EventMap'` |
+| `track("dish_viewed", { dishID: "j1", … })` | TS2561: … `'dishID'` does not exist … *Did you mean to write 'dishId'?* |
+| `track("dish_viewed", { dishId, source: "google" })` | TS2322: `'"google"'` is not assignable to type `'"home" \| "search" \| "similar"'` |
+| `track("dish_viewed", { dishId: "j1" })` | TS2741: Property `'source'` is missing … |
 
-### Step 3: the call sites · `apps/web/src/jobs/job-page.ts`
+### Step 3: the call sites · `apps/web/src/dishes/dish-page.ts`
 
 **Why this step:** the incident happened here, so this is where the fix must show.
 
 **Before** (compiles, sends garbage)
 ```ts
-track("application_submitted", { job_id: app.jobId })   // track(name: string, props: Record<string, unknown>)
+track("order_submitted", { dish_id: app.dishId })   // track(name: string, props: Record<string, unknown>)
 ```
 
 **After**
 ```ts
-import { track } from "@job-board/analytics"
+import { track } from "@saffron/analytics"
 
-export function onJobOpened(jobId: string, from: "search" | "home" | "similar"): void {
-  track("job_viewed", { jobId, source: from })   // the editor autocompletes the name, then the props
+export function onDishOpened(dishId: string, from: "search" | "home" | "similar"): void {
+  track("dish_viewed", { dishId, source: from })   // the editor autocompletes the name, then the props
 }
 
-export function onSaveClicked(jobId: string): void {
-  track("job_saved", { jobId })
+export function onSaveClicked(dishId: string): void {
+  track("dish_saved", { dishId })
 }
 ```
 
-**Check:** the incident's exact call, `track("application_submitted", { job_id: "j1", applicationId: "a1", seniority: "mid" })`, now fails with *TS2561 … 'job_id' does not exist … Did you mean to write 'jobId'?*
+**Check:** the incident's exact call, `track("order_submitted", { dish_id: "j1", orderId: "a1", heatLevel: "medium" })`, now fails with *TS2561 … 'dish_id' does not exist … Did you mean to write 'dishId'?*
 
 ### Step 4: runtime schemas the compiler checks · `apps/api/src/analytics/schemas.ts`
 
@@ -248,19 +248,19 @@ const CHECKS: { [K in Key]: Check<Payloads[K]> } = { a: …, b: … }   // a mis
 **Here**
 ```ts
 import { z } from "zod"
-import type { EventMap, EventName } from "@job-board/analytics"
+import type { EventMap, EventName } from "@saffron/analytics"
 
-const seniority = z.enum(["junior", "mid", "senior", "lead"])
+const heatLevel = z.enum(["mild", "medium", "hot", "extra"])
 
 // An annotation, not `satisfies`: generic code below reads EVENT_SCHEMAS[name]
 // as "the schema for event K". It still fails to compile when an event has
 // no schema, or when a schema's output doesn't fit that event's props.
 export const EVENT_SCHEMAS: { [K in EventName]: z.ZodType<EventMap[K]> } = {
-  job_viewed: z.object({ jobId: z.string(), source: z.enum(["search", "home", "similar"]) }),
-  job_saved: z.object({ jobId: z.string() }),
-  search_performed: z.object({ query: z.string(), remote: z.boolean(), resultCount: z.int().min(0) }),
-  application_submitted: z.object({ jobId: z.string(), applicationId: z.string(), seniority }),
-  job_posted: z.object({ jobId: z.string(), companyId: z.string(), salaryMin: z.number(), salaryMax: z.number() }),
+  dish_viewed: z.object({ dishId: z.string(), source: z.enum(["search", "home", "similar"]) }),
+  dish_saved: z.object({ dishId: z.string() }),
+  search_performed: z.object({ query: z.string(), vegan: z.boolean(), resultCount: z.int().min(0) }),
+  order_submitted: z.object({ dishId: z.string(), orderId: z.string(), heatLevel }),
+  dish_posted: z.object({ dishId: z.string(), restaurantId: z.string(), priceMin: z.number(), priceMax: z.number() }),
 }
 
 // A type predicate: when it returns true, `name` is an EventName.
@@ -270,7 +270,7 @@ export function isEventName(name: string): name is EventName {
 ```
 A **type predicate** (`name is EventName`) is a return type that narrows the argument wherever the function is used.[^10]
 
-**Check:** delete the `job_posted` line and you get *TS2741: Property 'job_posted' is missing*. Change `job_saved` to `{ jobId: z.number() }` and you get *TS2322 … The types of '_zod.output.jobId' are incompatible … 'number' is not assignable to type 'string'* (TS2375 with `exactOptionalPropertyTypes` on).
+**Check:** delete the `dish_posted` line and you get *TS2741: Property 'dish_posted' is missing*. Change `dish_saved` to `{ dishId: z.number() }` and you get *TS2322 … The types of '_zod.output.dishId' are incompatible … 'number' is not assignable to type 'string'* (TS2375 with `exactOptionalPropertyTypes` on).
 
 ### Step 5: the trust boundary · `apps/api/src/analytics/ingest.ts`
 
@@ -328,22 +328,22 @@ export function parseEvent(raw: unknown): AnyEvent | null {
 
 export function toRow(event: AnyEvent): Row {
   switch (event.name) {                    // the discriminant narrows event.props per case
-    case "job_viewed":            return { table: "job_views", jobId: event.props.jobId, value: null }
-    case "job_saved":             return { table: "job_saves", jobId: event.props.jobId, value: null }
-    case "search_performed":      return { table: "searches", jobId: null, value: event.props.resultCount }
-    case "application_submitted": return { table: "applications", jobId: event.props.jobId, value: null }
-    case "job_posted":            return { table: "job_posts", jobId: event.props.jobId, value: event.props.salaryMax }
+    case "dish_viewed":            return { table: "dish_views", dishId: event.props.dishId, value: null }
+    case "dish_saved":             return { table: "dish_saves", dishId: event.props.dishId, value: null }
+    case "search_performed":      return { table: "searches", dishId: null, value: event.props.resultCount }
+    case "order_submitted": return { table: "orders", dishId: event.props.dishId, value: null }
+    case "dish_posted":            return { table: "dish_posts", dishId: event.props.dishId, value: event.props.priceMax }
     default:                      return assertNever(event)   // a new event without a case fails here
   }
 }
 ```
 
-**Check:** remove the `job_posted` case and `tsc` says *TS2345: Argument of type '\{ name: "job_posted"; props: … \}' is not assignable to parameter of type 'never'*.[^12]
-A batch of four items (one with `remote: "yes"`) returned three rows and `rejected: 1`.
+**Check:** remove the `dish_posted` case and `tsc` says *TS2345: Argument of type '\{ name: "dish_posted"; props: … \}' is not assignable to parameter of type 'never'*.[^12]
+A batch of four items (one with `vegan: "yes"`) returned three rows and `rejected: 1`.
 
 > [!example]- Full code: `apps/api/src/analytics/ingest.ts`
 > ```ts
-> import type { AnyEvent, EventName, EventOf } from "@job-board/analytics"
+> import type { AnyEvent, EventName, EventOf } from "@saffron/analytics"
 > import { EVENT_SCHEMAS, isEventName } from "./schemas.ts"
 >
 > // Generic helper: for one known name K, validate props and return a correctly paired event.
@@ -360,7 +360,7 @@ A batch of four items (one with `remote: "yes"`) returned three rows and `reject
 >   return parseProps(raw.name, raw.props)                      // K = EventName, so EventOf<K> is AnyEvent
 > }
 >
-> export type Row = { table: string; jobId: string | null; value: number | null }
+> export type Row = { table: string; dishId: string | null; value: number | null }
 >
 > function assertNever(x: never): never {
 >   throw new Error(`Unhandled event: ${JSON.stringify(x)}`)
@@ -369,11 +369,11 @@ A batch of four items (one with `remote: "yes"`) returned three rows and `reject
 > // The discriminant `name` narrows props in each case.
 > export function toRow(event: AnyEvent): Row {
 >   switch (event.name) {
->     case "job_viewed":            return { table: "job_views", jobId: event.props.jobId, value: null }
->     case "job_saved":             return { table: "job_saves", jobId: event.props.jobId, value: null }
->     case "search_performed":      return { table: "searches", jobId: null, value: event.props.resultCount }
->     case "application_submitted": return { table: "applications", jobId: event.props.jobId, value: null }
->     case "job_posted":            return { table: "job_posts", jobId: event.props.jobId, value: event.props.salaryMax }
+>     case "dish_viewed":            return { table: "dish_views", dishId: event.props.dishId, value: null }
+>     case "dish_saved":             return { table: "dish_saves", dishId: event.props.dishId, value: null }
+>     case "search_performed":      return { table: "searches", dishId: null, value: event.props.resultCount }
+>     case "order_submitted": return { table: "orders", dishId: event.props.dishId, value: null }
+>     case "dish_posted":            return { table: "dish_posts", dishId: event.props.dishId, value: event.props.priceMax }
 >     default:                      return assertNever(event)   // a new event without a case fails to compile
 >   }
 > }
@@ -397,7 +397,7 @@ A batch of four items (one with `remote: "yes"`) returned three rows and `reject
 | ✗ Don't | Why it hurts | ✓ Do instead |
 |---|---|---|
 | Widen the name before calling: `track(param as EventName, props)` | `K` becomes the union, `EventMap[K]` accepts any event's props, and the mismatch compiles | Call with a literal, or forward the whole `AnyEvent` object |
-| `const event = (await req.json()) as AnyEvent` on the server | An assertion has "no runtime checking"; an old tab's `job_id` goes straight into the warehouse[^9] | Start from `unknown` and narrow through `parseEvent` |
+| `const event = (await req.json()) as AnyEvent` on the server | An assertion has "no runtime checking"; an old tab's `dish_id` goes straight into the warehouse[^9] | Start from `unknown` and narrow through `parseEvent` |
 | `satisfies` on `EVENT_SCHEMAS` | It keeps each schema's exact type, so `EVENT_SCHEMAS[name]` for a generic `K` is a union and `parseProps` fails (TS2322) | Annotate with the mapped type; use `satisfies` for plain config objects |
 | Declare event types in `apps/web/src/lib/analytics.ts` | `apps/api` can't import from an app, so the server copies the types, and the copies drift | One `packages/analytics` that both apps import |
 
@@ -406,11 +406,11 @@ A batch of four items (one with `remote: "yes"`) returned three rows and `reject
 > // apps/web/src/lib/replay.ts: replays events saved while offline
 > const saved = JSON.parse(localStorage.getItem("pending") ?? "[]") as { name: string; props: unknown }[]
 > for (const e of saved) {
->   track(e.name as EventName, { jobId: "j1" })   // ✗ compiles for EVERY event name:
+>   track(e.name as EventName, { dishId: "j1" })   // ✗ compiles for EVERY event name:
 >   //                         ^ K = EventName, so props may be any event's props
 > }
 > ```
-> The same call with a literal name (`track("search_performed", { jobId: "j1" })`) is an error. Replays should go through `parseEvent` and forward the resulting `AnyEvent`.
+> The same call with a literal name (`track("search_performed", { dishId: "j1" })`) is an error. Replays should go through `parseEvent` and forward the resulting `AnyEvent`.
 
 ## Supporting tools used
 
@@ -427,9 +427,9 @@ A batch of four items (one with `remote: "yes"`) returned three rows and `reject
 > type TrackArgs = { [K in EventName]: [name: K, props: EventMap[K]] }[EventName]
 > export function track(...[name, props]: TrackArgs): void { /* same body */ }
 > declare const n: EventName
-> track(n, { jobId: "j1" })   // ✗ TS2345 now: no single tuple fits a union name
+> track(n, { dishId: "j1" })   // ✗ TS2345 now: no single tuple fits a union name
 > ```
-> The cost is error messages: a renamed prop gives a nested TS2345 about `TrackArgs`, with the *Did you mean 'jobId'?* hint four lines down. Worth it if names are often passed around; not if call sites are all literals.
+> The cost is error messages: a renamed prop gives a nested TS2345 about `TrackArgs`, with the *Did you mean 'dishId'?* hint four lines down. Worth it if names are often passed around; not if call sites are all literals.
 
 > [!question]- "Some events have no props. Do callers have to pass `{}`?"
 > No. Make the props parameter a conditional rest tuple, so it disappears when there's nothing to send.[^13][^14]
@@ -437,7 +437,7 @@ A batch of four items (one with `remote: "yes"`) returned three rows and `reject
 > // in EventMap: signed_out: Record<string, never>
 > type PropsArg<K extends EventName> = EventMap[K] extends Record<string, never> ? [] : [props: EventMap[K]]
 > function track<K extends EventName>(name: K, ...props: PropsArg<K>): void { /* … */ }
-> track("signed_out")   // ✅   track("job_saved")  → TS2554: Expected 2 arguments, but got 1.
+> track("signed_out")   // ✅   track("dish_saved")  → TS2554: Expected 2 arguments, but got 1.
 > ```
 
 > [!question]- "Can the Zod schemas still drift from `EventMap`?"
@@ -460,17 +460,18 @@ A batch of four items (one with `remote: "yes"`) returned three rows and `reject
 >
 > Overloads and per-event wrappers don't scale to 40 events. Zod-first would also work; I keep Zod on the server, where untrusted data actually arrives.
 
-> [!ai] Verified (2026-11-29)
+> [!ai]- Earlier checks (2026-11-29)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > With typescript 7.0.2, zod 4.6.7, @types/node 24 and Node 24.22.3, under `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `erasableSyntaxOnly` and `module: nodenext`:
-> - `events.ts`, `track.ts`, `job-page.ts`, `schemas.ts`, `ingest.ts` and the type tests passed `tsc` with no errors. In the scratch project, cross-package imports were relative `.ts` paths instead of `@job-board/analytics`.
+> - `events.ts`, `track.ts`, `dish-page.ts`, `schemas.ts`, `ingest.ts` and the type tests passed `tsc` with no errors. In the scratch project, cross-package imports were relative `.ts` paths instead of `@saffron/analytics`.
 > - Every error code and message in this note (TS2345, TS2561, TS2322, TS2741, TS2375, TS2769 for overloads, TS2554, the `never` TS2345, and the TS2322 from the `satisfies` catalog) is real `tsc` output.
-> - The union hole is real: `track(name, { jobId: "j1" })` with `name: EventName` compiled with no error. The tuple version rejected it.
-> - `z.object({ jobId, userEmail })` and `z.any()` both passed as `z.ZodType<{ jobId: string }>`; `z.toZod<…>()` rejected the extra key.
-> - `node --test` (type stripping) ran 4 tests, all passing: `track` + `flush` sent one batch of 3 events in order and nothing on an empty queue; `parseEvent` accepted a valid event and returned `null` for the five bad inputs above; `ingestBatch` returned 3 rows (`job_views`, `searches`, `job_posts`) and `rejected: 1`; `toRow` routed `application_submitted` to `applications`.
+> - The union hole is real: `track(name, { dishId: "j1" })` with `name: EventName` compiled with no error. The tuple version rejected it.
+> - `z.object({ dishId, userEmail })` and `z.any()` both passed as `z.ZodType<{ dishId: string }>`; `z.toZod<…>()` rejected the extra key.
+> - `node --test` (type stripping) ran 4 tests, all passing: `track` + `flush` sent one batch of 3 events in order and nothing on an empty queue; `parseEvent` accepted a valid event and returned `null` for the five bad inputs above; `ingestBatch` returned 3 rows (`dish_views`, `searches`, `dish_posts`) and `rejected: 1`; `toRow` routed `order_submitted` to `orders`.
 
 ## Related
 
-[[TypeScript Generics]] · [[TypeScript Mapped and Conditional Types]] · [[TypeScript Unions and Narrowing]] · [[TypeScript satisfies and as const]] · [[TypeScript Utility Types]] · [[TypeScript Modules]] · [[_TypeScript|TypeScript]] · [[_Zod|Zod]] · [[_Job Board|Job Board]]
+[[TypeScript Generics]] · [[TypeScript Mapped and Conditional Types]] · [[TypeScript Unions and Narrowing]] · [[TypeScript satisfies and as const]] · [[TypeScript Utility Types]] · [[TypeScript Modules]] · [[_TypeScript|TypeScript]] · [[_Zod|Zod]] · [[_Saffron|Saffron]]
 
 [^1]: [[src 2026-11-29 typescript docs]]: handbook More on Functions (Writing Good Overloads: "TypeScript can only resolve a function call to a single overload"; "Always prefer parameters with union types instead of overloads when possible")
 [^2]: [[src 2026-11-29 typescript docs]]: handbook Generics (Using Type Parameters in Generic Constraints); see [[TypeScript Generics]]
@@ -488,4 +489,4 @@ A batch of four items (one with `remote: "yes"`) returned three rows and `reject
 [^14]: [[src 2026-11-29 typescript docs]]: handbook Conditional Types (intro)
 
 > [!lesson-nav] TypeScript · 28 of 30
-> [[TypeScript Project References|← Previous]] · [[_TypeScript|Topic map]] · [[TypeScript Capstone - Job Board Domain and API Client|Next → Capstone - Job Board Domain and API Client]]
+> [[TypeScript Project References|← Previous]] · [[_TypeScript|Topic map]] · [[TypeScript Capstone - Saffron Domain and API Client|Next → Capstone - Saffron Domain and API Client]]

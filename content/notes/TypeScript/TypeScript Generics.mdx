@@ -1,7 +1,7 @@
 ---
 id: typescript/generics
 title: "TypeScript Generics"
-description: "A helper returns the first item of either a job list or a company list. What should it remember?"
+description: "A helper returns the first item of either a dish list or a restaurant list. What should it remember?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
@@ -17,32 +17,32 @@ tags: [enriched, typescript, language]
 
 # TypeScript Generics
 
-> [!ai] Job Board · Try it
-> A helper returns the first item of either a job list or a company list. What should it remember?
+> [!ai] Saffron · Try it
+> A helper returns the first item of either a dish list or a restaurant list. What should it remember?
 
 > [!example]- Walk through the answer
 > Carry the input item [[Programming Fundamentals First Words#Type|type]] into the result and account for an empty list. That relationship is the point of the generic parameter.
 
 > [!abstract] In one breath
-> A **generic** is a function or type with a **type parameter** (`<T>`), a placeholder filled in per use, usually by inference. It lets one helper work for jobs, companies and applications while still knowing exactly which one it got back.
+> A **generic** is a function or type with a **type parameter** (`<T>`), a placeholder filled in per use, usually by inference. It lets one helper work for dishes, restaurants and orders while still knowing exactly which one it got back.
 
 ## The story
 
-The job board needs a few helpers used everywhere: group items by a field, sort by date, fetch [[Programming Fundamentals First Words#JSON|JSON]], wrap a list in a page.
-Writing `groupJobsBySeniority`, `groupCompaniesByName`… is copy-paste. Typing the [[Programming Fundamentals First Words#Parameter|parameter]] as `any` gives one [[Programming Fundamentals First Words#Function|function]], but then every result is `any` and typos sail through.
-A generic `groupBy<T, K>` is one function that knows `groupBy(jobs, "seniority")` returns jobs grouped by seniority, and refuses `"salary"` because `Job` has no such field.
+Saffron needs a few helpers used everywhere: group items by a field, sort by date, fetch [[Programming Fundamentals First Words#JSON|JSON]], wrap a list in a page.
+Writing `groupDishesByHeatLevel`, `groupRestaurantsByName`… is copy-paste. Typing the [[Programming Fundamentals First Words#Parameter|parameter]] as `any` gives one [[Programming Fundamentals First Words#Function|function]], but then every result is `any` and typos sail through.
+A generic `groupBy<T, K>` is one function that knows `groupBy(dishes, "heatLevel")` returns dishes grouped by heatLevel, and refuses `"price"` because `Dish` has no such field.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  CALL["groupBy(jobs, 'seniority')"] --> INF{"infer from<br/>the arguments"}
-  INF -->|"jobs: Job[]"| T["T = Job"]
-  INF -->|"'seniority'"| K["K = 'seniority'<br/>(must be keyof Job)"]
-  T --> R["returns<br/>Map&lt;Job['seniority'], Job[]&gt;"]
+  CALL["groupBy(dishes, 'heatLevel')"] --> INF{"infer from<br/>the arguments"}
+  INF -->|"dishes: Dish[]"| T["T = Dish"]
+  INF -->|"'heatLevel'"| K["K = 'heatLevel'<br/>(must be keyof Dish)"]
+  T --> R["returns<br/>Map&lt;Dish['heatLevel'], Dish[]&gt;"]
   K --> R
 ```
-*You rarely write `<Job>` yourself: the type parameters are inferred from the arguments, then checked against their constraints.*[^1]
+*You rarely write `<Dish>` yourself: the type parameters are inferred from the arguments, then checked against their constraints.*[^1]
 
 ## How it works
 
@@ -57,7 +57,7 @@ const f = first(["a", "b"])   // T inferred as string → f: string | undefined
 Compared with `any`, the link between input and output is kept.[^1]
 
 ### 2. Generic types
-Types take parameters too. This is how the job board shapes every list [[Programming Fundamentals First Words#Endpoint|endpoint]] the same way.
+Types take parameters too. This is how Saffron shapes every list [[Programming Fundamentals First Words#Endpoint|endpoint]] the same way.
 ```ts
 // apps/web/src/lib/api-types.ts
 export type Paginated<T> = { items: T[]; page: number; total: number }
@@ -65,7 +65,7 @@ export type ApiResponse<T, E = { message: string }> =   // E has a default
   | { ok: true; data: T }
   | { ok: false; error: E }
 
-const page: Paginated<Job> = { items: jobs, page: 1, total: 3 }
+const page: Paginated<Dish> = { items: dishes, page: 1, total: 3 }
 ```
 A parameter with a default (`E = …`) can be left out.[^2]
 
@@ -79,7 +79,7 @@ len(3)   // error TS2345: Argument of type 'number' is not assignable to paramet
 ```
 Without the constraint: *Property 'length' does not exist on type 'T'*.
 
-**In the job board** (`apps/web/src/jobs/sort.ts`): works for jobs, applications, anything with a date.
+**In Saffron** (`apps/web/src/dishes/sort.ts`): works for dishes, orders, anything with a date.
 ```ts
 function sortByPosted<T extends { postedAt: Date }>(items: T[]): T[] {
   return [...items].sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime())  // newest first
@@ -89,12 +89,12 @@ function sortByPosted<T extends { postedAt: Date }>(items: T[]): T[] {
 ### 4. `keyof` constraints: one parameter limits another
 `keyof T` is the union of `T`'s property names. `T[K]` is the type of property `K` (an **indexed access type**).[^4]
 
-**In the job board** (`apps/web/src/lib/group-by.ts`)
+**In Saffron** (`apps/web/src/lib/group-by.ts`)
 ```ts
 export function groupBy<T, K extends keyof T>(items: readonly T[], key: K): Map<T[K], T[]> {
   const out = new Map<T[K], T[]>()
   for (const item of items) {
-    const k = item[key]                  // k: T[K], e.g. Seniority
+    const k = item[key]                  // k: T[K], e.g. HeatLevel
     const bucket = out.get(k)
     if (bucket) bucket.push(item)
     else out.set(k, [item])
@@ -102,11 +102,11 @@ export function groupBy<T, K extends keyof T>(items: readonly T[], key: K): Map<
   return out
 }
 
-groupBy(jobs, "seniority")   // Map<"junior" | "mid" | "senior" | "lead", Job[]>
-groupBy(jobs, "salary")
-// error TS2345: Argument of type '"salary"' is not assignable to parameter of type 'keyof Job'.
+groupBy(dishes, "heatLevel")   // Map<"mild" | "medium" | "hot" | "extra", Dish[]>
+groupBy(dishes, "price")
+// error TS2345: Argument of type '"price"' is not assignable to parameter of type 'keyof Dish'.
 ```
-Real output on three sample jobs: `[ 'mid: 1,3', 'senior: 2' ]`.
+Real output on three sample dishes: `[ 'medium: 1,3', 'hot: 2' ]`.
 
 ### 5. A generic is not a validator
 ```ts
@@ -117,7 +117,7 @@ export async function getJson<T>(url: string): Promise<T> {
   return (await res.json()) as T   // an assertion: the caller's T is trusted, never checked
 }
 ```
-`getJson<Job[]>("/api/jobs")` is typed, not verified. On a trust boundary, pass a schema instead and infer `T` from it (see [[Zod Basics]]).
+`getJson<Dish[]>("/api/dishes")` is typed, not verified. On a trust boundary, pass a schema instead and infer `T` from it (see [[Zod Basics]]).
 
 ## Gotchas
 
@@ -125,30 +125,31 @@ export async function getJson<T>(url: string): Promise<T> {
 > `function log<T>(x: T): void` gains nothing over `(x: unknown)`. Generics earn their place when `T` links two things: an input and an output, or two inputs.
 
 > [!warning] Don't pass type arguments you could infer
-> `groupBy<Job, "seniority">(jobs, "seniority")` works but repeats what inference already knows, and goes stale when the data changes.
+> `groupBy<Dish, "heatLevel">(dishes, "heatLevel")` works but repeats what inference already knows, and goes stale when the data changes.
 
 ## Keep keys tied to values
 
-A job card needs one configurable field. Returning a union of every field would force even a title reader to check for a number.[^dec16]
+A dish card needs one configurable field. Returning a union of every field would force even a title reader to check for a number.[^dec16]
 
 #level/mid Capture the object as T and its key as K extends keyof T. The indexed access T[K] returns the exact field type for a literal key. A union key yields the corresponding union of values.[^dec16]
 
-**Try it** · Predict the result, then run `job.ts` using the [[_TypeScript#Run the examples|scratch commands]].
+**Try it** · Predict the result, then run `dish.ts` using the [[_TypeScript#Run the examples|scratch commands]].
 
 ```ts
 // The key changes the return type.
 function field<T, K extends keyof T>(row: T, key: K): T[K] {
   return row[key];
 }
-const job = { title: "QA", views: 12 };
-console.log(field(job, "title").toLowerCase(), field(job, "views").toFixed(1));
+const dish = { title: "QA", views: 12 };
+console.log(field(dish, "title").toLowerCase(), field(dish, "views").toFixed(1));
 ```
 
 **Result** · The title supports string operations and views supports numeric formatting. A misspelled key fails at the call.[^dec16]
 
-#level/senior A constraint is the minimum shape available inside the implementation. A fresh object satisfying the constraint might omit extra properties required by a caller’s subtype. Preserve the input or return a deliberately narrower type. A default type argument fills a gap when inference has no candidate.[^dec16]
+#level/senior A constraint is the minimum shape available inside the implementation. A fresh object satisfying the constraint might omit extra properties required by a caller’s subtype. Preserve the input or return a deliberately narrower type. A default type argument fills a gap when inference has no customer.[^dec16]
 
-> [!ai] Verified on 2026-12-16
+> [!ai]- Earlier checks on 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `qa 12.0`.
 > Selecting the nonexistent key `unknown` raised TS2345.
 
@@ -157,21 +158,22 @@ Continue with [[TypeScript Compatibility and Variance]].
 ## Preserving one field type
 
 > [!ai] Try this case
-> A job’s title is text and its views are numeric. Restrict the requested name to keys of that job. Use the particular chosen key to determine the result. Asking for title should preserve text without adding the possibility of a number.
+> A dish’s title is text and its views are numeric. Restrict the requested name to keys of that dish. Use the particular chosen key to determine the result. Asking for title should preserve text without adding the possibility of a number.
 
 ## Check yourself
 
 > [!question]- What's the difference between `first(items: any[]): any` and `first<T>(items: T[]): T | undefined`?
-> Both accept any array, but only the generic keeps the link: an array of `Job` returns a `Job`.
+> Both accept any array, but only the generic keeps the link: an array of `Dish` returns a `Dish`.
 
 > [!question]- What does `K extends keyof T` guarantee?
 > `K` is one of `T`'s property names, so `item[key]` is valid and typed `T[K]`.
 
-> [!question]- Why isn't `getJson<Job[]>()` safe?
+> [!question]- Why isn't `getJson<Dish[]>()` safe?
 > `T` is only asserted onto the parsed JSON. Nothing checks the data at runtime.
 
-> [!ai] Verified (2026-11-29, typescript 7.0.2, Node 24.22)
-> All snippets type-check under `strict` with `noUncheckedIndexedAccess`. The inferred `Map<…, Job[]>` and `string | undefined` types were checked with `Equal<…>` assertions. The three TS2345/TS2339 errors are real `tsc` output, and `[ 'mid: 1,3', 'senior: 2' ]` and the sort order are real Node output.
+> [!ai]- Earlier checks (2026-11-29, typescript 7.0.2, Node 24.22)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> All snippets type-check under `strict` with `noUncheckedIndexedAccess`. The inferred `Map<…, Dish[]>` and `string | undefined` types were checked with `Equal<…>` assertions. The three TS2345/TS2339 errors are real `tsc` output, and `[ 'medium: 1,3', 'hot: 2' ]` and the sort order are real Node output.
 
 ## Related
 

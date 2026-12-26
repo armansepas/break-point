@@ -1,7 +1,7 @@
 ---
 id: javascript/scope-and-closures
 title: "JavaScript Scope and Closures"
-description: "Two Save buttons open different jobs. How does each remember its own job later?"
+description: "Two Save buttons open different dishes. How does each remember its own dish later?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
@@ -17,30 +17,30 @@ tags: [enriched, javascript, language]
 
 # JavaScript Scope and Closures
 
-> [!ai] Job Board · Try it
-> Two Save buttons open different jobs. How does each remember its own job later?
+> [!ai] Saffron · Try it
+> Two Save buttons open different dishes. How does each remember its own dish later?
 
 > [!example]- Walk through the answer
-> Create each handler with its job ID in reach. When the click happens, the handler can still read that earlier ID.
+> Imagine two cards, soup 7 and wrap 9. Each button gets its own function when the card is drawn. That function can still read the number it was given earlier. Clicking Save on the soup card saves 7 even after the page has finished drawing both cards.
 
 > [!abstract] In one breath
 > **Scope** is where a variable can be seen. JavaScript decides it by where code is *written* (lexical scope), and `let`/`const` are scoped to the nearest `{ }` block. A **closure** is a function plus the variables around it when it was created, so it keeps access to them later. That's how filter factories and private state work.
 
 ## The story
 
-The job feed has filter chips: "Senior", "80k+", "Remote". Each chip needs a test [[Programming Fundamentals First Words#Function|function]] `job => true/false`, but the value it checks ("senior", 80000) is chosen at runtime.
-You don't want to write `isSenior`, `isMid`, `isJunior` by hand. You want `bySeniority("senior")` to *return* a test that remembers `"senior"`. That remembering is a closure.
+The menu has filter chips: "Hot", "800 cents or more", "Vegan". Each chip needs a test [[Programming Fundamentals First Words#Function|function]] `dish => true/false`, but the value it checks ("hot", 800) is chosen at runtime.
+You don't want to write `isHot`, `isMedium`, `isMild` by hand. You want `byHeatLevel("hot")` to *return* a test that remembers `"hot"`. That remembering is a closure.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  M["module scope<br/>import jobs"] --> F["bySeniority(level)<br/>function scope: level = 'senior'"]
-  F --> A["returned arrow<br/>job => job.seniority === level"]
-  A -.->|"looks up level here<br/>long after bySeniority returned"| F
+  M["module scope<br/>import dishes"] --> F["byHeatLevel(level)<br/>function scope: level = 'hot'"]
+  F --> A["returned arrow<br/>dish => dish.heatLevel === level"]
+  A -.->|"looks up level here<br/>long after byHeatLevel returned"| F
   M --> B["{ block }<br/>let / const live here"]
 ```
-*Each function or block creates a scope nested in the one it's written in. The returned arrow still sees `level` after `bySeniority` has returned.*[^1]
+*Each function or block creates a scope nested in the one it's written in. The returned arrow still sees `level` after `byHeatLevel` has returned.*[^1]
 
 ## How it works
 
@@ -81,20 +81,20 @@ function makeTest(setting) {
 }
 ```
 
-**In the job feed** (`src/filters.js`: one file for all filter logic, so the UI only composes them)
+**In the menu** (`src/filters.js`: one file for all filter logic, so the UI only composes them)
 ```js
-export function bySeniority(level) {
-  return (job) => job.seniority === level          // remembers `level`
+export function byHeatLevel(level) {
+  return (dish) => dish.heatLevel === level          // remembers `level`
 }
-export function minSalary(amount) {
-  return (job) => job.salaryMax >= amount
+export function minPrice(amount) {
+  return (dish) => dish.priceMax >= amount
 }
 export function allOf(...tests) {
-  return (job) => tests.every((test) => test(job)) // remembers the array of tests
+  return (dish) => tests.every((test) => test(dish)) // remembers the array of tests
 }
 
-const seniorWellPaid = allOf(bySeniority("senior"), minSalary(80000))
-jobs.filter(seniorWellPaid).map((j) => j.id)        // ["j2"]
+const hotAboveMinimum = allOf(byHeatLevel("hot"), minPrice(800))
+dishes.filter(hotAboveMinimum).map((j) => j.id)        // ["j2"]
 ```
 
 ### 4. Private state with closures
@@ -111,7 +111,7 @@ const c = makeCounter(); c.view(); c.view()
 c.count   // 2
 c.views   // undefined: not a property, just a captured variable
 ```
-Classes now have real private fields (`#views`) for the same job. See [[JavaScript Prototypes and Classes]].
+Classes now have real private fields (`#views`) for the same dish. See [[JavaScript Prototypes and Classes]].
 
 ### 5. A closure captures the variable, not its value
 ```js
@@ -153,7 +153,7 @@ flowchart LR
 ```
 *Subscribe → Capture callback → Unsubscribe in the example below.*[^lab]
 
-Use `src/listeners.mjs` for this isolated job-feed exercise. Run `node src/listeners.mjs`.
+Use `src/listeners.mjs` for this isolated menu exercise. Run `node src/listeners.mjs`.
 
 ```js
 import assert from "node:assert/strict"
@@ -161,13 +161,13 @@ const bus = new EventTarget()
 let renders = 0
 function mount() {
   const paint = () => { renders++ }
-  bus.addEventListener("jobs",paint)
-  return () => bus.removeEventListener("jobs",paint)
+  bus.addEventListener("dishes",paint)
+  return () => bus.removeEventListener("dishes",paint)
 }
 const close = mount()
-bus.dispatchEvent(new Event("jobs"))
+bus.dispatchEvent(new Event("dishes"))
 close() // detach this exact callback
-bus.dispatchEvent(new Event("jobs"))
+bus.dispatchEvent(new Event("dishes"))
 assert.equal(renders,1)
 ```
 
@@ -184,18 +184,19 @@ Mount twice, close one, fire once.
 > [!example]- One way to check your solution
 > Exactly one [[Programming Fundamentals First Words#Callback|callback]] should run. Then close the second and fire again. The count must stay unchanged.
 
-> [!ai] Verified on 2026-12-15
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The new runnable example passed on Node 26.15.0 with strict JavaScript checking in TypeScript 7.0.2. Browser support comes from documentation.
 
 ## Choosing a declaration
 
 > [!ai] Try this case
-> A job ID never changes, but the number of seats does. Give the ID a fixed binding with `const` and the counter a changeable one with `let`. Both stay inside their block. With `var`, a loop variable belongs to the surrounding function and delayed callbacks can all see its final value.
+> A dish ID never changes, but the number of seats does. Give the ID a fixed binding with `const` and the counter a changeable one with `let`. Both stay inside their block. With `var`, a loop variable belongs to the surrounding function and delayed callbacks can all see its final value.
 
-## Remembering the clicked job
+## Remembering the clicked dish
 
 > [!ai] Try this case
-> Create one handler while drawing job 7 and another while drawing job 9. Have each read its own job ID on click. The handlers keep access to those names after drawing finishes. This is a closure.
+> Create one handler while drawing dish 7 and another while drawing dish 9. Have each read its own dish ID on click. The handlers keep access to those names after drawing finishes. This is a closure.
 
 ## Adventure practice
 
@@ -207,7 +208,7 @@ Mount twice, close one, fire once.
 
 ## Check yourself
 
-> [!question]- Why does `bySeniority("senior")` still know `"senior"` after it returned?
+> [!question]- Why does `byHeatLevel("hot")` still know `"hot"` after it returned?
 > The returned function closes over `level`. The variable lives as long as the function that references it.
 
 > [!question]- What's the TDZ, and why is it better than `var` hoisting?
@@ -216,8 +217,9 @@ Mount twice, close one, fire once.
 > [!question]- Does `const` make an array immutable?
 > No. It stops reassigning the variable. Use copying [[Programming Fundamentals First Words#Method|methods]] or `Object.freeze` for the contents (see [[JavaScript Collections and Immutability]]).
 
-> [!ai] Verified (2026-11-29, Node 24.22.3 and 26.13.1)
-> `src/filters.js` runs against `data/jobs.json`; the `["j2"]` result, the counter, the TDZ `ReferenceError`, the `var`/`let` loop results and the `"5 USD"` line were all checked with `node:assert`.
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3 and 26.13.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `src/filters.js` runs against `data/dishes.json`; the `["j2"]` result, the counter, the TDZ `ReferenceError`, the `var`/`let` loop results and the `"5 USD"` line were all checked with `node:assert`.
 
 ## Related
 
@@ -226,7 +228,7 @@ Mount twice, close one, fire once.
 [^1]: [[src 2026-11-29 javascript docs]]: MDN, Closures (lexical scoping, closures in loops, performance considerations)
 [^2]: [[src 2026-11-29 javascript docs]]: MDN, let (block scope, temporal dead zone)
 
-[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN closures and EventTarget. The job-feed constraints and exercises are teaching examples.
+[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN closures and EventTarget. The menu constraints and exercises are teaching examples.
 
 > [!lesson-nav] JavaScript · 3 of 63
 > [[JavaScript Values and Types|← Previous]] · [[_JavaScript|Topic map]] · [[JavaScript this Keyword|Next → this Keyword]]

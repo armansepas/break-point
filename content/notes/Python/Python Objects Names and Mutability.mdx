@@ -1,7 +1,7 @@
 ---
 id: python/objects-names-and-mutability
 title: "Python Objects Names and Mutability"
-description: "Two names point to the same list of saved jobs. What happens when Mina appends through one name?"
+description: "Two names point to the same list of saved dishes. What happens when Mina appends through one name?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-30 python docs]]"]
@@ -17,8 +17,8 @@ tags: [enriched, python, data-model, fundamentals]
 
 # Python Objects Names and Mutability
 
-> [!ai] Job Board · Try it
-> Two names point to the same list of saved jobs. What happens when Mina appends through one name?
+> [!ai] Saffron · Try it
+> Two names point to the same list of saved dishes. What happens when Mina appends through one name?
 
 > [!example]- Walk through the answer
 > Both names see the extra item because there is still just one list. A separate outer copy would behave differently.
@@ -28,7 +28,7 @@ tags: [enriched, python, data-model, fundamentals]
 
 ## The story
 
-The scraper keeps a raw job dict, `raw`, and a helper "makes a copy" with `same = raw` to clean the title. After cleaning, the **original** raw record has the cleaned title too, and the test that compares before/after passes when it shouldn't.
+The scraper keeps a raw dish dict, `raw`, and a helper "makes a copy" with `same = raw` to clean the title. After cleaning, the **original** raw record has the cleaned title too, and the test that compares before/after passes when it shouldn't.
 Later, `dict(raw)` "fixes" it, until someone appends a tag and both dicts get it.
 Nothing is broken in Python. The mental model is: names are labels, not boxes.
 
@@ -42,7 +42,7 @@ flowchart LR
     C["shallow"]
   end
   subgraph objects["Objects (in memory)"]
-    D1["dict #1<br/>title: 'Senior Dev'"]
+    D1["dict #1<br/>title: 'Spicy Wrap'"]
     D2["dict #2<br/>title: 'X'"]
     L["list<br/>['python', 'django']"]
   end
@@ -83,14 +83,14 @@ b.append(2)    # mutate the object → visible through both names
 b = [9]        # rebind b to a NEW list → a is unaffected
 ```
 
-**In the job board** (`scripts/scrape/src/scrape/clean.py`, the bug from the story)
+**In Saffron** (`scripts/scrape/src/scrape/clean.py`, the bug from the story)
 ```python
 raw = {"title": "Dev", "tags": ["python"]}
 same = raw                      # not a copy: a second label on the same dict
-same["title"] = "Senior Dev"
-raw["title"], same is raw       # ('Senior Dev', True)   real output
+same["title"] = "Spicy Wrap"
+raw["title"], same is raw       # ('Spicy Wrap', True)   real output
 ```
-That's why `clean()` never edits `raw`: it reads it and builds a **new** `Job`.
+That's why `clean()` never edits `raw`: it reads it and builds a **new** `Dish`.
 
 ### 3. `is` vs `==`
 `is` compares identity (same object?); `==` compares value (equal contents?).[^1]
@@ -111,9 +111,9 @@ x is None                       # the right way to test for None: there is only 
 | `int`, `float`, `bool`, `str`, `bytes`, `tuple`, `frozenset`, `frozendict` (3.15), `None` | `list`, `dict`, `set`, `bytearray`, most class instances |
 
 ```python
-s = "Senior Dev"
+s = "Spicy Wrap"
 s[0] = "s"          # TypeError: 'str' object does not support item assignment
-s.lower(), s        # ('senior dev', 'Senior Dev'): methods return NEW strings
+s.lower(), s        # ('senior dev', 'Spicy Wrap'): methods return NEW strings
 ```
 
 `+=` shows the difference. "When possible, the actual operation is performed *in-place*".[^5]
@@ -128,16 +128,16 @@ t_alias, t               # (('python',), ('python', 'sql'))
 ```
 
 > [!tip] Immutable ≠ "nothing inside can change"
-> A tuple holding a list is still immutable (it always holds *that* list), but its value changes if the list does.[^1] That's why the `Job` dataclass stores `tags` as a `tuple[str, ...]`, not a list.
+> A tuple holding a list is still immutable (it always holds *that* list), but its value changes if the list does.[^1] That's why the `Dish` dataclass stores `tags` as a `tuple[str, ...]`, not a list.
 
 ### 5. Copies: shallow vs deep
 "A *shallow copy* constructs a new compound object and then (to the extent possible) inserts *references* into it to the objects found in the original." A **deep copy** copies the inner objects too, recursively.[^2]
 
-**In the job board**
+**In Saffron**
 ```python
 import copy
 shallow = dict(raw)                   # also: raw.copy(), copy.copy(raw)
-shallow["title"] = "X"                # own top level: raw keeps 'Senior Dev'
+shallow["title"] = "X"                # own top level: raw keeps 'Spicy Wrap'
 shallow["tags"].append("django")      # shared inner list!
 raw["tags"]                           # ['python', 'django']
 
@@ -150,11 +150,11 @@ raw["tags"], deep["tags"]             # (['python', 'django'], ['python', 'djang
 Arguments are "passed using *call by value* (where the *value* is always an object *reference*, not the value of the object)".[^6] The parameter is a new name for the caller's object.
 
 ```python
-def add_tag(job: dict[str, list[str]], tag: str) -> None:
-    job["tags"].append(tag)       # mutates the caller's object
+def add_tag(dish: dict[str, list[str]], tag: str) -> None:
+    dish["tags"].append(tag)       # mutates the caller's object
 
-def reset(job: dict[str, list[str]]) -> None:
-    job = {"tags": []}            # rebinds the LOCAL name; the caller never sees it
+def reset(dish: dict[str, list[str]]) -> None:
+    dish = {"tags": []}            # rebinds the LOCAL name; the caller never sees it
 
 j = {"tags": ["python"]}
 add_tag(j, "aws"); reset(j)
@@ -190,7 +190,7 @@ Making your own classes hashable is in [[Python Classes and Dunder Methods]].
 "Objects are never explicitly destroyed; however, when they become unreachable they may be garbage-collected." CPython uses reference counting plus a cycle collector, but you shouldn't depend on immediate cleanup: "you should always close files explicitly".[^1] `del name` only removes the **name**; the object lives on while other names refer to it.
 ```python
 del same
-raw["title"]       # 'Senior Dev': the dict is still reachable through raw
+raw["title"]       # 'Spicy Wrap': the dict is still reachable through raw
 same               # NameError: name 'same' is not defined
 ```
 The tool for "always close it" is `with`: see [[Python Exceptions and Context Managers]].
@@ -203,7 +203,7 @@ The tool for "always close it" is `with`: see [[Python Exceptions and Context Ma
 > [!warning] `[[]] * 3` repeats the same inner list
 > "Items in the sequence *s* are not copied; they are referenced multiple times." So `lists = [[]] * 3; lists[0].append(3)` gives `[[3], [3], [3]]`.[^8] Build separate lists with a comprehension: `[[] for _ in range(3)]`.
 
-## Diagnose it in the Job Board
+## Diagnose it in Saffron
 
 > [!ai] Exercise · [[Python Loops and Lists]]
 > Predict the result of `rows = [[]] * 2` followed by `rows[0].append("API")`. Both rows show [[Programming Fundamentals First Words#API|API]] because repetition copied a reference.
@@ -229,7 +229,8 @@ The tool for "always close it" is `with`: see [[Python Exceptions and Context Ma
 > [!question]- Can a tuple be a dict key?
 > Only if everything inside it is hashable. `("python", "django")` can; `("python", ["django"])` can't.
 
-> [!ai] Verified (2026-11-30, CPython 3.15.2)
+> [!ai]- Earlier checks (2026-11-30, CPython 3.15.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every output shown (the alias bug, `type()` results, `is`/`==`, `+=` on list vs tuple, shallow vs deep copy, `add_tag`/`reset`, both `remember` versions, `[[]] * 3`, the unhashable-key and item-assignment `TypeError` messages, `del` and `NameError`) was printed by `uv run python` on 3.15.2.
 
 ## Related

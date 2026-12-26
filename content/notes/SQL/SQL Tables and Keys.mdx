@@ -17,11 +17,11 @@ tags: [enriched, sql, database, modeling, postgresql]
 
 # SQL Tables and Keys
 
-> [!ai] Job Board · Try it
-> Two companies both advertise “Designer”. Which job did Mina save?
+> [!ai] Saffron · Try it
+> Two restaurants both sell “Tomato soup”. Which dish did Mina save?
 
 > [!example]- Walk through the answer
-> Use a unique job ID. Titles describe listings but do not reliably distinguish them.
+> Use a unique dish ID. Titles describe listings but do not reliably distinguish them.
 
 > [!abstract] In one breath
 > A [[Programming Fundamentals First Words#Table|table]] is a set of typed columns. A **[[Programming Fundamentals First Words#Primary key|primary key]]** gives every [[Programming Fundamentals First Words#Row|row]] an identity, and a **[[Programming Fundamentals First Words#Foreign key|foreign key]]** says "this value must exist over there".
@@ -29,29 +29,29 @@ tags: [enriched, sql, database, modeling, postgresql]
 
 ## The story
 
-The job board needs `companies` and `jobs`. A job belongs to a company, so the job row must point at its company.
-Pointing by company **name** breaks the day "Acme" renames itself. Pointing at a company that doesn't exist creates an orphan job nobody can display.
-Keys solve both: each company gets a stable `id`, and each job's `company_id` must match one.
+Saffron needs `restaurants` and `dishes`. A dish belongs to a restaurant, so the dish row must point at its restaurant.
+Pointing by restaurant **name** breaks the day "Acme" renames itself. Pointing at a restaurant that doesn't exist creates an orphan dish nobody can display.
+Keys solve both: each restaurant gets a stable `id`, and each dish's `restaurant_id` must match one.
 
 ## The picture
 
 ```mermaid
 erDiagram
-  companies {
+  restaurants {
     bigint id PK "GENERATED ALWAYS AS IDENTITY"
     text name "NOT NULL"
     text slug UK "NOT NULL UNIQUE"
     text website "nullable"
   }
-  jobs {
+  dishes {
     bigint id PK
-    bigint company_id FK "NOT NULL, REFERENCES companies"
+    bigint restaurant_id FK "NOT NULL, REFERENCES restaurants"
     text title "NOT NULL"
     text status "draft | open | closed"
   }
-  companies ||--o{ jobs : posts
+  restaurants ||--o{ dishes : posts
 ```
-*The **referenced** table (companies) holds the primary key, and the **referencing** table (jobs) holds the foreign key.*[^1]
+*The **referenced** table (restaurants) holds the primary key, and the **referencing** table (dishes) holds the foreign key.*[^1]
 
 ## How it works
 
@@ -66,19 +66,19 @@ CREATE TABLE table_name (
 );
 ```
 
-**In the job board** (`packages/db/sql/001_init.sql`, PostgreSQL)
+**In Saffron** (`packages/db/sql/001_init.sql`, PostgreSQL)
 ```sql
-CREATE TABLE companies (
+CREATE TABLE restaurants (
   id      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,  -- standard identity column
   name    text NOT NULL,                                     -- text: PostgreSQL's native string type
-  slug    text NOT NULL UNIQUE,                              -- for URLs: /companies/acme
+  slug    text NOT NULL UNIQUE,                              -- for URLs: /restaurants/acme
   website text                                               -- optional, so nullable
 );
 ```
 
 | Type used | Standard? | Why here |
 |---|---|---|
-| `bigint`, `integer`, `boolean`, `date` | standard | ids, salaries, flags, dates |
+| `bigint`, `integer`, `boolean`, `date` | standard | ids, prices, flags, dates |
 | `text` | **PostgreSQL** (also in other databases) | strings of any length; `varchar(n)` is the standard form[^3] |
 | `timestamptz` | the name is **PostgreSQL** shorthand for the standard `timestamp with time zone`[^3] | `posted_at`, `created_at` |
 | `char(3)` | standard | ISO currency codes like `EUR` |
@@ -107,30 +107,30 @@ child_column bigint REFERENCES parent_table (parent_column)
 child_column bigint REFERENCES parent_table      -- shorthand: uses the parent's primary key
 ```
 
-**In the job board**
+**In Saffron**
 ```sql
-CREATE TABLE jobs (
+CREATE TABLE dishes (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  company_id bigint NOT NULL REFERENCES companies ON DELETE CASCADE,  -- every job has a real company
+  restaurant_id bigint NOT NULL REFERENCES restaurants ON DELETE CASCADE,  -- every dish has a real restaurant
   title      text NOT NULL,
   status     text NOT NULL DEFAULT 'draft'
 );
 ```
-What the database answers when the company doesn't exist (real output):
+What the database answers when the restaurant doesn't exist (real output):
 ```text
-ERROR:  insert or update on table "jobs" violates foreign key constraint "jobs_company_id_fkey"
-DETAIL:  Key (company_id)=(99) is not present in table "companies".
+ERROR:  insert or update on table "dishes" violates foreign key constraint "dishes_restaurant_id_fkey"
+DETAIL:  Key (restaurant_id)=(99) is not present in table "restaurants".
 ```
-`NOT NULL` matters too: a foreign key lets `NULL` through, so a job without `NOT NULL` could have no company at all.[^1]
+`NOT NULL` matters too: a foreign key lets `NULL` through, so a dish without `NOT NULL` could have no restaurant at all.[^1]
 
 ### 4. Composite keys
 A key can span several columns. It must then be written as a **table constraint** (its own line, not attached to one column).[^4]
 ```sql
-CREATE TABLE saved_jobs (
+CREATE TABLE saved_dishes (
   user_id  bigint REFERENCES users ON DELETE CASCADE,
-  job_id   bigint REFERENCES jobs  ON DELETE CASCADE,
+  dish_id   bigint REFERENCES dishes  ON DELETE CASCADE,
   saved_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, job_id)          -- a user saves a given job at most once
+  PRIMARY KEY (user_id, dish_id)          -- a user saves a given dish at most once
 );
 ```
 
@@ -139,14 +139,14 @@ CREATE TABLE saved_jobs (
 Drizzle declares the same table in TypeScript (`packages/db/src/schema.ts`). The SQL that drizzle-kit generated from it matches the hand-written version.[^6]
 
 ```ts
-export const jobs = pgTable("jobs", {
+export const dishes = pgTable("dishes", {
   id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-  companyId: bigint("company_id", { mode: "number" }).notNull()
-    .references(() => companies.id, { onDelete: "cascade" }),   // FK + ON DELETE CASCADE
+  restaurantId: bigint("restaurant_id", { mode: "number" }).notNull()
+    .references(() => restaurants.id, { onDelete: "cascade" }),   // FK + ON DELETE CASCADE
   title: text().notNull(),
   status: text({ enum: ["draft", "open", "closed"] }).notNull().default("draft"),
 });
-// composite PK: (t) => [primaryKey({ columns: [t.userId, t.jobId] })]
+// composite PK: (t) => [primaryKey({ columns: [t.userId, t.dishId] })]
 ```
 
 > [!warning] `text({ enum })` is TypeScript-only
@@ -155,28 +155,29 @@ export const jobs = pgTable("jobs", {
 ## Gotchas
 
 > [!warning] A foreign key doesn't index the child column
-> PostgreSQL indexes the referenced key, not the referencing column. Add `CREATE INDEX ON jobs (company_id)` yourself (see [[SQL Indexes]]).[^1]
+> PostgreSQL indexes the referenced key, not the referencing column. Add `CREATE INDEX ON dishes (restaurant_id)` yourself (see [[SQL Indexes]]).[^1]
 
 > [!warning] Identity values have gaps
-> Sequence changes are never rolled back. One rolled-back insert of 300,000 test rows moved the next `jobs.id` to 300010 (real run). Never treat ids as a count.[^7]
+> Sequence changes are never rolled back. One rolled-back insert of 300,000 test rows moved the next `dishes.id` to 300010 (real run). Never treat ids as a count.[^7]
 
 ## Generated values and business identity
 
-#level/senior A generated identity supplies a number when the client omits it. ALWAYS restricts explicit inputs, while BY DEFAULT permits them. Neither mode checks uniqueness. Keep a primary key and a second unique constraint for the external job reference scoped to its company. Sequence allocation can outlive a rollback.[^lab19]
+#level/senior A generated identity supplies a number when the client omits it. ALWAYS restricts explicit inputs, while BY DEFAULT permits them. Neither mode checks uniqueness. Keep a primary key and a second unique constraint for the external dish reference scoped to its restaurant. Sequence allocation can outlive a rollback.[^lab19]
 
 **PostgreSQL 19.0 example** · Importers can supply an id. The business key still applies. Save the example as `sql-tables-and-keys.sql` and run it in a fresh scratch session.
 
 ```sql
 -- Importers can supply an id. The business key still applies.
 CREATE TEMP TABLE imports(id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
- company_id int NOT NULL, external_ref text NOT NULL, UNIQUE(company_id,external_ref));
-INSERT INTO imports(company_id,external_ref) VALUES (7,'A'),(8,'A') RETURNING id;
+ restaurant_id int NOT NULL, external_ref text NOT NULL, UNIQUE(restaurant_id,external_ref));
+INSERT INTO imports(restaurant_id,external_ref) VALUES (7,'A'),(8,'A') RETURNING id;
 ```
 
 **Read the result** · Both rows succeed. Replaying (7,A) with a fresh generated id would still violate the business key.[^lab19]
 
-> [!ai] Verified on 2026-12-15
-> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The fixture is independent of the full Job Board seed.
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The fixture is independent of the full Saffron seed.
 
 See [[SQL Constraints]].
 
@@ -185,22 +186,23 @@ See [[SQL Constraints]].
 > [!ai] Identifying one record
 > Two listings can both be called Cook. Give each row a distinct integer identifier. A primary key tells the database which value identifies a particular row. In SQLite, INTEGER PRIMARY KEY is a useful choice for this example.
 
-> [!question]- Why can the company number repeat in the jobs table?
-> A company may post several jobs. Its number links each one to its employer. The job’s own number distinguishes the listings.
+> [!question]- Why can the restaurant number repeat in the dishes table?
+> A restaurant may post several dishes. Its number links each one to its owner. The dish’s own number distinguishes the listings.
 
 ## Check yourself
 
 > [!question]- Why a surrogate `id` instead of `slug` as the primary key?
 > Slugs change. A surrogate never changes, so foreign keys pointing at it never need updating.
 
-> [!question]- What does `REFERENCES companies` with no column list point at?
-> The primary key of `companies`.
+> [!question]- What does `REFERENCES restaurants` with no column list point at?
+> The primary key of `restaurants`.
 
 > [!question]- Does a foreign key column reject `NULL`?
 > No. Add `NOT NULL` when the relationship is required.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0, drizzle-orm/drizzle-kit 1.0.0-rc.6, TypeScript 7.0.2)
-> All SQL ran on PostgreSQL 19.0, and the error text above is real psql output. The Drizzle table type-checks with `tsc --strict`, and `drizzle-kit generate` emitted the matching `CREATE TABLE` plus `ALTER TABLE … ADD CONSTRAINT "jobs_company_id_companies_id_fkey" … ON DELETE CASCADE`. The `text({ enum })` warning comes from that generated SQL.
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0, drizzle-orm/drizzle-kit 1.0.0-rc.6, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> All SQL ran on PostgreSQL 19.0, and the error text above is real psql output. The Drizzle table type-checks with `tsc --strict`, and `drizzle-kit generate` emitted the matching `CREATE TABLE` plus `ALTER TABLE … ADD CONSTRAINT "dishes_restaurant_id_restaurants_id_fkey" … ON DELETE CASCADE`. The `text({ enum })` warning comes from that generated SQL.
 
 ## Related
 

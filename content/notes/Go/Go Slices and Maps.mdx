@@ -1,7 +1,7 @@
 ---
 id: go/slices-and-maps
 title: "Go Slices and Maps"
-description: "We need jobs in display order and a quick lookup by ID. Which structure fits each task?"
+description: "We need dishes in display order and a quick lookup by ID. Which structure fits each task?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 go docs]]"]
@@ -17,8 +17,8 @@ tags: [go, golang, collections]
 
 # Go Slices and Maps
 
-> [!ai] Job Board · Try it
-> We need jobs in display order and a quick lookup by ID. Which structure fits each task?
+> [!ai] Saffron · Try it
+> We need dishes in display order and a quick lookup by ID. Which structure fits each task?
 
 > [!example]- Walk through the answer
 > Keep an ordered slice for display. A map can associate an ID with its record without relying on display order.
@@ -28,20 +28,20 @@ tags: [go, golang, collections]
 
 ## The story
 
-`jobfeed` holds every job in a `map[string]Job` keyed by ID, returns lists as `[]Job`, and counts tags for "trending tags".
+`menu` holds every dish in a `map[string]Dish` keyed by ID, returns lists as `[]Dish`, and counts tags for "trending tags".
 Two bugs hide here. Slicing a list and appending to it can overwrite the original. Writing to a map you forgot to `make` crashes the process.
 
 ## The picture
 
 ```mermaid
 flowchart LR
-  subgraph tags["tags := []string{go, backend, remote}"]
+  subgraph tags["tags := []string{go, backend, vegan}"]
     TH["header<br/>ptr · len 3 · cap 3"]
   end
   subgraph first2["first2 := tags[:2]"]
     FH["header<br/>ptr · len 2 · cap 3"]
   end
-  ARR["backing array<br/>[0] go · [1] backend · [2] remote"]
+  ARR["backing array<br/>[0] go · [1] backend · [2] vegan"]
   TH --> ARR
   FH --> ARR
 ```
@@ -58,19 +58,19 @@ len(s), cap(s)         // elements in use, room before the next reallocation
 s[i:j]                 // a sub-slice sharing the same array (j exclusive)
 ```
 
-**In jobfeed** (`internal/job/store.go`, `MemStore.List`)
+**In menu** (`internal/dish/store.go`, `MemStore.List`)
 ```go
-out := make([]Job, 0, len(s.jobs)) // we know the final size, so allocate once
-for _, j := range s.jobs {         // range over a map: key, value (we skip the key)
+out := make([]Dish, 0, len(s.dishes)) // we know the final size, so allocate once
+for _, j := range s.dishes {         // range over a map: key, value (we skip the key)
 	out = append(out, j)
 }
 ```
 
 ### 2. The aliasing trap, observed
 ```go
-tags := []string{"go", "backend", "remote"}
+tags := []string{"go", "backend", "vegan"}
 first2 := tags[:2]              // shares tags' array
-first2[0] = "golang"            // tags is now [golang backend remote]
+first2[0] = "golang"            // tags is now [golang backend vegan]
 first2 = append(first2, "OOPS") // fits in cap 3 → overwrites tags[2]
 // tags: [golang backend OOPS]
 
@@ -88,7 +88,7 @@ v, ok := m[k]            // comma-ok: ok is false when k is missing (v is the ze
 delete(m, k)             // no-op if missing
 ```
 
-**In jobfeed:** counting tags for "trending tags".
+**In menu:** counting tags for "trending tags".
 ```go
 counts := map[string]int{}
 for _, t := range []string{"go", "sql", "go"} {
@@ -100,16 +100,16 @@ n, ok := counts["rust"]             // 0 false
 ### 4. The `slices` and `maps` packages
 | Need | Call |
 |---|---|
-| sort with your own rule | `slices.SortFunc(jobs, func(a, b Job) int { ... })` (return \<0, 0, >0) |
+| sort with your own rule | `slices.SortFunc(dishes, func(a, b Dish) int { ... })` (return \<0, 0, >0) |
 | sort plain values | `slices.Sort(tags)` |
 | find | `slices.Contains(tags, "go")`, `slices.Index(tags, "go")` |
 | copy | `slices.Clone(tags)`, `maps.Clone(counts)` |
 | map keys, sorted | `slices.Sorted(maps.Keys(counts))` |
 | compare | `slices.Equal(a, b)` |
 
-**In jobfeed:** newest jobs first, ties broken by ID (map order is random, so sorting makes output stable).
+**In menu:** newest dishes first, ties broken by ID (map order is random, so sorting makes output stable).
 ```go
-slices.SortFunc(out, func(a, b Job) int {
+slices.SortFunc(out, func(a, b Dish) int {
 	if c := b.PostedAt.Compare(a.PostedAt); c != 0 { // b before a = descending
 		return c
 	}
@@ -146,9 +146,10 @@ for i, t := range slices.Backward(keys) { // 1 sql, then 0 go
 > `v` is the value type's zero value (`0` for `int`) and `ok` is `false`.
 
 > [!question]- Why does `MemStore.Save` clone `j.Tags`?
-> So the stored job doesn't share its backing array with the caller, who could otherwise change stored tags by editing their slice.
+> So the stored dish doesn't share its backing array with the caller, who could otherwise change stored tags by editing their slice.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every snippet ran. The outputs shown (`[golang backend OOPS]`, `0 false`, `[go sql]`, `1 sql 0 go`, the nil-map panic message) are real. The race on a shared map was confirmed with `go run -race`.
 > The "random map order" warning is standard Go behaviour, not quoted from the fetched pages.
 

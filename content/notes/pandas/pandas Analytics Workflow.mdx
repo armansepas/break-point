@@ -1,7 +1,7 @@
 ---
 id: pandas/analytics-workflow
 title: "pandas Analytics Workflow"
-description: "The report has more applications after cleaning than before. Where did they come from?"
+description: "The report has more orders after cleaning than before. Where did they come from?"
 type: howto
 status: draft
 sources: ["[[src 2026-11-29 pandas docs]]"]
@@ -17,31 +17,31 @@ tags: [pandas, python, data-analysis, workflow]
 
 # pandas Analytics Workflow
 
-> [!ai] Job Board · Try it
-> The report has more applications after cleaning than before. Where did they come from?
+> [!ai] Saffron · Try it
+> The report has more orders after cleaning than before. Where did they come from?
 
 > [!example]- Walk through the answer
 > Record [[Programming Fundamentals First Words#Row|row]] counts after each transformation. Inspect the first step where counts increase and check for duplicated join keys.
 
 > [!abstract] In one breath
 > A re-runnable analysis is a small pipeline: **load → clean → check → compute → write**, each step a function that takes and returns a DataFrame, glued with method chains and `.pipe`.
-> The checks fail loudly, so a bad scrape stops the nightly job instead of publishing wrong salaries.
+> The checks fail loudly, so a bad scrape stops the nightly dish instead of publishing wrong prices.
 
 ## The story
 
 Every note so far was a snippet you ran by hand. The admin page needs fresh numbers every night, from a cron job nobody watches.
-So the pieces become one script, `scripts/scrape/analysis/report.py`, that writes three Parquet [[Programming Fundamentals First Words#Table|tables]] the web app reads: salary stats, applications per job, and the tag trend.
-If tomorrow's scrape has a new seniority spelling like `"intern"`, the script should stop with a clear message, not silently drop those rows.
+So the pieces become one script, `scripts/scrape/analysis/report.py`, that writes three Parquet [[Programming Fundamentals First Words#Table|tables]] the web app reads: price stats, orders per dish, and the tag trend.
+If tomorrow's scrape has a new heatLevel spelling like `"intern"`, the script should stop with a clear message, not silently drop those rows.
 
 ## The picture
 
 ```mermaid
 flowchart LR
-  L["load()<br/>read_csv, read_json, json_normalize"] --> C["clean_jobs()<br/>dedupe, normalize, parse, null typos"]
+  L["load()<br/>read_csv, read_json, json_normalize"] --> C["clean_dishes()<br/>dedupe, normalize, parse, null typos"]
   C --> K{"check()<br/>asserts"}
   K -->|"fails"| X["stop: AssertionError<br/>nothing written"]
-  K -->|"passes"| S["salary_stats()"]
-  K --> A["apps_per_job()"]
+  K -->|"passes"| S["price_stats()"]
+  K --> A["apps_per_dish()"]
   K --> T["tag_trend()"]
   S --> P["data/processed/*.parquet"]
   A --> P
@@ -53,10 +53,10 @@ flowchart LR
 ## Where the files live
 
 ```text
-job-board/scripts/scrape/
+saffron/scripts/scrape/
 ├─ data/
-│  ├─ raw/              # jobs.csv (scraper), applications.jsonl, companies.json (API export)
-│  └─ processed/        # salary_stats.parquet, apps_per_job.parquet, tag_trend.parquet
+│  ├─ raw/              # dishes.csv (scraper), orders.jsonl, restaurants.json (API export)
+│  └─ processed/        # price_stats.parquet, apps_per_dish.parquet, tag_trend.parquet
 ├─ analysis/
 │  └─ report.py         # this pipeline
 └─ pyproject.toml       # uv project: pandas, pyarrow, matplotlib
@@ -66,7 +66,7 @@ job-board/scripts/scrape/
 |---|---|
 | `data/raw/` | inputs are never edited by hand, so a re-run starts from the same files |
 | `data/processed/` | the only thing other apps read; Parquet keeps dtypes ([[pandas Reading and Writing Data]]) |
-| `analysis/report.py` | Python tooling stays in `scripts/scrape`, outside the TypeScript build ([[_Job Board\|Job Board]] layout) |
+| `analysis/report.py` | Python tooling stays in `scripts/scrape`, outside the TypeScript build ([[_Saffron\|Saffron]] layout) |
 
 ## How it works
 
@@ -81,17 +81,17 @@ Why not one long script? Each function can be tested on a 3-row frame, and `main
 ### 2. Method chains inside a step
 A **method chain** writes several steps as one expression, each method returning a new DataFrame. `assign` with callables or `pd.col` refers to the frame *at that point* in the chain.[^1]
 ```python
-def clean_jobs(jobs: pd.DataFrame) -> pd.DataFrame:
+def clean_dishes(dishes: pd.DataFrame) -> pd.DataFrame:
     return (
-        jobs
-        .drop_duplicates(subset=["companyId", "title", "location", "postedAt"])   # reposts
+        dishes
+        .drop_duplicates(subset=["restaurantId", "title", "location", "postedAt"])   # reposts
         .assign(
-            seniority=pd.col("seniority").str.strip().str.lower(),                  # "Senior " → "senior"
-            remote=lambda df: df["remote"].map({"yes": True, "no": False}).astype("boolean"),
+            heatLevel=pd.col("heatLevel").str.strip().str.lower(),                  # "Hot " → "hot"
+            vegan=lambda df: df["vegan"].map({"yes": True, "no": False}).astype("boolean"),
             postedAt=lambda df: pd.to_datetime(df["postedAt"], format="%Y-%m-%d", errors="coerce"),
-            salaryMax=lambda df: df["salaryMax"].mask(df["salaryMax"] > 500_000),   # typo → <NA>
+            priceMax=lambda df: df["priceMax"].mask(df["priceMax"] > 500_000),   # typo → <NA>
         )
-        .assign(salaryMid=(pd.col("salaryMin") + pd.col("salaryMax")) / 2)          # uses the fixed salaryMax
+        .assign(priceMid=(pd.col("priceMin") + pd.col("priceMax")) / 2)          # uses the fixed priceMax
     )
 ```
 `mask(cond)` replaces values where `cond` is true with missing, the inverse of `where`.[^2] It's the chain-friendly version of `.loc[cond, col] = pd.NA`.
@@ -104,37 +104,37 @@ Why two `assign` calls? Readability: the first block **fixes** raw columns, the 
 ### 3. `.pipe` for your own functions
 `pipe` puts a plain function into a chain: `df.pipe(f)` is `f(df)`.[^3]
 ```python
-jobs = clean_jobs(jobs).pipe(check)    # reads left to right, same as check(clean_jobs(jobs))
+dishes = clean_dishes(dishes).pipe(check)    # reads left to right, same as check(clean_dishes(dishes))
 ```
 
-### 4. Checks that stop the job
+### 4. Checks that stop the dish
 ```python
-def check(jobs: pd.DataFrame) -> pd.DataFrame:
-    assert jobs["id"].is_unique, "duplicate job ids"
-    assert jobs["seniority"].isin(["junior", "mid", "senior", "lead"]).all(), "unknown seniority"
-    bad = jobs["salaryMin"] > jobs["salaryMax"]            # <NA> where either side is missing
-    assert not bad.fillna(False).any(), "salaryMin above salaryMax"
-    return jobs                                            # return the frame so .pipe can continue
+def check(dishes: pd.DataFrame) -> pd.DataFrame:
+    assert dishes["id"].is_unique, "duplicate dish ids"
+    assert dishes["heatLevel"].isin(["mild", "medium", "hot", "extra"]).all(), "unknown heatLevel"
+    bad = dishes["priceMin"] > dishes["priceMax"]            # <NA> where either side is missing
+    assert not bad.fillna(False).any(), "priceMin above priceMax"
+    return dishes                                            # return the frame so .pipe can continue
 ```
-With one seniority changed to `"intern"`, the run stops with `AssertionError: unknown seniority`.
+With one heatLevel changed to `"intern"`, the run stops with `AssertionError: unknown heatLevel`.
 
 > [!ai] Added context, not from a source
-> `assert` is skipped when Python runs with `-O`. For a job others depend on, raise a `ValueError` instead, or validate with a schema library such as pandera (*no topic yet*), which wasn't checked here.
+> `assert` is skipped when Python runs with `-O`. For a dish others depend on, raise a `ValueError` instead, or validate with a schema library such as pandera (*no topic yet*), which wasn't checked here.
 
 ### 5. Compute the tables
 Each table is one earlier note's idea:
 
 | Function | Built from | Output |
 |---|---|---|
-| `salary_stats` | named aggregation ([[pandas GroupBy and Aggregation]]) | one row per seniority |
-| `apps_per_job` | two `merge`s with `validate` ([[pandas Merge Join and Concat]]) | one row per job |
+| `price_stats` | named aggregation ([[pandas GroupBy and Aggregation]]) | one row per heatLevel |
+| `apps_per_dish` | two `merge`s with `validate` ([[pandas Merge Join and Concat]]) | one row per dish |
 | `tag_trend` | `explode` + `pivot_table` with `pd.Grouper` ([[pandas Time Series Basics]]) | one row per month, one column per tag |
 
 ### 6. Write once, at the end
 ```python
 OUT.mkdir(exist_ok=True)
-salary_stats(jobs).to_parquet(OUT / "salary_stats.parquet", index=False)
-tag_trend(jobs).to_parquet(OUT / "tag_trend.parquet")   # keep the index: it IS the month
+price_stats(dishes).to_parquet(OUT / "price_stats.parquet", index=False)
+tag_trend(dishes).to_parquet(OUT / "tag_trend.parquet")   # keep the index: it IS the month
 ```
 Nothing is written until every check passed, so the web app never reads a half-updated set.
 
@@ -142,7 +142,7 @@ Nothing is written until every check passed, so the web app never reads a half-u
 
 > [!example]- `scripts/scrape/analysis/report.py`: the whole nightly pipeline
 > ```python
-> """Nightly job-board analytics: raw exports in, Parquet tables out."""
+> """Nightly saffron analytics: raw exports in, Parquet tables out."""
 > from pathlib import Path
 > import json
 > import pandas as pd
@@ -153,86 +153,86 @@ Nothing is written until every check passed, so the web app never reads a half-u
 >
 >
 > def load() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
->     # Int64: salaries with gaps stay integers; thousands: "45,000" → 45000
->     jobs = pd.read_csv(RAW / "jobs.csv", thousands=",", dtype={"salaryMin": "Int64", "salaryMax": "Int64"})
->     apps = pd.read_json(RAW / "applications.jsonl", lines=True)
->     companies = pd.json_normalize(json.loads((RAW / "companies.json").read_text()))   # links.website
->     return jobs, apps, companies
+>     # Int64: prices with gaps stay integers; thousands: "45,000" → 45000
+>     dishes = pd.read_csv(RAW / "dishes.csv", thousands=",", dtype={"priceMin": "Int64", "priceMax": "Int64"})
+>     apps = pd.read_json(RAW / "orders.jsonl", lines=True)
+>     restaurants = pd.json_normalize(json.loads((RAW / "restaurants.json").read_text()))   # links.website
+>     return dishes, apps, restaurants
 >
 >
-> def clean_jobs(jobs: pd.DataFrame) -> pd.DataFrame:
+> def clean_dishes(dishes: pd.DataFrame) -> pd.DataFrame:
 >     return (
->         jobs
->         .drop_duplicates(subset=["companyId", "title", "location", "postedAt"])
+>         dishes
+>         .drop_duplicates(subset=["restaurantId", "title", "location", "postedAt"])
 >         .assign(
->             seniority=pd.col("seniority").str.strip().str.lower(),
->             remote=lambda df: df["remote"].map({"yes": True, "no": False}).astype("boolean"),
+>             heatLevel=pd.col("heatLevel").str.strip().str.lower(),
+>             vegan=lambda df: df["vegan"].map({"yes": True, "no": False}).astype("boolean"),
 >             postedAt=lambda df: pd.to_datetime(df["postedAt"], format="%Y-%m-%d", errors="coerce"),
->             salaryMax=lambda df: df["salaryMax"].mask(df["salaryMax"] > 500_000),
+>             priceMax=lambda df: df["priceMax"].mask(df["priceMax"] > 500_000),
 >         )
->         .assign(salaryMid=(pd.col("salaryMin") + pd.col("salaryMax")) / 2)
+>         .assign(priceMid=(pd.col("priceMin") + pd.col("priceMax")) / 2)
 >     )
 >
 >
-> def check(jobs: pd.DataFrame) -> pd.DataFrame:
->     assert jobs["id"].is_unique, "duplicate job ids"
->     assert jobs["seniority"].isin(["junior", "mid", "senior", "lead"]).all(), "unknown seniority"
->     bad = jobs["salaryMin"] > jobs["salaryMax"]
->     assert not bad.fillna(False).any(), "salaryMin above salaryMax"
->     return jobs
+> def check(dishes: pd.DataFrame) -> pd.DataFrame:
+>     assert dishes["id"].is_unique, "duplicate dish ids"
+>     assert dishes["heatLevel"].isin(["mild", "medium", "hot", "extra"]).all(), "unknown heatLevel"
+>     bad = dishes["priceMin"] > dishes["priceMax"]
+>     assert not bad.fillna(False).any(), "priceMin above priceMax"
+>     return dishes
 >
 >
-> def salary_stats(jobs: pd.DataFrame) -> pd.DataFrame:
+> def price_stats(dishes: pd.DataFrame) -> pd.DataFrame:
 >     return (
->         jobs.groupby("seniority", as_index=False)
->         .agg(jobs=("id", "count"), medianMid=("salaryMid", "median"), p90Max=("salaryMax", lambda s: s.quantile(0.9)))
+>         dishes.groupby("heatLevel", as_index=False)
+>         .agg(dishes=("id", "count"), medianMid=("priceMid", "median"), p90Max=("priceMax", lambda s: s.quantile(0.9)))
 >         .sort_values("medianMid")
 >     )
 >
 >
-> def apps_per_job(jobs: pd.DataFrame, apps: pd.DataFrame, companies: pd.DataFrame) -> pd.DataFrame:
->     counts = apps.groupby("jobId").size().rename("applications").reset_index()
+> def apps_per_dish(dishes: pd.DataFrame, apps: pd.DataFrame, restaurants: pd.DataFrame) -> pd.DataFrame:
+>     counts = apps.groupby("dishId").size().rename("orders").reset_index()
 >     return (
->         jobs[["id", "companyId", "title"]]
->         .merge(companies[["id", "name"]].rename(columns={"id": "companyId", "name": "company"}), on="companyId", how="left", validate="many_to_one")
->         .merge(counts, left_on="id", right_on="jobId", how="left", validate="one_to_one")
->         .assign(applications=lambda df: df["applications"].fillna(0).astype("int64"))   # no match = 0 applications
->         .drop(columns=["jobId"])
->         .sort_values("applications", ascending=False)
+>         dishes[["id", "restaurantId", "title"]]
+>         .merge(restaurants[["id", "name"]].rename(columns={"id": "restaurantId", "name": "restaurant"}), on="restaurantId", how="left", validate="many_to_one")
+>         .merge(counts, left_on="id", right_on="dishId", how="left", validate="one_to_one")
+>         .assign(orders=lambda df: df["orders"].fillna(0).astype("int64"))   # no match = 0 orders
+>         .drop(columns=["dishId"])
+>         .sort_values("orders", ascending=False)
 >     )
 >
 >
-> def tag_trend(jobs: pd.DataFrame) -> pd.DataFrame:
+> def tag_trend(dishes: pd.DataFrame) -> pd.DataFrame:
 >     return (
->         jobs.assign(tag=pd.col("tags").str.split("|"))
+>         dishes.assign(tag=pd.col("tags").str.split("|"))
 >         .explode("tag")
->         .dropna(subset=["postedAt"])                    # a job with no date can't sit in a month
+>         .dropna(subset=["postedAt"])                    # a dish with no date can't sit in a month
 >         .pivot_table(index=pd.Grouper(key="postedAt", freq="ME"), columns="tag", values="id", aggfunc="count", fill_value=0)
 >     )
 >
 >
 > def main() -> None:
->     jobs, apps, companies = load()
->     jobs = clean_jobs(jobs).pipe(check)
+>     dishes, apps, restaurants = load()
+>     dishes = clean_dishes(dishes).pipe(check)
 >     OUT.mkdir(exist_ok=True)
->     salary_stats(jobs).to_parquet(OUT / "salary_stats.parquet", index=False)
->     apps_per_job(jobs, apps, companies).to_parquet(OUT / "apps_per_job.parquet", index=False)
->     tag_trend(jobs).to_parquet(OUT / "tag_trend.parquet")
+>     price_stats(dishes).to_parquet(OUT / "price_stats.parquet", index=False)
+>     apps_per_dish(dishes, apps, restaurants).to_parquet(OUT / "apps_per_dish.parquet", index=False)
+>     tag_trend(dishes).to_parquet(OUT / "tag_trend.parquet")
 >
 >
 > if __name__ == "__main__":
 >     main()
 > ```
 
-**Output** of `salary_stats` on the example data:
+**Output** of `price_stats` on the example data:
 ```text
-  seniority  jobs  medianMid    p90Max
-0    junior     2    42000.0   53300.0
-2       mid     5    67000.0   76800.0
-3    senior     3    82500.0   94000.0
+  heatLevel  dishes  medianMid    p90Max
+0    mild     2    42000.0   53300.0
+2       medium     5    67000.0   76800.0
+3    hot     3    82500.0   94000.0
 1      lead     1   135000.0  150000.0
 ```
-And the top of `apps_per_job`: Frontend Developer (Globex UI) 3, Data Analyst (Acme Data) 2, Data Scientist and ML Engineer (Umbrella AI) 2 each.
+And the top of `apps_per_dish`: Garden Wrap (Globex UI) 3, Fruit Salad (Acme Data) 2, Data Scientist and Miso Soup (Umbrella AI) 2 each.
 
 ## Gotchas
 
@@ -250,15 +250,16 @@ And the top of `apps_per_job`: Frontend Developer (Globex UI) 3, Data Analyst (A
 > [!question]- Why write the Parquet files only after `check()`?
 > A failing check stops the run before anything is written, so the web app keeps yesterday's good tables.
 
-> [!question]- `salaryMid` must use the masked `salaryMax`. Does it?
+> [!question]- `priceMid` must use the masked `priceMax`. Does it?
 > Yes: `assign` runs its arguments in order, so anything after the mask sees the fixed column. The split into two calls is for readability (fix, then derive).
 
-> [!ai] Verified (2026-11-29, pandas 3.1.1, PyArrow 26.0.1, Python 3.14.10, mypy 2.4.1 + pandas-stubs 3.1.0)
-> `report.py` passes `mypy --strict`, runs end to end on the example data, and writes the three Parquet files; the output above is from that run. The `"intern"` test really raised `AssertionError: unknown seniority`.
+> [!ai]- Earlier checks (2026-11-29, pandas 3.1.1, PyArrow 26.0.1, Python 3.14.10, mypy 2.4.1 + pandas-stubs 3.1.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `report.py` passes `mypy --strict`, runs end to end on the example data, and writes the three Parquet files; the output above is from that run. The `"intern"` test really raised `AssertionError: unknown heatLevel`.
 
 ## Related
 
-[[_pandas|pandas]] · [[pandas Cleaning Data]] · [[pandas GroupBy and Aggregation]] · [[pandas Merge Join and Concat]] · [[pandas Time Series Basics]] · [[_Web Scraping|Web Scraping]] · [[_Job Board|Job Board]]
+[[_pandas|pandas]] · [[pandas Cleaning Data]] · [[pandas GroupBy and Aggregation]] · [[pandas Merge Join and Concat]] · [[pandas Time Series Basics]] · [[_Web Scraping|Web Scraping]] · [[_Saffron|Saffron]]
 
 [^1]: [[src 2026-11-29 pandas docs]]: dsintro (Assigning new columns in method chains)
 [^2]: [[src 2026-11-29 pandas docs]]: indexing (The `where` method and masking, Mask)

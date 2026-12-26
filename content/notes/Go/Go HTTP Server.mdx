@@ -1,7 +1,7 @@
 ---
 id: go/http-server
 title: "Go HTTP Server"
-description: "A request asks for a job that never existed. What should the handler send?"
+description: "A request asks for a dish that never existed. What should the handler send?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 go docs]]"]
@@ -17,18 +17,18 @@ tags: [go, golang, http, backend]
 
 # Go HTTP Server
 
-> [!ai] Job Board · Try it
-> A request asks for a job that never existed. What should the handler send?
+> [!ai] Saffron · Try it
+> A request asks for a dish that never existed. What should the handler send?
 
 > [!example]- Walk through the answer
 > Choose a missing-resource status and a clear body before writing a successful response. Test both paths.
 
 > [!abstract] In one breath
-> `net/http` is a production HTTP server in the standard library. A **handler** is anything with `ServeHTTP(w, r)`, and **`ServeMux`** routes requests to handlers by patterns like `"GET /jobs/{id}"`. Method matching and path wildcards are built in since Go 1.22, so a router library is optional.
+> `net/http` is a production HTTP server in the standard library. A **handler** is anything with `ServeHTTP(w, r)`, and **`ServeMux`** routes requests to handlers by patterns like `"GET /dishes/{id}"`. Method matching and path wildcards are built in since Go 1.22, so a router library is optional.
 
 ## The story
 
-`jobfeed` needs four endpoints for the job board: list jobs, get one, create one, and a health check for the load balancer.
+`menu` needs four endpoints for Saffron: list dishes, get one, create one, and a health check for the load balancer.
 Older Go tutorials reach for a third-party router because the old mux couldn't match methods or read `{id}`. Today's standard mux can do both, which means one less dependency.
 
 ## The picture
@@ -39,15 +39,15 @@ sequenceDiagram
   participant S as http.Server
   participant L as logRequests (middleware)
   participant M as ServeMux
-  participant H as getJob handler
-  participant DB as job.Store
-  C->>S: GET /jobs/j1
+  participant H as getDish handler
+  participant DB as dish.Store
+  C->>S: GET /dishes/j1
   S->>L: ServeHTTP(w, r) in a new goroutine
   L->>M: next.ServeHTTP(rec, r)
-  M->>M: match "GET /jobs/{id}", set r.PathValue("id") = "j1"
-  M->>H: getJob(rec, r)
+  M->>M: match "GET /dishes/{id}", set r.PathValue("id") = "j1"
+  M->>H: getDish(rec, r)
   H->>DB: Get(r.Context(), "j1")
-  DB-->>H: Job
+  DB-->>H: Dish
   H-->>C: 200 {"id":"j1",…}
   L->>L: log method, pattern, status, duration
 ```
@@ -70,24 +70,24 @@ mux.HandleFunc("GET /hello", hello) // a plain function becomes a handler via ht
 
 | Pattern | Matches |
 |---|---|
-| `"GET /jobs"` | GET (and HEAD) on exactly `/jobs` |
-| `"GET /jobs/{id}"` | `/jobs/j1`; `{id}` is **one** path segment |
+| `"GET /dishes"` | GET (and HEAD) on exactly `/dishes` |
+| `"GET /dishes/{id}"` | `/dishes/j1`; `{id}` is **one** path segment |
 | `"GET /files/{path...}"` | `/files/logos/acme.png`, `path` = `logos/acme.png` |
-| `"/companies/"` | everything under `/companies/`, any method (trailing slash = subtree) |
+| `"/restaurants/"` | everything under `/restaurants/`, any method (trailing slash = subtree) |
 | `"GET /{$}"` | **only** `/`; plain `"/"` would match every path |
 
-**In jobfeed** (`internal/httpapi/server.go`)
+**In menu** (`internal/httpapi/server.go`)
 ```go
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /jobs", s.listJobs)    // GET also matches HEAD
-	mux.HandleFunc("GET /jobs/{id}", s.getJob) // {id} = one path segment
-	mux.HandleFunc("POST /jobs", s.createJob)  // same path, other method: no conflict
+	mux.HandleFunc("GET /dishes", s.listDishes)    // GET also matches HEAD
+	mux.HandleFunc("GET /dishes/{id}", s.getDish) // {id} = one path segment
+	mux.HandleFunc("POST /dishes", s.createDish)  // same path, other method: no conflict
 	mux.HandleFunc("GET /{$}", s.health)       // {$} = exactly "/", not every path
 	return s.logRequests(mux)                  // wrap everything in middleware
 }
 
-func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
+func (s *Server) getDish(w http.ResponseWriter, r *http.Request) {
 	j, err := s.store.Get(r.Context(), r.PathValue("id")) // the {id} wildcard's value
 	if err != nil {
 		s.fail(w, err) // 404 / 422 / 500 mapping, see Go Errors
@@ -100,12 +100,12 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 ### 3. What the mux does for you (real responses)
 | Request | Result |
 |---|---|
-| `DELETE /jobs/j1` | **405** with `Allow: GET, HEAD` (path matched, method didn't) |
+| `DELETE /dishes/j1` | **405** with `Allow: GET, HEAD` (path matched, method didn't) |
 | `GET /missing` | **404** (`"GET /{$}"` doesn't catch it) |
-| `GET /companies` with `"/companies/"` registered | **307** redirect to `/companies/` (307 since Go 1.26, 301 before)[^2] |
-| `GET /jobs/new` with both `/jobs/new` and `/jobs/{id}` | `/jobs/new` wins: the more specific pattern |
+| `GET /restaurants` with `"/restaurants/"` registered | **307** redirect to `/restaurants/` (307 since Go 1.26, 301 before)[^2] |
+| `GET /dishes/new` with both `/dishes/new` and `/dishes/{id}` | `/dishes/new` wins: the more specific pattern |
 
-"If two or more patterns match a request, then the most specific pattern takes precedence."[^1] If neither is more specific, registration **panics**: `"GET /jobs/{slug}" … conflicts with pattern "GET /jobs/{id}"` (real output).
+"If two or more patterns match a request, then the most specific pattern takes precedence."[^1] If neither is more specific, registration **panics**: `"GET /dishes/{slug}" … conflicts with pattern "GET /dishes/{id}"` (real output).
 
 ### 4. Middleware: a handler that wraps a handler
 **Pattern**
@@ -119,7 +119,7 @@ func mw(next http.Handler) http.Handler {
 }
 ```
 
-**In jobfeed:** request logging with `log/slog` (the standard structured logger).
+**In menu:** request logging with `log/slog` (the standard structured logger).
 ```go
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -131,10 +131,10 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 	})
 }
 ```
-Real log line: `{"msg":"request","method":"GET","path":"/jobs/j1","pattern":"GET /jobs/{id}","status":200,…}`. `r.Pattern` holds the matched route, which is safer to log than raw paths full of IDs. `statusRecorder` is explained in [[Go Methods and Interfaces]].
+Real log line: `{"msg":"request","method":"GET","path":"/dishes/j1","pattern":"GET /dishes/{id}","status":200,…}`. `r.Pattern` holds the matched route, which is safer to log than raw paths full of IDs. `statusRecorder` is explained in [[Go Methods and Interfaces]].
 
 ### 5. The server itself
-**In jobfeed** (`cmd/jobfeed/main.go`)
+**In menu** (`cmd/menu/main.go`)
 ```go
 srv := &http.Server{
 	Addr:              ":8080",
@@ -168,27 +168,27 @@ go func() {
 > 	"strconv"
 > 	"time"
 >
-> 	"example.com/jobfeed/internal/job"
+> 	"example.com/menu/internal/dish"
 > )
 >
 > type Server struct {
-> 	store job.Store
+> 	store dish.Store
 > 	log   *slog.Logger
 > }
 >
-> func New(store job.Store, log *slog.Logger) *Server { return &Server{store: store, log: log} }
+> func New(store dish.Store, log *slog.Logger) *Server { return &Server{store: store, log: log} }
 >
 > func (s *Server) Routes() http.Handler {
 > 	mux := http.NewServeMux()
-> 	mux.HandleFunc("GET /jobs", s.listJobs)
-> 	mux.HandleFunc("GET /jobs/{id}", s.getJob)
-> 	mux.HandleFunc("POST /jobs", s.createJob)
+> 	mux.HandleFunc("GET /dishes", s.listDishes)
+> 	mux.HandleFunc("GET /dishes/{id}", s.getDish)
+> 	mux.HandleFunc("POST /dishes", s.createDish)
 > 	mux.HandleFunc("GET /{$}", s.health)
 > 	return s.logRequests(mux)
 > }
 >
-> func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
-> 	jobs, err := s.store.List(r.Context())
+> func (s *Server) listDishes(w http.ResponseWriter, r *http.Request) {
+> 	dishes, err := s.store.List(r.Context())
 > 	if err != nil {
 > 		s.fail(w, err)
 > 		return
@@ -198,10 +198,10 @@ go func() {
 > 	if err != nil || limit <= 0 {
 > 		limit = 20
 > 	}
-> 	writeJSON(w, http.StatusOK, job.Paginate(jobs, offset, limit)) // Page[Job], see Go Generics
+> 	writeJSON(w, http.StatusOK, dish.Paginate(dishes, offset, limit)) // Page[Dish], see Go Generics
 > }
 >
-> func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
+> func (s *Server) getDish(w http.ResponseWriter, r *http.Request) {
 > 	j, err := s.store.Get(r.Context(), r.PathValue("id"))
 > 	if err != nil {
 > 		s.fail(w, err)
@@ -210,16 +210,16 @@ go func() {
 > 	writeJSON(w, http.StatusOK, j)
 > }
 >
-> func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
+> func (s *Server) createDish(w http.ResponseWriter, r *http.Request) {
 > 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 > 	dec := json.NewDecoder(r.Body)
 > 	dec.DisallowUnknownFields()
-> 	var j job.Job
+> 	var j dish.Dish
 > 	if err := dec.Decode(&j); err != nil {
 > 		writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid JSON: " + err.Error()})
 > 		return
 > 	}
-> 	j.Status = job.Draft
+> 	j.Status = dish.Draft
 > 	j.PostedAt = time.Now().UTC()
 > 	if err := j.Validate(); err != nil {
 > 		s.fail(w, err)
@@ -229,7 +229,7 @@ go func() {
 > 		s.fail(w, err)
 > 		return
 > 	}
-> 	w.Header().Set("Location", "/jobs/"+j.ID)
+> 	w.Header().Set("Location", "/dishes/"+j.ID)
 > 	writeJSON(w, http.StatusCreated, j)
 > }
 >
@@ -244,8 +244,8 @@ go func() {
 >
 > func (s *Server) fail(w http.ResponseWriter, err error) {
 > 	switch {
-> 	case errors.Is(err, job.ErrNotFound):
-> 		writeJSON(w, http.StatusNotFound, errorBody{Error: "job not found"})
+> 	case errors.Is(err, dish.ErrNotFound):
+> 		writeJSON(w, http.StatusNotFound, errorBody{Error: "dish not found"})
 > 	case isFieldError(err):
 > 		writeJSON(w, http.StatusUnprocessableEntity, errorBody{Error: "validation failed", Fields: fieldMessages(err)})
 > 	default:
@@ -255,7 +255,7 @@ go func() {
 > }
 >
 > func isFieldError(err error) bool {
-> 	_, ok := errors.AsType[*job.FieldError](err)
+> 	_, ok := errors.AsType[*dish.FieldError](err)
 > 	return ok
 > }
 >
@@ -264,13 +264,13 @@ go func() {
 > 	var out []string
 > 	if joined, ok := err.(interface{ Unwrap() []error }); ok { // what errors.Join returns
 > 		for _, e := range joined.Unwrap() {
-> 			if fe, ok := errors.AsType[*job.FieldError](e); ok {
+> 			if fe, ok := errors.AsType[*dish.FieldError](e); ok {
 > 				out = append(out, fe.Error())
 > 			}
 > 		}
 > 		return out
 > 	}
-> 	if fe, ok := errors.AsType[*job.FieldError](err); ok {
+> 	if fe, ok := errors.AsType[*dish.FieldError](err); ok {
 > 		out = append(out, fe.Error())
 > 	}
 > 	return out
@@ -311,26 +311,27 @@ go func() {
 > Headers changed after `w.WriteHeader` (or the first `w.Write`) are ignored. A handler that writes an error and doesn't `return` goes on to write a second body.
 
 > [!warning] Old tutorials, old mux
-> Before Go 1.22, `"/jobs/{id}"` matched the literal text `{id}`. "The pattern syntax and matching behavior of ServeMux changed significantly in Go 1.22", and `GODEBUG=httpmuxgo121=1` restores the old behaviour.[^1] Tutorials that parse `r.URL.Path` by hand or require a router predate this.
+> Before Go 1.22, `"/dishes/{id}"` matched the literal text `{id}`. "The pattern syntax and matching behavior of ServeMux changed significantly in Go 1.22", and `GODEBUG=httpmuxgo121=1` restores the old behaviour.[^1] Tutorials that parse `r.URL.Path` by hand or require a router predate this.
 
 ## Check yourself
 
 > [!question]- Why `"GET /{$}"` for the health check instead of `"GET /"`?
 > `"/"` matches every path, so every unknown URL would return "ok". `{$}` anchors it to exactly `/`.
 
-> [!question]- What happens on `DELETE /jobs/j1` when only `GET /jobs/{id}` is registered?
+> [!question]- What happens on `DELETE /dishes/j1` when only `GET /dishes/{id}` is registered?
 > The mux answers 405 [[Programming Fundamentals First Words#Method|Method]] Not Allowed with an `Allow: GET, HEAD` header.
 
 > [!question]- Why check `errors.Is(err, http.ErrServerClosed)` after `ListenAndServe`?
 > `ListenAndServe` always returns an error. After a graceful `Shutdown` that error is `ErrServerClosed`, which is normal, not a failure.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The full `server.go` runs in the real binary (exercised with `curl`) and in an `httptest` suite that passes under `-race`. A routing probe produced the 405 + `Allow`, 404, 307 + `Location`, specificity and conflict-panic results above.
 > The "set headers before WriteHeader" gotcha is standard `net/http` behaviour I added. It isn't one of the captured quotes.
 
 ## Related
 
-[[Go JSON]] · [[Go Errors]] · [[Go Sync and Context]] · [[Go Testing and Tooling]] · [[_Hono|Hono]] (the job board's TypeScript API, same routes idea) · [[_Web Platform|Web Platform]] · [[_Networking|Networking]] · [[_OpenTelemetry|OpenTelemetry]] (tracing middleware)
+[[Go JSON]] · [[Go Errors]] · [[Go Sync and Context]] · [[Go Testing and Tooling]] · [[_Hono|Hono]] (Saffron's TypeScript API, same routes idea) · [[_Web Platform|Web Platform]] · [[_Networking|Networking]] · [[_OpenTelemetry|OpenTelemetry]] (tracing middleware)
 
 [^1]: [[src 2026-11-29 go docs]]: net/http ServeMux package doc (Patterns, Precedence, Compatibility); blog routing-enhancements (2024-02-13)
 [^2]: [[src 2026-11-29 go docs]]: doc/go1.26 (net/http: trailing slash redirects use 307)

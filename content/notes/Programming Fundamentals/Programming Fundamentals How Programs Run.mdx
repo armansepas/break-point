@@ -1,7 +1,7 @@
 ---
 id: programming-fundamentals/how-programs-run
 title: "Programming Fundamentals How Programs Run"
-description: "Mina changes “3 jobs” to “2 jobs” in a file. Why does the running importer still print 3?"
+description: "Mina changes “3 dishes” to “2 dishes” in a file. Why does the running importer still print 3?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
@@ -17,8 +17,8 @@ tags: [programming-fundamentals, runtime, v8, python, go]
 
 # Programming Fundamentals How Programs Run
 
-> [!ai] Job Board · Try it
-> Mina changes “3 jobs” to “2 jobs” in a file. Why does the running importer still print 3?
+> [!ai] Saffron · Try it
+> Mina changes “3 dishes” to “2 dishes” in a file. Why does the running importer still print 3?
 
 > [!example]- Walk through the answer
 > The saved file is a set of instructions. Check which copy the running program loaded and whether the edit has been built and started.
@@ -29,7 +29,7 @@ tags: [programming-fundamentals, runtime, v8, python, go]
 
 ## The story
 
-The job board imports 50,000 scraped postings every night, and one function runs for every posting: `salaryMidpoint(job)`.
+Saffron imports 50,000 scraped listings every night, and one function runs for every listing: `priceMidpoint(dish)`.
 You've seen it in three places. The **Go** scraper ships as one binary. The **Python** analytics script runs with `python3 stats.py`. The **Node** [[Programming Fundamentals First Words#API|API]] runs `.ts` files directly.
 Why does the Node version get faster after a few thousand calls? And why did one bad feed make it slower *and* wrong? To answer that, you need to know what each [[Programming Fundamentals First Words#Runtime|runtime]] does with your source code.
 
@@ -64,8 +64,8 @@ go build -o midpoint .   # translate once
 
 **In the scraper:** `go-midpoint/main.go`, a stand-alone file so the binary is easy to inspect.
 ```go
-func salaryMidpoint(r Range) float64 {
-	return float64(r.SalaryMin+r.SalaryMax) / 2 // types fixed at compile time
+func priceMidpoint(r Range) float64 {
+	return float64(r.PriceMin+r.PriceMax) / 2 // types fixed at compile time
 }
 ```
 `go tool objdump` shows the whole function is six instructions: `ADDQ`, `CVTSI2SDQ` (int to float), `MULSD` by the constant 0.5, and `RET`. The compiler even turned `/ 2` into `× 0.5`.
@@ -77,14 +77,14 @@ That's why Python's glossary says the compiled/interpreted line "can be blurry".
 **In the analytics script** (`src/midpoint.py`):
 ```python
 import dis
-def salary_midpoint(job):
-    return (job["salary_min"] + job["salary_max"]) / 2
-dis.dis(salary_midpoint)   # print the bytecode CPython will interpret
+def price_midpoint(dish):
+    return (dish["price_min"] + dish["price_max"]) / 2
+dis.dis(price_midpoint)   # print the bytecode CPython will interpret
 ```
 ```text
-LOAD_FAST_BORROW   0 (job)
-LOAD_CONST         0 ('salary_min')
-BINARY_OP         26 ([])      # job["salary_min"]: the type is checked at run time
+LOAD_FAST_BORROW   0 (dish)
+LOAD_CONST         0 ('price_min')
+BINARY_OP         26 ([])      # dish["price_min"]: the type is checked at run time
 ...
 BINARY_OP          0 (+)       # "+" must work for ints, floats, strings… decided per call
 LOAD_SMALL_INT     2
@@ -110,34 +110,34 @@ A **JIT** (just-in-time compiler) compiles while the program runs, so it can use
 
 **In the API:** `src/midpoint.ts` calls the function a million times with the same object shape.
 ```ts
-export function salaryMidpoint(job: { salaryMin: number; salaryMax: number }): number {
-  return (job.salaryMin + job.salaryMax) / 2  // same shape every call → stable feedback
+export function priceMidpoint(dish: { priceMin: number; priceMax: number }): number {
+  return (dish.priceMin + dish.priceMax) / 2  // same shape every call → stable feedback
 }
 ```
 ```text
-$ node --print-bytecode --print-bytecode-filter=salaryMidpoint src/midpoint.ts
-GetNamedProperty a0, [0:"salaryMin"], FBV[2]   # FBV = a feedback slot: "what shapes did I see here?"
+$ node --print-bytecode --print-bytecode-filter=priceMidpoint src/midpoint.ts
+GetNamedProperty a0, [0:"priceMin"], FBV[2]   # FBV = a feedback slot: "what shapes did I see here?"
 Star0
-GetNamedProperty a0, [1:"salaryMax"], FBV[4]
+GetNamedProperty a0, [1:"priceMax"], FBV[4]
 Add r0, FBV[1]                                 # feedback records "always small integers"
 DivSmi [2], FBV[0]
 Return
 
 $ node --trace-opt src/midpoint.ts
-[marking … salaryMidpoint … for optimization to MAGLEV, … reason: hot and stable]
-[completed compiling … salaryMidpoint … (target MAGLEV) …]
+[marking … priceMidpoint … for optimization to MAGLEV, … reason: hot and stable]
+[completed compiling … priceMidpoint … (target MAGLEV) …]
 ```
 
 ### 4. Deoptimization: when a guess turns out wrong
 Speculative code guards its assumptions with cheap checks. When a check fails, V8 **deoptimizes**: it throws the optimized code away and continues in the interpreter.[^1]
 
-**In the API** (`src/midpoint-deopt.ts`): a feed sends salaries as strings. TypeScript can't stop it, because the data comes from `JSON.parse` at run time.
+**In the API** (`src/midpoint-deopt.ts`): a feed sends prices as strings. TypeScript can't stop it, because the data comes from `JSON.parse` at run time.
 ```ts
-const fromFeed = JSON.parse('{"salaryMin":"50000","salaryMax":"70000"}')
-salaryMidpoint(fromFeed)   // "50000" + "70000" = "5000070000", / 2 → 2500035000
+const fromFeed = JSON.parse('{"priceMin":"50000","priceMax":"70000"}')
+priceMidpoint(fromFeed)   // "50000" + "70000" = "5000070000", / 2 → 2500035000
 ```
 ```text
-[marking dependent code … <Code TURBOFAN_JS> (… salaryMidpoint) … for deoptimization,
+[marking dependent code … <Code TURBOFAN_JS> (… priceMidpoint) … for deoptimization,
  reason: dependent field representation changed]
 ```
 The result is **wrong** (string concatenation), and the fast code was thrown away. The fix is to validate data where it enters the program, for example with [[_Zod|Zod]].
@@ -160,7 +160,7 @@ The result is **wrong** (string concatenation), and the fast code was thrown awa
 > The first thousand calls run in the interpreter, then the code is optimized, and a different input shape can deoptimize it. Warm up before you time anything, and benchmark with realistic data. See [[Programming Fundamentals Big-O and Complexity]] for what to measure instead.
 
 > [!warning] TypeScript types don't exist at run time
-> Node strips them before V8 sees the code. A `number` annotation doesn't check anything at run time, which is why the [[Programming Fundamentals First Words#String|string]] salaries above got through.
+> Node strips them before V8 sees the code. A `number` annotation doesn't check anything at run time, which is why the [[Programming Fundamentals First Words#String|string]] prices above got through.
 
 ## Check yourself
 
@@ -173,7 +173,8 @@ The result is **wrong** (string concatenation), and the fast code was thrown awa
 > [!question]- What does Go's binary contain besides your code?
 > The Go runtime: garbage collector, goroutine scheduler and type information. It's statically linked by default.
 
-> [!ai] Verified (2026-11-30, Node 26.13.1 / V8 14.6.202.34, TypeScript 7.0.2, Python 3.14.10, Go 1.27.4)
+> [!ai]- Earlier checks (2026-11-30, Node 26.13.1 / V8 14.6.202.34, TypeScript 7.0.2, Python 3.14.10, Go 1.27.4)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `src/midpoint.ts` and `src/midpoint-deopt.ts` pass `tsc --strict`. The bytecode, the `--trace-opt` Maglev and TurboFan lines and the deopt reason are real output, shortened with `…`. The CPython `dis` listing is real 3.14.10 output (bytecode names change between versions). The Go instructions come from `go tool objdump` on a build with inlining off (`-gcflags=-l`).
 > Tier names and roles come from the V8 blog. The "×0.5" observation is my reading of the disassembly.
 

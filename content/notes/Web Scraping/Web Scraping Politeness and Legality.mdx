@@ -17,7 +17,7 @@ tags: [web-scraping, http, robots-txt, ethics]
 
 # Web Scraping Politeness and Legality
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > The public page is easy to download. Does that settle whether we should collect it?
 
 > [!example]- Walk through the answer
@@ -27,9 +27,11 @@ tags: [web-scraping, http, robots-txt, ethics]
 > Before fetching, read the site's **robots.txt** (RFC 9309) and obey the group that matches your bot; while fetching, go **one request at a time with a pause**, and identify yourself.
 > robots.txt is a courtesy protocol, "not a form of access [[Programming Fundamentals First Words#Authorization|authorization]]", so the site's **terms of service** and the law still decide what you may do with the data.
 
+Before running the examples, [[Web Scraping Overview#Start the practice menu|start the local menu]].
+
 ## The story
 
-The job-board scraper works. Now picture it pointed at a small company's careers site, with no pause, in a loop. That's a few hundred requests a second from one IP: to the owner it looks like an attack, and their server pays for it.
+The saffron scraper works. Now picture it pointed at a small restaurant's menu site, with no pause, in a loop. That's a few hundred requests a second from one IP: to the owner it looks like an attack, and their server pays for it.
 The fix isn't clever code. It's asking (robots.txt), pacing (throttle) and being honest (User-Agent), plus knowing when not to scrape at all.
 
 ## The picture
@@ -58,7 +60,7 @@ Disallow: /admin/          # don't fetch paths starting with /admin/
 Allow: /admin/public/      # …except this, which is longer, so it wins
 Crawl-delay: 1             # NOT in RFC 9309, but common; Python can read it
 ```
-That's the job board's practice site (`fixture_site.py`). The rules the RFC defines:[^1][^2]
+That's Saffron's practice site (`fixture_site.py`). The rules the RFC defines:[^1][^2]
 
 | Rule | RFC 9309 |
 |---|---|
@@ -73,7 +75,7 @@ That's the job board's practice site (`fixture_site.py`). The rules the RFC defi
 
 **Real output** of the rules above (`allowed()` for our bot):
 ```text
-/jobs?page=1     → True
+/dishes?page=1     → True
 /admin/x         → False
 /admin/public/y  → True     ← the longer Allow beat the shorter Disallow
 ```
@@ -82,7 +84,7 @@ That's the job board's practice site (`fixture_site.py`). The rules the RFC defi
 Python's `urllib.robotparser.RobotFileParser` "answers questions about whether or not a particular user agent can fetch a URL". Its `can_fetch()` and `crawl_delay()` are what we want.[^3]
 Its own `read()` uses urllib (with urllib's User-Agent, not yours), so fetch with your httpx client and hand the lines to `parse()`.
 
-**In the job board** (`scripts/scrape/scrape/polite.py`: everything about being a good guest, so the crawl code stays about crawling)
+**In Saffron** (`scripts/scrape/scrape/polite.py`: everything about being a good guest, so the crawl code stays about crawling)
 ```python
 DISALLOW_ALL = ["User-agent: *", "Disallow: /"]
 
@@ -106,7 +108,7 @@ def load_robots(client: httpx.Client, site: str) -> RobotFileParser:
 def allowed(rp: RobotFileParser, url: str) -> bool:
     return rp.can_fetch(USER_AGENT, url)       # matches our token against the groups
 ```
-On the real sandbox host, `robots.txt` answers **404**, so `allowed()` is `True` for everything. With nothing listening (`127.0.0.1:9`), it's `False`.
+On the local practice host, `robots.txt` answers **404**, so `allowed()` is `True` for everything. With nothing listening (`127.0.0.1:9`), it's `False`.
 
 ### 3. Throttle: one request per interval
 A **throttle** guarantees a minimum gap between requests to one host. Use the site's `Crawl-delay` when it sets one, else a default of about 1 s.
@@ -128,7 +130,7 @@ throttle = Throttle(float(robots.crawl_delay(USER_AGENT) or 1))  # crawl_delay i
 The practice site's 10 pages take about **9 s** with `Crawl-delay: 1`: slow on purpose.
 
 ### 4. Identify yourself
-RFC 9309 says the product token SHOULD be part of your `User-Agent` header.[^2] The job board's is `JobBoardPracticeBot/0.1 (+https://example.com/bot; learning project)`: a name robots.txt can target, a version, and where to learn more.
+RFC 9309 says the product token SHOULD be part of your `User-Agent` header.[^2] Saffron's is `SaffronPracticeBot/0.1 (+https://example.com/bot; learning project)`: a name robots.txt can target, a version, and where to learn more.
 
 ## Legality: what robots.txt doesn't decide
 
@@ -139,7 +141,7 @@ RFC 9309 says the product token SHOULD be part of your `User-Agent` header.[^2] 
 > - **Copyright and databases.** Facts are usually free to use; copying a site's text, images or whole database can be a different matter.
 > - **Access controls.** Getting around logins, paywalls, CAPTCHAs or IP blocks is the line where "scraping" starts to look like unauthorised access.
 >
-> The job board avoids all of this by scraping only the **Fake Python sandbox**, which exists for practice, and never real job sites.
+> Saffron avoids all of this by scraping only the **Saffron Menu sandbox**, which exists for practice, and never real menu sites.
 
 ## Gotchas
 
@@ -163,8 +165,9 @@ RFC 9309 says the product token SHOULD be part of your `User-Agent` header.[^2] 
 > [!question]- The site's robots.txt allows everything. Is scraping it automatically fine?
 > No. robots.txt is a crawling courtesy, "not a form of access authorization". ToS, personal-data and copyright rules still apply.
 
-> [!ai] Verified (2026-11-29, Python 3.14.10 `urllib.robotparser`, httpx 0.29.0)
-> `polite.py` passes `mypy --strict` and `pyright`. The three `allowed()` results, `crawl_delay` = 1, the 404 → allowed on `realpython.github.io`, the unreachable → disallowed case and the 9 s crawl of 10 pages are real runs against the local practice site and the sandbox.
+> [!ai]- Earlier checks (2026-11-29, Python 3.14.10 `urllib.robotparser`, httpx 0.29.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `polite.py` passes `mypy --strict` and `pyright`. The three `allowed()` results, `crawl_delay` = 1, the 404 → allowed on `127.0.0.1:8765`, the unreachable → disallowed case and the 9 s crawl of 10 pages are real runs against the local practice site and the sandbox.
 > That 3.14.10's parser applies longest-match and `*`/`$` wildcards was tested directly. The 401/403 behaviour of `read()` was read from the 3.14.10 source (`Lib/urllib/robotparser.py`), not the docs. `crawl_delay` typed `str | None` comes from typeshed (mypy flagged it).
 
 ## Related

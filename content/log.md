@@ -16,3 +16,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-26] interview | Added 126 applied front-end explanations and targeted links from the remaining whole-page references.
 - [2026-12-26] game | Linked the 54 adventure puzzles to 26 practice examples with follow-up questions.
 - [2026-12-26] maintain | Replaced 275 cut-off previews with complete questions and examples.
+- [2026-12-26] organize | Replaced the shared project with Saffron, a delivery lab and practice menu. Preserved existing note IDs, progress and 16 previous page paths.

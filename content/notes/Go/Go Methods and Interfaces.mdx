@@ -17,26 +17,26 @@ tags: [go, golang, types]
 
 # Go Methods and Interfaces
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > The service should send alerts by email or through a fake sender in tests. What must both provide?
 
 > [!example]- Walk through the answer
 > Describe the one sending operation the caller needs. Both implementations can satisfy that interface.
 
 > [!abstract] In one breath
-> A **[[Programming Fundamentals First Words#Method|method]]** is a [[Programming Fundamentals First Words#Function|function]] attached to a type. An **interface** is a set of method signatures, and any [[Programming Fundamentals First Words#Type|type]] that has those methods satisfies it **automatically**, with no `implements` keyword. That lets `jobfeed` code against a `Store` and swap the in-memory store for a [[Programming Fundamentals First Words#Database|database]] later.
+> A **[[Programming Fundamentals First Words#Method|method]]** is a [[Programming Fundamentals First Words#Function|function]] attached to a type. An **interface** is a set of method signatures, and any [[Programming Fundamentals First Words#Type|type]] that has those methods satisfies it **automatically**, with no `implements` keyword. That lets `menu` code against a `Store` and swap the in-memory store for a [[Programming Fundamentals First Words#Database|database]] later.
 
 ## The story
 
-The HTTP handlers need "somewhere to get and save jobs". Today it's a map in memory. Next month it's [[_PostgreSQL|PostgreSQL]].
+The HTTP handlers need "somewhere to get and save dishes". Today it's a map in memory. Next month it's [[_PostgreSQL|PostgreSQL]].
 If the handlers name the concrete type, every swap means editing them. If they name a small interface, you swap one line in `main.go`, and tests can pass a fake.
 
 ## The picture
 
 ```mermaid
 flowchart LR
-  H["httpapi.Server<br/>store job.Store"] -->|"calls List / Get / Save"| I{{"interface job.Store"}}
-  M["*job.MemStore<br/>map + mutex"] -. "has the methods → satisfies" .-> I
+  H["httpapi.Server<br/>store dish.Store"] -->|"calls List / Get / Save"| I{{"interface dish.Store"}}
+  M["*dish.MemStore<br/>map + mutex"] -. "has the methods → satisfies" .-> I
   PG["*pg.Store (later)"] -. "satisfies" .-> I
   F["fake in tests"] -. "satisfies" .-> I
 ```
@@ -51,9 +51,9 @@ func (r T) Name() R   { ... }  // value receiver: works on a copy of r
 func (r *T) Set(x X)  { ... }  // pointer receiver: can change r, no copy
 ```
 
-**In jobfeed** (`internal/job/job.go`)
+**In menu** (`internal/dish/dish.go`)
 ```go
-func (s Seniority) Valid() bool {   // value receiver: only reads s
+func (s HeatLevel) Valid() bool {   // value receiver: only reads s
 	switch s {
 	case Junior, Mid, Senior, Lead:
 		return true
@@ -69,12 +69,12 @@ func (s Seniority) Valid() bool {   // value receiver: only reads s
 ### 2. Interfaces are satisfied implicitly
 "A type implements the interface just by implementing the interface's methods."[^1]
 
-**In jobfeed** (`internal/job/store.go`)
+**In menu** (`internal/dish/store.go`)
 ```go
 type Store interface {
-	List(ctx context.Context) ([]Job, error)
-	Get(ctx context.Context, id string) (Job, error)
-	Save(ctx context.Context, j Job) error
+	List(ctx context.Context) ([]Dish, error)
+	Get(ctx context.Context, id string) (Dish, error)
+	Save(ctx context.Context, j Dish) error
 }
 
 var _ Store = (*MemStore)(nil) // compile-time check: fails to build if *MemStore lacks a method
@@ -101,7 +101,7 @@ func describe(v any) string {
 	switch x := v.(type) {           // x has the matched case's type
 	case nil:
 		return "nil"
-	case fmt.Stringer:               // an interface case: matches Job, which has String()
+	case fmt.Stringer:               // an interface case: matches Dish, which has String()
 		return "stringer " + x.String()
 	case int:
 		return fmt.Sprint("int ", x+1)
@@ -117,7 +117,7 @@ s, ok := v.(fmt.Stringer)            // single assertion; without ", ok" a misma
 ### 5. Embedding to decorate
 Embed an interface in a struct and every method is promoted. Override only the one you care about.
 
-**In jobfeed** (`internal/httpapi/server.go`): remember the status code for the request log.
+**In menu** (`internal/httpapi/server.go`): remember the status code for the request log.
 ```go
 type statusRecorder struct {
 	http.ResponseWriter // embedded: Header() and Write() pass straight through
@@ -156,8 +156,9 @@ func (r *statusRecorder) WriteHeader(code int) { // our version wins over the pr
 > [!question]- When do you reach for a type switch?
 > When a value arrives as `any` or as an interface, and you need different behaviour per concrete type.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
-> The `describe`, notifier and nil-interface programs ran. Their output was `stringer Job(SRE) | int 42 | error x | other float64 | nil`, and `false true` for `err == nil, err != nil`. Passing a value where a pointer receiver is needed fails to compile. `statusRecorder` runs in the real server and logged `status: 422`.
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The `describe`, notifier and nil-interface programs ran. Their output was `stringer Dish(SRE) | int 42 | error x | other float64 | nil`, and `false true` for `err == nil, err != nil`. Passing a value where a pointer receiver is needed fails to compile. `statusRecorder` runs in the real server and logged `status: 422`.
 > The "define the interface where it's used" advice is common Go practice I added, not a quote from the fetched pages.
 
 ## Related

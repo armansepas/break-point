@@ -1,7 +1,7 @@
 ---
 id: go/types-and-structs
 title: "Go Types and Structs"
-description: "A title, salary and open flag travel together. How can we avoid mixing up their positions?"
+description: "A title, price and open flag travel together. How can we avoid mixing up their positions?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 go docs]]"]
@@ -17,36 +17,36 @@ tags: [go, golang, types]
 
 # Go Types and Structs
 
-> [!ai] Job Board · Try it
-> A title, salary and open flag travel together. How can we avoid mixing up their positions?
+> [!ai] Saffron · Try it
+> A title, price and open flag travel together. How can we avoid mixing up their positions?
 
 > [!example]- Walk through the answer
 > Give the record named fields with suitable types. Read the title by name instead of remembering which position holds it.
 
 > [!abstract] In one breath
-> Go has a small set of built-in [[Programming Fundamentals First Words#Type|types]], and you build your own with **defined types** (`type Seniority string`) and **structs** (named fields grouped together). Every [[Programming Fundamentals First Words#Variable|variable]] starts at a usable **zero value**, structs are copied when assigned, and pointers let you share one value instead of copying it.
+> Go has a small set of built-in [[Programming Fundamentals First Words#Type|types]], and you build your own with **defined types** (`type HeatLevel string`) and **structs** (named fields grouped together). Every [[Programming Fundamentals First Words#Variable|variable]] starts at a usable **zero value**, structs are copied when assigned, and pointers let you share one value instead of copying it.
 
 ## The story
 
-Partner feeds send jobs as loose JSON. Inside `jobfeed` you want one precise shape, the job board's `Job` entity, so the [[Programming Fundamentals First Words#Compiler|compiler]] catches `job.Titel` before it ships.
-Seniority must be one of four words, and salary fields always travel together. Both deserve their own type.
+Partner feeds send dishes as loose JSON. Inside `menu` you want one precise shape, Saffron's `Dish` entity, so the [[Programming Fundamentals First Words#Compiler|compiler]] catches `dish.Titel` before it ships.
+HeatLevel must be one of four words, and price fields always travel together. Both deserve their own type.
 
 ## The picture
 
 ```mermaid
 flowchart LR
-  subgraph Job["struct Job"]
+  subgraph Dish["struct Dish"]
     ID["ID string"]
     T["Title string"]
-    S["Seniority Seniority"]
-    E["Salary (embedded)"]
+    S["HeatLevel HeatLevel"]
+    E["Price (embedded)"]
     TG["Tags []string"]
     P["PostedAt time.Time"]
   end
-  E --> SAL["struct Salary<br/>SalaryMin · SalaryMax · Currency"]
-  S --> SEN["type Seniority string<br/>junior · mid · senior · lead"]
+  E --> SAL["struct Price<br/>PriceMin · PriceMax · Currency"]
+  S --> SEN["type HeatLevel string<br/>mild · medium · hot · lead"]
 ```
-*`Job` is built from smaller types. Embedding `Salary` promotes its fields, so `job.SalaryMin` works directly.*[^1]
+*`Dish` is built from smaller types. Embedding `Price` promotes its fields, so `dish.PriceMin` works directly.*[^1]
 
 ## How it works
 
@@ -62,7 +62,7 @@ Declare with `var` (type first, value optional) or `:=` (type inferred, inside f
 | struct | each field at its own zero value |
 
 ```go
-var j Job          // ready to use: ID "", Remote false, Tags nil (len 0)
+var j Dish          // ready to use: ID "", Vegan false, Tags nil (len 0)
 count := 3         // int, inferred
 y := float64(count) / 2   // 1.5; Go never converts int↔float64 for you
 ```
@@ -70,15 +70,15 @@ y := float64(count) / 2   // 1.5; Go never converts int↔float64 for you
 ### 2. Defined types and constants
 A **defined type** gets its own name and can have methods. The compiler won't mix it with a different type without a conversion.
 
-**In jobfeed** (`internal/job/job.go`)
+**In menu** (`internal/dish/dish.go`)
 ```go
-type Seniority string      // underlying type string, but a distinct type
+type HeatLevel string      // underlying type string, but a distinct type
 
 const (
-	Junior Seniority = "junior"
-	Mid    Seniority = "mid"
-	Senior Seniority = "senior"
-	Lead   Seniority = "lead"
+	Mild HeatLevel = "mild"
+	Mid    HeatLevel = "medium"
+	Hot HeatLevel = "hot"
+	Lead   HeatLevel = "extra"
 )
 ```
 Go has no `enum`. A defined type plus constants is the idiom, and a `Valid()` [[Programming Fundamentals First Words#Method|method]] (see [[Go Methods and Interfaces]]) rejects other strings.
@@ -92,43 +92,43 @@ type T struct {
 v := T{Field: value}          // keyed literal: order-independent, missing fields = zero
 ```
 
-**In jobfeed**
+**In menu**
 ```go
-type Salary struct {
-	SalaryMin int    `json:"salaryMin,omitzero"`
-	SalaryMax int    `json:"salaryMax,omitzero"`
+type Price struct {
+	PriceMin int    `json:"priceMin,omitzero"`
+	PriceMax int    `json:"priceMax,omitzero"`
 	Currency  string `json:"currency,omitempty"`
 }
 
-type Job struct {
+type Dish struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
-	Seniority Seniority `json:"seniority"`
-	Salary              // embedded: no field name, its fields are promoted
+	HeatLevel HeatLevel `json:"heatLevel"`
+	Price              // embedded: no field name, its fields are promoted
 	Tags      []string  `json:"tags"`
 	PostedAt  time.Time `json:"postedAt"`
-	// CompanyID, Description, Location, Remote, Status: same pattern, see the full file
+	// RestaurantID, Description, Location, Vegan, Status: same pattern, see the full file
 }
 ```
 Tags are explained in [[Go JSON]].
 
 ### 4. Embedding and promoted fields
-Embedding a struct puts its fields and methods "on" the outer struct. This is composition, not inheritance: `Job` *has* a `Salary`, and `job.Salary` still exists.[^1]
+Embedding a struct puts its fields and methods "on" the outer struct. This is composition, not inheritance: `Dish` *has* a `Price`, and `dish.Price` still exists.[^1]
 
 **Go 1.27:** a promoted field can now be a key in a struct literal.[^3]
 ```go
-j := Job{ID: "j1", SalaryMax: 80000}  // Go 1.27+; before, you had to write Salary: Salary{SalaryMax: 80000}
-fmt.Println(j.SalaryMax, j.Salary.SalaryMax) // 80000 80000, the same field
+j := Dish{ID: "j1", PriceMax: 80000}  // Go 1.27+; before, you had to write Price: Price{PriceMax: 80000}
+fmt.Println(j.PriceMax, j.Price.PriceMax) // 80000 80000, the same field
 ```
 
 ### 5. Values, copies and pointers
-Assigning a struct **copies** it. A pointer (`*Job`) holds the address of one value, so changes through it are shared.
+Assigning a struct **copies** it. A pointer (`*Dish`) holds the address of one value, so changes through it are shared.
 ```go
-a := Job{ID: "j1"}
+a := Dish{ID: "j1"}
 b := a          // a full copy
 b.ID = "copy"   // a.ID is still "j1"
 
-p := &a         // &: take the address → p is *Job
+p := &a         // &: take the address → p is *Dish
 p.ID = "j2"     // Go dereferences for you: same as (*p).ID; now a.ID == "j2"
 ```
 **Go 1.26:** `new` accepts an expression, handy for optional pointer fields.[^4]
@@ -136,9 +136,9 @@ p.ID = "j2"     // Go dereferences for you: same as (*p).ID; now a.ID == "j2"
 founded := new(yearsAgo(10))   // *int pointing at the result; before 1.26 you needed a temp variable
 ```
 
-| Use a value (`Job`) when | Use a pointer (`*Job`) when |
+| Use a value (`Dish`) when | Use a pointer (`*Dish`) when |
 |---|---|
-| it's small and read-only, like a `Job` returned from the store | a method must change it, or it holds a mutex (`*MemStore`) |
+| it's small and read-only, like a `Dish` returned from the store | a method must change it, or it holds a mutex (`*MemStore`) |
 | you want copies to be independent | `nil` must mean "absent" (`Age *int`) |
 
 ## Gotchas
@@ -147,20 +147,21 @@ founded := new(yearsAgo(10))   // *int pointing at the result; before 1.26 you n
 > `b := a` copies the `Tags` slice header, not the tag strings' array. `b.Tags[0] = "x"` changes `a.Tags` too. Clone when you store: `slices.Clone(j.Tags)`. See [[Go Slices and Maps]].
 
 > [!warning] Unkeyed literals break when fields change
-> `Salary{60000, 80000, "EUR"}` compiles, but it breaks or silently shifts values when someone adds a field. `go vet`'s `composites` check flags unkeyed literals of imported struct types. Use keys.[^5]
+> `Price{60000, 80000, "EUR"}` compiles, but it breaks or silently shifts values when someone adds a field. `go vet`'s `composites` check flags unkeyed literals of imported struct types. Use keys.[^5]
 
 ## Check yourself
 
-> [!question]- What does `var j Job` contain?
+> [!question]- What does `var j Dish` contain?
 > Every field at its zero value: empty [[Programming Fundamentals First Words#String|strings]], `false`, `0`, a zero `time.Time`, and a `nil` `Tags` slice that you can still `len()` and `append` to.
 
-> [!question]- Is `Job{SalaryMax: 80000}` valid when `SalaryMax` lives in the embedded `Salary`?
-> Yes from Go 1.27 (and only if `go.mod` says `go 1.27` or later). Earlier versions need `Salary: Salary{SalaryMax: 80000}`.
+> [!question]- Is `Dish{PriceMax: 80000}` valid when `PriceMax` lives in the embedded `Price`?
+> Yes from Go 1.27 (and only if `go.mod` says `go 1.27` or later). Earlier versions need `Price: Price{PriceMax: 80000}`.
 
-> [!question]- You pass a `Job` to a function that sets `j.Title`. Does the caller see it?
-> No. The function got a copy. Pass `*Job` if the change must be visible.
+> [!question]- You pass a `Dish` to a function that sets `j.Title`. Does the caller see it?
+> No. The function got a copy. Pass `*Dish` if the change must be visible.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > All snippets were run in a scratch module (`go 1.27.4`). The output was `"" false 0 true 0` for the zero value and `80000 80000` for the promoted key. Copy, pointer and `new(expr)` (printed `2016`) behaved as written.
 > The value-vs-pointer table is common Go practice, not a quote from the docs.
 

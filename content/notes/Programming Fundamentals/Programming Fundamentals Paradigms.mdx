@@ -1,7 +1,7 @@
 ---
 id: programming-fundamentals/paradigms
 title: "Programming Fundamentals Paradigms"
-description: "We need the titles of open jobs. Would you describe the steps or the result?"
+description: "We need the titles of open dishes. Would you describe the steps or the result?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
@@ -17,11 +17,11 @@ tags: [programming-fundamentals, paradigms, design]
 
 # Programming Fundamentals Paradigms
 
-> [!ai] Job Board · Try it
-> We need the titles of open jobs. Would you describe the steps or the result?
+> [!ai] Saffron · Try it
+> We need the titles of open dishes. Would you describe the steps or the result?
 
 > [!example]- Walk through the answer
-> “Visit each job and append its title if open” gives steps. “Select titles where status is open” describes a result. Both should omit closed jobs.
+> “Visit each dish and append its title if open” gives steps. “Select titles where status is open” describes a result. Both should omit closed dishes.
 
 > [!abstract] In one breath
 > A **paradigm** is a way of breaking a problem down. **Procedural** code is a list of steps that update variables. **Object-oriented** code bundles state with the methods allowed to change it. **Functional** code is small [[Programming Fundamentals First Words#Function|functions]] that take inputs and return outputs without changing anything else. **Declarative** code (SQL) describes the result and lets the engine pick the steps.
@@ -29,7 +29,7 @@ tags: [programming-fundamentals, paradigms, design]
 
 ## The story
 
-The admin dashboard needs "average top salary per tag, open jobs only". Three developers write it three ways: a [[Programming Fundamentals First Words#Loop|loop]] with counters, a `SalaryStats` class, and a `filter → flatMap → groupBy → map` pipeline.
+The admin dashboard needs "average top price per tag, open dishes only". Three developers write it three ways: a [[Programming Fundamentals First Words#Loop|loop]] with counters, a `PriceStats` class, and a `filter → flatMap → groupBy → map` pipeline.
 All three are correct. They differ in **where state lives and who may change it**, and that decides how easy each one is to test, extend and run in parallel.
 
 ## The picture
@@ -40,10 +40,10 @@ flowchart LR
     P1["step 1: loop"] --> P2["step 2: update sum, count"] --> P3["step 3: divide"]
   end
   subgraph oop["Object-oriented"]
-    O1["stats.add(job)"] --> O2[("private state<br/>#sums")] --> O3["stats.averages()"]
+    O1["stats.add(dish)"] --> O2[("private state<br/>#sums")] --> O3["stats.averages()"]
   end
   subgraph fp["Functional"]
-    F1["jobs"] --> F2["filter(isOpen)"] --> F3["flatMap(tagPairs)"] --> F4["groupBy(tag)"] --> F5["map(mean)"]
+    F1["dishes"] --> F2["filter(isOpen)"] --> F3["flatMap(tagPairs)"] --> F4["groupBy(tag)"] --> F5["map(mean)"]
   end
 ```
 *Procedural mutates local variables step by step. OOP hides mutable state behind methods. Functional passes new values through pure functions and mutates nothing.*[^1]
@@ -55,12 +55,12 @@ flowchart LR
 
 **In the dashboard** (`src/paradigms.ts`):
 ```ts
-export function avgByTagProcedural(jobs: Job[]): Record<string, number> {
+export function avgByTagProcedural(dishes: Dish[]): Record<string, number> {
   const sum: Record<string, number> = {}, count: Record<string, number> = {}
-  for (const job of jobs) {
-    if (job.status !== "open") continue
-    for (const tag of new Set(job.tags)) {          // count a repeated tag once per job
-      sum[tag] = (sum[tag] ?? 0) + job.salaryMax    // mutate the running totals
+  for (const dish of dishes) {
+    if (dish.status !== "open") continue
+    for (const tag of new Set(dish.tags)) {          // count a repeated tag once per dish
+      sum[tag] = (sum[tag] ?? 0) + dish.priceMax    // mutate the running totals
       count[tag] = (count[tag] ?? 0) + 1
     }
   }
@@ -74,13 +74,13 @@ It's direct and fast, and easy to follow when short. It gets harder as one funct
 ### 2. Object-oriented: state + behaviour together
 "Objects have internal state and support methods that query or modify this internal state in some way."[^1] The point is **encapsulation**: only the object's methods touch its state, so its rules can't be broken from outside.
 ```ts
-export class SalaryStats {
+export class PriceStats {
   #sums = new Map<string, { sum: number; count: number }>() // #private: invisible outside the class
-  add(job: Job): this {
-    if (job.status !== "open") return this
-    for (const tag of new Set(job.tags)) {
+  add(dish: Dish): this {
+    if (dish.status !== "open") return this
+    for (const tag of new Set(dish.tags)) {
       const s = this.#sums.get(tag) ?? { sum: 0, count: 0 }
-      s.sum += job.salaryMax; s.count++
+      s.sum += dish.priceMax; s.count++
       this.#sums.set(tag, s)
     }
     return this                                               // chainable
@@ -89,20 +89,20 @@ export class SalaryStats {
     return Object.fromEntries([...this.#sums].map(([t, s]) => [t, Math.round(s.sum / s.count)]))
   }
 }
-// jobs.reduce((s, j) => s.add(j), new SalaryStats()).averages()
+// dishes.reduce((s, j) => s.add(j), new PriceStats()).averages()
 ```
-It shines when state must be kept consistent over time (a stream of jobs arriving), and when several implementations share one interface (see [[Programming Fundamentals SOLID and Clean Code]]).
+It shines when state must be kept consistent over time (a stream of dishes arriving), and when several implementations share one interface (see [[Programming Fundamentals SOLID and Clean Code]]).
 
 ### 3. Functional: data flowing through pure functions
 "Functional programming decomposes a problem into a set of functions. Ideally, functions only take inputs and produce outputs".[^1] A function with no side effects at all is **pure**: same input, same output, nothing else changed.[^1]
 ```ts
-const isOpen = (j: Job) => j.status === "open"
-const tagPairs = (j: Job): [string, number][] => [...new Set(j.tags)].map((t) => [t, j.salaryMax])
+const isOpen = (j: Dish) => j.status === "open"
+const tagPairs = (j: Dish): [string, number][] => [...new Set(j.tags)].map((t) => [t, j.priceMax])
 const mean = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length)
 
-export const avgByTagFunctional = (jobs: readonly Job[]) =>
+export const avgByTagFunctional = (dishes: readonly Dish[]) =>
   Object.fromEntries(
-    [...Map.groupBy(jobs.filter(isOpen).flatMap(tagPairs), ([tag]) => tag)]
+    [...Map.groupBy(dishes.filter(isOpen).flatMap(tagPairs), ([tag]) => tag)]
       .map(([tag, pairs]) => [tag, mean(pairs.map(([, s]) => s))]),
   )
 ```
@@ -111,10 +111,10 @@ The Python HOWTO lists its benefits: "Formal provability · Modularity · Compos
 ### 4. Declarative: say what, not how
 "You write a specification that describes the problem to be solved, and the language implementation figures out how to perform the computation efficiently. SQL is the declarative language you're most likely to be familiar with".[^1]
 ```sql
-SELECT tag, round(avg(salary_max)) FROM job_tags JOIN jobs USING (job_id)
+SELECT tag, round(avg(price_max)) FROM dish_tags JOIN dishes USING (dish_id)
 WHERE status = 'open' GROUP BY tag;   -- the planner chooses indexes and join order
 ```
-If the jobs are already in PostgreSQL, this beats all three TypeScript versions: the data never leaves the database. See [[_SQL|SQL]].
+If the dishes are already in PostgreSQL, this beats all three TypeScript versions: the data never leaves the database. See [[_SQL|SQL]].
 
 ### 5. Languages are multi-paradigm
 "Lisp, C++, and Python are multi-paradigm", and "the GUI might be object-oriented while the processing logic is procedural or functional".[^1] TypeScript is the same. Go has types and methods but "there is no type hierarchy": it's OOP without inheritance, built on interfaces and embedding.[^2]
@@ -134,7 +134,7 @@ If the jobs are already in PostgreSQL, this beats all three TypeScript versions:
 ## Gotchas
 
 > [!warning] "Functional" methods can still mutate
-> `sort()` and `reverse()` mutate in place, and `.map(j => { j.seen = true; return j })` mutates every job. Use `toSorted`/`toReversed` and return new objects.
+> `sort()` and `reverse()` mutate in place, and `.map(j => { j.seen = true; return j })` mutates every dish. Use `toSorted`/`toReversed` and return new objects.
 
 > [!warning] Pipelines allocate
 > Each `filter`/`map` creates a new array. That's fine for thousands of items. For millions in a hot path, measure, then use one loop or iterator helpers.
@@ -145,13 +145,14 @@ If the jobs are already in PostgreSQL, this beats all three TypeScript versions:
 > Its output depends only on its inputs, and it has no side effects: no [[Programming Fundamentals First Words#Mutation|mutation]] of outside state, no I/O.
 
 > [!question]- Why is the OOP version's `#sums` private?
-> So only `add` can change it, which guarantees every entry was built by the same rule (open jobs only, each tag once per job).
+> So only `add` can change it, which guarantees every entry was built by the same rule (open dishes only, each tag once per dish).
 
 > [!question]- When would you pick the SQL version over all three?
-> When the data already lives in the database: it avoids loading every job into the app, and the planner can use indexes.
+> When the data already lives in the database: it avoids loading every dish into the app, and the planner can use indexes.
 
-> [!ai] Verified (2026-11-30, Node 26.13.1, TypeScript 7.0.2)
-> `src/paradigms.ts` passes `tsc --strict`. `src/demo-paradigms.ts` runs all three versions on 10,000 generated jobs and asserts with `deepStrictEqual` that they return identical results. The SQL query is illustrative and was **not** run (no job_tags table exists in this scratch project).
+> [!ai]- Earlier checks (2026-11-30, Node 26.13.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `src/paradigms.ts` passes `tsc --strict`. `src/demo-paradigms.ts` runs all three versions on 10,000 generated dishes and asserts with `deepStrictEqual` that they return identical results. The SQL query is illustrative and was **not** run (no dish_tags table exists in this scratch project).
 
 ## Related
 

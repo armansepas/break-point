@@ -17,20 +17,20 @@ tags: [auth, security, csrf, cookies]
 
 # Auth Concepts CSRF and SameSite
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A signed-in browser receives a [[Programming Fundamentals First Words#Request|request]] to change a profile from elsewhere. What must the site verify?
 
 > [!example]- Walk through the answer
 > A [[Programming Fundamentals First Words#Session|session]] [[Programming Fundamentals First Words#Cookie|cookie]] alone does not establish intent. Use the framework’s request protections and check the origin for sensitive changes.
 
 > [!abstract] In one breath
-> **CSRF** (cross-site request forgery) is another site making *your* browser send a request to the job board, cookie attached, so it runs as you.
+> **CSRF** (cross-site request forgery) is another site making *your* browser send a request to Saffron, cookie attached, so it runs as you.
 > Block cross-site state-changing requests on the server (Fetch Metadata + an `Origin` fallback, or a CSRF token), keep GETs read-only, and treat `SameSite` as an extra layer, not the defense.
 
 ## The story
 
-Ada is signed in to the job board. She opens a page on `evil.example` that contains a hidden form posting to `https://jobs.example/api/applications/a42/withdraw`, auto-submitted by script.
-Her browser attaches the session cookie, because browsers "automatically include all cookies including session cookies". The server sees a valid session and withdraws her application.[^1]
+Ada is signed in to Saffron. She opens a page on `evil.example` that contains a hidden form posting to `https://dishes.example/api/orders/a42/withdraw`, auto-submitted by script.
+Her browser attaches the session cookie, because browsers "automatically include all cookies including session cookies". The server sees a valid session and withdraws her order.[^1]
 Cookie-based sessions ([[Auth Concepts Sessions and Cookies]]) make this possible, so they need a CSRF defense.
 
 ## The picture
@@ -39,9 +39,9 @@ Cookie-based sessions ([[Auth Concepts Sessions and Cookies]]) make this possibl
 sequenceDiagram
   participant E as evil.example page
   participant B as Ada's browser
-  participant A as jobs.example API
+  participant A as dishes.example API
   E->>B: hidden form, auto-submit
-  B->>A: POST /api/applications/a42/withdraw<br/>Cookie (if SameSite allows)<br/>Sec-Fetch-Site: cross-site, Origin: https://evil.example
+  B->>A: POST /api/orders/a42/withdraw<br/>Cookie (if SameSite allows)<br/>Sec-Fetch-Site: cross-site, Origin: https://evil.example
   alt no CSRF defense
     A-->>B: 200 withdrawn (forged!)
   else Fetch Metadata check
@@ -67,14 +67,14 @@ if (site) return site === "same-origin"            // primary signal
 return req.headers.get("origin") === APP_ORIGIN    // fallback for older browsers; missing Origin → block
 ```
 
-**In the job board** (`apps/api/src/auth/csrf.ts`, run as middleware before every `/api` handler). Real results:
+**In Saffron** (`apps/api/src/auth/csrf.ts`, run as middleware before every `/api` handler). Real results:
 
 | Request | Result |
 |---|---|
 | POST from our own page (`same-origin`) | allow |
 | POST from an `evil.example` form (`cross-site`) | **block** |
-| POST from `blog.jobs.example` (`same-site`) | **block** (we don't trust siblings) |
-| POST, old browser, `Origin: https://jobs.example` | allow |
+| POST from `blog.dishes.example` (`same-site`) | **block** (we don't trust siblings) |
+| POST, old browser, `Origin: https://dishes.example` | allow |
 | POST, old browser, `Origin: https://evil.example` | **block** |
 | POST with neither header | **block** (fail safe) |
 | GET link from `evil.example` | allow (read-only) |
@@ -84,7 +84,7 @@ A **CSRF token** is a random value the server gives the page, which the page sen
 - **Synchronizer token** (stateful): store the token in the server session and compare. Recommended when you have sessions.[^4]
 - **Signed double-submit** (stateless): the token is `nonce.HMAC(secret, sessionId + nonce)`, so it's bound to the session and can't be minted by someone who only can write cookies. The *naive* double-submit (same random value in cookie and header) is discouraged.[^4]
 
-**In the job board:** the HMAC token, checked in constant time.
+**In Saffron:** the HMAC token, checked in constant time.
 ```ts
 export function makeCsrfToken(secret: Buffer, sessionId: string): string {
   const nonce = randomBytes(16).toString("base64url")
@@ -107,11 +107,11 @@ Real results: right session → `true`; same token with another session → `fal
 *(OWASP CSRF cheat sheet, as of 2026-11)*[^3]
 
 Why it's only defense in depth:[^3]
-- **Site ≠ origin.** `SameSite` works on the registrable domain. `blog.jobs.example` counts as same-site with `jobs.example`, so a hijacked subdomain bypasses it.
+- **Site ≠ origin.** `SameSite` works on the registrable domain. `blog.dishes.example` counts as same-site with `dishes.example`, so a hijacked subdomain bypasses it.
 - **Defaults differ.** Chromium treats a missing attribute as `Lax`; Firefox and Safari don't. Always set it explicitly.
 - **Client-side CSRF** (your own JS tricked into sending the request) isn't cross-site at all.
 
-### 5. What the job board runs
+### 5. What Saffron runs
 1. Every state change is POST/PUT/PATCH/DELETE.
 2. Session cookie: `SameSite=Lax; __Host-` (see [[Auth Concepts Sessions and Cookies]]).
 3. Fetch Metadata + Origin middleware on all `/api` routes.
@@ -124,7 +124,7 @@ Why it's only defense in depth:[^3]
 > import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 >
 > const SAFE = new Set(["GET", "HEAD", "OPTIONS"])
-> const APP_ORIGIN = "https://jobs.example"
+> const APP_ORIGIN = "https://dishes.example"
 >
 > // Layer 1: Fetch Metadata, with an Origin-header fallback for browsers that don't send it
 > export function isAllowedRequest(req: Request): boolean {
@@ -167,7 +167,8 @@ Why it's only defense in depth:[^3]
 > [!ai] Added context, not from a source
 > CSRF only exists because the browser attaches credentials automatically. An [[Programming Fundamentals First Words#API|API]] that only accepts `Authorization: Bearer …` headers (like the mobile app's API in [[Auth Concepts Access and Refresh Tokens]]) isn't CSRF-able that way, because no browser adds that header on its own. The trade is that the token now has to live somewhere JavaScript can reach it.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `csrf.ts` passes `tsc --strict`. Each table row in step 2 is real output from `isAllowedRequest` on a standard `Request` with those headers. The HMAC token checks in step 3 are real output too.
 > Not tested in a real browser: that browsers actually send these `Sec-Fetch-Site` values is taken from the OWASP sheet.
 
@@ -181,8 +182,8 @@ Why it's only defense in depth:[^3]
 > [!question]- The attacker can't read Ada's cookie. How does CSRF still work?
 > They don't need to read it. They make Ada's browser send a request, and the browser attaches the cookie by itself.
 
-> [!question]- Why does the job board block `Sec-Fetch-Site: same-site` POSTs?
-> Same-site includes every subdomain of `jobs.example`. One compromised subdomain could otherwise forge requests.
+> [!question]- Why does Saffron block `Sec-Fetch-Site: same-site` POSTs?
+> Same-site includes every subdomain of `dishes.example`. One compromised subdomain could otherwise forge requests.
 
 > [!question]- Is `SameSite=Lax` enough on its own?
 > Only in narrow cases (no state-changing GETs, no untrusted subdomains, every browser enforcing it). Otherwise combine it with Fetch Metadata or a CSRF token.

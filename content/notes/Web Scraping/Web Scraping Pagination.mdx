@@ -17,7 +17,7 @@ tags: [web-scraping, python, crawling]
 
 # Web Scraping Pagination
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > The next-page link points to a page we already visited. What stops an endless import?
 
 > [!example]- Walk through the answer
@@ -27,10 +27,12 @@ tags: [web-scraping, python, crawling]
 > Most lists span many pages. Follow the page's own **"next" link** until there isn't one, resolve it with `urljoin`, and always have a **stop rule** (no next link, a page you've seen, a hard page cap).
 > If the site has a [[Programming Fundamentals First Words#JSON|JSON]] [[Programming Fundamentals First Words#Endpoint|endpoint]] that returns `next`, follow that instead: same loop, no HTML.
 
+Before running the examples, [[Web Scraping Overview#Start the practice menu|start the local menu]].
+
 ## The story
 
-The practice site (`fixture_site.py`) serves the same 100 jobs as the sandbox, but **10 per page** at `/jobs?page=1` … `/jobs?page=10`, each with a `<a rel="next">` link.
-Scraping only page 1 gives you 10 jobs. Guessing `page=1..20` gives you 10 pages of `404`s. Following "next" gives you exactly 100.
+The practice site (`fixture_site.py`) serves the same 100 dishes as the sandbox, but **10 per page** at `/dishes?page=1` … `/dishes?page=10`, each with a `<a rel="next">` link.
+Scraping only page 1 gives you 10 dishes. Guessing `page=1..20` gives you 10 pages of `404`s. Following "next" gives you exactly 100.
 
 ## The picture
 
@@ -38,7 +40,7 @@ Scraping only page 1 gives you 10 jobs. Guessing `page=1..20` gives you 10 pages
 stateDiagram-v2
   [*] --> Fetch: url = start_url
   Fetch --> Parse: throttle, GET with retry
-  Parse --> FindNext: yield jobs on this page
+  Parse --> FindNext: yield dishes on this page
   FindNext --> Fetch: rel=next found, unseen, allowed, under cap
   FindNext --> [*]: no next link
   FindNext --> [*]: seen before / disallowed / max_pages hit
@@ -50,17 +52,17 @@ stateDiagram-v2
 ### 1. Three shapes of pagination
 | Shape | What you see | How to walk it |
 |---|---|---|
-| **Next link** | `<a rel="next" href="/jobs?page=2">` | follow the link until it's gone (most robust) |
+| **Next link** | `<a rel="next" href="/dishes?page=2">` | follow the link until it's gone (most robust) |
 | **Page number** | `?page=N` with no link | count up until a page is empty or `404` |
-| **Cursor** (API) | JSON `{"jobs": [...], "next": "/api/jobs?page=2"}` | follow `next` until it's `null` |
+| **Cursor** (API) | JSON `{"dishes": [...], "next": "/api/dishes?page=2"}` | follow `next` until it's `null` |
 
 Prefer the link or cursor the site gives you: it already knows where the end is.
 
 ### 2. Resolve relative links with `urljoin`
-`href="/jobs?page=2"` is relative to the page it was on. `urllib.parse.urljoin(current_url, href)` makes it absolute.
+`href="/dishes?page=2"` is relative to the page it was on. `urllib.parse.urljoin(current_url, href)` makes it absolute.
 ```python
-urljoin("http://127.0.0.1:8765/jobs?page=1", "/jobs?page=2")   # 'http://127.0.0.1:8765/jobs?page=2'
-urljoin("https://realpython.github.io/fake-jobs/", "jobs/x.html")  # '.../fake-jobs/jobs/x.html'
+urljoin("http://127.0.0.1:8765/dishes?page=1", "/dishes?page=2")   # 'http://127.0.0.1:8765/dishes?page=2'
+urljoin("http://127.0.0.1:8765/", "dishes/x.html")  # '.../dishes/x.html'
 ```
 
 ### 3. The crawl loop
@@ -73,9 +75,9 @@ while url and not done:
     url = next_link(html)       # None on the last page → loop ends
 ```
 
-**In the job board** (`scripts/scrape/scrape/paginate.py`: walks pages, reusing the polite, retry and parse modules)
+**In Saffron** (`scripts/scrape/scrape/paginate.py`: walks pages, reusing the polite, retry and parse modules)
 ```python
-def crawl_pages(client: httpx.Client, start_url: str, max_pages: int = 50) -> Iterator[ScrapedJob]:
+def crawl_pages(client: httpx.Client, start_url: str, max_pages: int = 50) -> Iterator[ScrapedDish]:
     robots = load_robots(client, start_url)
     throttle = Throttle(float(robots.crawl_delay(USER_AGENT) or 1))  # honour Crawl-delay
     seen_pages: set[str] = set()
@@ -89,20 +91,20 @@ def crawl_pages(client: httpx.Client, start_url: str, max_pages: int = 50) -> It
         yield from parse_listing(html, base_url=url)
         nxt = BeautifulSoup(html, "lxml").select_one('a[rel="next"]')
         url = urljoin(url, str(nxt["href"])) if nxt else None   # no next link → last page
-# → crawl_pages: 100 jobs, 9.0s, 100 unique source URLs
+# → crawl_pages: 100 dishes, 9.0s, 100 unique source URLs
 ```
-It's a **generator** (`yield from`): jobs stream out page by page, so the caller can save them as they arrive and a crash on page 9 keeps pages 1–8.
+It's a **generator** (`yield from`): dishes stream out page by page, so the caller can save them as they arrive and a crash on page 9 keeps pages 1–8.
 
 ### 4. The same data from the JSON endpoint
-The practice site also serves `/api/jobs?page=N`, which returns `{"jobs": [...], "next": ...}`.
+The practice site also serves `/api/dishes?page=N`, which returns `{"dishes": [...], "next": ...}`.
 ```python
 def crawl_api(client: httpx.Client, start_url: str) -> Iterator[dict[str, str]]:
     url: str | None = start_url
     while url:
         data = get_with_retry(client, url).json()                        # no HTML parsing at all
-        yield from data["jobs"]
+        yield from data["dishes"]
         url = urljoin(start_url, data["next"]) if data["next"] else None # the server says where the end is
-# → 100 {'title': 'Senior Python Developer', 'company': 'Payne, Roberts and Davis', …}
+# → 100 {'title': 'Lemon Rice Bowl', 'restaurant': 'Olive, Rice and Thyme', …}
 ```
 Finding endpoints like this is covered in [[Web Scraping Use an API Instead]].
 
@@ -112,7 +114,7 @@ Finding endpoints like this is covered in [[Web Scraping Use an API Instead]].
 > Calendars, filters and some broken sites link forever, or back to page 1. The `seen_pages` set and `max_pages` cap stop both. Never write `while True` around a crawl.
 
 > [!warning] The list shifts while you page
-> On a live board, a new job posted while you're on page 3 pushes one job from page 3 to page 4, and you see it twice. Dedupe by a stable key (`source_url`) when storing: see [[Web Scraping Storing Results]].
+> On a live menu, a new dish posted while you're on page 3 pushes one dish from page 3 to page 4, and you see it twice. Dedupe by a stable key (`source_url`) when storing: see [[Web Scraping Storing Results]].
 
 > [!tip] Parse the page once
 > `crawl_pages` parses each page twice (once in `parse_listing`, once for the next link) to keep the functions separate. On big crawls, parse once and pass the soup to both.
@@ -126,10 +128,11 @@ Finding endpoints like this is covered in [[Web Scraping Use an API Instead]].
 > No next link; a [[Programming Fundamentals First Words#URL|URL]] already seen (or disallowed by robots.txt); `max_pages` reached.
 
 > [!question]- Why is `crawl_pages` a generator?
-> It streams results: the caller can store each page's jobs right away, and memory stays flat on long crawls.
+> It streams results: the caller can store each page's dishes right away, and memory stays flat on long crawls.
 
-> [!ai] Verified (2026-11-29, httpx 0.29.0, beautifulsoup4 4.15.0, Python 3.14.10)
-> `paginate.py` passes `mypy --strict` and `pyright`. Against the local practice site, `crawl_pages` returned 100 jobs with 100 unique URLs in 9.0 s (Crawl-delay 1), and `crawl_api` returned 100 dicts. The `urljoin` results are real output.
+> [!ai]- Earlier checks (2026-11-29, httpx 0.29.0, beautifulsoup4 4.15.0, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `paginate.py` passes `mypy --strict` and `pyright`. Against the local practice site, `crawl_pages` returned 100 dishes with 100 unique URLs in 9.0 s (Crawl-delay 1), and `crawl_api` returned 100 dicts. The `urljoin` results are real output.
 > The three pagination shapes and the stop rules are common practice, not from this topic's sources; the code is what makes them trustworthy here.
 
 ## Related

@@ -17,14 +17,14 @@ tags: [enriched, python, overview]
 
 # Python Overview
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > How do you turn a folder of listings into a useful first Python program?
 
 > [!example]- Walk through the answer
 > Read one record, clean its title and show the result. Repeat for more records only after the single case works.
 
 > [!abstract] In one breath
-> Python is a very-high-level, interpreted language: CPython compiles your `.py` file to bytecode and runs it on a virtual machine, top to bottom. The December baseline is **3.15.3** (see [[Python What Is New]]) (3.15 came out on 9 October 2026), and this topic teaches how the language really works, using the job board's scraper package as the running example.
+> Python is a very-high-level, interpreted language: CPython compiles your `.py` file to bytecode and runs it on a virtual machine, top to bottom. The December baseline is **3.15.3** (see [[Python What Is New]]) (3.15 came out on 9 October 2026), and this topic teaches how the language really works, using Saffron's scraper package as the running example.
 
 ## History
 
@@ -32,7 +32,7 @@ The November table and measured outputs below retain their original 3.15.2 basel
 
 ## The story
 
-You own `scripts/scrape/` in the [[_Job Board|Job Board]] monorepo. [[_Web Scraping|Web Scraping]] fills it with a crawler and [[_pandas|pandas]] turns the output into stats, but both *assume* Python.
+You own `scripts/scrape/` in [[_Saffron|Saffron]] monorepo. [[_Web Scraping|Web Scraping]] fills it with a crawler and [[_pandas|pandas]] turns the output into stats, but both *assume* Python.
 Then the bugs that matter show up: a list that changes "by itself", a default [[Programming Fundamentals First Words#Argument|argument]] that remembers old calls, a decorator that hides a [[Programming Fundamentals First Words#Function|function]]'s name, an import that works in one folder and not another.
 Each one is a gap in the model of how Python works underneath. This topic fills that model in, one piece of `scripts/scrape/src/scrape/` at a time.
 
@@ -59,7 +59,7 @@ It is **interpreted**: you run source files directly, without building an execut
 |---|---|---|
 | Everything is an object | ints, functions, classes and modules all have an identity, a type and a value | [[Python Objects Names and Mutability]] |
 | Dynamic typing | names have no type; **objects** do, and a name can point at anything | [[Python Objects Names and Mutability]] |
-| Strong typing | no implicit string concatenation with numbers: `"Payne" + 1` raises `TypeError: can only concatenate str (not "int") to str` (real 3.15.2 output) | [[Python Built-in Types and Comprehensions]] |
+| Strong typing | no implicit string concatenation with numbers: `"Olive" + 1` raises `TypeError: can only concatenate str (not "int") to str` (real 3.15.2 output) | [[Python Built-in Types and Comprehensions]] |
 | Optional static types | annotations are hints; a separate checker (mypy, pyright) reads them | [[Python Type Hints and Type Checkers]] |
 | Indentation is syntax | leading whitespace groups statements; ambiguous mixtures of tabs and spaces raise `TabError` | below |
 
@@ -126,32 +126,32 @@ The **REPL** ("read–eval–print loop") is the interactive prompt.[^1] Paste a
 Every note adds one module to the scraper package. The finished package:
 
 ```text
-job-board/scripts/scrape/
+saffron/scripts/scrape/
 ├─ pyproject.toml          # the uv project (Python Projects with uv)
-├─ data/raw/jobs.jsonl     # 4 raw jobs from the scraper; the 4th is deliberately broken
+├─ data/raw/dishes.jsonl     # 4 raw dishes from the scraper; the 4th is deliberately broken
 ├─ src/scrape/
-│  ├─ jobs.py              # Seniority enum + the Job dataclass
-│  ├─ clean.py             # raw dict → Job: parse_salary, normalize_seniority, split_tags
+│  ├─ dishes.py              # HeatLevel enum + the Dish dataclass
+│  ├─ clean.py             # raw dict → Dish: parse_price, normalize_heatLevel, split_tags
 │  ├─ errors.py            # CleanError
 │  ├─ decorators.py        # @timed, @retry
 │  ├─ counters.py          # a closure that counts skipped rows
-│  ├─ salary.py            # SalaryRange value class
-│  ├─ sources.py           # the JobSource protocol
+│  ├─ price.py            # PriceRange value class
+│  ├─ sources.py           # the DishSource protocol
 │  ├─ jsonl.py             # read_jsonl generator
 │  ├─ pipeline.py          # generators: read → clean → filter
 │  ├─ files.py, load.py    # context managers, error groups
-│  ├─ typed.py             # RawJob TypedDict and generic helpers
+│  ├─ typed.py             # RawDish TypedDict and generic helpers
 │  ├─ fetch.py             # asyncio: fetch detail pages concurrently
 │  ├─ stats.py, cli.py     # `scrape stats`
 │  ├─ __main__.py          # `python -m scrape`
 │  └─ report_html.py       # t-strings: safe HTML
 └─ tests/                  # pytest
 ```
-The raw input looks like this (one line of `data/raw/jobs.jsonl`):
+The raw input looks like this (one line of `data/raw/dishes.jsonl`):
 ```json
-{"title": " Senior Python Developer ", "company": "Payne, Roberts and Davis", "location": "Stewartbury, AA", "remote": "yes", "seniority": "Sr.", "salary": "€50k–70k", "tags": "python, django ,Python", "posted": "2021-04-08", "url": "https://realpython.github.io/fake-jobs/jobs/senior-python-developer-0.html"}
+{"title": " Lemon Rice Bowl ", "restaurant": "Olive, Rice and Thyme", "location": "Stewartbury, AA", "vegan": "yes", "heatLevel": "Sr.", "price": "€50k–70k", "tags": "python, django ,Python", "posted": "2021-04-08", "url": "http://127.0.0.1:8765/dishes/lemon-rice-bowl-0.html"}
 ```
-`clean()` turns it into `Job(title='Senior Python Developer', …, seniority=<Seniority.SENIOR: 'senior'>, salary_min=50000, salary_max=70000, currency='EUR', …, tags=('python', 'django'))` (real output).
+`clean()` turns it into `Dish(title='Lemon Rice Bowl', …, heatLevel=<HeatLevel.SENIOR: 'hot'>, price_min=50000, price_max=70000, currency='EUR', …, tags=('python', 'django'))` (real output).
 
 > [!note] `src/scrape/` here, `scrape/` in Web Scraping
 > uv 0.12+ creates a `src/` layout by default; the [[_Web Scraping|Web Scraping]] notes show a flat `scripts/scrape/scrape/`. The package and its imports (`from scrape.clean import clean`) are the same. Why `src/` is the default: [[Python Projects with uv]].
@@ -173,7 +173,7 @@ The raw input looks like this (one line of `data/raw/jobs.jsonl`):
 > [!warning] Tabs and spaces
 > A block indented with a tab on one line and spaces on the next raises `TabError: inconsistent use of tabs and spaces in indentation` (real output).[^4] Let your editor insert 4 spaces.
 
-## Diagnose it in the Job Board
+## Diagnose it in Saffron
 
 > [!ai] Exercise · [[Python Setup with uv]]
 > Separate the interpreter path from the language version. Two environments can report the same version and import different packages.
@@ -191,7 +191,8 @@ The raw input looks like this (one line of `data/raw/jobs.jsonl`):
 > [!question]- When does the body of a `def` run?
 > Only when the function is called. The `def` statement itself runs when execution reaches it, creating the function object and binding its name.
 
-> [!ai] Verified (2026-11-30, CPython 3.15.2 and 3.15.2 free-threaded via uv 0.13.10)
+> [!ai]- Earlier checks (2026-11-30, CPython 3.15.2 and 3.15.2 free-threaded via uv 0.13.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `python -VV` for both builds, the `dis` output, `sys._is_gil_enabled()`, `sys._jit.is_available()` / `is_enabled()` with and without `PYTHON_JIT=1`, the `TabError` and `TypeError` messages, the `.pyc` names, and the `clean()` output were all printed by these interpreters. The thread timings come from one run on a 24-core machine; your numbers will differ.
 
 ## Related

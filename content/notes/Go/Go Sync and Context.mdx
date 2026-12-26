@@ -17,7 +17,7 @@ tags: [go, golang, concurrency]
 
 # Go Sync and Context
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Mina leaves the page while three lookups are running. Who tells them to stop?
 
 > [!example]- Walk through the answer
@@ -29,7 +29,7 @@ tags: [go, golang, concurrency]
 
 ## The story
 
-Every [[Programming Fundamentals First Words#HTTP|HTTP]] request to `jobfeed` runs in its own goroutine, and they all read and write one map of jobs. Without a lock, that's a data race that corrupts the map.
+Every [[Programming Fundamentals First Words#HTTP|HTTP]] request to `menu` runs in its own goroutine, and they all read and write one map of dishes. Without a lock, that's a data race that corrupts the map.
 And when a user closes the tab mid-request, or the [[Programming Fundamentals First Words#Server|server]] is shutting down, the feed fetches and store calls below should **stop** instead of finishing work nobody will read.
 
 ## The picture
@@ -53,8 +53,8 @@ flowchart TB
 var wg sync.WaitGroup
 for _, src := range sources {
 	wg.Go(func() {              // replaces wg.Add(1); go func(){ defer wg.Done(); … }()
-		jobs, err := src.Fetch(ctx)
-		// ... record jobs or err (under a mutex, below)
+		dishes, err := src.Fetch(ctx)
+		// ... record dishes or err (under a mutex, below)
 	})
 }
 wg.Wait()                      // every Fetch has returned
@@ -69,20 +69,20 @@ defer mu.Unlock()   // unlock on every return path, even a panic
 // touch the shared data
 ```
 
-**In jobfeed** (`internal/job/store.go`)
+**In menu** (`internal/dish/store.go`)
 ```go
 type MemStore struct {
 	mu   sync.RWMutex   // many readers OR one writer
-	jobs map[string]Job // only touched while holding mu
+	dishes map[string]Dish // only touched while holding mu
 }
 
-func (s *MemStore) Get(ctx context.Context, id string) (Job, error) {
+func (s *MemStore) Get(ctx context.Context, id string) (Dish, error) {
 	s.mu.RLock()        // shared lock: Gets run in parallel
 	defer s.mu.RUnlock()
 	// ...
 }
 
-func (s *MemStore) Save(ctx context.Context, j Job) error {
+func (s *MemStore) Save(ctx context.Context, j Dish) error {
 	s.mu.Lock()         // exclusive lock: waits for readers to leave
 	defer s.mu.Unlock()
 	// ...
@@ -90,10 +90,10 @@ func (s *MemStore) Save(ctx context.Context, j Job) error {
 ```
 | Decision | Why | The alternative, and why it lost |
 |---|---|---|
-| `RWMutex` | `GET /jobs` traffic is mostly reads, and readers don't block each other | `Mutex`: simpler, but reads queue behind each other |
+| `RWMutex` | `GET /dishes` traffic is mostly reads, and readers don't block each other | `Mutex`: simpler, but reads queue behind each other |
 | mutex, not a channel-owned map | the critical section is tiny and synchronous | an "owner goroutine" with request channels: more code for no gain here |
 
-"Do not communicate by sharing memory; instead, share memory by communicating."[^3] That's the default, but guarding a map is exactly the job a mutex does best.
+"Do not communicate by sharing memory; instead, share memory by communicating."[^3] That's the default, but guarding a map is exactly the dish a mutex does best.
 
 ### 3. Small helpers
 | Need | Use |
@@ -121,14 +121,14 @@ case r := <-work:
 }
 ```
 
-**In jobfeed:** the request's context flows into the store.
+**In menu:** the request's context flows into the store.
 ```go
-func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
-	jobs, err := s.store.List(r.Context()) // cancelled if the client disconnects
+func (s *Server) listDishes(w http.ResponseWriter, r *http.Request) {
+	dishes, err := s.store.List(r.Context()) // cancelled if the client disconnects
 	// ...
 }
 
-func (s *MemStore) Save(ctx context.Context, j Job) error {
+func (s *MemStore) Save(ctx context.Context, j Dish) error {
 	if err := ctx.Err(); err != nil { // already cancelled? don't start
 		return err
 	}
@@ -180,7 +180,8 @@ srv.Shutdown(shutdownCtx)          // stop accepting, finish in-flight requests
 > [!question]- `wg.Go` or a channel for the feed fan-out?
 > `wg.Go` + mutex when you only need "wait until all finish". A channel + `select` when you also need to stop early on a deadline or stream results.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `FetchAllWG` (WaitGroup + Mutex) and `MemStore` pass their tests under `go test -race`. A cause demo printed `acme: server shutting down true context canceled`. A 100-goroutine `atomic.Int64` counter printed `100` under `-race`, and `OnceValue` ran its function once.
 > Graceful shutdown was run for real: the binary served requests, then exited cleanly on SIGINT. The race report and the copylocks vet message are real output.
 

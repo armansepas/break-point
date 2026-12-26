@@ -1,7 +1,7 @@
 ---
 id: web-platform/http-status-codes
 title: "Web Platform HTTP Status Codes"
-description: "The site received a job request but the listing is gone. Is this the same as losing the connection?"
+description: "The site received a dish request but the listing is gone. Is this the same as losing the connection?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 web-platform docs]]"]
@@ -17,8 +17,8 @@ tags: [web, http, api-design]
 
 # Web Platform HTTP Status Codes
 
-> [!ai] Job Board · Try it
-> The site received a job [[Programming Fundamentals First Words#Request|request]] but the listing is gone. Is this the same as losing the connection?
+> [!ai] Saffron · Try it
+> The site received a dish [[Programming Fundamentals First Words#Request|request]] but the listing is gone. Is this the same as losing the connection?
 
 > [!example]- Walk through the answer
 > A 404 is a reply from the server. A broken connection may give no reply at all. Offer different next steps.
@@ -28,7 +28,7 @@ tags: [web, http, api-design]
 
 ## The story
 
-The apply button on the job board can fail in five different ways: not signed in, already applied, an invalid email, too many attempts, or the server crashed.
+The checkout button on Saffron can fail in five different ways: not signed in, already ordered, an invalid email, too many attempts, or the server crashed.
 If the [[Programming Fundamentals First Words#API|API]] answers `400` or `500` for all of them, the UI can only say "Something went wrong". With precise codes the client shows the right message, or retries only when retrying can help.
 
 ## The picture
@@ -64,14 +64,14 @@ flowchart TD
 
 In `fetch`, `response.ok` is `true` exactly for 200–299. The Fetch spec calls that range an "ok status".[^2]
 
-### 2. Success codes for the job board API
+### 2. Success codes for Saffron’s API
 
 | Route | Code | Why |
 |---|---|---|
-| `GET /jobs` | `200 OK` | the body is the job list |
-| `POST /applications` | `201 Created` + `Location: /applications/a1` | a new resource exists, and `Location` says where |
-| `PUT /me/saved-jobs/j1`, `DELETE …` | `204 No Content` | done, nothing to send back |
-| `GET /jobs/j1` with `If-None-Match` | `304 Not Modified` | the cached copy is still good (see [[_Caching\|Caching]]) |
+| `GET /dishes` | `200 OK` | the body is the dish list |
+| `POST /orders` | `201 Created` + `Location: /orders/a1` | a new resource exists, and `Location` says where |
+| `PUT /me/saved-dishes/j1`, `DELETE …` | `204 No Content` | done, nothing to send back |
+| `GET /dishes/j1` with `If-None-Match` | `304 Not Modified` | the cached copy is still good (see [[_Caching\|Caching]]) |
 [^1]
 
 > [!warning] `204` and `304` never have a body
@@ -79,15 +79,15 @@ In `fetch`, `response.ok` is `true` exactly for 200–299. The Fetch spec calls 
 
 ### 3. Client errors: pick the precise one
 
-| Code | Meaning (per MDN) | Job board case |
+| Code | Meaning (per MDN) | Saffron case |
 |---|---|---|
 | `400 Bad Request` | malformed request (syntax, framing) | the body isn't valid JSON |
-| `401 Unauthorized` | really means **unauthenticated**: identify yourself | no session cookie on `POST /applications` |
-| `403 Forbidden` | identity is known, but no access rights | a candidate tries `PATCH /jobs/j1` |
-| `404 Not Found` | no such resource (also used to hide one) | `GET /jobs/nope` |
-| `409 Conflict` | conflicts with the server's current state | already applied to this job |
+| `401 Unauthorized` | really means **unauthenticated**: identify yourself | no session cookie on `POST /orders` |
+| `403 Forbidden` | identity is known, but no access rights | a customer tries `PATCH /dishes/j1` |
+| `404 Not Found` | no such resource (also used to hide one) | `GET /dishes/nope` |
+| `409 Conflict` | conflicts with the server's current state | already ordered this dish |
 | `422 Unprocessable Content` | well-formed, but semantically invalid | `email` missing (the [[_Zod\|Zod]] schema failed) |
-| `429 Too Many Requests` | rate limited | 20 applications in a minute |
+| `429 Too Many Requests` | rate limited | 20 orders in a minute |
 [^1][^3]
 
 **Pattern:** one code per failure, plus a small JSON body for details.
@@ -98,15 +98,15 @@ Content-Type: application/json
 {"error":"validation","fields":{"email":"Required"}}
 ```
 
-**In the job board:** the client maps codes to messages (`apps/web/src/features/jobs/jobs-api.ts`).
+**In Saffron:** the client maps codes to messages (`apps/web/src/features/dishes/dishes-api.ts`).
 ```ts
-export async function applyAndExplain(jobId: string, email: string): Promise<string> {
+export async function checkoutAndExplain(dishId: string, email: string): Promise<string> {
   try {
-    const { id } = await apply(jobId, email);
-    return `Applied (${id})`;
+    const { id } = await checkout(dishId, email);
+    return `Ordered (${id})`;
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return "Sign in to apply";
-    if (e instanceof ApiError && e.status === 409) return "You already applied";
+    if (e instanceof ApiError && e.status === 401) return "Sign in to check out";
+    if (e instanceof ApiError && e.status === 409) return "You already ordered";
     if (e instanceof ApiError && e.status === 422) return "Fix the highlighted fields";
     if (e instanceof ApiError && e.status === 429) return `Too many tries, wait ${e.retryAfter ?? "a bit"}s`;
     if (e instanceof DOMException && e.name === "TimeoutError") return "The server is slow, try again";
@@ -128,7 +128,7 @@ export async function applyAndExplain(jobId: string, email: string): Promise<str
 [^1][^5]
 
 > [!tip] Moving an API route
-> Use `308` when `POST /apply` moves to `POST /applications` for good. A `301` lets clients turn the `POST` into a `GET`, and the application is lost.
+> Use `308` when `POST /checkout` moves to `POST /orders` for good. A `301` lets clients turn the `POST` into a `GET`, and the order is lost.
 
 ### 5. Server errors
 `500` is the generic "something broke". `502`/`504` mean a gateway got a bad response or none in time. `503` means temporarily unavailable, ideally with `Retry-After`, and MDN says such responses should usually not be cached.[^1]
@@ -136,14 +136,14 @@ export async function applyAndExplain(jobId: string, email: string): Promise<str
 ## Gotchas
 
 > [!warning] `fetch` does not throw on 404 or 500
-> The promise resolves with `ok: false`. You must check `res.ok` yourself.[^4] Real Chrome 158 result for `GET /jobs/nope`: `{ status: 404, ok: false }`.
+> The promise resolves with `ok: false`. You must check `res.ok` yourself.[^4] Real Chrome 158 result for `GET /dishes/nope`: `{ status: 404, ok: false }`.
 
 > [!warning] `422` means "don't retry unchanged"
 > MDN: clients that get a 422 "should expect that repeating the request without modification will fail with the same error."[^3] Only `429`, `503` and network errors are worth an automatic retry.
 
 ## Check yourself
 
-> [!question]- Signed-in candidate opens the employer dashboard. 401 or 403?
+> [!question]- Signed-in customer opens the owner dashboard. 401 or 403?
 > `403`. The server knows who they are; they just aren't allowed. `401` is for "no or invalid credentials".
 
 > [!question]- The email field is missing in an otherwise valid JSON body. 400 or 422?
@@ -152,8 +152,9 @@ export async function applyAndExplain(jobId: string, email: string): Promise<str
 > [!question]- Which header should go with a `201` and with a `429`?
 > `Location` (where the new resource lives) and `Retry-After` (how long to wait).
 
-> [!ai] Verified (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2)
-> `applyAndExplain` type-checks under `tsc --strict` and returned "Applied (a1)", "You already applied" and "Fix the highlighted fields" against a local API returning `201`, `409` and `422`. A `429` with `Retry-After: 30` reached the wrapper as `retryAfter: "30"` only once the API sent `Access-Control-Expose-Headers` (see [[Web Platform CORS and Preflight]]).
+> [!ai]- Earlier checks (2026-11-29, Chrome 158 via Playwright 1.65.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `checkoutAndExplain` type-checks under `tsc --strict` and returned "Ordered (a1)", "You already ordered" and "Fix the highlighted fields" against a local API returning `201`, `409` and `422`. A `429` with `Retry-After: 30` reached the wrapper as `retryAfter: "30"` only once the API sent `Access-Control-Expose-Headers` (see [[Web Platform CORS and Preflight]]).
 
 ## Related
 

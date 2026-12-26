@@ -1,7 +1,7 @@
 ---
 id: react/transitions-and-deferred-values
 title: "React Transitions and Deferred Values"
-description: "Typing is slow while thousands of jobs redraw. Which update should happen first?"
+description: "Typing is slow while thousands of dishes redraw. Which update should happen first?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 react docs]]"]
@@ -17,8 +17,8 @@ tags: [react, frontend, hooks, performance, concurrency]
 
 # React Transitions and Deferred Values
 
-> [!ai] Job Board · Try it
-> Typing is slow while thousands of jobs redraw. Which update should happen first?
+> [!ai] Saffron · Try it
+> Typing is slow while thousands of dishes redraw. Which update should happen first?
 
 > [!example]- Walk through the answer
 > Show the typed character immediately. Let the expensive result list catch up and indicate when it still reflects older text.
@@ -28,8 +28,8 @@ tags: [react, frontend, hooks, performance, concurrency]
 
 ## The story
 
-Typing "front" in the jobs search re-filters and re-renders a huge list on every keystroke. On a slow phone the input itself freezes: letters show up in bursts.
-Switching between the **All / Saved / Applied** tabs has the same problem, plus the Saved tab forgets its scroll position and expanded cards every time you leave it.
+Typing "front" in the dishes search re-filters and re-renders a huge list on every keystroke. On a slow phone the input itself freezes: letters show up in bursts.
+Switching between the **All / Saved / Ordered** tabs has the same problem, plus the Saved tab forgets its scroll position and expanded cards every time you leave it.
 
 ## The picture
 
@@ -57,7 +57,7 @@ const isStale = value !== deferred         // true while the background render i
 ```
 During an update React "will first attempt a re-render with the old value … and then try another re-render in the background with the new value".[^1]
 
-**In the jobs page** (`src/features/jobs/JobSearchPage.tsx`)
+**In the dishes page** (`src/features/dishes/DishSearchPage.tsx`)
 ```tsx
 const [query, setQuery] = useState('')
 const deferredQuery = useDeferredValue(query)  // the list lags; the input never does
@@ -69,7 +69,7 @@ const isStale = query !== deferredQuery
 </div>
 ```
 > [!warning] Pair it with `memo`
-> The urgent [[Programming Fundamentals First Words#Render|render]] re-runs `JobSearchPage` with the *old* `deferredQuery`. Only a `memo` child (or [[React Compiler]]) can skip re-rendering the slow list in that pass ([[React Memoization]]).
+> The urgent [[Programming Fundamentals First Words#Render|render]] re-runs `DishSearchPage` with the *old* `deferredQuery`. Only a `memo` child (or [[React Compiler]]) can skip re-rendering the slow list in that pass ([[React Memoization]]).
 
 | `useDeferredValue` | debounce / throttle |
 |---|---|
@@ -87,9 +87,9 @@ startTransition(() => { setTab(next) })   // the updates inside become a Transit
 ```
 `isPending` is `true` until the Transition's render commits.[^2] The function you pass runs **immediately**; only state updates made synchronously inside it are marked.[^2]
 
-**In the jobs page** (`src/features/jobs/JobTabs.tsx`)
+**In the dishes page** (`src/features/dishes/DishTabs.tsx`)
 ```tsx
-export function JobTabs({ panels }: { panels: Record<Tab, ReactNode> }) {
+export function DishTabs({ panels }: { panels: Record<Tab, ReactNode> }) {
   const [tab, setTab] = useState<Tab>('all')
   const [isPending, startTransition] = useTransition()
   function selectTab(next: Tab) {
@@ -108,7 +108,7 @@ export function JobTabs({ panels }: { panels: Record<Tab, ReactNode> }) {
   )
 }
 ```
-Above the [[Programming Fundamentals First Words#Component|component]]: `const TABS = ['all', 'saved', 'applied'] as const` and `type Tab = (typeof TABS)[number]`.
+Above the [[Programming Fundamentals First Words#Component|component]]: `const TABS = ['all', 'saved', 'ordered'] as const` and `type Tab = (typeof TABS)[number]`.
 
 ### 3. `<Activity>`: hide without unmounting (React 19.2)
 A hidden Activity sets `display: none` on its children and destroys their Effects. When it becomes visible again, the children come back "with their previous state restored" and their Effects re-created. Hidden children still re-render at a lower priority.[^3]
@@ -159,8 +159,9 @@ flowchart TD
 > [!question]- Leaving the Saved tab loses its expanded cards. Fix?
 > Render each tab inside `<Activity mode={visible ? 'visible' : 'hidden'}>` instead of unmounting it.
 
-> [!ai] Verified (2026-11-29, react 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31 + Testing Library 16.3.3)
-> In tests, typing "front" showed 1 matching card, and the memo'd list rendered once for that keystroke (the urgent pass was skipped). For `JobTabs`: a counter in the All tab went to 1, switching to Saved set the All panel's button to `display: none` (still mounted), and switching back showed it again with the count still 1.
+> [!ai]- Earlier checks (2026-11-29, react 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31 + Testing Library 16.3.3)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> In tests, typing "front" showed 1 matching card, and the memo'd list rendered once for that keystroke (the urgent pass was skipped). For `DishTabs`: a counter in the All tab went to 1, switching to Saved set the All panel's button to `display: none` (still mounted), and switching back showed it again with the count still 1.
 > jsdom can't show real interruption timing; the sequence diagram follows the docs, not a measurement.
 
 ## Related

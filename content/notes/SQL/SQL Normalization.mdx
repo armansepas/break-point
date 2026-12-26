@@ -17,28 +17,28 @@ tags: [enriched, sql, database, modeling]
 
 # SQL Normalization
 
-> [!ai] Job Board · Try it
-> A company changes its name. Must we edit 100 job [[Programming Fundamentals First Words#Row|rows]]?
+> [!ai] Saffron · Try it
+> A restaurant changes its name. Must we edit 100 dish [[Programming Fundamentals First Words#Row|rows]]?
 
 > [!example]- Walk through the answer
-> Store company details once and connect jobs by company ID. A single change can then update every joined display.
+> Store restaurant details once and connect dishes by restaurant ID. A single change can then update every joined display.
 
 > [!abstract] In one breath
 > Normalization means storing each fact **once** and pointing to it from everywhere else. The normal forms (1NF, 2NF, 3NF) are three checks for facts stored in the wrong place.
 
 ## The story
 
-The first draft of the job board had one wide `jobs` [[Programming Fundamentals First Words#Table|table]]: `tags` as a comma-separated string, plus `company_name` and `company_website` copied into every job.
-Then Acme changed its website, and 40 job rows needed updating; one was missed. A search for the tag `react` also matched `preact`.
+The first draft of Saffron had one wide `dishes` [[Programming Fundamentals First Words#Table|table]]: `tags` as a comma-separated string, plus `restaurant_name` and `restaurant_website` copied into every dish.
+Then Acme changed its website, and 40 dish rows needed updating; one was missed. A search for the tag `react` also matched `preact`.
 Each bug is a fact stored in the wrong place. Normalization is the checklist that finds them before they ship.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  U["jobs_draft<br/>tags = 'react, typescript'<br/>company_name, company_website"] -->|"1NF: one value per cell"| N1["jobs + job_tags rows"]
-  N1 -->|"2NF: no fact about part of a key"| N2["tag name lives in tags,<br/>not in job_tags"]
-  N2 -->|"3NF: no fact about a non-key column"| N3["company name and website<br/>live in companies"]
+  U["dishes_draft<br/>tags = 'react, typescript'<br/>restaurant_name, restaurant_website"] -->|"1NF: one value per cell"| N1["dishes + dish_tags rows"]
+  N1 -->|"2NF: no fact about part of a key"| N2["tag name lives in tags,<br/>not in dish_tags"]
+  N2 -->|"3NF: no fact about a non-key column"| N3["restaurant name and website<br/>live in restaurants"]
 ```
 *Each step moves a fact to the table whose key it actually describes.*[^1]
 
@@ -46,18 +46,18 @@ flowchart TB
 
 Normalization reduces **redundancy** (duplication) and improves **integrity**. It prevents three anomalies:[^1]
 
-| Anomaly | In the draft job board |
+| Anomaly | In the draft delivery app |
 |---|---|
 | **update** | Acme's website is stored in 40 rows, and one gets missed |
-| **insert** | you can't record a company until it posts its first job |
-| **delete** | deleting Quiet Labs' only job also deletes everything you knew about Quiet Labs |
+| **insert** | you can't record a restaurant until it posts its first dish |
+| **delete** | deleting Quiet Labs' only dish also deletes everything you knew about Quiet Labs |
 
 ### 1. First normal form (1NF): atomic values
 **Goal:** one value per cell, with no lists packed into a column.[^1]
 
 **Before** (violates 1NF)
 ```sql
-CREATE TABLE jobs_draft (
+CREATE TABLE dishes_draft (
   id    bigint PRIMARY KEY,
   title text,
   tags  text          -- 'react, typescript': a list hiding in a string
@@ -65,34 +65,34 @@ CREATE TABLE jobs_draft (
 SELECT 'react, typescript' LIKE '%script%';   -- t: string search can't tell tags apart (real output)
 ```
 
-**After:** a row per tag, in the join table `job_tags` (see [[SQL Relationships]])
+**After:** a row per tag, in the join table `dish_tags` (see [[SQL Relationships]])
 ```sql
-CREATE TABLE job_tags (
-  job_id bigint REFERENCES jobs ON DELETE CASCADE,
+CREATE TABLE dish_tags (
+  dish_id bigint REFERENCES dishes ON DELETE CASCADE,
   tag_id bigint REFERENCES tags ON DELETE RESTRICT,
-  PRIMARY KEY (job_id, tag_id)
+  PRIMARY KEY (dish_id, tag_id)
 );
 ```
-The same rule moves an application's past jobs out of one [[Programming Fundamentals First Words#Column|column]] and into `application_experiences`, one row each.
+The same rule moves an order's scheduled dishes out of one [[Programming Fundamentals First Words#Column|column]] and into `order_items`, one row each.
 
 ### 2. Second normal form (2NF): depend on the whole key
 **Goal:** when the key has several columns, every other column depends on **all** of them.[^1]
 
-**Before:** `job_tags(job_id, tag_id, tag_name)` with `PRIMARY KEY (job_id, tag_id)`.
-`tag_name` depends only on `tag_id`, which is part of the key. So "react" gets repeated on every react job.
+**Before:** `dish_tags(dish_id, tag_id, tag_name)` with `PRIMARY KEY (dish_id, tag_id)`.
+`tag_name` depends only on `tag_id`, which is part of the key. So "react" gets repeated on every react dish.
 
-**After:** `tag_name` moves to `tags(id, name)`, and `job_tags` keeps only the two ids.
+**After:** `tag_name` moves to `tags(id, name)`, and `dish_tags` keeps only the two ids.
 
 ### 3. Third normal form (3NF): depend on nothing but the key
 **Goal:** no column depends on another non-key column. That kind of dependency is called *transitive*.[^1]
 
-**Before:** `jobs(id, company_id, company_name, company_website, title)`.
-`company_website` depends on `company_id`, not on the job.
+**Before:** `dishes(id, restaurant_id, restaurant_name, restaurant_website, title)`.
+`restaurant_website` depends on `restaurant_id`, not on the dish.
 
-**After:** the company facts live once in `companies`, and `jobs` keeps only `company_id`.
+**After:** the restaurant facts live once in `restaurants`, and `dishes` keeps only `restaurant_id`.
 ```sql
 SELECT j.title, c.name, c.website       -- join to get them back (see SQL Joins)
-FROM jobs j JOIN companies c ON c.id = j.company_id;
+FROM dishes j JOIN restaurants c ON c.id = j.restaurant_id;
 ```
 
 > [!tip] Memory hook
@@ -104,12 +104,12 @@ FROM jobs j JOIN companies c ON c.id = j.company_id;
 ## Use it when / skip it when
 
 > [!ai] Added context, not from a source
-> **Deliberate denormalization.** `applications` stores `name` and `email` even though `users` has them. That's not redundancy: it's a **snapshot** of what the candidate submitted, and it must not change when they edit their profile later. Denormalize on purpose, write down why, and copy at a moment in time. Never keep two live copies.
+> **Deliberate denormalization.** `orders` stores `name` and `email` even though `users` has them. That's not redundancy: it's a **snapshot** of what the customer submitted, and it must not change when they edit their profile later. Denormalize on purpose, write down why, and copy at a moment in time. Never keep two live copies.
 > Higher normal forms (4NF, 5NF…) exist, but 3NF is the usual target for app schemas.[^2]
 
 ## Drizzle mirror
 
-Normalization is a design step, so the Drizzle [[Programming Fundamentals First Words#Schema|schema]] is simply the normalized tables (`companies`, `jobs`, `tags`, `job_tags`). Drizzle can't warn you about a denormalized design.
+Normalization is a design step, so the Drizzle [[Programming Fundamentals First Words#Schema|schema]] is simply the normalized tables (`restaurants`, `dishes`, `tags`, `dish_tags`). Drizzle can't warn you about a denormalized design.
 
 ## Gotchas
 
@@ -121,37 +121,39 @@ Normalization is a design step, so the Drizzle [[Programming Fundamentals First 
 
 ## Test a dependency with a counterexample
 
-#level/senior A functional dependency means agreeing on one set of columns forces agreement on another. Try two jobs for one company. If their current company names may disagree, first clarify whether the field means the current name or the name at publication. A dependency is a business rule, even when sample data happens to fit.[^lab19]
+#level/senior A functional dependency means agreeing on one set of columns forces agreement on another. Try two dishes for one restaurant. If their current restaurant names may disagree, first clarify whether the field means the current name or the name at publication. A dependency is a business rule, even when sample data happens to fit.[^lab19]
 
 **PostgreSQL 19.0 example** · Look for contradictions among known current names. Save the example as `sql-normalization.sql` and run it in a fresh scratch session.
 
 ```sql
 -- Look for contradictions among known current names.
-SELECT company_id FROM (VALUES (7,'A'),(7,'B')) j(company_id,name)
-GROUP BY company_id HAVING count(DISTINCT name)>1;
+SELECT restaurant_id FROM (VALUES (7,'A'),(7,'B')) j(restaurant_id,name)
+GROUP BY restaurant_id HAVING count(DISTINCT name)>1;
 ```
 
-**Read the result** · Company 7 violates the proposed rule. Store its current name once. Keep historical names only with a defined capture event and treat missing names separately.[^lab19]
+**Read the result** · Restaurant 7 violates the proposed rule. Store its current name once. Keep historical names only with a defined capture event and treat missing names separately.[^lab19]
 
-> [!ai] Verified on 2026-12-15
-> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Job Board seed.
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Saffron seed.
 
 See [[SQL Relationships]].
 
 ## Check yourself
 
-> [!question]- `jobs` stores `company_id` and `company_name`. Which normal form does it break, and what's the fix?
-> 3NF: `company_name` depends on `company_id`, not on the job. Keep it only in `companies` and join.
+> [!question]- `dishes` stores `restaurant_id` and `restaurant_name`. Which normal form does it break, and what's the fix?
+> 3NF: `restaurant_name` depends on `restaurant_id`, not on the dish. Keep it only in `restaurants` and join.
 
-> [!question]- Why is copying `email` into `applications` acceptable?
+> [!question]- Why is copying `email` into `orders` acceptable?
 > It records what was submitted at that moment. It's a dated snapshot, not a second live copy.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0)
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The `LIKE` result is real psql output. The normalized tables are the ones used across this topic, all created and queried on PostgreSQL 19.0.
 
 ## Related
 
-[[SQL Tables and Keys]] · [[SQL Relationships]] · [[SQL Joins]] · [[_Job Board|Job Board]]
+[[SQL Tables and Keys]] · [[SQL Relationships]] · [[SQL Joins]] · [[_Saffron|Saffron]]
 
 [^1]: [[src 2026-11-29 sql docs]]: drizzle `pg/relations-schema-declaration` (Normalization, 1NF, 2NF, 3NF)
 [^2]: [[src 2026-11-29 sql docs]]: drizzle `pg/relations-schema-declaration` ("Good to know": additional normal forms)

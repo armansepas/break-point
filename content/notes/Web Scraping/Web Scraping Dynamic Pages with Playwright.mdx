@@ -1,7 +1,7 @@
 ---
 id: web-scraping/dynamic-pages-with-playwright
 title: "Web Scraping Dynamic Pages with Playwright"
-description: "A browser shows ten jobs but the downloaded HTML shows none. When did the cards appear?"
+description: "A browser shows ten dishes but the downloaded HTML shows none. When did the cards appear?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 web-scraping docs]]"]
@@ -17,8 +17,8 @@ tags: [web-scraping, python, playwright, javascript]
 
 # Web Scraping Dynamic Pages with Playwright
 
-> [!ai] Job Board · Try it
-> A browser shows ten jobs but the downloaded [[Programming Fundamentals First Words#HTML|HTML]] shows none. When did the cards appear?
+> [!ai] Saffron · Try it
+> A browser shows ten dishes but the downloaded [[Programming Fundamentals First Words#HTML|HTML]] shows none. When did the cards appear?
 
 > [!example]- Walk through the answer
 > Check whether page code added them after loading. If authorized, wait for a meaningful result or empty state before reading the page.
@@ -27,10 +27,12 @@ tags: [web-scraping, python, playwright, javascript]
 > Some pages arrive as an empty shell and build their content with JavaScript, so httpx sees nothing. **Playwright** (1.65.2) drives a real, headless browser: open the page, **wait for the element you need**, then take `page.content()` and parse it as usual.
 > Before reaching for it, check the browser's Network tab: the page usually got its data from a [[Programming Fundamentals First Words#JSON|JSON]] [[Programming Fundamentals First Words#Endpoint|endpoint]] you can call directly.
 
+Before running the examples, [[Web Scraping Overview#Start the practice menu|start the local menu]].
+
 ## The story
 
-The practice site's `/app` page shows 10 job cards in the browser. Your httpx scraper finds **0**. The HTML it received holds only `<p class="loading">Loading…</p>` and a `<script>`.
-The cards are added 0.8 s later by JavaScript calling `/api/jobs`. To see them, something has to run that JavaScript: a browser.
+The practice site's `/app` page shows 10 dish cards in the browser. Your httpx scraper finds **0**. The HTML it received holds only `<p class="loading">Loading…</p>` and a `<script>`.
+The cards are added 0.8 s later by JavaScript calling `/api/dishes`. To see them, something has to run that JavaScript: a browser.
 
 ## The picture
 
@@ -43,7 +45,7 @@ sequenceDiagram
   B->>W: GET /app
   W-->>B: shell HTML + script
   Note over S,B: httpx would stop here: 0 cards
-  B->>W: fetch("/api/jobs?page=1") (the page's JS)
+  B->>W: fetch("/api/dishes?page=1") (the page's JS)
   W-->>B: JSON
   B->>B: JS renders .card elements
   S->>B: locator(".card").first.wait_for()
@@ -90,8 +92,8 @@ Don't wait with `time.sleep(2)` (too slow or too short) or `wait_until="networki
 > [!warning] Locators are strict
 > An action on a locator that matches several elements "will throw an exception". That's why it's `.first.wait_for()`, not `page.locator(".card").wait_for()` with 10 cards on the page.[^5]
 
-### 4. The job board's dynamic scraper
-**In the job board** (`scripts/scrape/scrape/dynamic.py`: the only module that starts a browser, so the rest stays fast and simple)
+### 4. Saffron's dynamic scraper
+**In Saffron** (`scripts/scrape/scrape/dynamic.py`: the only module that starts a browser, so the rest stays fast and simple)
 ```python
 def render_html(url: str, wait_for: str, channel: str | None = None) -> str:
     with sync_playwright() as p:
@@ -105,28 +107,28 @@ def render_html(url: str, wait_for: str, channel: str | None = None) -> str:
         browser.close()
         return html
 
-def scrape_app(url: str, channel: str | None = None) -> list[ScrapedJob]:
+def scrape_app(url: str, channel: str | None = None) -> list[ScrapedDish]:
     soup = BeautifulSoup(render_html(url, wait_for=".card", channel=channel), "lxml")
     return [
-        ScrapedJob(
+        ScrapedDish(
             title=text_of(card, "h2.title"),
-            company_name=text_of(card, "h3.company"),
+            restaurant_name=text_of(card, "h3.restaurant"),
             location=text_of(card, "p.location"),
             posted_at=text_of(card, "time"),
-            source_url=url,                              # the JS app has no per-job links
+            source_url=url,                              # the JS app has no per-dish links
         )
         for card in soup.select("#ResultsContainer .card")
     ]
-# → playwright cards: 10  ScrapedJob(title='Senior Python Developer', company_name='Payne, Roberts and Davis', …)
+# → playwright cards: 10  ScrapedDish(title='Lemon Rice Bowl', restaurant_name='Olive, Rice and Thyme', …)
 ```
 `page.route(...)` + `route.abort()` blocks requests you don't need, which makes pages load faster and costs the site less.[^6]
 
 ### 5. Better: catch the JSON the page fetched
-The page called `/api/jobs` to get its data. Playwright can hand you that response directly:[^7]
+The page called `/api/dishes` to get its data. Playwright can hand you that response directly:[^7]
 ```python
-with page.expect_response("**/api/jobs*") as response_info:   # start listening BEFORE navigating
+with page.expect_response("**/api/dishes*") as response_info:   # start listening BEFORE navigating
     page.goto(url)
-data = response_info.value.json()          # {'jobs': [10 dicts], 'next': '/api/jobs?page=2'}
+data = response_info.value.json()          # {'dishes': [10 dicts], 'next': '/api/dishes?page=2'}
 ```
 Now you know the endpoint, and you can drop the browser and call it with httpx (see [[Web Scraping Use an API Instead]] and the `crawl_api` loop in [[Web Scraping Pagination]]).
 
@@ -160,8 +162,9 @@ Now you know the endpoint, and you can drop the browser and call it with httpx (
 > [!question]- You found the page's JSON call with `expect_response`. What next?
 > Call that endpoint directly with httpx and drop the browser: faster, lighter, structured data.
 
-> [!ai] Verified (2026-11-29, playwright 1.65.2, Google Chrome via `channel="chrome"`, Python 3.14.10)
-> `dynamic.py` passes `mypy --strict` and `pyright`. Against the local practice site: httpx saw 0 cards and "Loading…"; `scrape_app` returned 10 jobs; `capture_api` returned 10 jobs and `next: /api/jobs?page=2`. `page.locator(".card").wait_for()` without `.first` really raised "strict mode violation: locator(".card") resolved to 10 elements". The first script ran against playwright.dev.
+> [!ai]- Earlier checks (2026-11-29, playwright 1.65.2, Google Chrome via `channel="chrome"`, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `dynamic.py` passes `mypy --strict` and `pyright`. Against the local practice site: httpx saw 0 cards and "Loading…"; `scrape_app` returned 10 dishes; `capture_api` returned 10 dishes and `next: /api/dishes?page=2`. `page.locator(".card").wait_for()` without `.first` really raised "strict mode violation: locator(".card") resolved to 10 elements". The first script ran against playwright.dev.
 > `playwright install chromium` failed here (the CDN answered 403 for this location), so the runs used the installed Chrome. The code with `channel=None` uses Playwright's own Chromium, which wasn't runnable on this machine.
 
 ## Related

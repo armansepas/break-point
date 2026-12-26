@@ -128,7 +128,8 @@ export function loadContentRegistry(repoRoot = getRepoRoot()): ContentRegistry {
       const relPath = path.relative(baseDir, filePath).replace(/\\/g, "/");
       const stem = path.basename(filePath, ".mdx");
       const topic = isSource ? "Sources" : relPath.split("/")[0];
-      const topicId = slugify(topic);
+      // The renamed Saffron project keeps its original progress namespace.
+      const topicId = topic === "Saffron" ? "job-board" : slugify(topic);
       const id = typeof fm.id === "string" && fm.id.trim() ? fm.id.trim() : "";
       const title = typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : stem.replace(/^_/, "");
       const description = typeof fm.description === "string" ? fm.description : "";

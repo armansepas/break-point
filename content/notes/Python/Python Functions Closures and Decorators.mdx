@@ -17,7 +17,7 @@ tags: [enriched, python, functions, closures, decorators, fundamentals]
 
 # Python Functions Closures and Decorators
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > We want to time every import without changing its result. What should a wrapper preserve?
 
 > [!example]- Walk through the answer
@@ -53,12 +53,12 @@ flowchart TB
 ### 1. Functions are objects
 "A function definition is an executable statement. Its execution binds the function name in the current local namespace to a function object".[^3] The body runs only when called. "Functions are first-class objects": they can be returned or passed around.[^3]
 
-**In the job board** (real 3.15.2 output)
+**In Saffron** (real 3.15.2 output)
 ```python
-from scrape.clean import normalize_seniority
-type(normalize_seniority), normalize_seniority.__module__   # (<class 'function'>, 'scrape.clean')
-steps = {"seniority": normalize_seniority, "title": str.strip}   # functions as dict values
-steps["title"]("  Dev "), steps["seniority"]("Sr.")          # ('Dev', <Seniority.SENIOR: 'senior'>)
+from scrape.clean import normalize_heatLevel
+type(normalize_heatLevel), normalize_heatLevel.__module__   # (<class 'function'>, 'scrape.clean')
+steps = {"heatLevel": normalize_heatLevel, "title": str.strip}   # functions as dict values
+steps["title"]("  Dev "), steps["heatLevel"]("Sr.")          # ('Dev', <HeatLevel.SENIOR: 'hot'>)
 ```
 
 ### 2. Parameters: positional, keyword, `*args`, `**kwargs`
@@ -69,7 +69,7 @@ steps["title"]("  Dev "), steps["seniority"]("Sr.")          # ('Dev', <Seniorit
 def f(pos1, pos2, /, pos_or_kwd, *, kwd1, kwd2): ...   # the docs' own layout
 ```
 
-**In the job board** (a fetch helper's signature: the URL always comes first, and options must be named so call sites read clearly)
+**In Saffron** (a fetch helper's signature: the URL always comes first, and options must be named so call sites read clearly)
 ```python
 def fetch(url: str, /, *, timeout: float = 10.0, retries: int = 3) -> str: ...
 
@@ -80,7 +80,7 @@ fetch("https://x", 2)               # TypeError: fetch() takes 1 positional argu
 ```python
 def log_event(event: str, *args: object, **fields: object) -> str:
     return f"{event} args={args} fields={fields}"
-log_event("skip", 1, 2, row=4, field="salary")   # "skip args=(1, 2) fields={'row': 4, 'field': 'salary'}"
+log_event("skip", 1, 2, row=4, field="price")   # "skip args=(1, 2) fields={'row': 4, 'field': 'price'}"
 fetch("https://y", **{"timeout": 1.0})           # ** at the CALL site spreads a dict into keywords
 ```
 
@@ -101,7 +101,7 @@ count_bad()
 `global skipped` makes the name refer to the module's variable; `nonlocal x` refers to "previously bound variables in the nearest enclosing function scope".[^2]
 
 > [!tip] Prefer returning values over `global`
-> A function that returns a count is testable; one that bumps a global isn't. The job board uses `global` only in throwaway demos.
+> A function that returns a count is testable; one that bumps a global isn't. Saffron uses `global` only in throwaway demos.
 
 ### 4. Closures
 A **closure variable** is "a free variable referenced from a nested scope that is defined in an outer scope".[^5] The inner function keeps the outer variables alive after the outer function returns.
@@ -117,7 +117,7 @@ def outer():
     return inner        # inner carries x with it
 ```
 
-**In the job board** (`scripts/scrape/src/scrape/counters.py`: counts skipped rows per field without a global, so the pipeline can report them at the end)
+**In Saffron** (`scripts/scrape/src/scrape/counters.py`: counts skipped rows per field without a global, so the pipeline can report them at the end)
 ```python
 def make_counter() -> Callable[[str], int]:
     counts: dict[str, int] = {}
@@ -130,10 +130,10 @@ def make_counter() -> Callable[[str], int]:
     return record
 
 record_skip = make_counter()
-record_skip("salary"); record_skip("remote")
-record_skip("salary")                         # 3
+record_skip("price"); record_skip("vegan")
+record_skip("price")                         # 3
 record_skip.__code__.co_freevars              # ('counts', 'total')
-[c.cell_contents for c in record_skip.__closure__]   # [{'salary': 2, 'remote': 1}, 3]
+[c.cell_contents for c in record_skip.__closure__]   # [{'price': 2, 'vegan': 1}, 3]
 ```
 The values live in **cells** on `__closure__`, which is how each counter keeps its own state.
 
@@ -143,7 +143,7 @@ The values live in **cells** on `__closure__`, which is how each counter keeps i
 ### 5. `lambda`
 `lambda params: expression` makes a small anonymous function; "they are just syntactic sugar for a normal function definition", restricted to one expression.[^7] Its main home is `key=`:
 ```python
-sorted(rows, key=lambda r: r["salary_max"] or 0, reverse=True)   # best-paid first; None counts as 0
+sorted(rows, key=lambda r: r["price_max"] or 0, reverse=True)   # best-paid first; None counts as 0
 ```
 
 ### 6. Decorators
@@ -169,7 +169,7 @@ def deco(fn):
 ```
 `functools.wraps` makes the wrapper "look like the wrapped function" (copies `__module__`, `__name__`, `__qualname__`, `__annotations__`, `__type_params__`, `__doc__`) and adds `__wrapped__`.[^9] Without it, the decorated function reports `__name__ == 'wrapper'` and `__doc__ is None` (real output), which ruins logs and tracebacks.
 
-**In the job board** (`scripts/scrape/src/scrape/decorators.py`: shared by every step that times or retries, so the policy lives in one file)
+**In Saffron** (`scripts/scrape/src/scrape/decorators.py`: shared by every step that times or retries, so the policy lives in one file)
 ```python
 def timed[**P, R](fn: Callable[P, R]) -> Callable[P, R]:   # P = fn's parameters, R = its return type
     @functools.wraps(fn)
@@ -211,7 +211,7 @@ Real run with a function that times out twice, then succeeds:
 ```text
 WARNING flaky_get failed (read timed out), retry 1/2
 WARNING flaky_get failed (read timed out), retry 2/2
-200 OK https://realpython.github.io/fake-jobs/
+200 OK http://127.0.0.1:8765/
 ```
 A `ValueError` (bad input, not a network blip) is raised at once, with no retries. Real backoff with jitter and `Retry-After` is in [[Web Scraping Retries and Backoff]].
 
@@ -219,9 +219,9 @@ A `ValueError` (bad input, not a network blip) is raised at once, with no retrie
 `@functools.cache` is a "simple lightweight unbounded function cache", the same as `lru_cache(maxsize=None)`.[^11] Use it only on pure functions with hashable arguments.
 ```python
 @functools.cache
-def slug(company: str) -> str:
-    return company.lower().replace(",", "").replace(" ", "-")
-slug("Payne, Roberts and Davis"); slug("Payne, Roberts and Davis")
+def slug(restaurant: str) -> str:
+    return restaurant.lower().replace(",", "").replace(" ", "-")
+slug("Olive, Rice and Thyme"); slug("Olive, Rice and Thyme")
 slug.cache_info()      # CacheInfo(hits=1, misses=1, maxsize=None, currsize=1)
 ```
 Other built-in decorators you'll meet: `@property`, `@classmethod`, `@staticmethod` ([[Python Classes and Dunder Methods]]), `@dataclass` ([[Python Dataclasses and Protocols]]), `@contextmanager` ([[Python Exceptions and Context Managers]]).
@@ -234,7 +234,7 @@ Other built-in decorators you'll meet: `@property`, `@classmethod`, `@staticmeth
 > [!warning] Retrying non-idempotent calls
 > Retrying a `POST` that half-succeeded can create two records. Retry only calls that are safe to repeat; the default `on=` here lists network errors only.
 
-## Diagnose it in the Job Board
+## Diagnose it in Saffron
 
 > [!ai] Exercise · [[Python Dispatch and Class Hooks]]
 > Build callbacks with `[lambda: i for i in range(3)]`. Invoke them after the loop and all three return 2. Each looks up the shared binding at call time.
@@ -260,7 +260,8 @@ Other built-in decorators you'll meet: `@property`, `@classmethod`, `@staticmeth
 > [!question]- `@a` above `@b` above `def f`. Which runs first when you call `f()`?
 > `a`'s wrapper: `f = a(b(f))`, so `a`'s code runs on the outside, then `b`'s, then `f`.
 
-> [!ai] Verified (2026-11-30, CPython 3.15.2, mypy 2.4.1, pyright 1.1.414)
+> [!ai]- Earlier checks (2026-11-30, CPython 3.15.2, mypy 2.4.1, pyright 1.1.414)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `decorators.py` and `counters.py` pass `mypy --strict` and `pyright` with 0 errors; both checkers infer the decorated `flaky_get` as `(url: str) -> str`, so the signature survives. All outputs shown (the `TypeError` and `UnboundLocalError` messages, closure cells, the lambda late-binding results, decorator order, the retry log lines, `wraps` vs no `wraps`, `cache_info()`) were printed by `uv run python` on 3.15.2.
 
 ## Related

@@ -17,7 +17,7 @@ tags: [react, frontend, hooks, state]
 
 # React Reducers and Context
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Three distant controls change one search. How can they agree on the result?
 
 > [!example]- Walk through the answer
@@ -28,22 +28,22 @@ tags: [react, frontend, hooks, state]
 
 ## The story
 
-The **filter panel** has "Remote only", seniority, tags and a Reset button. With `useState` the update logic gets scattered across five handlers, each copying the filter [[Programming Fundamentals First Words#Object|object]] a bit differently.
-Then the **saved jobs** list is needed in the header ("3 saved"), on every card (the ★) and in the Saved tab. Passing `savedIds` down through `Page → List → Card` (**prop drilling**) clutters every [[Programming Fundamentals First Words#Component|component]] in between.
+The **filter panel** has "Vegan only", heatLevel, tags and a Reset button. With `useState` the update logic gets scattered across five handlers, each copying the filter [[Programming Fundamentals First Words#Object|object]] a bit differently.
+Then the **saved dishes** list is needed in the header ("3 saved"), on every card (the ★) and in the Saved tab. Passing `savedIds` down through `Page → List → Card` (**prop drilling**) clutters every [[Programming Fundamentals First Words#Component|component]] in between.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  subgraph provider["SavedJobsProvider: useReducer(savedReducer, [])"]
+  subgraph provider["SavedDishesProvider: useReducer(savedReducer, [])"]
     direction TB
     S[("saved: string[]")]
     DP["dispatch"]
   end
-  S -- "SavedJobsContext" --> H["Header: useSavedJobs()"]
-  S -- "SavedJobsContext" --> C["JobCard ★: useSavedJobs()"]
-  DP -- "SavedJobsDispatchContext" --> B["SaveJobButton: useSavedJobsDispatch()"]
-  B -. "dispatch({ type: 'toggled', jobId })" .-> provider
+  S -- "SavedDishesContext" --> H["Header: useSavedDishes()"]
+  S -- "SavedDishesContext" --> C["DishCard ★: useSavedDishes()"]
+  DP -- "SavedDishesDispatchContext" --> B["SaveDishButton: useSavedDishesDispatch()"]
+  B -. "dispatch({ type: 'toggled', dishId })" .-> provider
 ```
 *State and dispatch live at the top. Any component below reads them through context, with no props in between.*[^1]
 
@@ -58,21 +58,21 @@ dispatch({ type: 'something_happened' })   // describe WHAT happened, not how to
 ```
 The reducer "must be pure, should take the state and action as arguments, and should return the next state".[^2] Like `set`, `dispatch` only changes state for the next render, and an `Object.is`-equal result skips the re-render.[^2]
 
-**In the jobs page** (`src/features/jobs/filters.ts`: plain TS, no React, so it's easy to unit test)
+**In the dishes page** (`src/features/dishes/filters.ts`: plain TS, no React, so it's easy to unit test)
 ```tsx
-export type Filters = { remoteOnly: boolean; seniority: Seniority | 'any'; tags: string[] }
+export type Filters = { veganOnly: boolean; heatLevel: HeatLevel | 'any'; tags: string[] }
 export type FilterAction =
-  | { type: 'toggled_remote' }
-  | { type: 'set_seniority'; seniority: Filters['seniority'] }
+  | { type: 'toggled_vegan' }
+  | { type: 'set_heatLevel'; heatLevel: Filters['heatLevel'] }
   | { type: 'toggled_tag'; tag: string }
   | { type: 'reset' }
 
 export function filtersReducer(state: Filters, action: FilterAction): Filters {
   switch (action.type) {
-    case 'toggled_remote':
-      return { ...state, remoteOnly: !state.remoteOnly }       // copy, never mutate
-    case 'set_seniority':
-      return { ...state, seniority: action.seniority }
+    case 'toggled_vegan':
+      return { ...state, veganOnly: !state.veganOnly }       // copy, never mutate
+    case 'set_heatLevel':
+      return { ...state, heatLevel: action.heatLevel }
     case 'toggled_tag':
       return { ...state, tags: state.tags.includes(action.tag)
         ? state.tags.filter((t) => t !== action.tag)            // remove → new array
@@ -85,9 +85,9 @@ export function filtersReducer(state: Filters, action: FilterAction): Filters {
 The union type makes TypeScript check every `dispatch` call and every `case`.
 
 ```tsx
-// src/features/jobs/FilterPanel.tsx
+// src/features/dishes/FilterPanel.tsx
 const [filters, dispatch] = useReducer(filtersReducer, initialFilters)
-const visible = applyFilters(JOBS, filters)   // derived during render, not stored
+const visible = checkoutFilters(DISHES, filters)   // derived during render, not stored
 // …
 <button onClick={() => dispatch({ type: 'toggled_tag', tag: 'react' })}>react</button>
 ```
@@ -105,25 +105,25 @@ const visible = applyFilters(JOBS, filters)   // derived during render, not stor
 2. Render `<SomeContext value={…}>` above the readers. Since React 19 the context itself is the provider; `<SomeContext.Provider>` is the legacy form.[^4]
 3. Call `useContext(SomeContext)` below. It returns the value of the **closest** provider above, or the default if there is none.[^5]
 
-**In the jobs page** (`src/features/jobs/SavedJobsContext.tsx`)
+**In the dishes page** (`src/features/dishes/SavedDishesContext.tsx`)
 ```tsx
 // Two contexts: components that only dispatch don't re-render when the list changes
-const SavedJobsContext = createContext<string[] | null>(null)
-const SavedJobsDispatchContext = createContext<Dispatch<SavedAction> | null>(null)
+const SavedDishesContext = createContext<string[] | null>(null)
+const SavedDishesDispatchContext = createContext<Dispatch<SavedAction> | null>(null)
 
-export function SavedJobsProvider({ children }: { children: ReactNode }) {
+export function SavedDishesProvider({ children }: { children: ReactNode }) {
   const [saved, dispatch] = useReducer(savedReducer, [])
   return (
-    <SavedJobsContext value={saved}>
-      <SavedJobsDispatchContext value={dispatch}>{children}</SavedJobsDispatchContext>
-    </SavedJobsContext>
+    <SavedDishesContext value={saved}>
+      <SavedDishesDispatchContext value={dispatch}>{children}</SavedDishesDispatchContext>
+    </SavedDishesContext>
   )
 }
 
 // Custom hooks hide the context and fail loudly outside the provider
-export function useSavedJobs() {
-  const saved = useContext(SavedJobsContext)
-  if (saved === null) throw new Error('useSavedJobs must be used inside <SavedJobsProvider>')
+export function useSavedDishes() {
+  const saved = useContext(SavedDishesContext)
+  if (saved === null) throw new Error('useSavedDishes must be used inside <SavedDishesProvider>')
   return saved
 }
 ```
@@ -132,9 +132,9 @@ Splitting state and dispatch into two contexts is the pattern from "Scaling Up w
 ### 3. `use(Context)`: the flexible reader
 `use(SomeContext)` returns the same value as `useContext`, but may be called inside `if` and loops.[^6]
 ```tsx
-export function useSavedJobsDispatch() {
-  const dispatch = use(SavedJobsDispatchContext)   // same result as useContext here
-  if (dispatch === null) throw new Error('useSavedJobsDispatch must be used inside <SavedJobsProvider>')
+export function useSavedDishesDispatch() {
+  const dispatch = use(SavedDishesDispatchContext)   // same result as useContext here
+  if (dispatch === null) throw new Error('useSavedDishesDispatch must be used inside <SavedDishesProvider>')
   return dispatch
 }
 ```
@@ -143,7 +143,7 @@ export function useSavedJobsDispatch() {
 
 | Use context when | Skip it when |
 |---|---|
-| many components at different depths need it (theme, current user, saved jobs) | only a child or grandchild needs it: pass props |
+| many components at different depths need it (theme, current user, saved dishes) | only a child or grandchild needs it: pass props |
 | the value changes rarely | it changes on every keystroke across a big tree |
 | it's scoped to a subtree | it's global app state with many writers: consider [[_Zustand\|Zustand]] |
 
@@ -173,14 +173,15 @@ export function useSavedJobsDispatch() {
 > [!question]- What must a reducer never do?
 > Mutate state, fetch, or have any side effect. It only computes the next state.
 
-> [!question]- `useSavedJobs()` returns the default `null`. Why?
-> No `<SavedJobsContext value=…>` is above the component in the tree.
+> [!question]- `useSavedDishes()` returns the default `null`. Why?
+> No `<SavedDishesContext value=…>` is above the component in the tree.
 
 > [!question]- Why put `dispatch` in its own context?
 > Its identity is stable, so components that only dispatch never re-render when the saved list changes.
 
-> [!ai] Verified (2026-11-29, react 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31)
-> The reducer, provider and hooks pass `tsc --strict`. Tests: the reducer returned new objects and left the input untouched; "Remote only" filtered 3 jobs to 2 and Reset brought back 3; the provider + `use`/`useContext` hooks showed "1 saved" after a dispatch; outside the provider the hook threw the error message above.
+> [!ai]- Earlier checks (2026-11-29, react 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The reducer, provider and hooks pass `tsc --strict`. Tests: the reducer returned new objects and left the input untouched; "Vegan only" filtered 3 dishes to 2 and Reset brought back 3; the provider + `use`/`useContext` hooks showed "1 saved" after a dispatch; outside the provider the hook threw the error message above.
 
 ## Related
 

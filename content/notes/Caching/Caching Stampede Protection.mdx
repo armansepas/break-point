@@ -17,7 +17,7 @@ tags: [caching, redis, valkey, concurrency]
 
 # Caching Stampede Protection
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A popular list expires as hundreds of users refresh. What protects the [[Programming Fundamentals First Words#Database|database]]?
 
 > [!example]- Walk through the answer
@@ -29,7 +29,7 @@ tags: [caching, redis, valkey, concurrency]
 
 ## The story
 
-Job 42's [[Programming Fundamentals First Words#Cache|cache]] entry expires at 09:00:00. In that same second 100 requests arrive. Each sees a miss, each queries PostgreSQL, each writes the same row back to Redis.
+Dish 42's [[Programming Fundamentals First Words#Cache|cache]] entry expires at 09:00:00. In that same second 100 requests arrive. Each sees a miss, each queries PostgreSQL, each writes the same row back to Redis.
 The cache was supposed to protect the database, and at the worst moment it does the opposite. Redis's docs describe it the same way: a stampede "amplifies the exact load spike caching was supposed to prevent."[^1]
 
 ## The picture
@@ -40,13 +40,13 @@ sequenceDiagram
   participant B as Requests B…Z
   participant R as Redis
   participant DB as PostgreSQL
-  A->>R: GET job:42 → miss
-  B->>R: GET job:42 → miss
-  A->>R: SET job:42:lock token NX PX 5000 → OK
-  B->>R: SET job:42:lock … NX → nil (lost)
-  A->>DB: SELECT job 42 (only once)
-  B->>R: poll GET job:42 every 50 ms
-  A->>R: SET job:42 json EX 300
+  A->>R: GET dish:42 → miss
+  B->>R: GET dish:42 → miss
+  A->>R: SET dish:42:lock token NX PX 5000 → OK
+  B->>R: SET dish:42:lock … NX → nil (lost)
+  A->>DB: SELECT dish 42 (only once)
+  B->>R: poll GET dish:42 every 50 ms
+  A->>R: SET dish:42 json EX 300
   A->>R: release lock if token matches
   R-->>B: hit
 ```
@@ -58,7 +58,7 @@ sequenceDiagram
 If a load for this key is already running, wait for **that** promise instead of starting another.
 It costs nothing and needs no Redis, but it only protects one process: FusionCache's test with four nodes still saw four DB reads.[^3]
 
-**In the job board** (`apps/api/src/cache/single-flight.ts`)
+**In Saffron** (`apps/api/src/cache/single-flight.ts`)
 ```ts
 const inFlight = new Map<string, Promise<unknown>>()
 
@@ -75,7 +75,7 @@ export function singleFlight<T>(key: string, load: () => Promise<T>): Promise<T>
 ### 2. A short lock across processes
 `SET lockKey token NX PX 5000` succeeds for exactly one caller. Release it with a script that deletes the key **only if it still holds your token**, so you never delete a lock someone else took after yours expired.[^2][^5]
 
-**In the job board** (`apps/api/src/cache/lock.ts`)
+**In Saffron** (`apps/api/src/cache/lock.ts`)
 ```ts
 const RELEASE = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`
 
@@ -94,7 +94,7 @@ export async function withLock<T>(lockKey: string, ttlMs: number, fn: () => Prom
 ### 3. Put them together: get-or-load
 Coalesce first (free), then lock (one Redis round trip), then poll for the winner's result.
 
-**In the job board** (`apps/api/src/cache/get-or-load.ts`)
+**In Saffron** (`apps/api/src/cache/get-or-load.ts`)
 ```ts
 export async function getOrLoad<T>(key: string, ttlSeconds: number, load: () => Promise<T>): Promise<T> {
   const hit = await redis.get(key)
@@ -117,7 +117,7 @@ export async function getOrLoad<T>(key: string, ttlSeconds: number, load: () => 
 }
 ```
 
-| Real run: cold key, job 42 (50 ms query) | DB reads |
+| Real run: cold key, dish 42 (50 ms query) | DB reads |
 |---|---|
 | naive cache-aside, 100 concurrent requests | **100** |
 | `getOrLoad`, 1 process × 100 requests | **1** |
@@ -141,7 +141,7 @@ export function withJitter(seconds: number, spread = 0.1): number {
 Give each entry two lifetimes: a short **fresh** window and a longer **hard** TTL. When a request finds a stale-but-present entry, it answers with the old value immediately and one background refresh (behind the lock) replaces it.
 This is HTTP's `stale-while-revalidate` idea from RFC 5861, done in your app.[^6] The Redis docs mention a cousin, "probabilistic early refresh", as a stampede fix.[^1]
 
-**In the job board** (`apps/api/src/cache/swr.ts`): the admin salary statistics, an expensive aggregate
+**In Saffron** (`apps/api/src/cache/swr.ts`): the admin price statistics, an expensive aggregate
 ```ts
 type Envelope<T> = { value: T; freshUntil: number }
 
@@ -168,7 +168,7 @@ Real run (fresh 1 s, stale 10 s, 200 ms load): cold read 200 ms; the read after 
 | single-flight | always, it's free | — |
 | Redis lock | many processes and an expensive load | the load is cheap, so a few duplicates don't matter |
 | jitter | many keys are written at once | keys are written at random times anyway |
-| serve stale | a slightly old answer beats a slow one (stats, listings) | the answer must be current (an application's status) |
+| serve stale | a slightly old answer beats a slow one (stats, listings) | the answer must be current (an order's status) |
 
 ## Gotchas
 
@@ -189,7 +189,8 @@ Real run (fresh 1 s, stale 10 s, 200 ms load): cold read 200 ms; the read after 
 > [!question]- Jitter vs a lock: which problem does each solve?
 > Jitter stops *many keys* from expiring in the same moment. A lock stops *many requests* from rebuilding *one* key.
 
-> [!ai] Verified (2026-11-29, Valkey 9.2.1 and Redis 8.12.0, node-redis 6.4.0, lru-cache 11.5.4, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, Valkey 9.2.1 and Redis 8.12.0, node-redis 6.4.0, lru-cache 11.5.4, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > All files pass `tsc --strict`. The DB-read table and the stale-while-refresh timings are real `tsx` output (the 4-process run used `child_process.fork`, and gave 1 read on both servers). `DELEX lock IFEQ tok1` returned `1` on both servers; `DELIFEQ` returned `1` on Valkey and "ERR unknown command 'DELIFEQ'" on Redis.
 
 ## Related

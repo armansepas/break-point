@@ -1,7 +1,7 @@
 ---
 id: system-design/interview-playbook
 title: "System Design Interview Playbook"
-description: "An interviewer asks for a job board. What should you establish before drawing servers?"
+description: "An interviewer asks for a delivery app. What should you establish before drawing servers?"
 type: howto
 status: draft
 sources: ["[[src 2026-11-29 system-design docs]]"]
@@ -17,18 +17,18 @@ tags: [system-design, interview, howto]
 
 # System Design Interview Playbook
 
-> [!ai] Job Board · Try it
-> An interviewer asks for a job board. What should you establish before drawing [[Programming Fundamentals First Words#Server|servers]]?
+> [!ai] Saffron · Try it
+> An interviewer asks for a delivery app. What should you establish before drawing [[Programming Fundamentals First Words#Server|servers]]?
 
 > [!example]- Walk through the answer
 > Ask who uses it, what must work, how much traffic is expected and which mistakes are unacceptable. Walk one [[Programming Fundamentals First Words#Request|request]] through the design.
 
 > [!abstract] In one breath
-> A system design interview is a 45–60 minute conversation where you turn a vague prompt ("design a job board") into requirements, numbers, a simple working design, and then a scaled, resilient one, **saying the trade-off behind every box**. The structure below follows Google's NALSD loop: possible → better → feasible → resilient.
+> A system design interview is a 45–60 minute conversation where you turn a vague prompt ("design a delivery app") into requirements, numbers, a simple working design, and then a scaled, resilient one, **saying the trade-off behind every box**. The structure below follows Google's NALSD loop: possible → better → feasible → resilient.
 
 ## The story
 
-The prompt: "Design a job board like the one on our careers site, for a country."
+The prompt: "Design a delivery app like the one on our menu site, for a country."
 The weak answer draws Kafka, Kubernetes and five microservices in minute two. The interviewer asks "why Kafka?" and there's no number to point at.
 The strong answer asks questions first, does five lines of arithmetic, and lets the numbers pick the boxes.
 
@@ -52,22 +52,22 @@ flowchart TB
 
 ### 1. Clarify (requirements)
 Ask until you can write both lists ([[System Design Requirements and Estimates]]).
-- **Functional:** "Search, view, apply, save, post jobs. Do we need chat or analytics?" → cut to 3–4 core flows.
+- **Functional:** "Search, view, checkout, save, post dishes. Do we need chat or analytics?" → cut to 3–4 core flows.
 - **Non-functional:** "How many users? Read-heavy? How fresh must search be? What may never be lost?" → turn answers into SLOs.
 
 ### 2. Estimate
 Five lines, out loud, powers of ten. NALSD rounds up "to make sure we don't prematurely hit a limit".[^1]
-> 1M DAU × 30 reads ≈ 3×10⁷/day ≈ 350 QPS average, ~1,000 peak. Writes \< 1/s. Jobs ≈ 1 GB, applications ≈ 180 GB/year.
+> 1M DAU × 30 reads ≈ 3×10⁷/day ≈ 350 QPS average, ~1,000 peak. Writes \< 1/s. Dishes ≈ 1 GB, orders ≈ 180 GB/year.
 
 **Say what it means:** read-heavy (cache, replicas), small hot data (fits in RAM), no write sharding needed.
 
 ### 3. API and data model
-Name 3–5 endpoints and the main tables. Reuse the [[_Job Board|Job Board]] model.
+Name 3–5 endpoints and the main tables. Reuse [[_Saffron|Saffron]] model.
 ```text
-GET  /jobs?q=&location=&seniority=&cursor=   → search (cursor pagination, not OFFSET)
-GET  /jobs/:id                                → job page (cacheable)
-POST /applications   Idempotency-Key: <uuid>  → apply (must never duplicate)
-POST /jobs           (employer)               → post a job
+GET  /dishes?q=&location=&heatLevel=&cursor=   → search (cursor pagination, not OFFSET)
+GET  /dishes/:id                                → dish page (cacheable)
+POST /orders   Idempotency-Key: <uuid>  → checkout (must never duplicate)
+POST /dishes           (owner)               → post a dish
 ```
 
 ### 4. Basic design: make it work
@@ -80,10 +80,10 @@ Grow one requirement at a time and fix what breaks:
 | Pressure | Box you add | Trade-off to say |
 |---|---|---|
 | 1,000 read QPS, one server | LB + stateless API servers | sessions must leave the server |
-| same job read 1,000×/min | CDN + Redis cache-aside | staleness, invalidation |
+| same dish read 1,000×/min | CDN + Redis cache-aside | staleness, invalidation |
 | read load on the DB | read replicas | replica lag → read-your-writes for the writer |
 | slow email/CV parsing in requests | outbox + workers | at-least-once → idempotent workers |
-| duplicate applications on retry | idempotency keys | key storage, 24 h expiry |
+| duplicate orders on retry | idempotency keys | key storage, 24 h expiry |
 | scrapers | token-bucket rate limit, 429 | shared counter store |
 | a dependency slows down | timeouts, jittered retries, breaker | fail fast vs. retry |
 
@@ -122,14 +122,15 @@ Restate how the design meets each SLO, name the biggest risk, and say what you'd
 > [!question]- What's the NALSD question to ask about every box?
 > "Is it resilient?": what happens when this component fails?
 
-> [!ai] Verified (2026-11-29)
+> [!ai]- Earlier checks (2026-11-29)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > No runnable code. The estimate line reuses the verified script in [[System Design Requirements and Estimates]]; the [[Programming Fundamentals First Words#Endpoint|endpoints]] match patterns verified in the idempotency and search notes. The diagram passes the vault's Mermaid check.
 
 ## Related
 
-[[_System Design|System Design]] · [[System Design Overview]] · [[System Design Requirements and Estimates]] · [[_Job Board|Job Board]] · [[_Project Architectures|Project Architectures]]
+[[_System Design|System Design]] · [[System Design Overview]] · [[System Design Requirements and Estimates]] · [[_Saffron|Saffron]] · [[_Project Architectures|Project Architectures]]
 
 [^1]: [[src 2026-11-29 system-design docs]]: SRE workbook ch. 12 (What Is NALSD?, Design Process, AdWords example)
 
 > [!lesson-nav] System Design · 12 of 13
-> [[System Design Search|← Previous]] · [[_System Design|Topic map]] · [[System Design Scenario - Daily Job Alert Emails|Next → Scenario - Daily Job Alert Emails]]
+> [[System Design Search|← Previous]] · [[_System Design|Topic map]] · [[System Design Scenario - Daily Menu Emails|Next → Scenario - Daily Menu Emails]]

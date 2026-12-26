@@ -16,13 +16,13 @@ tags: [enriched, sqlalchemy]
 
 # SQLAlchemy Transactions and Flush
 
-> [!ai] Job Board · Try it
-> A new job has an ID after a flush. Is it permanently saved?
+> [!ai] Saffron · Try it
+> A new dish has an ID after a flush. Is it permanently saved?
 
 > [!example]- Walk through the answer
 > A flush sends pending changes to the [[Programming Fundamentals First Words#Database|database]] inside the transaction. A later rollback can still undo them before commit.
 
-> [!abstract] The response needs the new job ID. Obtain it before the transaction ends while keeping failure atomic.[^1]
+> [!abstract] The response needs the new dish ID. Obtain it before the transaction ends while keeping failure atomic.[^1]
 
 ## The pattern
 
@@ -30,38 +30,39 @@ Add registers an object. Flush sends pending SQL to the database. Commit finishe
 
 ```mermaid
 flowchart LR
-  A["Pending job"] --> B["Flush for ID"] --> C["Validate result"] --> D["Commit"] --> E["Send response"]
+  A["Pending dish"] --> B["Flush for ID"] --> C["Validate result"] --> D["Commit"] --> E["Send response"]
 ```
 *The generated ID is available before durability is established.*[^1]
 
-## In the Job Board
+## In Saffron
 
 In `app/routes.py`
 
 ```python
 @router.post("", status_code=201)
-async def create(data: CreateJob, user: User, db: DB) -> PublicJob:
+async def create(data: CreateDish, user: User, db: DB) -> PublicDish:
     require(user, "editor")
     async with db.begin():
-        job = Job(org=user[0], **data.model_dump())
-        db.add(job)
+        dish = Dish(org=user[0], **data.model_dump())
+        db.add(dish)
         await db.flush()  # obtain the generated key
-        result = PublicJob.model_validate(job)
+        result = PublicDish.model_validate(dish)
     return result
 ```
 
-After flush the generated job ID is available to PublicJob. Validation still runs inside the transaction. Leaving the block succeeds before the function returns its result. A later commit failure prevents success from reaching the caller.[^1]
+After flush the generated dish ID is available to PublicDish. Validation still runs inside the transaction. Leaving the block succeeds before the function returns its result. A later commit failure prevents success from reaching the caller.[^1]
 
 ## Try a change #level/mid
 
-Inspect explorer.py. It flushes a job, queries it, updates and deletes it, then rolls back. Verify the [[Programming Fundamentals First Words#Row|row]] is absent afterward. PostgreSQL sequences can still have gaps. Never assume a rollback reuses an ID.
+Inspect explorer.py. It flushes a dish, queries it, updates and deletes it, then rolls back. Verify the [[Programming Fundamentals First Words#Row|row]] is absent afterward. PostgreSQL sequences can still have gaps. Never assume a rollback reuses an ID.
 
 ## Design review #level/senior
 
-> [!ai] Application decision
+> [!ai] Order decision
 > A failed flush requires rollback before reusing that session. Catch the failure outside the [[Programming Fundamentals First Words#Transaction|transaction]] block. For partial success in imports, isolate individual records with begin_nested savepoints and check what was pending before opening each one.
 
-> [!ai] Verified · 2026-12-16
+> [!ai]- Earlier checks · 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The linked [[FastAPI Local Lab]] ran on Python 3.15.3, FastAPI 0.168.1, Pydantic 2.14.4 and SQLAlchemy 2.1.10. The changes proposed above are exercises.
 
 ## Check yourself

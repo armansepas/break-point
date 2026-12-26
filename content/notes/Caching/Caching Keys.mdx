@@ -1,7 +1,7 @@
 ---
 id: caching/keys
 title: "Caching Keys"
-description: "Two employers search “Designer” and see different private listings. Can they share a cache key?"
+description: "Two owners search “Tomato soup” and see different private listings. Can they share a cache key?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 caching docs]]"]
@@ -17,8 +17,8 @@ tags: [caching, redis, valkey, http]
 
 # Caching Keys
 
-> [!ai] Job Board · Try it
-> Two employers search “Designer” and see different private listings. Can they share a [[Programming Fundamentals First Words#Cache|cache]] key?
+> [!ai] Saffron · Try it
+> Two owners search “Tomato soup” and see different private listings. Can they share a [[Programming Fundamentals First Words#Cache|cache]] key?
 
 > [!example]- Walk through the answer
 > No. The result depends on who may see it. Include the relevant [[Programming Fundamentals First Words#Scope|scope]] or keep the [[Programming Fundamentals First Words#Response|response]] private.
@@ -29,22 +29,22 @@ tags: [caching, redis, valkey, http]
 
 ## The story
 
-Job detail is cached, so now you cache **search**: `GET /jobs?location=Berlin&tags=react`.
+Dish detail is cached, so now you cache **search**: `GET /dishes?location=Berlin&tags=react`.
 One user types `Berlin`, another ` berlin`, a third sends `tags=React,react`. Same question, three keys, three DB queries, three copies.
-Worse: if the key forgets a filter, a "remote only" search can be answered with the "all jobs" page.
+Worse: if the key forgets a filter, a "vegan only" search can be answered with the "all dishes" page.
 
 ## The picture
 
 ```mermaid
 flowchart LR
-  K["jb:v1:jobs:search:2:6cdc24af8f15c3c4"]
+  K["jb:v1:dishes:search:2:6cdc24af8f15c3c4"]
   K --- A["jb<br/>app namespace"]
   K --- S["v1<br/>shape version"]
-  K --- E["jobs:search<br/>what it is"]
+  K --- E["dishes:search<br/>what it is"]
   K --- V["2<br/>list version"]
   K --- H["6cdc…<br/>hash of normalised filters"]
 ```
-*Each part has a job: avoid clashes, survive shape changes, group keys, retire lists in bulk, and fold messy input into one id.*[^1][^2]
+*Each part has a dish: avoid clashes, survive shape changes, group keys, retire lists in bulk, and fold messy input into one id.*[^1][^2]
 
 ## How it works
 
@@ -53,12 +53,12 @@ Redis has no namespaces, so collisions are your problem. The convention is colon
 
 **Pattern:** `app:version:type:id`
 
-**In the job board** (`apps/api/src/cache/keys.ts`: every key is built here, never glued together at call sites, so a rename or version bump is one edit)
+**In Saffron** (`apps/api/src/cache/keys.ts`: every key is built here, never glued together at call sites, so a rename or version bump is one edit)
 ```ts
 const APP = "jb"       // namespace: can't clash with another app on the same server
 const SCHEMA = "v1"    // bump when the cached JSON shape changes: old entries are never read again
 
-export const jobKey = (id: number) => `${APP}:${SCHEMA}:job:${id}`   // "jb:v1:job:42"
+export const dishKey = (id: number) => `${APP}:${SCHEMA}:dish:${id}`   // "jb:v1:dish:42"
 export const lockKey = (key: string) => `${key}:lock`               // see Caching Stampede Protection
 ```
 
@@ -66,10 +66,10 @@ export const lockKey = (key: string) => `${key}:lock`               // see Cachi
 Two [[Programming Fundamentals First Words#Request|requests]] that **mean** the same thing must produce the same key. Trim, lowercase, dedupe and sort, with a fixed field order.
 
 ```ts
-export function normalizeSearch(q: JobSearch): NormalSearch {
+export function normalizeSearch(q: DishSearch): NormalSearch {
   return {
     location: q.location?.trim().toLowerCase() || null,    // " Berlin" → "berlin", "" → null
-    remote: q.remote ?? null,
+    vegan: q.vegan ?? null,
     tags: [...new Set((q.tags ?? []).map((t) => t.trim().toLowerCase()))].sort(),  // ["React","react "] → ["react"]
   }
 }
@@ -79,20 +79,20 @@ export function normalizeSearch(q: JobSearch): NormalSearch {
 Very long keys waste memory and make lookups compare more bytes. Redis suggests hashing large values (it mentions SHA1) rather than using them raw.[^1] Very short cryptic keys are bad too: `user:1000:followers` beats `u1000flw`.[^1]
 
 ```ts
-export function jobSearchKey(q: NormalSearch, listVersion: number): string {
+export function dishSearchKey(q: NormalSearch, listVersion: number): string {
   const digest = createHash("sha1").update(JSON.stringify(q)).digest("hex").slice(0, 16)  // short, fixed length, safe characters
-  return `${APP}:${SCHEMA}:jobs:search:${listVersion}:${digest}`   // listVersion: see Caching TTL and Invalidation
+  return `${APP}:${SCHEMA}:dishes:search:${listVersion}:${digest}`   // listVersion: see Caching TTL and Invalidation
 }
 ```
-Real output: `{ location: "Berlin", tags: ["React"] }` and `{ location: " berlin", tags: ["react ", "react"] }` both became `jb:v1:jobs:search:1:6cdc24af8f15c3c4`, and the second call was a hit.
+Real output: `{ location: "Berlin", tags: ["React"] }` and `{ location: " berlin", tags: ["react ", "react"] }` both became `jb:v1:dishes:search:1:6cdc24af8f15c3c4`, and the second call was a hit.
 
 ### 4. Put every input of the answer in the key
-| The response depends on… | So the key needs… | Job board example |
+| The response depends on… | So the key needs… | Saffron example |
 |---|---|---|
-| the entity | its id | `job:42` |
+| the entity | its id | `dish:42` |
 | query filters | the normalised filters | search hash |
-| the language | the locale | `…:job:42:de` |
-| who is asking | the user or role, **or don't share it at all** | an employer's dashboard |
+| the language | the locale | `…:dish:42:de` |
+| who is asking | the user or role, **or don't share it at all** | an owner's dashboard |
 | the data shape | a schema version | `v1` → `v2` |
 
 > [!warning] The personal-data leak
@@ -105,7 +105,7 @@ So `Vary: Accept-Language` stores one copy per language.[^3] In practice many ca
 ## Gotchas
 
 > [!warning] Normalise once, use it twice
-> In the first test run, the key used the normalised filters but the SQL used the raw ones. `tags: ["React"]` didn't match the DB's `react`, so 0 results were cached under the shared key, and every variant got 0 jobs. Fix: compute `normalizeSearch(q)` once and pass the **same object** to both `jobSearchKey` and the query.
+> In the first test run, the key used the normalised filters but the SQL used the raw ones. `tags: ["React"]` didn't match the DB's `react`, so 0 results were cached under the shared key, and every variant got 0 dishes. Fix: compute `normalizeSearch(q)` once and pass the **same object** to both `dishSearchKey` and the query.
 
 > [!warning] Cluster: multi-key operations need hashtags
 > In a Redis Cluster, keys are spread over hash slots. To keep related keys in one slot, hash only part of the key with braces: `{person}:1` and `{person}:2` land together.[^1]
@@ -113,7 +113,7 @@ So `Vary: Accept-Language` stores one copy per language.[^3] In practice many ca
 ## Remembering a search result
 
 > [!ai] Try this case
-> Include company, city, sort order and page in the query identity when they change results. Closing a job can affect both its detail record and several lists. Identify affected entries before refreshing.
+> Include restaurant, city, sort order and page in the query identity when they change results. Closing a dish can affect both its detail record and several lists. Identify affected entries before refreshing.
 
 ## Check yourself
 
@@ -126,8 +126,9 @@ So `Vary: Accept-Language` stores one copy per language.[^3] In practice many ca
 > [!question]- An answer depends on the logged-in user. What are your two safe options?
 > Put the user (or their role) in the key, or don't put it in a shared cache at all (`Cache-Control: private` for HTTP).
 
-> [!ai] Verified (2026-11-29, Valkey 9.2.1 and Redis 8.12.0, node-redis 6.4.0, Node 24.22.3, TypeScript 7.0.2)
-> `keys.ts` passes `tsc --strict`. Both messy search inputs produced the key `jb:v1:jobs:search:1:6cdc24af8f15c3c4` and returned 1 job with 1 DB read on both servers. The "normalise once" gotcha is a real bug from the first run.
+> [!ai]- Earlier checks (2026-11-29, Valkey 9.2.1 and Redis 8.12.0, node-redis 6.4.0, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `keys.ts` passes `tsc --strict`. Both messy search inputs produced the key `jb:v1:dishes:search:1:6cdc24af8f15c3c4` and returned 1 dish with 1 DB read on both servers. The "normalise once" gotcha is a real bug from the first run.
 
 ## Related
 

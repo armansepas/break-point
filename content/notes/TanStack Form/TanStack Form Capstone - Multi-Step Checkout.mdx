@@ -1,7 +1,7 @@
 ---
 id: tanstack-form/capstone-multi-step-job-application
-title: "TanStack Form Capstone - Multi-Step Job Application"
-description: "Mina goes back from Experience to Contact. Should her work disappear?"
+title: "TanStack Form Capstone - Multi-Step Checkout"
+description: "Mina goes back from Meal plan to Contact. Should her work disappear?"
 type: capstone
 status: draft
 sources: ["[[src 2026-11-29 tanstack form docs]]"]
@@ -13,26 +13,30 @@ verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [mid]
-aliases: [Job application capstone, TanStack Form multi-step form]
+aliases: [Food order capstone, TanStack Form multi-step form, "TanStack Form Capstone - Multi-Step Job Application"]
 tags: [capstone, tanstack, forms]
 ---
 
-# TanStack Form Capstone - Multi-Step Job Application
+# TanStack Form Capstone - Multi-Step Checkout
 
-> [!ai] Job Board · Try it
-> Mina goes back from Experience to Contact. Should her work disappear?
+> [!ai] Saffron · Try it
+> Mina goes back from Meal plan to Contact. Should her work disappear?
 
 > [!example]- Walk through the answer
-> Keep answers across steps, check the current step before advancing and validate the whole application before final submission.
+> Keep answers across steps, check the current step before advancing and validate the whole order before final submission.
 
 > [!abstract] What we're building
-> A 4-step job application: about you → work experience → role → review and send. One form, four screens.
+> A 4-step food order: about you → meal schedule → delivery → review and send. One form, four screens.
 > It puts the whole topic together: the app-wide form hook, one file per step, step-by-step [[Programming Fundamentals First Words#Validation|validation]], a list of rows, a side-effect listener, an async check, and server errors mapped back onto fields.
 
 ## The project
 
-- **Who it's for:** a small company's careers page. A candidate fills it in once, on a phone or a laptop.
-- **What it does:** collects personal info, 1+ past jobs, the role they want, and sends it. "Next" only works when the current step is valid.
+Mina wants lunch delivered to her office Monday through Wednesday, then to her home next week. Help her set up the first delivery plan. A row means “bring this dish on each day from start through end”. A later plan can use another address. Her contact details belong to the whole plan.
+
+Pick **Office** and **Reception**, then change Office to **Home**. Reception must disappear. Keep the dishes and dates. This is the reason for splitting the form into independent groups.
+
+- **Who it's for:** a weekly meal delivery service. A customer fills it in once, on a phone or a laptop.
+- **What it does:** collects personal info, one or more scheduled meals, the delivery method, and sends it. "Next" only works when the current step is valid.
 - **Stack:** React 19 + Vite, TanStack Form 1.33.6, Zod 4.6.7 (as of 2026-11).
 
 | Feature | Concept it uses | Learn it in |
@@ -40,10 +44,10 @@ tags: [capstone, tanstack, forms]
 | Same inputs everywhere | `createFormHook`, `useAppForm` | [[TanStack Form Composition]] |
 | One file per step | `withForm` + shared `formOptions` | [[TanStack Form Composition]] |
 | "Next" validates only this step | `form.FormGroup` + `onDynamic` | *no lesson yet* (docs: form-groups)[^1] |
-| "Already applied?" while typing | `onChangeAsync` + `asyncDebounceMs` | [[TanStack Form Validation]] |
-| Add / remove past jobs | `mode="array"`, `pushValue`, `removeValue` | [[TanStack Form Core Concepts]] |
+| "Already ordered?" while typing | `onChangeAsync` + `asyncDebounceMs` | [[TanStack Form Validation]] |
+| Add / remove scheduled dishes | `mode="array"`, `pushValue`, `removeValue` | [[TanStack Form Core Concepts]] |
 | End date ≥ start date | Zod `.refine()` with `path` | [[Zod Refinements and Transforms]] |
-| New role clears the stack | field `listeners` | [[TanStack Form Listeners and Linked Fields]] |
+| A new delivery method clears the drop-off point | field `listeners` | [[TanStack Form Listeners and Linked Fields]] |
 | Live summary, live submit button | `form.Subscribe` | [[TanStack Form Reactivity]] |
 | Server errors on the right field | `onSubmitAsync` → `{ form, fields }` | [[TanStack Form Validation]] |
 | The data's shape and rules | Zod objects, arrays, unions | [[Zod Objects and Arrays]] · [[Zod Error Messages]] |
@@ -52,20 +56,20 @@ tags: [capstone, tanstack, forms]
 
 ```mermaid
 flowchart TD
-  PAGE["apply-page.tsx<br/>useAppForm + step number"] --> S1["personal-step.tsx<br/>FormGroup 'personal'"]
-  PAGE --> S2["work-step.tsx<br/>FormGroup 'work'"]
-  PAGE --> S3["role-step.tsx<br/>FormGroup 'position'"]
+  PAGE["checkout-page.tsx<br/>useAppForm + step number"] --> S1["personal-step.tsx<br/>FormGroup 'personal'"]
+  PAGE --> S2["plan-step.tsx<br/>FormGroup 'plan'"]
+  PAGE --> S3["delivery-step.tsx<br/>FormGroup 'delivery'"]
   PAGE --> S4["review-step.tsx<br/>summary + send"]
-  OPTS["apply-options.ts<br/>defaults, full schema, onSubmitAsync"] --> PAGE
+  OPTS["checkout-options.ts<br/>defaults, full schema, onSubmitAsync"] --> PAGE
   OPTS --> S1
   OPTS --> S2
   OPTS --> S3
   OPTS --> S4
-  SCHEMA["apply-schema.ts<br/>step schemas + full schema"] --> OPTS
+  SCHEMA["checkout-schema.ts<br/>step schemas + full schema"] --> OPTS
   SCHEMA --> S1
   SCHEMA --> S2
   SCHEMA --> S3
-  OPTS --> API["api.ts<br/>hasApplied, submitApplication"]
+  OPTS --> API["api.ts<br/>hasOrdered, submitOrder"]
   HOOK["hooks/form.ts<br/>useAppForm, withForm"] --> PAGE
   INPUTS["components/form/*<br/>TextField, SelectField, SubmitButton"] --> HOOK
 ```
@@ -73,7 +77,7 @@ flowchart TD
 
 ```text
 src/
-├─ main.tsx                      # Vite entry: renders <ApplyPage />
+├─ main.tsx                      # Vite entry: renders <CheckoutPage />
 ├─ hooks/
 │  ├─ form-context.ts            # createFormHookContexts(): shared by inputs and form.ts
 │  └─ form.ts                    # createFormHook(): useAppForm, withForm (app-wide)
@@ -82,15 +86,15 @@ src/
 │  ├─ select-field.tsx
 │  ├─ field-errors.tsx
 │  └─ submit-button.tsx
-└─ features/apply/               # everything about this one feature
-   ├─ apply-schema.ts            # Zod: one schema per step + the full application
-   ├─ apply-options.ts           # formOptions: defaults, validation logic, server call
+└─ features/checkout/               # everything about this one feature
+   ├─ checkout-schema.ts            # Zod: one schema per step + the full order
+   ├─ checkout-options.ts           # formOptions: defaults, validation logic, server call
    ├─ api.ts                     # fake endpoints (swap for real fetch calls)
-   ├─ apply-page.tsx             # the form instance, step number, jump-to-error
+   ├─ checkout-page.tsx             # the form instance, step number, jump-to-error
    └─ steps/
       ├─ personal-step.tsx       # 1 · About you
-      ├─ work-step.tsx           # 2 · Work experience (array)
-      ├─ role-step.tsx           # 3 · Role and availability (listener)
+      ├─ plan-step.tsx           # 2 · Meal schedule (array)
+      ├─ delivery-step.tsx           # 3 · Delivery method and delivery time (listener)
       └─ review-step.tsx         # 4 · Review and send
 ```
 
@@ -99,11 +103,11 @@ src/
 | `hooks/form-context.ts` | creates the field and form contexts | its own file, so inputs and `form.ts` can both import it without a circular import |
 | `hooks/form.ts` | builds `useAppForm` and `withForm` once | app-wide; every feature imports from here |
 | `components/form/*` | inputs bound to a field (`useFieldContext`) | shared UI, nothing feature-specific |
-| `features/apply/apply-schema.ts` | Zod schemas | plain data rules, no React, so a server could import the same file |
-| `features/apply/apply-options.ts` | `formOptions` shared by page and steps | anything that shapes the form's *types* must be shared, or `withForm` won't type-check |
-| `features/apply/api.ts` | network calls | keeps fetch details out of UI files |
-| `features/apply/apply-page.tsx` | owns the form and the step number | the only place that knows about all four steps |
-| `features/apply/steps/*.tsx` | one step each | small files you can read and review alone |
+| `features/checkout/checkout-schema.ts` | Zod schemas | plain data rules, no React, so a server could import the same file |
+| `features/checkout/checkout-options.ts` | `formOptions` shared by page and steps | anything that shapes the form's *types* must be shared, or `withForm` won't type-check |
+| `features/checkout/api.ts` | network calls | keeps fetch details out of UI files |
+| `features/checkout/checkout-page.tsx` | owns the form and the step number | the only place that knows about all four steps |
+| `features/checkout/steps/*.tsx` | one step each | small files you can read and review alone |
 
 ## The build, as a story
 
@@ -111,48 +115,48 @@ Each chapter goes: **we want → first idea → why it breaks → so instead →
 
 ### Chapter 1: One form, not four
 
-- **We want:** four screens of questions that end in *one* application.
+- **We want:** four screens of questions that end in *one* order.
 - **First idea:** four separate `useForm`s, one per screen, passing data along in React state.
 - **Why it breaks:** the final submit has to merge four forms, "Back" needs that state lifted, and no single place validates the whole application. The docs call this out: one form per step "complicates the form submission and validation process".[^1]
-- **So instead:** one form whose values have three nested groups (`personal`, `work`, `position`). The step number is plain UI state (`useState`), not form data.
+- **So instead:** one form whose values have three nested groups (`personal`, `plan`, `delivery`). The step number is plain UI state (`useState`), not form data.
 
 ```mermaid
 flowchart LR
-  APP["applicationSchema"] --> P["personal: personalSchema"]
-  APP --> W["work: workSchema"]
-  APP --> R["position: positionSchema"]
-  W --> J["jobs: array of jobSchema"]
+  APP["orderSchema"] --> P["personal: personalSchema"]
+  APP --> W["plan: planSchema"]
+  APP --> R["delivery: deliverySchema"]
+  W --> J["dishes: array of dishSchema"]
 ```
 *Each step validates with its own small schema. The final submit validates the composed one, so nothing slips through if a step is bypassed.*[^1]
 
-**Create `src/features/apply/apply-schema.ts`:** the rules for the data, with no React, so a server could reuse it.
+**Create `src/features/checkout/checkout-schema.ts`:** the rules for the data, with no React, so a server could reuse it.
 ```ts
 export const personalSchema = z.object({
   name: z.string().min(2, 'At least 2 characters'),
   email: z.email('Not a valid email'),
   // optional field: an empty string is fine, anything else must be a URL
-  portfolio: z.union([z.literal(''), z.url('Not a valid URL')]),
+  mapLink: z.union([z.literal(''), z.url('Not a valid URL')]),
 })
 
-// the three step schemas, composed into the whole application
-export const applicationSchema = z.object({
+// the three step schemas, composed into the whole order
+export const orderSchema = z.object({
   personal: personalSchema,
-  work: workSchema,
-  position: positionSchema,
+  plan: planSchema,
+  delivery: deliverySchema,
 })
 
 // The form holds the schema's INPUT type (TanStack Form doesn't apply transforms)
-export type Application = z.input<typeof applicationSchema>
+export type Order = z.input<typeof orderSchema>
 ```
 
-**Now we have:** one typed shape, `Application`, and four schemas to validate it in pieces or as a whole.
+**Now we have:** one typed shape, `Order`, and four schemas to validate it in pieces or as a whole.
 
 ### Chapter 2: Reuse the app's form toolkit
 
 - **We want:** the same labeled inputs, error messages and submit button as every other form in the app.
 - **First idea:** write `<label><input value onChange onBlur />…</label>` in every step.
 - **Why it breaks:** about 15 inputs means 15 copies. Change the error style once, and you edit 15 places.
-- **So instead:** reuse the `createFormHook` setup from [[TanStack Form Project Structure]] with two small changes: `TextField` also accepts `url` and `date`, and `field-errors.tsx` exports `toMessage` so the job list can show its own error.
+- **So instead:** reuse the `createFormHook` setup from [[TanStack Form Project Structure]] with two small changes: `TextField` also accepts `url` and `date`, and `field-errors.tsx` exports `toMessage` so the dish list can show its own error.
 
 **`src/hooks/form.ts`:**
 ```ts
@@ -175,21 +179,21 @@ export const { useAppForm, withForm } = createFormHook({
 - **Why it breaks:** `withForm` checks the form you pass in against the options it was given. Form-level validators that exist only in the page make `<PersonalStep form={form} />` fail to type-check (see the gotcha in [[TanStack Form Composition]]).
 - **So instead:** everything that shapes the types (`defaultValues`, `validationLogic`, `validators`) goes in one `formOptions`. Only `onSubmit` and `onSubmitInvalid` stay in the page.
 
-**Create `src/features/apply/apply-options.ts`** (the full file, including the server call, comes in Chapter 7):
+**Create `src/features/checkout/checkout-options.ts`** (the full file, including the server call, comes in Chapter 7):
 ```ts
-export const applyFormOpts = formOptions({
+export const checkoutFormOpts = formOptions({
   defaultValues,
   // before the first submit: validate on submit; after it: on every change
   validationLogic: revalidateLogic(),
   validators: {
     // final safety net: the full schema, in case a step was bypassed
-    onDynamic: applicationSchema,
+    onDynamic: orderSchema,
     onSubmitAsync: /* the server call, Chapter 7 */,
   },
 })
 ```
 
-**Now we have:** a contract every file spreads in with `...applyFormOpts`.[^6]
+**Now we have:** a contract every file spreads in with `...checkoutFormOpts`.[^6]
 
 ### Chapter 4: Step 1, and a "Next" that checks only this step
 
@@ -212,7 +216,7 @@ export const applyFormOpts = formOptions({
 </form.FormGroup>
 ```
 
-**In the job application** (`src/features/apply/steps/personal-step.tsx`, trimmed)
+**In the food order** (`src/features/checkout/steps/personal-step.tsx`, trimmed)
 ```tsx
 <form.FormGroup
   name="personal"
@@ -226,7 +230,7 @@ export const applyFormOpts = formOptions({
         asyncDebounceMs={500} // wait for a typing pause before calling the API
         validators={{
           onChangeAsync: async ({ value }) =>
-            (await hasApplied(value)) ? 'You already applied with this email' : undefined,
+            (await hasOrdered(value)) ? 'You already ordered with this email' : undefined,
         }}
       >
         {(f) => <f.TextField label="Email" type="email" />}
@@ -240,7 +244,7 @@ export const applyFormOpts = formOptions({
 
 ```mermaid
 sequenceDiagram
-  actor U as Candidate
+  actor U as Customer
   participant G as FormGroup personal
   participant F as Field validators
   participant P as Parent form
@@ -258,12 +262,12 @@ sequenceDiagram
 ```
 *The third arrow into the parent form is the surprise that Chapter 7 deals with.*[^1]
 
-**Now we have:** step 1 blocks on an empty name or a bad email, shows the messages, and warns "already applied" while you type.
+**Now we have:** step 1 blocks on an empty name or a bad email, shows the messages, and warns "already ordered" while you type.
 
-### Chapter 5: Work experience, a list of rows
+### Chapter 5: Meal schedule, a list of rows
 
-- **We want:** one or more past jobs. Each has company, title, start and end, plus "Add job" and "Remove job".
-- **First idea:** three fixed job slots, or keep the list in `useState` next to the form.
+- **We want:** one or more scheduled dishes. Each has restaurant, title, start and end, plus "Add dish" and "Remove dish".
+- **First idea:** three fixed dish slots, or keep the list in `useState` next to the form.
 - **Why it breaks:** fixed slots are too many for some people and too few for others. A list kept outside the form is never validated or submitted by it.
 - **So instead:** an array field. `mode="array"` gives `pushValue` and `removeValue`, and each row's inputs are their own fields, addressed by index.[^3]
 
@@ -276,72 +280,72 @@ sequenceDiagram
 </form.Field>
 ```
 
-**In the job application** (`src/features/apply/steps/work-step.tsx`, trimmed)
+**In the food order** (`src/features/checkout/steps/plan-step.tsx`, trimmed)
 ```tsx
-<form.AppField name="work.jobs" mode="array">
-  {(jobs) => (
+<form.AppField name="plan.dishes" mode="array">
+  {(dishes) => (
     <>
-      {jobs.state.value.map((_, i) => (
+      {dishes.state.value.map((_, i) => (
         <div key={i}>
-          <form.AppField name={`work.jobs[${i}].end`}>
+          <form.AppField name={`plan.dishes[${i}].end`}>
             {(f) => <f.TextField label="End" type="date" />}
           </form.AppField>
-          <button type="button" onClick={() => jobs.removeValue(i)}>Remove job</button>
+          <button type="button" onClick={() => dishes.removeValue(i)}>Remove dish</button>
         </div>
       ))}
-      <button type="button" onClick={() => jobs.pushValue({ ...emptyJob })}>Add job</button>
-      {/* list-level error, e.g. "Add at least one job" */}
-      {jobs.state.meta.errors.length > 0 && (
-        <em role="alert">{jobs.state.meta.errors.map(toMessage).join(', ')}</em>
+      <button type="button" onClick={() => dishes.pushValue({ ...emptyDish })}>Add dish</button>
+      {/* list-level error, e.g. "Add at least one dish" */}
+      {dishes.state.meta.errors.length > 0 && (
+        <em role="alert">{dishes.state.meta.errors.map(toMessage).join(', ')}</em>
       )}
     </>
   )}
 </form.AppField>
 ```
 
-The "end ≥ start" rule needs **two** fields, so it can't live on either one. It goes on the job object, and `path` says which field shows the message (more in [[Zod Refinements and Transforms]]):
+The "end ≥ start" rule needs **two** fields, so it can't live on either one. It goes on the dish object, and `path` says which field shows the message (more in [[Zod Refinements and Transforms]]):
 ```ts
-export const jobSchema = z
-  .object({ company, title, start, end })        // each with its own "required" rule
+export const dishSchema = z
+  .object({ restaurant, title, start, end })        // each with its own "required" rule
   // cross-field rule: lives on the object, reported on the `end` field
-  .refine((job) => !job.start || !job.end || job.end >= job.start, {
+  .refine((dish) => !dish.start || !dish.end || dish.end >= dish.start, {
     error: 'End date must be on or after the start date',
     path: ['end'],
   })
 ```
 
-**Now we have:** a list that grows and shrinks, a "≥ 1 job" rule, and a date error shown on the exact row and field.
+**Now we have:** a list that grows and shrinks, a "≥ 1 dish" rule, and a date error shown on the exact row and field.
 
-### Chapter 6: Role picks the stack
+### Chapter 6: Delivery method determines the drop-off choices
 
-- **We want:** the "Main stack" choices depend on the role (React or Vue for frontend, Go or Node.js for backend), and switching roles clears a stack that no longer fits.
-- **First idea:** a `useEffect` that watches the role and clears the stack.
-- **Why it breaks:** the effect runs *after* the render, so one render shows "backend + React". It's also easy to loop when effects write the state they read.
-- **So instead:** a field **listener** for the side effect, plus `form.Subscribe` so only the stack select re-renders when the role changes.[^4][^7]
+- **We want:** the "Drop-off point" choices depend on the delivery method (Front door or Lobby for home, Reception or Mailroom for office), and switching methods clears a dropoff that no longer fits.
+- **First idea:** a `useEffect` that watches the delivery method and clears the drop-off point.
+- **Why it breaks:** the effect runs *after* the render, so one render shows "office + Front door". It's also easy to loop when effects write the state they read.
+- **So instead:** a field **listener** for the side effect, plus `form.Subscribe` so only the drop-off point select re-renders when the delivery method changes.[^4][^7]
 
-**In the job application** (`src/features/apply/steps/role-step.tsx`, trimmed)
+**In the food order** (`src/features/checkout/steps/delivery-step.tsx`, trimmed)
 ```tsx
 <form.AppField
-  name="position.role"
+  name="delivery.method"
   listeners={{
-    // side effect: a new role makes the old stack meaningless
-    onChange: () => form.setFieldValue('position.stack', ''),
+    // side effect: a new delivery method makes the old drop-off point meaningless
+    onChange: () => form.setFieldValue('delivery.dropoff', ''),
   }}
 >
-  {(f) => <f.SelectField label="Role" options={ROLE_OPTIONS} />}
+  {(f) => <f.SelectField label="Method" options={ROLE_OPTIONS} />}
 </form.AppField>
 
-{/* re-render only this part when the role changes */}
-<form.Subscribe selector={(s) => s.values.position.role}>
-  {(role) => (
-    <form.AppField name="position.stack">
-      {(f) => <f.SelectField label="Main stack" options={role ? STACKS[role] : []} />}
+{/* re-render only this part when the delivery method changes */}
+<form.Subscribe selector={(s) => s.values.delivery.method}>
+  {(method) => (
+    <form.AppField name="delivery.dropoff">
+      {(f) => <f.SelectField label="Drop-off point" options={method ? DROPOFFS[method] : []} />}
     </form.AppField>
   )}
 </form.Subscribe>
 ```
 
-**Now we have:** picking "frontend → React" and then switching to "backend" leaves the stack empty, ready for Go or Node.js.
+**Now we have:** picking "home → Front door" and then switching to "office" leaves the drop-off point empty, ready for Reception or Mailroom.
 
 ### Chapter 7: Review, send, and errors on hidden steps
 
@@ -353,28 +357,28 @@ export const jobSchema = z
   2. `onSubmitInvalid` in the page finds the first field with an error and jumps to its step.
   3. The page shows the form-level message above every step.
 
-> [!warning] The surprise, found by running it: "Next" was sending the application
-> The first version sent the application on every **Next**, and a server error blocked step 1.
+> [!warning] The surprise, found by running it: "Next" was sending the order
+> The first version sent the order on every **Next**, and a server error blocked step 1.
 > **Why:** a group submit also runs the *parent form's* submit validators, filtered to the group's fields. We saw it in the click-through, then confirmed it in the 1.33.6 source: `FormGroupApi.validate` calls `this.form.validateAsync(cause, { filterFieldNames })`.
 > **Fix:** only a real form submit sets `isSubmitting` (a group submit doesn't), so the server call checks it first.
 > (Our reading of the library's behavior; the docs don't state it.)
 
-**Finish `src/features/apply/apply-options.ts`:**
+**Finish `src/features/checkout/checkout-options.ts`:**
 ```ts
 onSubmitAsync: async ({ value, formApi }) => {
   // A step's "Next" (FormGroup submit) ALSO runs this validator, filtered
   // to that step's fields. Only a real form submit sets isSubmitting,
-  // so this guard keeps "Next" from sending the application.
+  // so this guard keeps "Next" from sending the order.
   if (!formApi.state.isSubmitting) return undefined
-  const res = await submitApplication(value)
+  const res = await submitOrder(value)
   return res.ok ? undefined : { form: res.formError, fields: res.fieldErrors }
 },
 ```
 
-**Create `src/features/apply/apply-page.tsx`** (the jump-to-error part):
+**Create `src/features/checkout/checkout-page.tsx`** (the jump-to-error part):
 ```tsx
 const form = useAppForm({
-  ...applyFormOpts,
+  ...checkoutFormOpts,
   onSubmit: () => setSent(true), // only runs when every validator (incl. the server) passed
   onSubmitInvalid: ({ formApi }) => {
     // An error may sit on a step the user can't see. Jump to the first one.
@@ -388,14 +392,14 @@ const form = useAppForm({
 
 ```mermaid
 sequenceDiagram
-  actor U as Candidate
+  actor U as Customer
   participant F as Form
   participant V as Validators
-  participant API as submitApplication
+  participant API as submitOrder
   participant P as Page
-  U->>F: Send application (step 4)
+  U->>F: Send order (step 4)
   F->>F: isSubmitting = true, all fields touched
-  F->>V: field validators, then onDynamic applicationSchema
+  F->>V: field validators, then onDynamic orderSchema
   V->>API: onSubmitAsync (guard passes)
   alt server rejects
     API-->>V: formError + fieldErrors for personal.email
@@ -403,10 +407,10 @@ sequenceDiagram
     F->>P: onSubmitInvalid
     P->>P: setStep(0), the email's step
   else server accepts
-    F->>P: onSubmit, so "Application sent"
+    F->>P: onSubmit, so "Order sent"
   end
 ```
-*The server is the source of truth. The live "already applied" check is only a hint while typing.*[^2]
+*The server is the source of truth. The live "already ordered" check is only a hint while typing.*[^2]
 
 One more trap: the whole thing sits in one `<form>`, so pressing **Enter** in a step-1 input would submit everything. The page only calls `form.handleSubmit()` on step 4:
 ```tsx
@@ -417,22 +421,23 @@ onSubmit={(e) => {
 }}
 ```
 
-**Now we have:** the full flow. A rejected email sends you back to step 1 with "This email applied a minute ago" under the field and a banner on top. Fix it, click Next three times, and Send again.
+**Now we have:** the full flow. A rejected email sends you back to step 1 with "A plan for this email was sent a minute ago" under the field and a banner on top. Fix it, click Next three times, and Send again.
 
 ## Verified
 
-> [!ai] Verified (2026-11-29): type-checked and run
+> [!ai]- Earlier checks (2026-11-29): type-checked and run
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > **Versions:** `@tanstack/react-form` 1.33.6, `zod` 4.6.7, `react` 19.3.1, TypeScript 7.0.2 (`tsc --strict`, exit 0), jsdom 31.0.1, @testing-library/react 16.3.3.
 > **The jsdom click-through passed all 12 checks:**
 > 1. An empty "Next" on step 1 is blocked and shows "At least 2 characters" and "Not a valid email".
-> 2. `me@applied.com` shows "You already applied with this email" after the debounce, and "Next" stays blocked.
+> 2. `me@ordered.com` shows "You already ordered with this email" after the debounce, and "Next" stays blocked.
 > 3. A valid step 1 moves to step 2.
-> 4. "Next" with zero jobs is blocked with "Add at least one job".
+> 4. "Next" with zero dishes is blocked with "Add at least one dish".
 > 5. Adding 2 rows and then removing 1 leaves 1 row.
 > 6. end \< start shows "End date must be on or after the start date". After fixing it, the form moves to step 3.
-> 7. Switching role from frontend (stack React) to backend resets the stack to empty.
+> 7. Switching method from home (Front door) to office resets the drop-off point to empty.
 > 8. Sending with `me@race.com` puts the server error on the email field and the form error in the banner, and jumps to step 1.
-> 9. After fixing the email, Next → Next → Next → Send shows "Application sent".
+> 9. After fixing the email, Next → Next → Next → Send shows "Order sent".
 >
 > **Not verified:** a real browser or the Vite dev server, styling, keyboard and screen-reader use. `main.tsx` was only type-checked.
 > **Found while verifying:** the group-submit behavior in Chapter 7. The first version failed check 3 until the `isSubmitting` guard was added.
@@ -445,12 +450,12 @@ All 15 files, exactly as verified.
 > ```tsx
 > import { StrictMode } from 'react'
 > import { createRoot } from 'react-dom/client'
-> import { ApplyPage } from './features/apply/apply-page'
+> import { CheckoutPage } from './features/checkout/checkout-page'
 >
-> // Vite entry: mounts the application page into <div id="root"> in index.html
+> // Vite entry: mounts the order page into <div id="root"> in index.html
 > createRoot(document.getElementById('root')!).render(
 >   <StrictMode>
->     <ApplyPage />
+>     <CheckoutPage />
 >   </StrictMode>,
 > )
 > ```
@@ -586,145 +591,145 @@ All 15 files, exactly as verified.
 > }
 > ```
 
-> [!example]- `src/features/apply/apply-schema.ts`: Zod schemas
+> [!example]- `src/features/checkout/checkout-schema.ts`: Zod schemas
 > ```ts
 > import { z } from 'zod'
 >
 > // One schema per step. The steps validate with their own piece,
-> // the final submit validates the whole thing (applicationSchema).
+> // the final submit validates the whole thing (orderSchema).
 >
 > export const personalSchema = z.object({
 >   name: z.string().min(2, 'At least 2 characters'),
 >   email: z.email('Not a valid email'),
 >   // optional field: an empty string is fine, anything else must be a URL
->   portfolio: z.union([z.literal(''), z.url('Not a valid URL')]),
+>   mapLink: z.union([z.literal(''), z.url('Not a valid URL')]),
 > })
 >
-> export const jobSchema = z
+> export const dishSchema = z
 >   .object({
->     company: z.string().min(1, 'Company is required'),
->     title: z.string().min(1, 'Job title is required'),
+>     restaurant: z.string().min(1, 'Restaurant is required'),
+>     title: z.string().min(1, 'Dish title is required'),
 >     start: z.string().min(1, 'Start date is required'), // "YYYY-MM-DD" from <input type="date">
 >     end: z.string().min(1, 'End date is required'),
 >   })
 >   // cross-field rule: lives on the object, reported on the `end` field
->   .refine((job) => !job.start || !job.end || job.end >= job.start, {
+>   .refine((dish) => !dish.start || !dish.end || dish.end >= dish.start, {
 >     error: 'End date must be on or after the start date',
 >     path: ['end'],
 >   })
 >
-> export const workSchema = z.object({
->   jobs: z.array(jobSchema).min(1, 'Add at least one job'),
+> export const planSchema = z.object({
+>   dishes: z.array(dishSchema).min(1, 'Add at least one dish'),
 > })
 >
-> export const ROLES = ['frontend', 'backend', 'fullstack'] as const
-> export type Role = (typeof ROLES)[number]
+> export const METHODS = ['home', 'office', 'pickup'] as const
+> export type Method = (typeof METHODS)[number]
 >
-> export const positionSchema = z.object({
+> export const deliverySchema = z.object({
 >   // '' means "nothing picked yet"; the refine turns it into an error
->   role: z.enum(['', ...ROLES]).refine((r) => r !== '', { error: 'Pick a role' }),
->   stack: z.string().min(1, 'Pick your main stack'),
->   startDate: z.string().min(1, 'When can you start?'),
+>   method: z.enum(['', ...METHODS]).refine((r) => r !== '', { error: 'Choose a delivery method' }),
+>   dropoff: z.string().min(1, 'Pick your drop-off point'),
+>   startDate: z.string().min(1, 'First delivery date'),
 > })
 >
-> export const applicationSchema = z.object({
+> export const orderSchema = z.object({
 >   personal: personalSchema,
->   work: workSchema,
->   position: positionSchema,
+>   plan: planSchema,
+>   delivery: deliverySchema,
 > })
 >
 > // The form holds the schema's INPUT type (TanStack Form doesn't apply transforms)
-> export type Application = z.input<typeof applicationSchema>
-> export type Job = z.input<typeof jobSchema>
+> export type Order = z.input<typeof orderSchema>
+> export type Dish = z.input<typeof dishSchema>
 > ```
 
-> [!example]- `src/features/apply/apply-options.ts`: shared formOptions + server call
+> [!example]- `src/features/checkout/checkout-options.ts`: shared formOptions + server call
 > ```ts
 > import { formOptions, revalidateLogic } from '@tanstack/react-form'
-> import { applicationSchema, type Application, type Job } from './apply-schema'
-> import { submitApplication } from './api'
+> import { orderSchema, type Order, type Dish } from './checkout-schema'
+> import { submitOrder } from './api'
 >
-> export const emptyJob: Job = { company: '', title: '', start: '', end: '' }
+> export const emptyDish: Dish = { restaurant: '', title: '', start: '', end: '' }
 >
-> const defaultValues: Application = {
->   personal: { name: '', email: '', portfolio: '' },
->   work: { jobs: [] },
->   position: { role: '', stack: '', startDate: '' },
+> const defaultValues: Order = {
+>   personal: { name: '', email: '', mapLink: '' },
+>   plan: { dishes: [] },
+>   delivery: { method: '', dropoff: '', startDate: '' },
 > }
 >
 > // Everything that shapes the form's TYPES lives here, shared by the page
 > // and every step (withForm). Only onSubmit / onSubmitInvalid stay in the page.
-> export const applyFormOpts = formOptions({
+> export const checkoutFormOpts = formOptions({
 >   defaultValues,
 >   // before the first submit: validate on submit; after it: on every change
 >   validationLogic: revalidateLogic(),
 >   validators: {
 >     // final safety net: the full schema, in case a step was bypassed
->     onDynamic: applicationSchema,
+>     onDynamic: orderSchema,
 >     // the real send; server errors are mapped back onto fields
 >     onSubmitAsync: async ({ value, formApi }) => {
 >       // A step's "Next" (FormGroup submit) ALSO runs this validator, filtered
 >       // to that step's fields. Only a real form submit sets isSubmitting,
->       // so this guard keeps "Next" from sending the application.
+>       // so this guard keeps "Next" from sending the order.
 >       if (!formApi.state.isSubmitting) return undefined
->       const res = await submitApplication(value)
+>       const res = await submitOrder(value)
 >       return res.ok ? undefined : { form: res.formError, fields: res.fieldErrors }
 >     },
 >   },
 > })
 > ```
 
-> [!example]- `src/features/apply/api.ts`: fake endpoints
+> [!example]- `src/features/checkout/api.ts`: fake endpoints
 > ```ts
-> import type { Application } from './apply-schema'
+> import type { Order } from './checkout-schema'
 >
 > const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 >
 > // Fake endpoints. Swap for fetch / server functions in a real app.
 >
 > // Fast UX hint while typing. The server stays the source of truth.
-> export async function hasApplied(email: string): Promise<boolean> {
+> export async function hasOrdered(email: string): Promise<boolean> {
 >   await wait(300)
->   return email.endsWith('@applied.com')
+>   return email.endsWith('@ordered.com')
 > }
 >
 > type SubmitResult =
 >   | { ok: true }
 >   | { ok: false; formError: string; fieldErrors: Record<string, string> }
 >
-> export async function submitApplication(app: Application): Promise<SubmitResult> {
+> export async function submitOrder(app: Order): Promise<SubmitResult> {
 >   await wait(500)
 >   // Simulates a race: the email passed the live check, but another tab applied first.
 >   if (app.personal.email.endsWith('@race.com')) {
 >     return {
 >       ok: false,
->       formError: 'Application not sent. Please fix the highlighted step.',
->       fieldErrors: { 'personal.email': 'This email applied a minute ago' },
+>       formError: 'Order not sent. Please fix the highlighted step.',
+>       fieldErrors: { 'personal.email': 'A plan for this email was sent a minute ago' },
 >     }
 >   }
 >   return { ok: true }
 > }
 > ```
 
-> [!example]- `src/features/apply/apply-page.tsx`: the form, steps and jump-to-error
+> [!example]- `src/features/checkout/checkout-page.tsx`: the form, steps and jump-to-error
 > ```tsx
 > import { useState } from 'react'
 > import { useAppForm } from '../../hooks/form'
-> import { applyFormOpts } from './apply-options'
+> import { checkoutFormOpts } from './checkout-options'
 > import { PersonalStep } from './steps/personal-step'
-> import { WorkStep } from './steps/work-step'
-> import { RoleStep } from './steps/role-step'
+> import { PlanStep } from './steps/plan-step'
+> import { DeliveryStep } from './steps/delivery-step'
 > import { ReviewStep } from './steps/review-step'
 >
 > // Which step holds which part of the data. Used to jump back to errors.
-> const STEP_OF_GROUP: Record<string, number> = { personal: 0, work: 1, position: 2 }
+> const STEP_OF_GROUP: Record<string, number> = { personal: 0, plan: 1, delivery: 2 }
 >
-> export function ApplyPage() {
+> export function CheckoutPage() {
 >   const [step, setStep] = useState(0) // the current step is UI state, not form data
 >   const [sent, setSent] = useState(false)
 >
 >   const form = useAppForm({
->     ...applyFormOpts,
+>     ...checkoutFormOpts,
 >     onSubmit: () => setSent(true), // only runs when every validator (incl. the server) passed
 >     onSubmitInvalid: ({ formApi }) => {
 >       // An error may sit on a step the user can't see. Jump to the first one.
@@ -735,7 +740,7 @@ All 15 files, exactly as verified.
 >     },
 >   })
 >
->   if (sent) return <p role="status">Application sent. Good luck!</p>
+>   if (sent) return <p role="status">Meal schedule sent. Check your email for confirmation.</p>
 >
 >   const next = () => setStep((s) => s + 1)
 >   const back = () => setStep((s) => s - 1)
@@ -756,24 +761,24 @@ All 15 files, exactly as verified.
 >       </form.Subscribe>
 >
 >       {step === 0 && <PersonalStep form={form} onNext={next} />}
->       {step === 1 && <WorkStep form={form} onNext={next} onBack={back} />}
->       {step === 2 && <RoleStep form={form} onNext={next} onBack={back} />}
+>       {step === 1 && <PlanStep form={form} onNext={next} onBack={back} />}
+>       {step === 2 && <DeliveryStep form={form} onNext={next} onBack={back} />}
 >       {step === 3 && <ReviewStep form={form} onBack={back} />}
 >     </form>
 >   )
 > }
 > ```
 
-> [!example]- `src/features/apply/steps/personal-step.tsx`: step 1
+> [!example]- `src/features/checkout/steps/personal-step.tsx`: step 1
 > ```tsx
 > import { withForm } from '../../../hooks/form'
-> import { applyFormOpts } from '../apply-options'
-> import { personalSchema } from '../apply-schema'
-> import { hasApplied } from '../api'
+> import { checkoutFormOpts } from '../checkout-options'
+> import { personalSchema } from '../checkout-schema'
+> import { hasOrdered } from '../api'
 >
 > // Step 1 as its own file. withForm gives us a typed `form` without generics.
 > export const PersonalStep = withForm({
->   ...applyFormOpts,
+>   ...checkoutFormOpts,
 >   props: { onNext: () => {} }, // default value; the page passes the real one
 >   render: function Render({ form, onNext }) {
 >     return (
@@ -794,13 +799,13 @@ All 15 files, exactly as verified.
 >               asyncDebounceMs={500} // wait for a typing pause before calling the API
 >               validators={{
 >                 onChangeAsync: async ({ value }) =>
->                   (await hasApplied(value)) ? 'You already applied with this email' : undefined,
+>                   (await hasOrdered(value)) ? 'You already ordered with this email' : undefined,
 >               }}
 >             >
 >               {(f) => <f.TextField label="Email" type="email" />}
 >             </form.AppField>
->             <form.AppField name="personal.portfolio">
->               {(f) => <f.TextField label="Portfolio URL (optional)" type="url" />}
+>             <form.AppField name="personal.mapLink">
+>               {(f) => <f.TextField label="Map link URL (optional)" type="url" />}
 >             </form.AppField>
 >             {/* validates ONLY this group, then calls onGroupSubmit */}
 >             <button type="button" onClick={() => void group.handleSubmit()}>
@@ -814,56 +819,56 @@ All 15 files, exactly as verified.
 > })
 > ```
 
-> [!example]- `src/features/apply/steps/work-step.tsx`: step 2 (array)
+> [!example]- `src/features/checkout/steps/plan-step.tsx`: step 2 (array)
 > ```tsx
 > import { withForm } from '../../../hooks/form'
-> import { applyFormOpts, emptyJob } from '../apply-options'
-> import { workSchema } from '../apply-schema'
+> import { checkoutFormOpts, emptyDish } from '../checkout-options'
+> import { planSchema } from '../checkout-schema'
 > import { toMessage } from '../../../components/form/field-errors'
 >
-> export const WorkStep = withForm({
->   ...applyFormOpts,
+> export const PlanStep = withForm({
+>   ...checkoutFormOpts,
 >   props: { onNext: () => {}, onBack: () => {} },
 >   render: function Render({ form, onNext, onBack }) {
 >     return (
 >       <form.FormGroup
->         name="work"
->         validators={{ onDynamic: workSchema }}
+>         name="plan"
+>         validators={{ onDynamic: planSchema }}
 >         onGroupSubmit={() => onNext()}
 >       >
 >         {(group) => (
 >           <fieldset>
->             <legend>2 · Work experience</legend>
+>             <legend>2 · Meal schedule</legend>
 >             {/* mode="array" gives the list helpers: pushValue, removeValue… */}
->             <form.AppField name="work.jobs" mode="array">
->               {(jobs) => (
+>             <form.AppField name="plan.dishes" mode="array">
+>               {(dishes) => (
 >                 <>
->                   {jobs.state.value.map((_, i) => (
+>                   {dishes.state.value.map((_, i) => (
 >                     // each row's inputs are their own fields, addressed by index
->                     <div key={i} data-testid="job-row">
->                       <form.AppField name={`work.jobs[${i}].company`}>
->                         {(f) => <f.TextField label="Company" />}
+>                     <div key={i} data-testid="dish-row">
+>                       <form.AppField name={`plan.dishes[${i}].restaurant`}>
+>                         {(f) => <f.TextField label="Restaurant" />}
 >                       </form.AppField>
->                       <form.AppField name={`work.jobs[${i}].title`}>
->                         {(f) => <f.TextField label="Job title" />}
+>                       <form.AppField name={`plan.dishes[${i}].title`}>
+>                         {(f) => <f.TextField label="Dish title" />}
 >                       </form.AppField>
->                       <form.AppField name={`work.jobs[${i}].start`}>
+>                       <form.AppField name={`plan.dishes[${i}].start`}>
 >                         {(f) => <f.TextField label="Start" type="date" />}
 >                       </form.AppField>
->                       <form.AppField name={`work.jobs[${i}].end`}>
+>                       <form.AppField name={`plan.dishes[${i}].end`}>
 >                         {(f) => <f.TextField label="End" type="date" />}
 >                       </form.AppField>
->                       <button type="button" onClick={() => jobs.removeValue(i)}>
->                         Remove job
+>                       <button type="button" onClick={() => dishes.removeValue(i)}>
+>                         Remove dish
 >                       </button>
 >                     </div>
 >                   ))}
->                   <button type="button" onClick={() => jobs.pushValue({ ...emptyJob })}>
->                     Add job
+>                   <button type="button" onClick={() => dishes.pushValue({ ...emptyDish })}>
+>                     Add dish
 >                   </button>
->                   {/* list-level error, e.g. "Add at least one job" */}
->                   {jobs.state.meta.errors.length > 0 && (
->                     <em role="alert">{jobs.state.meta.errors.map(toMessage).join(', ')}</em>
+>                   {/* list-level error, e.g. "Add at least one dish" */}
+>                   {dishes.state.meta.errors.length > 0 && (
+>                     <em role="alert">{dishes.state.meta.errors.map(toMessage).join(', ')}</em>
 >                   )}
 >                 </>
 >               )}
@@ -878,56 +883,56 @@ All 15 files, exactly as verified.
 > })
 > ```
 
-> [!example]- `src/features/apply/steps/role-step.tsx`: step 3 (listener)
+> [!example]- `src/features/checkout/steps/delivery-step.tsx`: step 3 (listener)
 > ```tsx
 > import { withForm } from '../../../hooks/form'
-> import { applyFormOpts } from '../apply-options'
-> import { positionSchema, ROLES, type Role } from '../apply-schema'
+> import { checkoutFormOpts } from '../checkout-options'
+> import { deliverySchema, METHODS, type Method } from '../checkout-schema'
 >
-> const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: r }))
+> const ROLE_OPTIONS = METHODS.map((r) => ({ value: r, label: r }))
 >
-> // Which stacks make sense for which role
-> const STACKS: Record<Role, { value: string; label: string }[]> = {
->   frontend: [{ value: 'react', label: 'React' }, { value: 'vue', label: 'Vue' }],
->   backend: [{ value: 'go', label: 'Go' }, { value: 'node', label: 'Node.js' }],
->   fullstack: [{ value: 'next', label: 'Next.js' }, { value: 'rails', label: 'Rails' }],
+> // Which drop-off points make sense for which method
+> const DROPOFFS: Record<Method, { value: string; label: string }[]> = {
+>   home: [{ value: 'door', label: 'Front door' }, { value: 'lobby', label: 'Lobby' }],
+>   office: [{ value: 'reception', label: 'Reception' }, { value: 'desk', label: 'Mailroom' }],
+>   pickup: [{ value: 'counter', label: 'Counter' }, { value: 'curb', label: 'Curbside' }],
 > }
 >
-> export const RoleStep = withForm({
->   ...applyFormOpts,
+> export const DeliveryStep = withForm({
+>   ...checkoutFormOpts,
 >   props: { onNext: () => {}, onBack: () => {} },
 >   render: function Render({ form, onNext, onBack }) {
 >     return (
 >       <form.FormGroup
->         name="position"
->         validators={{ onDynamic: positionSchema }}
+>         name="delivery"
+>         validators={{ onDynamic: deliverySchema }}
 >         onGroupSubmit={() => onNext()}
 >       >
 >         {(group) => (
 >           <fieldset>
->             <legend>3 · Role and availability</legend>
+>             <legend>3 · Delivery method and delivery time</legend>
 >             <form.AppField
->               name="position.role"
+>               name="delivery.method"
 >               listeners={{
->                 // side effect: a new role makes the old stack meaningless
->                 onChange: () => form.setFieldValue('position.stack', ''),
+>                 // side effect: a new delivery method makes the old drop-off point meaningless
+>                 onChange: () => form.setFieldValue('delivery.dropoff', ''),
 >               }}
 >             >
->               {(f) => <f.SelectField label="Role" options={ROLE_OPTIONS} />}
+>               {(f) => <f.SelectField label="Method" options={ROLE_OPTIONS} />}
 >             </form.AppField>
 >
->             {/* re-render only this part when the role changes */}
->             <form.Subscribe selector={(s) => s.values.position.role}>
->               {(role) => (
->                 <form.AppField name="position.stack">
+>             {/* re-render only this part when the delivery method changes */}
+>             <form.Subscribe selector={(s) => s.values.delivery.method}>
+>               {(method) => (
+>                 <form.AppField name="delivery.dropoff">
 >                   {(f) => (
->                     <f.SelectField label="Main stack" options={role ? STACKS[role] : []} />
+>                     <f.SelectField label="Drop-off point" options={method ? DROPOFFS[method] : []} />
 >                   )}
 >                 </form.AppField>
 >               )}
 >             </form.Subscribe>
 >
->             <form.AppField name="position.startDate">
+>             <form.AppField name="delivery.startDate">
 >               {(f) => <f.TextField label="Can start on" type="date" />}
 >             </form.AppField>
 >             <button type="button" onClick={onBack}>Back</button>
@@ -940,13 +945,13 @@ All 15 files, exactly as verified.
 > })
 > ```
 
-> [!example]- `src/features/apply/steps/review-step.tsx`: step 4
+> [!example]- `src/features/checkout/steps/review-step.tsx`: step 4
 > ```tsx
 > import { withForm } from '../../../hooks/form'
-> import { applyFormOpts } from '../apply-options'
+> import { checkoutFormOpts } from '../checkout-options'
 >
 > export const ReviewStep = withForm({
->   ...applyFormOpts,
+>   ...checkoutFormOpts,
 >   props: { onBack: () => {} },
 >   render: function Render({ form, onBack }) {
 >     return (
@@ -958,15 +963,15 @@ All 15 files, exactly as verified.
 >             <dl>
 >               <dt>Name</dt><dd>{v.personal.name}</dd>
 >               <dt>Email</dt><dd>{v.personal.email}</dd>
->               <dt>Jobs</dt><dd>{v.work.jobs.map((j) => `${j.title} @ ${j.company}`).join(', ')}</dd>
->               <dt>Role</dt><dd>{v.position.role} · {v.position.stack} · from {v.position.startDate}</dd>
+>               <dt>Dishes</dt><dd>{v.plan.dishes.map((j) => `${j.title} @ ${j.restaurant}`).join(', ')}</dd>
+>               <dt>Method</dt><dd>{v.delivery.method} · {v.delivery.dropoff} · from {v.delivery.startDate}</dd>
 >             </dl>
 >           )}
 >         </form.Subscribe>
 >         <button type="button" onClick={onBack}>Back</button>
 >         {/* a form component: needs AppForm for its context */}
 >         <form.AppForm>
->           <form.SubmitButton label="Send application" />
+>           <form.SubmitButton label="Send order" />
 >         </form.AppForm>
 >       </fieldset>
 >     )
@@ -977,8 +982,8 @@ All 15 files, exactly as verified.
 ## Run it
 
 ```bash
-npm create vite@latest job-apply -- --template react-ts   # a fresh React + TS project
-cd job-apply
+npm create vite@latest dish-checkout -- --template react-ts   # a fresh React + TS project
+cd dish-checkout
 npm i @tanstack/react-form zod                            # the two libraries this app uses
 # replace src/ with the files above (keep index.html: it has <div id="root">)
 npm run dev
@@ -997,11 +1002,11 @@ npm run dev
 | Validators only in the page's `useAppForm` | `withForm` steps stop type-checking | 3 |
 | `form.handleSubmit()` on "Next" | errors on unseen steps; sends early | 4 |
 | All four steps in one 400-line file | hard to read, review and test | 4 |
-| Job list in `useState` beside the form | never validated, never submitted | 5 |
-| `useEffect` to clear the stack | one render with a wrong combination; loop risk | 6 |
-| Server call in `onSubmitAsync` with no guard | the application is sent on every "Next" | 7 |
+| Dish list in `useState` beside the form | never validated, never submitted | 5 |
+| `useEffect` to clear the drop-off point | one render with a wrong combination; loop risk | 6 |
+| Server call in `onSubmitAsync` with no guard | the order is sent on every "Next" | 7 |
 | A toast for server errors | the user can't find the field on a hidden step | 7 |
-| Letting Enter submit the `<form>` | a half-filled application gets sent | 7 |
+| Letting Enter submit the `<form>` | a half-filled order gets sent | 7 |
 
 ## What we'd do next
 
@@ -1012,13 +1017,13 @@ npm run dev
 ## Check yourself
 
 > [!question]- Why one form with four groups instead of four forms?
-> One form gives one typed value and one final validation (`applicationSchema`), and nothing to merge. The groups still let each step validate and "submit" on its own.
+> One form gives one typed value and one final validation (`orderSchema`), and nothing to merge. The groups still let each step validate and "submit" on its own.
 
 > [!question]- Why does the server call check `formApi.state.isSubmitting`?
 > A group's Next also runs the parent's submit validators (filtered to that group). Only a real form submit sets `isSubmitting`, so the guard skips the send on Next.
 
 > [!question]- Where does "end ≥ start" live, and why does its error show on `end`?
-> On the job object (`.refine`), because it needs two fields. `path: ['end']` attaches the message to the end-date field, where the user fixes it.
+> On the dish object (`.refine`), because it needs two fields. `path: ['end']` attaches the message to the end-date field, where the user fixes it.
 
 ## Related
 

@@ -17,7 +17,7 @@ tags: [auth, security, sessions, cookies]
 
 # Auth Concepts Sessions and Cookies
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > The browser still has a [[Programming Fundamentals First Words#Cookie|cookie]] after the server ends a session. Is Mina signed in?
 
 > [!example]- Walk through the answer
@@ -29,8 +29,8 @@ tags: [auth, security, sessions, cookies]
 
 ## The story
 
-Ada signs in on the job board, then saves three jobs and starts an application. Each of those [[Programming Fundamentals First Words#Request|requests]] must carry proof that it's her, without re-sending her password.
-The job board's web app and API share one origin (`https://jobs.example`, API under `/api`), so a cookie the API sets is sent back on every request automatically. RFC 10017 calls OAuth "often not needed" between a frontend and backend like this; a server-side cookie session is enough.[^1]
+Ada signs in on Saffron, then saves three dishes and starts an order. Each of those [[Programming Fundamentals First Words#Request|requests]] must carry proof that it's her, without re-sending her password.
+Saffron's web app and API share one origin (`https://dishes.example`, API under `/api`), so a cookie the API sets is sent back on every request automatically. RFC 10017 calls OAuth "often not needed" between a frontend and backend like this; a server-side cookie session is enough.[^1]
 
 ## The picture
 
@@ -43,10 +43,10 @@ sequenceDiagram
   A->>A: checkLogin() with Argon2id
   A->>S: insert id, sha256(secret), user_id
   A-->>B: Set-Cookie: __Host-session=id.secret<br/>Path=/, Secure, HttpOnly, SameSite=Lax
-  B->>A: GET /api/saved-jobs (cookie sent automatically)
+  B->>A: GET /api/saved-dishes (cookie sent automatically)
   A->>S: select by id, compare sha256(secret)
   S-->>A: user_ada, still within idle + absolute limits
-  A-->>B: 200 saved jobs
+  A-->>B: 200 saved dishes
 ```
 *The cookie holds no user data at all. The meaning stays on the server.*[^2]
 
@@ -63,7 +63,7 @@ Anyone who can read a table of raw session IDs can reuse them. OWASP's option: s
 
 **Pattern:** cookie = `id.secret` → DB row = `(id, sha256(secret), user_id)` → compare in constant time.
 
-**In the job board** (`apps/api/src/auth/sessions.ts`):
+**In Saffron** (`apps/api/src/auth/sessions.ts`):
 ```ts
 export async function createSession(db: Pool, userId: string) {
   const id = randomBytes(16).toString("base64url")     // 128-bit lookup id
@@ -84,21 +84,21 @@ Set-Cookie: __Host-session=<id.secret>; Path=/; Secure; HttpOnly; SameSite=Lax
 | `HttpOnly` | `document.cookie` can't read it | one XSS bug reads and exfiltrates it |
 | `SameSite=Lax` / `Strict` | not sent on cross-site POSTs (`Strict`: on any cross-site request) | CSRF is trivial; see [[Auth Concepts CSRF and SameSite]] |
 | `__Host-` prefix | browser enforces `Secure`, `Path=/`, no `Domain` | a sibling subdomain could set or overwrite it |
-| no `Domain` | sent only to the exact host | `Domain=jobs.example` leaks it to every subdomain |
+| no `Domain` | sent only to the exact host | `Domain=dishes.example` leaks it to every subdomain |
 | no `Max-Age`/`Expires` | a "session cookie": dropped when the browser session ends | persisted to disk until its expiry |
 
 All from the OWASP Session Management cheat sheet (as of 2026-11).[^4]
 
 OWASP prefers `SameSite=Strict`, and accepts `Lax`, but you must set it explicitly; browser defaults differ.[^4]
-The job board picks **`Lax`** (see the [!ai] note below for why) and adds a real CSRF defense anyway.
+Saffron picks **`Lax`** (see the [!ai] note below for why) and adds a real CSRF defense anyway.
 
 ### 4. Renew the ID when privilege changes
 **Session fixation:** an attacker plants a session ID in the victim's browser *before* login, then rides the session after the victim logs in.
 The fix: issue a **brand-new** session ID at login, and again on password change or role change. Never "upgrade" the anonymous session in place.[^5]
-The job board's `createSession` runs inside the login handler, so every login gets a fresh ID.
+Saffron's `createSession` runs inside the login handler, so every login gets a fresh ID.
 
 ### 5. Expire on the server: idle, absolute, logout
-| Timeout | Means | OWASP range | Job board |
+| Timeout | Means | OWASP range | Saffron |
 |---|---|---|---|
 | Idle | no request for N minutes → signed out | 2–5 min high-value, 15–30 min low-risk | 30 min |
 | Absolute | N hours after login, however active | 4–8 h for a working day | 8 h |
@@ -121,7 +121,7 @@ export async function destroySession(db: Pool, sessionId: string) {
 | you want instant logout and revocation | services must verify identity without calling the session store |
 | one backend owns the users | a third party or another domain needs access |
 
-RFC 10017 warns that "too often, simple applications are made needlessly complex by using OAuth to replace the concept of session management".[^1] Tokens: [[Auth Concepts JWT]], [[Auth Concepts Access and Refresh Tokens]].
+RFC 10017 warns that "too often, simple orders are made needlessly complex by using OAuth to replace the concept of session management".[^1] Tokens: [[Auth Concepts JWT]], [[Auth Concepts Access and Refresh Tokens]].
 
 ## Real implementation
 
@@ -195,10 +195,11 @@ RFC 10017 warns that "too often, simple applications are made needlessly complex
 > Otherwise private pages can sit in the browser cache after logout. `Clear-Site-Data` on logout wipes what's already cached.[^6]
 
 > [!ai] Added context, not from a source
-> **Why `Lax` and not `Strict` here:** with `Strict`, a candidate who clicks "Your application was viewed" in an email arrives *without* the cookie (it's a cross-site navigation) and looks signed out on the first page. `Lax` sends the cookie on top-level GET navigations only, which keeps email links working, while POSTs from other sites still go without it. This is a usability call; OWASP prefers `Strict`.
-> The stores: a SQL table is fine at job-board scale. Many apps put sessions in Redis/Valkey for speed; see [[_Caching|Caching]] (planned).
+> **Why `Lax` and not `Strict` here:** with `Strict`, a customer who clicks "Your order was accepted" in an email arrives *without* the cookie (it's a cross-site navigation) and looks signed out on the first page. `Lax` sends the cookie on top-level GET navigations only, which keeps email links working, while POSTs from other sites still go without it. This is a usability call; OWASP prefers `Strict`.
+> The stores: a SQL table is fine at saffron scale. Many apps put sessions in Redis/Valkey for speed; see [[_Caching|Caching]] (planned).
 
-> [!ai] Verified (2026-11-29, pg 8.23.1, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, pg 8.23.1, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Both files pass `tsc --strict` and ran against a real PostgreSQL 19 database. Real results:
 > - The DB row held the id and a SHA-256 hash; the raw secret appeared nowhere in the table.
 > - A valid cookie returned `{ sessionId, userId: 'user_ada' }`. A forged secret, and the id alone without the secret, both returned `null`.
@@ -219,7 +220,7 @@ RFC 10017 warns that "too often, simple applications are made needlessly complex
 
 [[Auth Concepts Password Hashing]] · [[Auth Concepts CSRF and SameSite]] · [[Auth Concepts Token Storage and XSS]] · [[Auth Concepts JWT]] · [[_Web Platform|Web Platform]] · [[_Hono|Hono]] · [[_Next.js|Next.js]] · [[_Better Auth|Better Auth]]
 
-[^1]: [[src 2026-11-29 auth-concepts docs]]: RFC 10017 §7.1 (Single-Domain Browser-Based Applications)
+[^1]: [[src 2026-11-29 auth-concepts docs]]: RFC 10017 §7.1 (Single-Domain Browser-Based Orders)
 [^2]: [[src 2026-11-29 auth-concepts docs]]: OWASP Session Management (Session ID Properties: Name Fingerprinting, Entropy, Content)
 [^3]: [[src 2026-11-29 auth-concepts docs]]: OWASP Session Management (Server-Side Session Token Storage)
 [^4]: [[src 2026-11-29 auth-concepts docs]]: OWASP Session Management (Cookies: Secure, HttpOnly, SameSite, Cookie Name Prefixes, Domain and Path, Expire and Max-Age)

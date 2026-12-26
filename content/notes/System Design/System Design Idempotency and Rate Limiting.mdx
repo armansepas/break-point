@@ -1,7 +1,7 @@
 ---
 id: system-design/idempotency-and-rate-limiting
 title: "System Design Idempotency and Rate Limiting"
-description: "A candidate retries the same application while another sends many different ones. Are these the same problem?"
+description: "A customer retries the same order while another sends many different ones. Are these the same problem?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 system-design docs]]"]
@@ -17,35 +17,35 @@ tags: [system-design, idempotency, rate-limiting, api-design, reliability]
 
 # System Design Idempotency and Rate Limiting
 
-> [!ai] Job Board · Try it
-> A candidate retries the same application while another sends many different ones. Are these the same problem?
+> [!ai] Saffron · Try it
+> A customer retries the same order while another sends many different ones. Are these the same problem?
 
 > [!example]- Walk through the answer
 > A repeat identifier prevents duplicate effects. A rate limit bounds how many [[Programming Fundamentals First Words#Request|requests]] may arrive. Neither replaces the other.
 
 > [!abstract] In one breath
-> **Idempotency** makes a retried request safe: doing it twice has the same effect as once, so clients can retry without creating duplicate applications. **Rate limiting** caps how fast one client may call you, so one script can't starve everyone else. One protects you from your friends' retries, the other from their volume.
+> **Idempotency** makes a retried request safe: doing it twice has the same effect as once, so clients can retry without creating duplicate orders. **Rate limiting** caps how fast one client may call you, so one script can't starve everyone else. One protects you from your friends' retries, the other from their volume.
 
 ## The story
 
-A candidate on a train taps **Submit application**. The request reaches the [[Programming Fundamentals First Words#API|API]] and the row is saved, but the [[Programming Fundamentals First Words#Response|response]] is lost in a tunnel.
-The app retries. Without protection, the employer now sees **two** identical applications.
-The same week, a scraper hammers `GET /jobs?page=…` 200 times a second and search slows for everyone.
+A customer on a train taps **Submit order**. The request reaches the [[Programming Fundamentals First Words#API|API]] and the row is saved, but the [[Programming Fundamentals First Words#Response|response]] is lost in a tunnel.
+The app retries. Without protection, the owner now sees **two** identical orders.
+The same week, a scraper hammers `GET /dishes?page=…` 200 times a second and search slows for everyone.
 
 ## The picture
 
 ```mermaid
 sequenceDiagram
-  participant App as Candidate app
+  participant App as Customer app
   participant API as API
   participant DB as Postgres
-  App->>API: POST /applications (Idempotency-Key: b8f1…)
-  API->>DB: claim key + insert application + save response (1 tx)
+  App->>API: POST /orders (Idempotency-Key: b8f1…)
+  API->>DB: claim key + insert order + save response (1 tx)
   API--xApp: 201 lost on the network
   App->>API: retry, same Idempotency-Key: b8f1…
   API->>DB: claim key → already exists
   DB-->>API: saved response
-  API-->>App: 201 (same applicationId, no new row)
+  API-->>App: 201 (same orderId, no new row)
 ```
 *The second request finds the key and replays the first answer instead of doing the work again.*[^1]
 
@@ -53,7 +53,7 @@ sequenceDiagram
 
 ### 1. What "idempotent" means
 RFC 9110: a method is idempotent "if the intended effect on the server of multiple identical requests with that method is the same as the effect for a single such request". PUT, DELETE and the safe methods (GET, HEAD…) are idempotent.[^2]
-`POST /applications` is not. That's the one that needs a key.
+`POST /orders` is not. That's the one that needs a key.
 
 ### 2. Idempotency keys
 AWS's "preferred approach is to incorporate a unique caller-provided client request identifier into our API contract".[^1] Stripe's version: the client sends an `Idempotency-Key` header, ideally a V4 UUID.[^3]
@@ -65,7 +65,7 @@ The rules the sources agree on:
 - **Not forever:** Stripe (API v1) prunes keys after 24 hours.[^3]
 - **No personal data in keys:** Stripe says to avoid "email addresses or personal identifiers".[^3]
 
-**In the job board** (`packages/db/migrations/0009_idempotency_keys.sql`)
+**In Saffron** (`packages/db/migrations/0009_idempotency_keys.sql`)
 ```sql
 CREATE TABLE idempotency_keys (
   user_id      bigint NOT NULL,
@@ -77,13 +77,13 @@ CREATE TABLE idempotency_keys (
 );
 ```
 
-**The handler's transaction** (`apps/api/src/routes/applications.ts` runs these)
+**The handler's transaction** (`apps/api/src/routes/orders.ts` runs these)
 ```sql
 BEGIN;
 INSERT INTO idempotency_keys (user_id, key, request_hash) VALUES ($1, $2, $3)
 ON CONFLICT (user_id, key) DO NOTHING
 RETURNING 'claimed';                 -- 1 row: first time, do the work; 0 rows: a retry
-INSERT INTO applications (...) VALUES (...) RETURNING id;           -- only if claimed
+INSERT INTO orders (...) VALUES (...) RETURNING id;           -- only if claimed
 UPDATE idempotency_keys SET response = $4 WHERE user_id = $1 AND key = $2;
 COMMIT;
 -- on 0 rows: SELECT request_hash, response … → hash differs? 422. Same? replay response.
@@ -120,7 +120,7 @@ flowchart LR
 ```
 *Capacity sets the burst you allow; the refill rate sets the sustained rate.*[^5]
 
-**In the job board** (`apps/api/src/middleware/token-bucket.ts`)
+**In Saffron** (`apps/api/src/middleware/token-bucket.ts`)
 ```ts
 take() {
   const t = this.now()
@@ -191,7 +191,7 @@ Stripe's advice:[^5]
 ## Check yourself
 
 > [!question]- Why must the key and the insert share one transaction?
-> If they're separate, a crash can leave a key without an application (retries return a response for work never done) or an application without a key (the retry inserts a duplicate).
+> If they're separate, a crash can leave a key without an order (retries return a response for work never done) or an order without a key (the retry inserts a duplicate).
 
 > [!question]- Same key, different body: what should the API do?
 > Reject with a [[Programming Fundamentals First Words#Validation|validation]] error. The client likely reused a key by mistake.
@@ -199,8 +199,9 @@ Stripe's advice:[^5]
 > [!question]- Rate limiter vs load shedder?
 > A rate limiter judges one client's rate. A load shedder looks at the whole system's state and drops low-priority work during overload.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
-> SQL ran with literal values in place of `$n`: the first claim returned `claimed`, the retry returned 0 rows and replayed `{"status": 201, "applicationId": 3}`, and there was exactly 1 application row. Concurrency, tested with two psql sessions: the second claim blocked until the first committed, then got 0 rows and read the saved response; after a rollback the second claim succeeded. The token bucket passes `tsc --strict`; a `node:test` test with a fake clock got 10 OKs, then `{ ok: false, retryAfterSec: 1 }`, then one OK after 1 s.
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> SQL ran with literal values in place of `$n`: the first claim returned `claimed`, the retry returned 0 rows and replayed `{"status": 201, "orderId": 3}`, and there was exactly 1 order row. Concurrency, tested with two psql sessions: the second claim blocked until the first committed, then got 0 rows and read the saved response; after a rollback the second claim succeeded. The token bucket passes `tsc --strict`; a `node:test` test with a fake clock got 10 OKs, then `{ ok: false, retryAfterSec: 1 }`, then one OK after 1 s.
 
 ## Related
 

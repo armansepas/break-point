@@ -17,7 +17,7 @@ tags: [pandas, python, data-analysis, cleaning]
 
 # pandas Text and Dates
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Two [[Programming Fundamentals First Words#Row|rows]] say Tehran and “ Tehran ”. Why do they form separate groups?
 
 > [!example]- Walk through the answer
@@ -25,18 +25,18 @@ tags: [pandas, python, data-analysis, cleaning]
 
 > [!abstract] In one breath
 > `.str` runs string methods on a whole column (`strip`, `lower`, `contains`, `split`, `extract`), skipping missing values. `pd.to_datetime` turns text into timestamps, and `.dt` reads their parts.
-> Use `format=` plus `errors="coerce"` so one bad date becomes `NaT` instead of crashing the nightly job.
+> Use `format=` plus `errors="coerce"` so one bad date becomes `NaT` instead of crashing the nightly dish.
 
 ## The story
 
-The scraped seniority [[Programming Fundamentals First Words#Column|column]] contains `"junior"`, `"Senior "`, `"MID"` and `"senior"`: four spellings for what should be two values. A `groupby("seniority")` would report four groups.
-Tags arrive as one string, `"python|spark|sql"`. And one posting date is the literal text `"not a date"`, which makes `pd.to_datetime` raise.
+The scraped heatLevel [[Programming Fundamentals First Words#Column|column]] contains `"mild"`, `"Hot "`, `"MID"` and `"hot"`: four spellings for what should be two values. A `groupby("heatLevel")` would report four groups.
+Tags arrive as one string, `"python|spark|sql"`. And one listing date is the literal text `"not a date"`, which makes `pd.to_datetime` raise.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  R["raw text<br/>'Senior ', 'MID'"] -->|".str.strip().str.lower()"| N["'senior', 'mid'"]
+  R["raw text<br/>'Hot ', 'MEDIUM'"] -->|".str.strip().str.lower()"| N["'hot', 'medium'"]
   T["'python|spark|sql'"] -->|".str.split('|')"| L["['python', 'spark', 'sql']"]
   D["'2026-08-03', 'not a date'"] -->|"to_datetime(format, errors='coerce')"| TS["2026-08-03, NaT"]
   TS -->|".dt.month_name(), .dt.to_period('M')"| P["'August', '2026-08'"]
@@ -50,13 +50,13 @@ Snippets live in `scripts/scrape/analysis/clean.py`.
 ### 1. Normalize text with `.str`
 The `.str` methods mirror Python's string methods and "exclude missing/NA values automatically".[^1]
 ```python
-jobs["seniority"].unique()     # ['junior', 'Senior ', 'mid', 'lead', 'senior', 'MID']
-jobs["seniority"] = jobs["seniority"].str.strip().str.lower()
-jobs["seniority"].unique()     # ['junior', 'senior', 'mid', 'lead']
+dishes["heatLevel"].unique()     # ['mild', 'Hot ', 'medium', 'extra', 'hot', 'MEDIUM']
+dishes["heatLevel"] = dishes["heatLevel"].str.strip().str.lower()
+dishes["heatLevel"].unique()     # ['mild', 'hot', 'medium', 'extra']
 ```
 The same trick cleans column names, since `df.columns` is an Index with `.str` too:[^1]
 ```python
-df.columns = df.columns.str.strip().str.lower().str.replace(" ", "_")   # " Salary Min " → "salary_min"
+df.columns = df.columns.str.strip().str.lower().str.replace(" ", "_")   # " Price Min " → "price_min"
 ```
 
 ### 2. Search and extract
@@ -68,20 +68,20 @@ df.columns = df.columns.str.strip().str.lower().str.replace(" ", "_")   # " Sala
 
 The table follows the docs' note on strictness.[^3]
 ```python
-jobs.loc[jobs["title"].str.contains("data", case=False), "title"]
-# ['Data Analyst', 'Senior Data Engineer', 'Data Scientist']
+dishes.loc[dishes["title"].str.contains("data", case=False), "title"]
+# ['Fruit Salad', 'Hot Rice Bowl', 'Data Scientist']
 
-jobs["title"].str.extract(r"^(Senior|Junior|Staff)\b", expand=False)   # one regex group → Series
-# [nan, 'Senior', nan, nan, nan, 'Staff', …, 'Junior', nan, nan]
+dishes["title"].str.extract(r"^(Hot|Mild|Extra)\b", expand=False)   # one regex group → Series
+# [nan, 'Hot', nan, nan, nan, 'Extra', …, 'Mild', nan, nan]
 ```
 `extract` needs at least one capture group, and rows that don't match get `NaN`.[^4]
 
 ### 3. Split list-like text
 ```python
-jobs["tags"].str.split("|")              # Series of lists: ['sql', 'pandas'], ['python', 'spark', 'sql'], …
-jobs["tags"].str.split("|").str.len()    # 2, 3, 2, … tags per job
+dishes["tags"].str.split("|")              # Series of lists: ['sql', 'pandas'], ['python', 'spark', 'sql'], …
+dishes["tags"].str.split("|").str.len()    # 2, 3, 2, … tags per dish
 ```
-To count tags across jobs, `explode` the lists into rows. That's in [[pandas GroupBy and Aggregation]].
+To count tags across dishes, `explode` the lists into rows. That's in [[pandas GroupBy and Aggregation]].
 
 ### 4. Parse dates with `to_datetime`
 **Pattern**
@@ -91,25 +91,25 @@ pd.to_datetime(series, format="%Y-%m-%d", errors="coerce")   # format: faster an
 - `errors="raise"` (default) stops on the first bad value. `errors="coerce"` turns it into `NaT` ("not a time").[^5]
 - `format=` uses Python's `strftime` codes and "could also potentially speed up the conversion considerably".[^5]
 
-**In the job board**
+**In Saffron**
 ```python
-pd.to_datetime(jobs["postedAt"])
+pd.to_datetime(dishes["postedAt"])
 # ValueError: time data "not a date" doesn't match format "%Y-%m-%d"…
-jobs["postedAt"] = pd.to_datetime(jobs["postedAt"], format="%Y-%m-%d", errors="coerce")
-jobs["postedAt"].dtype           # datetime64[us]   ← microseconds since pandas 3
-jobs["postedAt"].isna().sum()    # 1: job 10, "Junior Developer". Report it, don't hide it.
+dishes["postedAt"] = pd.to_datetime(dishes["postedAt"], format="%Y-%m-%d", errors="coerce")
+dishes["postedAt"].dtype           # datetime64[us]   ← microseconds since pandas 3
+dishes["postedAt"].isna().sum()    # 1: dish 10, "Garden Wrap". Report it, don't hide it.
 ```
 
 ### 5. Read parts with `.dt`
 ```python
-jobs["postedAt"].dt.month_name()          # 'August', …
-jobs["postedAt"].dt.to_period("M")        # 2026-08: a whole month, for grouping
-(pd.Timestamp("2026-11-29") - jobs["postedAt"]).dt.days   # 118.0, 111.0, …: days the job has been up
+dishes["postedAt"].dt.month_name()          # 'August', …
+dishes["postedAt"].dt.to_period("M")        # 2026-08: a whole month, for grouping
+(pd.Timestamp("2026-11-29") - dishes["postedAt"]).dt.days   # 118.0, 111.0, …: days the dish has been up
 ```
 Other parts: `.dt.year`, `.month`, `.day`, `.hour`, `.date`, `.day_of_week`.[^2] The `days` result is float because the `NaT` row has no answer.
 
 ### 6. Time zones
-Application timestamps end in `Z` (UTC). `to_datetime` keeps that zone, and `tz_convert` shows them in local time.
+Order timestamps end in `Z` (UTC). `to_datetime` keeps that zone, and `tz_convert` shows them in local time.
 ```python
 created = pd.to_datetime(apps["createdAt"])         # dtype datetime64[us, UTC]
 created.dt.tz_convert("Europe/Berlin").iloc[0]     # 2026-08-05 12:12:00+02:00
@@ -126,16 +126,17 @@ pandas 3 uses the standard library's `zoneinfo` for time zones.[^6]
 
 ## Check yourself
 
-> [!question]- Why chain `.str.strip().str.lower()` before grouping by seniority?
-> `"Senior "` and `"senior"` are different strings, so they'd be different groups.
+> [!question]- Why chain `.str.strip().str.lower()` before grouping by heatLevel?
+> `"Hot "` and `"hot"` are different strings, so they'd be different groups.
 
 > [!question]- What does `errors="coerce"` do in `to_datetime`, and what must you do after?
 > It turns unparsable values into `NaT`. Afterwards count the `NaT`s, so silently lost data gets reported.
 
-> [!question]- `contains`, `match` or `fullmatch` for "the title starts with Senior"?
-> `match` (start of the string), or `contains(r"^Senior")`.
+> [!question]- `contains`, `match` or `fullmatch` for "the title starts with Hot"?
+> `match` (start of the string), or `contains(r"^Hot")`.
 
-> [!ai] Verified (2026-11-29, pandas 3.1.1, PyArrow 26.0.1, Python 3.14.10)
+> [!ai]- Earlier checks (2026-11-29, pandas 3.1.1, PyArrow 26.0.1, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every snippet ran on the example data and the outputs are from that run, including the `ValueError` text and the Berlin time. `mypy` with pandas-stubs 3.1.0 rejects `.str.split("|").str.len()`, a stub gap; it runs.
 
 ## Related

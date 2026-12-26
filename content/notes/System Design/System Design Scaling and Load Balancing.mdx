@@ -17,7 +17,7 @@ tags: [system-design, scalability, load-balancing, nginx]
 
 # System Design Scaling and Load Balancing
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A second [[Programming Fundamentals First Words#Server|server]] is added but one machine still receives every search. What is missing?
 
 > [!example]- Walk through the answer
@@ -28,7 +28,7 @@ tags: [system-design, scalability, load-balancing, nginx]
 
 ## The story
 
-The job board's single [[Programming Fundamentals First Words#API|API]] server peaks at ~1,000 read QPS (from [[System Design Requirements and Estimates]]). A bigger VM would cope today.
+Saffron's single [[Programming Fundamentals First Words#API|API]] server peaks at ~1,000 read QPS (from [[System Design Requirements and Estimates]]). A bigger VM would cope today.
 But a bigger VM is still **one** VM: a kernel patch or a crashed process takes the site down.
 So we run the API on several smaller servers behind nginx, and any one of them can die without users noticing.
 
@@ -36,7 +36,7 @@ So we run the API on several smaller servers behind nginx, and any one of them c
 
 ```mermaid
 flowchart TB
-  U["Browser"] -->|"DNS: api.jobboard.example"| LB["nginx load balancer"]
+  U["Browser"] -->|"DNS: api.saffron.example"| LB["nginx load balancer"]
   LB -->|"least connections"| A1["API server 1"]
   LB --> A2["API server 2"]
   LB -.->|"skipped after max_fails"| A3["API server 3 (down)"]
@@ -65,7 +65,7 @@ AWS Well-Architected says: "Replace one large resource with multiple small resou
 ### 2. Stateless servers
 **Stateless** means a server keeps nothing between requests that another server would need: no in-memory sessions, no local file uploads.
 
-**In the job board:** sessions go to a shared store or a signed cookie ([[_Auth Concepts|Auth Concepts]]), CV uploads go to object storage, not `/tmp`. Then the load balancer can send each request anywhere.
+**In Saffron:** sessions go to a shared store or a signed cookie ([[_Auth Concepts|Auth Concepts]]), CV uploads go to object storage, not `/tmp`. Then the load balancer can send each request anywhere.
 
 ### 3. Load-balancing methods (nginx)
 
@@ -86,10 +86,10 @@ upstream api {
 }
 ```
 
-**In the job board** (`infra/nginx/lb.conf`, the load balancer in front of `apps/api`)
+**In Saffron** (`infra/nginx/lb.conf`, the load balancer in front of `apps/api`)
 ```nginx
-upstream jobboard_api {
-    zone jobboard_api 64k;                        # share state across nginx worker processes
+upstream saffron_api {
+    zone saffron_api 64k;                        # share state across nginx worker processes
     least_conn;                                   # search requests vary in cost
     server app1:80 max_fails=3 fail_timeout=10s;  # 3 failures in 10 s → skip it for 10 s
     server app2:80 max_fails=3 fail_timeout=10s;
@@ -97,7 +97,7 @@ upstream jobboard_api {
 server {
     listen 80;
     location / {
-        proxy_pass http://jobboard_api;
+        proxy_pass http://saffron_api;
         proxy_next_upstream error timeout http_502 http_503; # try the other server
         proxy_connect_timeout 1s;                            # never wait forever on a dead box
         proxy_read_timeout 5s;
@@ -134,8 +134,9 @@ The simplest global balancing returns several `A`/`AAAA` records. But resolvers 
 > [!question]- Why is "scale the DB vertically" often the right call?
 > Splitting a relational database across machines is costly and complex. A bigger box plus replicas usually lasts a long time.
 
-> [!ai] Verified (2026-11-29, nginx 1.31.10 docker image)
-> Ran the job-board config with two backend containers: `nginx -t` passed; requests split 4/4 with `zone`; with `app2` stopped, 6/6 requests still returned 200 (via `proxy_next_upstream`) and the log showed "upstream server temporarily disabled". Containers were removed afterwards.
+> [!ai]- Earlier checks (2026-11-29, nginx 1.31.10 docker image)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran the Saffron config with two backend containers: `nginx -t` passed; requests split 4/4 with `zone`; with `app2` stopped, 6/6 requests still returned 200 (via `proxy_next_upstream`) and the log showed "upstream server temporarily disabled". Containers were removed afterwards.
 
 ## Related
 

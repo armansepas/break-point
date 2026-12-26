@@ -1,7 +1,7 @@
 ---
 id: git/object-model
 title: "Git Object Model"
-description: "Two saved versions have identical job descriptions but different salaries in another file. Must every file be copied?"
+description: "Two saved versions have identical dish descriptions but different prices in another file. Must every file be copied?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-30 git docs]]"]
@@ -17,8 +17,8 @@ tags: [git, version-control, internals]
 
 # Git Object Model
 
-> [!ai] Job Board · Try it
-> Two saved versions have identical job descriptions but different salaries in another file. Must every file be copied?
+> [!ai] Saffron · Try it
+> Two saved versions have identical dish descriptions but different prices in another file. Must every file be copied?
 
 > [!example]- Walk through the answer
 > Git can reuse the unchanged file contents. A new snapshot records how those pieces fit together.
@@ -28,7 +28,7 @@ tags: [git, version-control, internals]
 
 ## The story
 
-The job board's first commit scaffolds the monorepo: `README.md`, `apps/api/server.ts`, `packages/validators/job.ts`.
+Saffron's first commit scaffolds the monorepo: `README.md`, `apps/api/server.ts`, `packages/validators/dish.ts`.
 You want to know what `git commit` actually wrote, so that later "Git lost my work" panics can be answered by looking, not guessing.
 Every output below is real, from a scratch copy of that repo.
 
@@ -36,7 +36,7 @@ Every output below is real, from a scratch copy of that repo.
 
 ```mermaid
 flowchart TD
-  C2["commit 9ebe66a<br/>feat(validators): add job title"] --> T2["tree 57bfc3c (root)"]
+  C2["commit 9ebe66a<br/>feat(validators): add dish title"] --> T2["tree 57bfc3c (root)"]
   C2 -- "parent" --> C1["commit 05dea22<br/>chore: scaffold monorepo"]
   C1 --> T1["tree a7c5572 (root)"]
   T1 --> R["blob 06726cb<br/>README.md"]
@@ -45,8 +45,8 @@ flowchart TD
   T2 --> R
   T2 --> A
   T2 --> P2["tree 6ad20bd (new)<br/>packages"]
-  P1 --> V1["… blob 6f09739<br/>job.ts v1"]
-  P2 --> V2["… blob 6ff124b<br/>job.ts v2"]
+  P1 --> V1["… blob 6f09739<br/>dish.ts v1"]
+  P2 --> V2["… blob 6ff124b<br/>dish.ts v2"]
   TAG["tag object 0bfd9fb<br/>v0.1.0"] --> C2
 ```
 *The second commit reuses the `README.md` blob and the whole `apps` tree. Only the changed path gets new objects.*[^1]
@@ -59,14 +59,14 @@ Git hashes a header (`blob <size>\0`) plus the content, compresses it with zlib,
 
 **Pattern:** hash content without storing it
 ```sh
-printf '# Job Board\n' | git hash-object --stdin   # the ID Git would give this content
+printf '# Saffron\n' | git hash-object --stdin   # the ID Git would give this content
 ```
 
-**In the job board:** the same ID, computed by hand. Real output:
+**In Saffron:** the same ID, computed by hand. Real output:
 ```sh
-$ printf '# Job Board\n' | git hash-object --stdin
+$ printf '# Saffron\n' | git hash-object --stdin
 06726cbb31148674d2f37e690407b7276de48456
-$ printf 'blob 12\0# Job Board\n' | sha1sum          # header "blob 12\0" + content
+$ printf 'blob 12\0# Saffron\n' | sha1sum          # header "blob 12\0" + content
 06726cbb31148674d2f37e690407b7276de48456  -
 ```
 Same content, same ID, whatever the file name. A copy of `README.md` named `COPY.md` hashed to `06726cb…` too, so it costs nothing extra to store.
@@ -100,12 +100,12 @@ parent 05dea22be063b1b9904c287c0e4e99ea9d846883     # the previous commit
 author Ada Dev <ada@example.com> 1796036400 +0000    # Unix time + timezone
 committer Ada Dev <ada@example.com> 1796036400 +0000
 
-feat(validators): add job title
+feat(validators): add dish title
 ```
 The parent link is why history is a chain. Changing an old commit changes its ID, which changes every child's `parent` line, so the whole chain after it gets new IDs.
 
 **Counting objects:** the first commit (3 files in 2 folders) made 9 objects: 3 blobs, 5 trees (root, `apps`, `apps/api`, `packages`, `packages/validators`) and 1 commit.
-The second commit changed only `job.ts` and made **5**: 1 blob, 3 trees on its path (`validators`, `packages`, root) and 1 commit.
+The second commit changed only `dish.ts` and made **5**: 1 blob, 3 trees on its path (`validators`, `packages`, root) and 1 commit.
 
 ### 5. Annotated tags: a named, signed-able pointer
 A tag object holds the target's ID and type, a tagger, a date and a message.[^1] A **lightweight** tag is only a ref with no object (see [[Git Refs and HEAD]]).
@@ -161,7 +161,7 @@ Why change: practical SHA-1 collision attacks (SHAttered 2017, Shambles 2020), a
 
 ## Check yourself
 
-> [!question]- You rename `job.ts` to `jobs.ts` without editing it. Which new objects appear?
+> [!question]- You rename `dish.ts` to `dishes.ts` without editing it. Which new objects appear?
 > No new blob: the content is identical. New trees (the folder and its parents, since an entry name changed) and a new commit.
 
 > [!question]- Where does a file's name live: blob or tree?
@@ -170,7 +170,8 @@ Why change: practical SHA-1 collision attacks (SHAttered 2017, Shambles 2020), a
 > [!question]- Why can't Git "edit" an old commit in place?
 > Its ID is the hash of its content. New content means a new ID, and every descendant commit names its parent by ID, so they all get rewritten.
 
-> [!ai] Verified (2026-11-30, git 2.56.1)
+> [!ai]- Earlier checks (2026-11-30, git 2.56.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Scripted in a scratch repo with fixed author dates: object counts (3 blobs after `add`, 9 objects after the first commit, 5 new after the second), `hash-object` vs `sha1sum` of `blob 12\0…`, `cat-file -p` of the tree, commit and tag, the `gc` pack files, and the SHA-256 commit ID are all real output.
 
 ## Related

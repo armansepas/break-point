@@ -1,7 +1,7 @@
 ---
 id: programming-fundamentals/solid-and-clean-code
 title: "Programming Fundamentals SOLID and Clean Code"
-description: "Changing an email greeting breaks salary calculations. Why were these connected?"
+description: "Changing an email greeting breaks price calculations. Why were these connected?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
@@ -17,11 +17,11 @@ tags: [programming-fundamentals, design, principles]
 
 # Programming Fundamentals SOLID and Clean Code
 
-> [!ai] Job Board · Try it
-> Changing an email greeting breaks salary calculations. Why were these connected?
+> [!ai] Saffron · Try it
+> Changing an email greeting breaks price calculations. Why were these connected?
 
 > [!example]- Walk through the answer
-> Look for one module doing two unrelated jobs. Separate formatting a message from computing pay, then change the greeting again.
+> Look for one module doing two unrelated dishes. Separate formatting a message from computing pay, then change the greeting again.
 
 > [!abstract] In one breath
 > **SOLID** is Robert C. Martin's five principles for code that's easy to change: group things that change together (SRP), extend without editing (OCP), keep implementations faithful to their interface (LSP), keep interfaces small (ISP), and make high-level rules depend on abstractions, not details (DIP).
@@ -29,7 +29,7 @@ tags: [programming-fundamentals, design, principles]
 
 ## The story
 
-The job board's alert email started as one 15-line [[Programming Fundamentals First Words#Function|function]]: find matching jobs, format the text, send by SMTP.
+Saffron's alert email started as one 15-line [[Programming Fundamentals First Words#Function|function]]: find matching dishes, format the text, send by SMTP.
 Then product asked for Slack delivery. Then marketing changed the wording. Then a test was needed that didn't send real email.
 Each change meant editing the same function, and each edit risked breaking the other two concerns. The principles below are names for the ways this function was hard to change.
 
@@ -38,10 +38,10 @@ Each change meant editing the same function, and each edit risked breaking the o
 ```mermaid
 flowchart TD
   subgraph before["Before: one function, three reasons to change"]
-    B1["sendJobAlertsBefore()<br/>matching + wording + SMTP/Slack"]
+    B1["sendDishAlertsBefore()<br/>matching + wording + SMTP/Slack"]
   end
   subgraph after["After: dependencies point at an abstraction"]
-    A1["sendJobAlerts()<br/>(policy)"] --> A2["matchesFor()"]
+    A1["sendDishAlerts()<br/>(policy)"] --> A2["matchesFor()"]
     A1 --> A3["formatAlert()"]
     A1 --> I["«interface» Notifier<br/>canReach · send"]
     E["EmailNotifier"] -.implements.-> I
@@ -62,11 +62,11 @@ Martin's 2014 post sharpens it: "This principle is about people". A module shoul
 
 **In the alert** (`src/alerts.ts`):
 ```ts
-export const matchesFor = (user: User, jobs: Job[]): Job[] =>        // changes when product changes the rule
-  jobs.filter((j) => j.status === "open" && j.tags.some((t) => user.tags.includes(t)))
+export const matchesFor = (user: User, dishes: Dish[]): Dish[] =>        // changes when product changes the rule
+  dishes.filter((j) => j.status === "open" && j.tags.some((t) => user.tags.includes(t)))
 
-export const formatAlert = (matches: Job[]): string =>               // changes when marketing changes the copy
-  `${matches.length} new jobs: ${matches.map((j) => j.title).join(", ")}`
+export const formatAlert = (matches: Dish[]): string =>               // changes when marketing changes the copy
+  `${matches.length} new dishes: ${matches.map((j) => j.title).join(", ")}`
 ```
 
 ### O: Open-Closed
@@ -74,10 +74,10 @@ export const formatAlert = (matches: Job[]): string =>               // changes 
 
 **In the alert:** the policy loops over channels it receives, so a new channel is a new class.
 ```ts
-export async function sendJobAlerts(jobs: Job[], users: User[], channels: Notifier[]): Promise<string[]> {
+export async function sendDishAlerts(dishes: Dish[], users: User[], channels: Notifier[]): Promise<string[]> {
   const sent: string[] = []
   for (const user of users) {
-    const matches = matchesFor(user, jobs)
+    const matches = matchesFor(user, dishes)
     if (!matches.length) continue
     const channel = channels.find((c) => c.canReach(user))   // first channel that can reach them
     if (channel) sent.push(await channel.send(user, formatAlert(matches)))
@@ -101,7 +101,7 @@ class SmsNotifier implements Notifier {
     return `sms:${phone}:${body}`
   }
 }
-// sendJobAlerts(...) → Error: no phone for ada@example.com
+// sendDishAlerts(...) → Error: no phone for ada@example.com
 ```
 TypeScript checks the method **signatures**, not the **contract** "if `canReach` is true, `send` works". Callers end up writing `if (channel instanceof SmsNotifier)`, the if/switch growth Martin warns about.[^1] The fix is `canReach(user) { return user.phone !== undefined }`.
 
@@ -113,7 +113,7 @@ TypeScript checks the method **signatures**, not the **contract** "if `canReach`
 ### D: Dependency Inversion
 > "Depend in the direction of abstraction. High level modules should not depend upon low level details."[^1]
 
-`sendJobAlerts` (the business rule) imports no SMTP or Slack client. Both the policy and the channels depend on `Notifier`. That's also what makes the test double possible:
+`sendDishAlerts` (the business rule) imports no SMTP or Slack client. Both the policy and the channels depend on `Notifier`. That's also what makes the test double possible:
 ```ts
 class FakeNotifier implements Notifier {
   sent: string[] = []
@@ -156,7 +156,7 @@ Fowler notes that rule 4 pushes back against adding layers "to increase flexibil
 
 ## Check yourself
 
-> [!question]- Which principle does "add Slack without editing `sendJobAlerts`" demonstrate?
+> [!question]- Which principle does "add Slack without editing `sendDishAlerts`" demonstrate?
 > Open-Closed, made possible by Dependency Inversion (the policy depends on `Notifier`, not on concrete senders).
 
 > [!question]- Why does `SmsNotifier` violate LSP even though TypeScript accepts it?
@@ -165,8 +165,9 @@ Fowler notes that rule 4 pushes back against adding layers "to increase flexibil
 > [!question]- What's the priority order of Beck's rules, and why is "passes the tests" first?
 > Passes the tests, reveals intention, no duplication, fewest elements. Working, verified software matters before any style concern.
 
-> [!ai] Verified (2026-11-30, Node 26.13.1, TypeScript 7.0.2)
-> `src/alerts-before.ts`, `src/alerts.ts`, `src/demo-alerts.ts` and `src/lsp-bad.ts` pass `tsc --strict`. The demo asserts the refactored version produces **exactly** the same messages as the original (`deepStrictEqual`), then runs it with `FakeNotifier`. `src/lsp-bad.ts` really throws `no phone for ada@example.com`. A `node:test` test drives `sendJobAlerts` with an inline fake.
+> [!ai]- Earlier checks (2026-11-30, Node 26.13.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `src/alerts-before.ts`, `src/alerts.ts`, `src/demo-alerts.ts` and `src/lsp-bad.ts` pass `tsc --strict`. The demo asserts the refactored version produces **exactly** the same messages as the original (`deepStrictEqual`), then runs it with `FakeNotifier`. `src/lsp-bad.ts` really throws `no phone for ada@example.com`. A `node:test` test drives `sendDishAlerts` with an inline fake.
 
 ## Related
 

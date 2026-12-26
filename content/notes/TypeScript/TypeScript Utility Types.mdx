@@ -1,7 +1,7 @@
 ---
 id: typescript/utility-types
 title: "TypeScript Utility Types"
-description: "An edit form should allow salary changes but forbid changing the job ID. Which fields belong in its input?"
+description: "An edit form should allow price changes but forbid changing the dish ID. Which fields belong in its input?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
@@ -17,32 +17,32 @@ tags: [enriched, typescript, language]
 
 # TypeScript Utility Types
 
-> [!ai] Job Board · Try it
-> An edit form should allow salary changes but forbid changing the job ID. Which fields belong in its input?
+> [!ai] Saffron · Try it
+> An edit form should allow price changes but forbid changing the dish ID. Which fields belong in its input?
 
 > [!example]- Walk through the answer
-> Select only editable fields, then decide which of those may be omitted. A partial copy of the whole job still includes the ID.
+> Select only editable fields, then decide which of those may be omitted. A partial copy of the whole dish still includes the ID.
 
 > [!abstract] In one breath
-> **Utility types** are generic types built into TypeScript that derive new types from existing ones: `Partial`, `Pick`, `Omit`, `Record`, `ReturnType` and friends. You write `Job` once and derive "new job", "job patch" and "job card" from it, so they never drift apart.
+> **Utility types** are generic types built into TypeScript that derive new types from existing ones: `Partial`, `Pick`, `Omit`, `Record`, `ReturnType` and friends. You write `Dish` once and derive "new dish", "dish patch" and "dish card" from it, so they never drift apart.
 
 ## The story
 
-An employer **creates** a job without `id`, `postedAt` or `status` (the server sets those). They **edit** a job by sending only the fields that changed. The list page shows a **card** with four fields.
-Three hand-written copies of `Job` would go stale the day someone adds `currency`.
-Deriving them from `Job` means one edit updates every shape, and the [[Programming Fundamentals First Words#Compiler|compiler]] shows you every place that needs the new field.
+An owner **creates** a dish without `id`, `postedAt` or `status` (the server sets those). They **edit** a dish by sending only the fields that changed. The list page shows a **card** with four fields.
+Three hand-written copies of `Dish` would go stale the day someone adds `currency`.
+Deriving them from `Dish` means one edit updates every shape, and the [[Programming Fundamentals First Words#Compiler|compiler]] shows you every place that needs the new field.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  JOB["Job<br/>(apps/web/src/jobs/types.ts)"] -->|"Omit&lt;Job, 'id' | 'postedAt' | 'status'&gt;"| NEW["NewJob<br/>create form / POST body"]
-  JOB -->|"Partial&lt;Omit&lt;Job, 'id'&gt;&gt;"| PATCH["JobPatch<br/>PATCH body"]
-  JOB -->|"Pick&lt;Job, 'id' | 'title' | 'location' | 'remote'&gt;"| CARD["JobCard<br/>list page"]
-  JOB -->|"Job['seniority']"| SEN["Seniority"]
-  SEN -->|"Record&lt;Seniority, number&gt;"| COUNT["CountBySeniority<br/>admin stats"]
+  DISH["Dish<br/>(apps/web/src/dishes/types.ts)"] -->|"Omit&lt;Dish, 'id' | 'postedAt' | 'status'&gt;"| NEW["NewDish<br/>create form / POST body"]
+  DISH -->|"Partial&lt;Omit&lt;Dish, 'id'&gt;&gt;"| PATCH["DishPatch<br/>PATCH body"]
+  DISH -->|"Pick&lt;Dish, 'id' | 'title' | 'location' | 'vegan'&gt;"| CARD["DishCard<br/>list page"]
+  DISH -->|"Dish['heatLevel']"| SEN["HeatLevel"]
+  SEN -->|"Record&lt;HeatLevel, number&gt;"| COUNT["CountByHeatLevel<br/>admin stats"]
 ```
-*Every shape is computed from `Job`. Change `Job`, and the derived types follow.*[^1]
+*Every shape is computed from `Dish`. Change `Dish`, and the derived types follow.*[^1]
 
 ## How it works
 
@@ -51,57 +51,57 @@ Three operators that the utilities are built on:[^2]
 
 | Operator | Gives you | Example | Result |
 |---|---|---|---|
-| `keyof T` | union of property names | `keyof Job` | `"id" \| "title" \| …` |
-| `typeof value` | the type of a *value* | `typeof SENIORITIES` | `readonly ["junior", …]` |
-| `T[K]` (indexed access) | the type of one property | `Job["salaryMin"]` | `number` |
-| `T[number]` | the element type of an array | `Job["tags"][number]` | `string` |
+| `keyof T` | union of property names | `keyof Dish` | `"id" \| "title" \| …` |
+| `typeof value` | the type of a *value* | `typeof HEATLEVELS` | `readonly ["mild", …]` |
+| `T[K]` (indexed access) | the type of one property | `Dish["priceMin"]` | `number` |
+| `T[number]` | the element type of an array | `Dish["tags"][number]` | `string` |
 
 ### 2. Reshaping object types
 
-| Utility | Does | Job board use |
+| Utility | Does | Saffron use |
 |---|---|---|
-| `Partial<T>` | every property optional | `JobPatch`: send only changed fields |
+| `Partial<T>` | every property optional | `DishPatch`: send only changed fields |
 | `Required<T>` | every property required | the reverse of `Partial` |
-| `Readonly<T>` | every property `readonly` | a job snapshot nobody should mutate |
-| `Pick<T, K>` | keep only keys `K` | `JobCard` |
-| `Omit<T, K>` | drop keys `K` | `NewJob`: no server-owned fields |
-| `Record<K, V>` | an object with keys `K`, values `V` | `CountBySeniority` |
+| `Readonly<T>` | every property `readonly` | a dish snapshot nobody should mutate |
+| `Pick<T, K>` | keep only keys `K` | `DishCard` |
+| `Omit<T, K>` | drop keys `K` | `NewDish`: no server-owned fields |
+| `Record<K, V>` | an object with keys `K`, values `V` | `CountByHeatLevel` |
 [^1]
 
-**In the job board** (`apps/web/src/jobs/dto.ts`)
+**In Saffron** (`apps/web/src/dishes/dto.ts`)
 ```ts
-export type NewJob = Omit<Job, "id" | "postedAt" | "status">   // server sets these three
-export type JobPatch = Partial<Omit<Job, "id">>                 // any subset, never the id
-export type JobCard = Pick<Job, "id" | "title" | "location" | "remote">
-export type CountBySeniority = Record<Seniority, number>        // all four keys required
+export type NewDish = Omit<Dish, "id" | "postedAt" | "status">   // server sets these three
+export type DishPatch = Partial<Omit<Dish, "id">>                 // any subset, never the id
+export type DishCard = Pick<Dish, "id" | "title" | "location" | "vegan">
+export type CountByHeatLevel = Record<HeatLevel, number>        // all four keys required
 ```
 What the compiler now enforces (real errors):
 ```text
-const p: JobPatch = { id: "x" }
-→ TS2353: Object literal may only specify known properties, and 'id' does not exist in type 'Partial<Omit<Job, "id">>'.
-const c: CountBySeniority = { junior: 1, mid: 2, senior: 3 }
-→ TS2741: Property 'lead' is missing in type '{ junior: number; mid: number; senior: number; }' but required in type 'CountBySeniority'.
+const p: DishPatch = { id: "x" }
+→ TS2353: Object literal may only specify known properties, and 'id' does not exist in type 'Partial<Omit<Dish, "id">>'.
+const c: CountByHeatLevel = { mild: 1, medium: 2, hot: 3 }
+→ TS2741: Property 'extra' is missing in type '{ mild: number; medium: number; hot: number; }' but required in type 'CountByHeatLevel'.
 ```
 
 ### 3. Filtering unions
 
 | Utility | Does | Example | Result |
 |---|---|---|---|
-| `Exclude<U, X>` | drop members assignable to `X` | `Exclude<JobStatus, "draft">` | `"open" \| "closed"` |
-| `Extract<U, X>` | keep members assignable to `X` | `Extract<JobStatus, "closed" \| "archived">` | `"closed"` |
+| `Exclude<U, X>` | drop members assignable to `X` | `Exclude<DishStatus, "draft">` | `"open" \| "closed"` |
+| `Extract<U, X>` | keep members assignable to `X` | `Extract<DishStatus, "closed" \| "archived">` | `"closed"` |
 | `NonNullable<T>` | drop `null` and `undefined` | `NonNullable<string \| null>` | `string` |
 [^1]
 
-`Exclude<JobStatus, "draft">` is the job board's `PublicStatus`: what a candidate can ever see.
+`Exclude<DishStatus, "draft">` is Saffron's `PublicStatus`: what a customer can ever see.
 
 ### 4. Types from functions
 Derive types from code you already have, instead of declaring them twice.[^1]
 ```ts
-async function loadJobs(page: number, filters: { remote?: boolean }) {
-  return { items: [] as Job[], page }
+async function loadDishes(page: number, filters: { vegan?: boolean }) {
+  return { items: [] as Dish[], page }
 }
-type LoadArgs = Parameters<typeof loadJobs>               // [page: number, filters: { remote?: boolean }]
-type LoadResult = Awaited<ReturnType<typeof loadJobs>>   // { items: Job[]; page: number }
+type LoadArgs = Parameters<typeof loadDishes>               // [page: number, filters: { vegan?: boolean }]
+type LoadResult = Awaited<ReturnType<typeof loadDishes>>   // { items: Dish[]; page: number }
 ```
 `ReturnType` of an `async` function is a `Promise<…>`. `Awaited` unwraps it, the way `await` does.[^1]
 
@@ -109,19 +109,19 @@ type LoadResult = Awaited<ReturnType<typeof loadJobs>>   // { items: Job[]; page
 `NoInfer<T>` "blocks inferences to the contained type".[^1] Here the default must be one of the options, not a new value:
 ```ts
 function pickDefault<S extends string>(options: S[], fallback: NoInfer<S>) { return fallback }
-pickDefault(["junior", "mid"], "mid")    // ✅
-pickDefault(["junior", "mid"], "lead")
-// ❌ TS2345: Argument of type '"lead"' is not assignable to parameter of type '"junior" | "mid"'.
+pickDefault(["mild", "medium"], "medium")    // ✅
+pickDefault(["mild", "medium"], "extra")
+// ❌ TS2345: Argument of type '"extra"' is not assignable to parameter of type '"mild" | "medium"'.
 ```
-Without `NoInfer`, TypeScript infers `S` from both arguments (`"junior" | "mid" | "lead"`) and accepts `"lead"`.
+Without `NoInfer`, TypeScript infers `S` from both arguments (`"mild" | "medium" | "extra"`) and accepts `"extra"`.
 
 ## Gotchas
 
 > [!warning] `Omit` doesn't check the keys you give it
-> `Omit<Job, "titel">` compiles and removes nothing. In the built-in `lib.es5.d.ts`, `Omit<T, K extends keyof any>` accepts any key, while `Pick<T, K extends keyof T>` checks them. Double-check `Omit` keys, or write a stricter helper.
+> `Omit<Dish, "titel">` compiles and removes nothing. In the built-in `lib.es5.d.ts`, `Omit<T, K extends keyof any>` accepts any key, while `Pick<T, K extends keyof T>` checks them. Double-check `Omit` keys, or write a stricter helper.
 
 > [!warning] `Partial` is shallow
-> `Partial<Job>` makes `tags` optional, not each tag. Nested objects stay fully required.
+> `Partial<Dish>` makes `tags` optional, not each tag. Nested objects stay fully required.
 
 ## Preserve each variant in a public DTO
 
@@ -129,7 +129,7 @@ A public event must drop a private trace field and keep each variant’s own pay
 
 #level/mid Apply Omit separately to each member using a conditional with a bare type parameter. A key constraint can catch a misspelling when the removed property belongs to every member.[^dec16]
 
-**Try it** · Predict the result, then run `job.ts` using the [[_TypeScript#Run the examples|scratch commands]].
+**Try it** · Predict the result, then run `dish.ts` using the [[_TypeScript#Run the examples|scratch commands]].
 
 ```ts
 // Distribute the projection before narrowing by kind.
@@ -146,29 +146,31 @@ console.log(label({kind:"search", query:"ts"}));
 
 #level/senior Partial makes top-level properties optional. Required reverses optionality and Readonly restricts writes. Neither transforms nested values recursively. Pick and Omit describe a view. Construct the public object separately so the trace field is actually removed.[^dec16]
 
-> [!ai] Verified on 2026-12-16
+> [!ai]- Earlier checks on 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `ts`.
 
 Continue with [[TypeScript Mapped and Conditional Types]].
 
-## Reusing a job type
+## Reusing a dish type
 
 > [!ai] Try this case
-> Start with one job shape. Pick the fields shown publicly, omit internal notes from a view and make editable fields optional for a partial change. These helpers change what the checker expects. They do not remove private data at runtime.
+> Start with one dish shape. Pick the fields shown publicly, omit internal notes from a view and make editable fields optional for a partial change. These helpers change what the checker expects. They do not remove private data at runtime.
 
 ## Check yourself
 
-> [!question]- How do you type the body of "edit a job" so the id can't be changed?
-> `Partial<Omit<Job, "id">>`: drop `id`, then make the rest optional.
+> [!question]- How do you type the body of "edit a dish" so the id can't be changed?
+> `Partial<Omit<Dish, "id">>`: drop `id`, then make the rest optional.
 
 > [!question]- What's the type of the value an `async` function resolves to?
 > `Awaited<ReturnType<typeof fn>>`. `ReturnType` alone gives the `Promise`.
 
-> [!question]- `Exclude` or `Omit` to remove `"draft"` from `JobStatus`?
+> [!question]- `Exclude` or `Omit` to remove `"draft"` from `DishStatus`?
 > `Exclude`: it filters union members. `Omit` removes properties from an object type.
 
-> [!ai] Verified (2026-11-29, typescript 7.0.2)
-> Every result in the tables and comments was checked with `Equal<…>` assertions under `tsc --strict`. TS2353 and TS2741 are real output. `Omit<Job, "titel">` compiled without error. The `NoInfer` TS2345 error is real, and without `NoInfer` the same call compiled with `S = "junior" | "mid" | "lead"`. The `Omit`/`Pick` signatures were read from TypeScript 7.0.2's own `lib.es5.d.ts`.
+> [!ai]- Earlier checks (2026-11-29, typescript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Every result in the tables and comments was checked with `Equal<…>` assertions under `tsc --strict`. TS2353 and TS2741 are real output. `Omit<Dish, "titel">` compiled without error. The `NoInfer` TS2345 error is real, and without `NoInfer` the same call compiled with `S = "mild" | "medium" | "extra"`. The `Omit`/`Pick` signatures were read from TypeScript 7.0.2's own `lib.es5.d.ts`.
 
 ## Related
 

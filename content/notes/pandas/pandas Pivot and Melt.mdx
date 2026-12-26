@@ -17,7 +17,7 @@ tags: [pandas, python, data-analysis]
 
 # pandas Pivot and Melt
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A chart wants one [[Programming Fundamentals First Words#Column|column]] per city but the file contains one [[Programming Fundamentals First Words#Row|row]] per city and day. What changes?
 
 > [!example]- Walk through the answer
@@ -29,21 +29,21 @@ tags: [pandas, python, data-analysis]
 
 ## The story
 
-The admin wants a grid: **seniority down the side, remote yes/no across the top**, job counts in the cells. That's a pivot.
-The chart for "salary range per job" wants one row per *(job, bound)* pair, with a `bound` column saying `salaryMin` or `salaryMax`. That's a melt.
+The admin wants a grid: **heatLevel down the side, vegan yes/no across the top**, dish counts in the cells. That's a pivot.
+The chart for "price range per dish" wants one row per *(dish, bound)* pair, with a `bound` column saying `priceMin` or `priceMax`. That's a melt.
 
 ## The picture
 
 ```mermaid
 flowchart LR
-  L["long<br/>id · seniority · bound · salary<br/>(22 rows)"] -->|"pivot / pivot_table"| W["wide<br/>id · salaryMin · salaryMax<br/>(11 rows)"]
+  L["long<br/>id · heatLevel · bound · price<br/>(22 rows)"] -->|"pivot / pivot_table"| W["wide<br/>id · priceMin · priceMax<br/>(11 rows)"]
   W -->|"melt(id_vars, value_vars)"| L
 ```
 *The same facts in two shapes. `melt` is the inverse of `pivot`.*[^1]
 
 ## How it works
 
-Snippets live in `scripts/scrape/analysis/metrics.py`, on the cleaned `jobs` frame.
+Snippets live in `scripts/scrape/analysis/metrics.py`, on the cleaned `dishes` frame.
 
 ### 1. `pivot_table`: a grid with aggregation
 **Pattern**
@@ -52,46 +52,46 @@ df.pivot_table(index="row key", columns="column key", values="measured", aggfunc
 ```
 It builds "spreadsheet-style pivot tables".[^2]
 
-**In the job board**
+**In Saffron**
 ```python
-jobs.pivot_table(index="seniority", columns="remote", values="id", aggfunc="count", fill_value=0)
-# remote     False  True
-# seniority
-# junior         2     0
+dishes.pivot_table(index="heatLevel", columns="vegan", values="id", aggfunc="count", fill_value=0)
+# vegan     False  True
+# heatLevel
+# mild         2     0
 # lead           1     0
-# mid            2     3
-# senior         0     3
+# medium            2     3
+# hot         0     3
 ```
 `margins=True` adds an `All` row and column with the totals.[^2]
 ```python
-jobs.pivot_table(index="seniority", columns="remote", values="salaryMax", aggfunc="median", margins=True)
+dishes.pivot_table(index="heatLevel", columns="vegan", values="priceMax", aggfunc="median", margins=True)
 # All row: 66500.0 · 74000.0 · 74000.0
 ```
 
 ### 2. `crosstab`: counts of two columns
 For pure counts, `pd.crosstab(a, b)` is shorter than `pivot_table(..., aggfunc="count")`.[^3]
 ```python
-pd.crosstab(jobs["seniority"], jobs["location"])   # how many jobs per seniority per city
+pd.crosstab(dishes["heatLevel"], dishes["location"])   # how many dishes per heatLevel per city
 ```
 
 ### 3. `melt`: wide to long
 **Pattern:** `id_vars` stay as identifier columns; the `value_vars` are folded into a `variable` and a `value` column, which you can rename.[^1]
 ```python
-long = jobs.melt(
-    id_vars=["id", "seniority"],
-    value_vars=["salaryMin", "salaryMax"],
+long = dishes.melt(
+    id_vars=["id", "heatLevel"],
+    value_vars=["priceMin", "priceMax"],
     var_name="bound",          # instead of "variable"
-    value_name="salary",       # instead of "value"
+    value_name="price",       # instead of "value"
 )
-#    id seniority      bound  salary
-#     1    junior  salaryMin   45000
-#     1    junior  salaryMax   55000   … 11 jobs → 22 rows
+#    id heatLevel      bound  price
+#     1    mild  priceMin   45000
+#     1    mild  priceMax   55000   … 11 dishes → 22 rows
 ```
 
 ### 4. `pivot`: long back to wide, no aggregation
 ```python
-long.pivot(index="id", columns="bound", values="salary")
-# bound  salaryMax  salaryMin
+long.pivot(index="id", columns="bound", values="price")
+# bound  priceMax  priceMin
 # id
 # 1          55000      45000
 ```
@@ -107,15 +107,15 @@ long.pivot(index="id", columns="bound", values="salary")
 ### 5. `cut`: numbers into bands
 `pd.cut` turns a continuous column into labelled bins.[^4]
 ```python
-bands = pd.cut(jobs["salaryMax"], bins=[0, 60_000, 90_000, 200_000], labels=["<60k", "60-90k", "90k+"])
-bands.value_counts(sort=False)   # <60k 2 · 60-90k 5 · 90k+ 2   (2 jobs have no salaryMax)
+bands = pd.cut(dishes["priceMax"], bins=[0, 60_000, 90_000, 200_000], labels=["<60k", "60-90k", "90k+"])
+bands.value_counts(sort=False)   # <60k 2 · 60-90k 5 · 90k+ 2   (2 dishes have no priceMax)
 ```
 Bins include the right edge by default, so 60,000 falls in `<60k`.
 
 ## Gotchas
 
 > [!warning] `pivot` with repeated pairs raises
-> `long.pivot(index="seniority", columns="bound", values="salary")` raised `ValueError: Index contains duplicate entries, cannot reshape`, since several jobs share a seniority. Use `pivot_table` with an `aggfunc`.
+> `long.pivot(index="heatLevel", columns="bound", values="price")` raised `ValueError: Index contains duplicate entries, cannot reshape`, since several dishes share a heatLevel. Use `pivot_table` with an `aggfunc`.
 
 > [!warning] `pivot_table`'s default is the mean
 > Forget `aggfunc` and every cell is an average. Say what you mean: `"count"`, `"median"`, `"sum"`.
@@ -134,7 +134,8 @@ Bins include the right edge by default, so 60,000 falls in `<60k`.
 > [!question]- What do `id_vars` do in `melt`?
 > They stay as columns and repeat on each new row. Every other selected column becomes rows.
 
-> [!ai] Verified (2026-11-29, pandas 3.1.1, Python 3.14.10)
+> [!ai]- Earlier checks (2026-11-29, pandas 3.1.1, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > All snippets ran on the cleaned example data; outputs are copied from the run, including the `ValueError` text and the band counts.
 
 ## Related

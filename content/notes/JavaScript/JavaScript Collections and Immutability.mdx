@@ -1,7 +1,7 @@
 ---
 id: javascript/collections-and-immutability
 title: "JavaScript Collections and Immutability"
-description: "Editing a preview changes the published job too. Why did copying the list fail?"
+description: "Editing a preview changes the published dish too. Why did copying the list fail?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
@@ -17,19 +17,19 @@ tags: [enriched, javascript, language]
 
 # JavaScript Collections and Immutability
 
-> [!ai] Job Board · Try it
-> Editing a preview changes the published job too. Why did copying the list fail?
+> [!ai] Saffron · Try it
+> Editing a preview changes the published dish too. Why did copying the list fail?
 
 > [!example]- Walk through the answer
-> The two lists can still point to one nested job. Make a separate copy of each part you intend to edit.
+> The two lists can still point to one nested dish. Make a separate copy of each part you intend to edit.
 
 > [!abstract] In one breath
 > Use **`Map`** for key-value data with non-string or user-supplied keys, **`Set`** for unique values (now with `union`, `intersection` and friends), and **`WeakMap`** to attach data to [[Programming Fundamentals First Words#Object|objects]] without leaking memory. To change data without mutating it, use the **copying** [[Programming Fundamentals First Words#Array|array]] [[Programming Fundamentals First Words#Method|methods]] (`toSorted`, `with`), spread for one level, and **`structuredClone`** for a deep copy.
 
 ## The story
 
-The feed groups jobs by seniority for the sidebar, counts tags for "trending", matches a candidate's skills against each job's tags, and keeps the saved-jobs list.
-The first version sorted `jobs` in place for "newest first", and the "best paid" view, which shares the same array, changed order too. A "draft edit" of a job copied with `{ ...job }` still changed the original's tags.
+The feed groups dishes by heatLevel for the sidebar, counts tags for "trending", matches a customer's skills against each dish's tags, and keeps the saved-dishes list.
+The first version sorted `dishes` in place for "newest first", and the "best paid" view, which shares the same array, changed order too. A "draft edit" of a dish copied with `{ ...dish }` still changed the original's tags.
 
 ## The picture
 
@@ -37,7 +37,7 @@ The first version sorted `jobs` in place for "newest first", and the "best paid"
 flowchart TD
   Q{"What are you storing?"} -->|"unique values"| SET["Set<br/>has(), union(), intersection()"]
   Q -->|"key → value"| K{"keys are fixed, known<br/>string names?"}
-  K -->|"yes, a record"| OBJ["plain object<br/>{ title, salaryMin }"]
+  K -->|"yes, a record"| OBJ["plain object<br/>{ title, priceMin }"]
   K -->|"no: ids, objects, user input"| M{"should entries die<br/>with the key object?"}
   M -->|"no"| MAP["Map"]
   M -->|"yes: a cache per object"| WM["WeakMap"]
@@ -58,10 +58,10 @@ flowchart TD
 
 *From MDN's "Objects vs. Maps" table.*[^1]
 
-**In the job feed:** tag counts.
+**In the menu:** tag counts.
 ```js
 const tagCount = new Map()
-for (const tag of jobs.flatMap((j) => j.tags)) {
+for (const tag of dishes.flatMap((j) => j.tags)) {
   tagCount.set(tag, (tagCount.get(tag) ?? 0) + 1)
 }
 [...tagCount]   // [["react", 2], ["typescript", 1], ["node", 2], ["postgres", 1], ["javascript", 1]]
@@ -70,8 +70,8 @@ for (const tag of jobs.flatMap((j) => j.tags)) {
 ### 2. `getOrInsert` (ES2026)
 "If the key is not present, it inserts a new entry with the key and a given default value, and returns the inserted value." `getOrInsertComputed` takes a callback instead, so the default is only built when needed. Both exist on `WeakMap` too.[^3]
 ```js
-const byCompany = new Map()
-for (const job of jobs) byCompany.getOrInsert(job.companyId, []).push(job.id)
+const byRestaurant = new Map()
+for (const dish of dishes) byRestaurant.getOrInsert(dish.restaurantId, []).push(dish.id)
 // Map { "c1" => ["j1", "j3"], "c2" => ["j2"], "c3" => ["j4"] }
 ```
 Needs Node 26+, Chrome 145+, Firefox 144+, Safari 26.2+ (as of 2026-11). On older targets, use the `get(…) ?? …` pattern above.[^4]
@@ -79,38 +79,38 @@ Needs Node 26+, Chrome 145+, Firefox 144+, Safari 26.2+ (as of 2026-11). On olde
 ### 3. Grouping (ES2024)
 `Object.groupBy` returns an object of arrays, for string keys. `Map.groupBy` returns a `Map`, for any key.[^5]
 ```js
-const bySeniority = Object.groupBy(jobs, (job) => job.seniority)
-// { mid: [j1], senior: [j2], junior: [j3], lead: [j4] }: a null-prototype object
-const byRemote = Map.groupBy(jobs, (job) => job.remote)
-byRemote.get(true).length   // 3
+const byHeatLevel = Object.groupBy(dishes, (dish) => dish.heatLevel)
+// { medium: [j1], hot: [j2], mild: [j3], lead: [j4] }: a null-prototype object
+const byVegan = Map.groupBy(dishes, (dish) => dish.vegan)
+byVegan.get(true).length   // 3
 ```
-The groups hold "the same (not deep copies)" objects as the input, so editing `bySeniority.mid[0]` edits `jobs[0]`.[^5]
+The groups hold "the same (not deep copies)" objects as the input, so editing `byHeatLevel.medium[0]` edits `dishes[0]`.[^5]
 
 ### 4. `Set` and set algebra (ES2025)
 A `Set` keeps each value once. ES2025 added methods that combine sets; arguments only need to be **set-like** (`size`, `has()`, `keys()`), so a `Map` works as a set of its keys.[^2]
 
-| Method | Result | Job feed use |
+| Method | Result | Menu use |
 |---|---|---|
-| `a.union(b)` | in a or b | all skills across saved jobs |
-| `a.intersection(b)` | in both | candidate skills that match a job |
-| `a.difference(b)` | in a, not b | skills the job wants that you lack |
-| `a.symmetricDifference(b)` | in exactly one | compare two jobs |
+| `a.union(b)` | in a or b | all skills across saved dishes |
+| `a.intersection(b)` | in both | customer skills that match a dish |
+| `a.difference(b)` | in a, not b | skills the dish wants that you lack |
+| `a.symmetricDifference(b)` | in exactly one | compare two dishes |
 | `a.isSubsetOf(b)` / `isSupersetOf` / `isDisjointFrom` | boolean | "you match every requirement" |
 
 ```js
-const candidateSkills = new Set(["react", "typescript", "css"])
-const jobTags = new Set(jobs[0].tags)                         // react, typescript
-const matched = [...candidateSkills.intersection(jobTags)]    // ["react", "typescript"]
-const fullMatch = jobTags.isSubsetOf(candidateSkills)         // true: you have every skill the job lists
+const customerSkills = new Set(["react", "typescript", "css"])
+const dishTags = new Set(dishes[0].tags)                         // react, typescript
+const matched = [...customerSkills.intersection(dishTags)]    // ["react", "typescript"]
+const fullMatch = dishTags.isSubsetOf(customerSkills)         // true: you have every skill the dish lists
 ```
 
 ### 5. `WeakMap`: data attached to objects
 Keys must be objects (or non-registered symbols). "`WeakMap` allows associating data to objects in a way that doesn't prevent the key objects from being collected." That's also why it can't be iterated.[^6]
 ```js
 const labelCache = new WeakMap()
-function salaryLabel(job) {
-  if (!labelCache.has(job)) labelCache.set(job, `${job.salaryMin}–${job.salaryMax} ${job.currency}`)
-  return labelCache.get(job)      // the entry disappears when the job object is garbage-collected
+function priceLabel(dish) {
+  if (!labelCache.has(dish)) labelCache.set(dish, `${dish.priceMin}–${dish.priceMax} ${dish.currency}`)
+  return labelCache.get(dish)      // the entry disappears when the dish object is garbage-collected
 }
 ```
 
@@ -124,8 +124,8 @@ function salaryLabel(job) {
 
 *`toSorted()` "is the copying version of the `sort()` method."*[^7]
 ```js
-const newestFirst = jobs.toSorted((a, b) => b.postedAt.localeCompare(a.postedAt))   // jobs unchanged
-const closedFirst = jobs.with(0, { ...jobs[0], status: "closed" })                  // jobs[0] unchanged
+const newestFirst = dishes.toSorted((a, b) => b.postedAt.localeCompare(a.postedAt))   // dishes unchanged
+const closedFirst = dishes.with(0, { ...dishes[0], status: "closed" })                  // dishes[0] unchanged
 ```
 > [!ai] Why this matters for UI state
 > React and Zustand detect changes by comparing references, so state updates should produce a new array rather than mutate the old one.
@@ -139,10 +139,10 @@ const closedFirst = jobs.with(0, { ...jobs[0], status: "closed" })              
 
 "Spread syntax effectively goes one level deep." `structuredClone` uses the structured clone algorithm: it handles circular references, but functions throw a `DataCloneError` and "the prototype chain is not walked or duplicated."[^8][^9]
 ```js
-const draft = { ...jobs[0] }
-draft.tags.push("css")                       // ❌ also changes jobs[0].tags: same array
-const safe = { ...jobs[0], tags: [enriched, ...jobs[0].tags, "css"] }   // ✅ copy each level you change
-const snapshot = structuredClone(jobs[0])    // ✅ a fully independent copy
+const draft = { ...dishes[0] }
+draft.tags.push("css")                       // ❌ also changes dishes[0].tags: same array
+const safe = { ...dishes[0], tags: [enriched, ...dishes[0].tags, "css"] }   // ✅ copy each level you change
+const snapshot = structuredClone(dishes[0])    // ✅ a fully independent copy
 ```
 
 ### 8. Freezing
@@ -156,10 +156,10 @@ frozen.tags.push("ts")    // works: the array inside isn't frozen
 ## Gotchas
 
 > [!warning] Objects as `Set`/`Map` keys compare by identity
-> `new Set([{ id: 1 }, { id: 1 }]).size` is `2`. Use the id (`"j1"`) as the key when you mean "the same job".
+> `new Set([{ id: 1 }, { id: 1 }]).size` is `2`. Use the id (`"j1"`) as the key when you mean "the same dish".
 
 > [!warning] `structuredClone` drops classes
-> A cloned `Job` [[Programming Fundamentals First Words#Instance|instance]] comes back as a plain object without methods. Clone the data, then `Job.fromJSON(clone)` (see [[JavaScript Prototypes and Classes]]).
+> A cloned `Dish` [[Programming Fundamentals First Words#Instance|instance]] comes back as a plain object without methods. Clone the data, then `Dish.fromJSON(clone)` (see [[JavaScript Prototypes and Classes]]).
 
 ## Review exercise
 
@@ -179,7 +179,7 @@ flowchart LR
 ```
 *Repeated id → Map update → Ordered result in the example below.*[^lab]
 
-Use `src/identity.mjs` for this isolated job-feed exercise. Run `node src/identity.mjs`.
+Use `src/identity.mjs` for this isolated menu exercise. Run `node src/identity.mjs`.
 
 ```js
 import assert from "node:assert/strict"
@@ -202,7 +202,8 @@ Move a correction to the end.
 > [!example]- One way to check your solution
 > Delete the key before setting it again. The expected versions become 2 then 3.
 
-> [!ai] Verified on 2026-12-15
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The new runnable example passed on Node 26.15.0 with strict JavaScript checking in TypeScript 7.0.2. Browser support comes from documentation.
 
 ## Copying a saved search
@@ -213,7 +214,7 @@ Move a correction to the end.
 ## Grouping by city
 
 > [!ai] Try this case
-> Visit Tehran, Shiraz and Tehran in order. Create a group on first sight of each city and append later jobs to the existing group. The result needs two groups, with two jobs in Tehran and one in Shiraz.
+> Visit Tehran, Shiraz and Tehran in order. Create a group on first sight of each city and append later dishes to the existing group. The result needs two groups, with two dishes in Tehran and one in Shiraz.
 
 ## Handling an event once
 
@@ -233,14 +234,15 @@ Move a correction to the end.
 > [!question]- Why did "newest first" reorder the "best paid" view?
 > `sort()` mutates the array both views share. Use `toSorted()`.
 
-> [!question]- `Object.groupBy` or `Map.groupBy` for grouping by `job.remote`?
+> [!question]- `Object.groupBy` or `Map.groupBy` for grouping by `dish.vegan`?
 > `Map.groupBy`: the key is a boolean, and `Object.groupBy` would turn it into the strings `"true"`/`"false"`.
 
-> [!question]- Does `{ ...job }` let you edit `tags` safely?
+> [!question]- Does `{ ...dish }` let you edit `tags` safely?
 > No. It's a shallow copy; copy the array too, or use `structuredClone`.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3 and 26.13.1)
-> Every result shown was asserted against `data/jobs.json`, including group key order, the null prototype, set-method outputs with a `Map` [[Programming Fundamentals First Words#Argument|argument]], the `WeakMap` primitive-key `TypeError`, copying methods leaving `jobs` unchanged, the shallow-copy bug, freeze behaviour, `structuredClone` with a `Date`, a `Set`, a cycle, a class instance and a function (`DataCloneError`). `getOrInsert` and `getOrInsertComputed` were run on Node 26 only.
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3 and 26.13.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Every result shown was asserted against `data/dishes.json`, including group key order, the null prototype, set-method outputs with a `Map` [[Programming Fundamentals First Words#Argument|argument]], the `WeakMap` primitive-key `TypeError`, copying methods leaving `dishes` unchanged, the shallow-copy bug, freeze behaviour, `structuredClone` with a `Date`, a `Set`, a cycle, a class instance and a function (`DataCloneError`). `getOrInsert` and `getOrInsertComputed` were run on Node 26 only.
 
 ## Related
 
@@ -257,7 +259,7 @@ Move a correction to the end.
 [^9]: [[src 2026-11-29 javascript docs]]: MDN, structuredClone(); Structured clone algorithm
 [^10]: [[src 2026-11-29 javascript docs]]: MDN, Object.freeze()
 
-[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN Map, Set and keyed collections. The job-feed constraints and exercises are teaching examples.
+[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN Map, Set and keyed collections. The menu constraints and exercises are teaching examples.
 
 > [!lesson-nav] JavaScript · 11 of 63
 > [[JavaScript Error Handling|← Previous]] · [[_JavaScript|Topic map]] · [[JavaScript Temporal|Next → Temporal]]

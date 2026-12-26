@@ -1,7 +1,7 @@
 ---
 id: javascript/promises-and-async-await
 title: "JavaScript Promises and Async Await"
-description: "A company lookup has started. Can the page already display the returned company name?"
+description: "A restaurant lookup has started. Can the page already display the returned restaurant name?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
@@ -17,8 +17,8 @@ tags: [enriched, javascript, language, async]
 
 # JavaScript Promises and Async Await
 
-> [!ai] Job Board · Try it
-> A company lookup has started. Can the page already display the returned company name?
+> [!ai] Saffron · Try it
+> A restaurant lookup has started. Can the page already display the returned restaurant name?
 
 > [!example]- Walk through the answer
 > A [[Programming Fundamentals First Words#Promise|promise]] represents the pending result. Show a loading state until the name arrives and handle the possibility of failure.
@@ -28,7 +28,7 @@ tags: [enriched, javascript, language, async]
 
 ## The story
 
-The job detail page needs the job, its company, and the logos of three similar companies.
+The dish detail page needs the dish, its restaurant, and the logos of three similar restaurants.
 The first version awaits each call in turn, so the page waits for the sum of all calls (94 ms in the test below, instead of 33 ms).
 It also shows a blank page on a 404, because `fetch` treats a 404 as success, and one slow [[Programming Fundamentals First Words#Endpoint|endpoint]] hangs the whole page.
 
@@ -50,8 +50,8 @@ stateDiagram-v2
 "A Promise is an object representing the eventual completion or failure of an asynchronous operation."[^2]
 `.then()` returns a **new** promise, so calls chain. If a callback returns a promise, the chain waits for it.[^2]
 ```js
-getJSON(`${baseUrl}/jobs/j2`)
-  .then((job) => job.title)          // return a value → next .then gets it
+getJSON(`${baseUrl}/dishes/j2`)
+  .then((dish) => dish.title)          // return a value → next .then gets it
   .then((t) => t.toUpperCase())      // "BACKEND ENGINEER"
   .catch((err) => showError(err))    // one catch for any step above (showError: a UI helper)
   .finally(() => hideSpinner())      // runs either way
@@ -60,7 +60,7 @@ getJSON(`${baseUrl}/jobs/j2`)
 ### 2. `async` / `await`
 An `async` function **always returns a promise**: its `return` value fulfills it, and an uncaught `throw` rejects it. `await` pauses the function until a promise settles, then gives you the value or throws the error.[^3]
 
-**In the job feed** (`src/api.js`: every network call in one file, so error handling and base URLs live in one place)
+**In the menu** (`src/api.js`: every network call in one file, so error handling and base URLs live in one place)
 ```js
 export async function getJSON(url, { signal } = {}) {
   const res = await fetch(url, { signal })
@@ -72,29 +72,29 @@ export async function getJSON(url, { signal } = {}) {
 
 ### 3. Sequential when it depends, parallel when it doesn't
 ```js
-// Dependent: the company id comes from the job, so wait.
-const job = await getJob(baseUrl, "j2")
-const company = await getJSON(`${baseUrl}/companies/${job.companyId}`)
+// Dependent: the restaurant id comes from the dish, so wait.
+const dish = await getDish(baseUrl, "j2")
+const restaurant = await getJSON(`${baseUrl}/restaurants/${dish.restaurantId}`)
 
 // Independent: start all three, then wait once.
 const ids = ["c1", "c2", "c3"]
-for (const id of ids) await getJSON(`${baseUrl}/companies/${id}`)             // ❌ 94 ms: one after another
-const cs = await Promise.all(ids.map((id) => getJSON(`${baseUrl}/companies/${id}`)))  // ✅ 33 ms: together
+for (const id of ids) await getJSON(`${baseUrl}/restaurants/${id}`)             // ❌ 94 ms: one after another
+const cs = await Promise.all(ids.map((id) => getJSON(`${baseUrl}/restaurants/${id}`)))  // ✅ 33 ms: together
 ```
 "it's always better to run promises concurrently so that they don't unnecessarily block each other unless one promise's execution depends on another's result."[^2]
 
 ### 4. The four combinators
-| Method | Settles when | Result | Job feed use |
+| Method | Settles when | Result | Menu use |
 |---|---|---|---|
-| `Promise.all` | all fulfill, or **first** rejects | array of values | job + company + tags, all required |
-| `Promise.allSettled` | all settle | `[{ status, value \| reason }]` | similar-jobs widgets: show what loaded |
+| `Promise.all` | all fulfill, or **first** rejects | array of values | dish + restaurant + tags, all required |
+| `Promise.allSettled` | all settle | `[{ status, value \| reason }]` | similar-dishes widgets: show what loaded |
 | `Promise.any` | first **fulfills**; rejects only if all reject (`AggregateError`) | one value | the fastest of two mirror APIs |
 | `Promise.race` | first **settles**, either way | that value or error | rarely needed now; see timeouts below |
 
 *Semantics from MDN's Promise reference.*[^1]
 When `Promise.all` rejects, "the other operations continue to run, but their outcomes are not available."[^2]
 ```js
-const results = await Promise.allSettled([getJSON(`${baseUrl}/companies/c1`), getJSON(`${baseUrl}/boom`)])
+const results = await Promise.allSettled([getJSON(`${baseUrl}/restaurants/c1`), getJSON(`${baseUrl}/boom`)])
 results.map((r) => r.status)   // ["fulfilled", "rejected"]
 results[1].reason.message      // "HTTP 500 for http://…/boom"
 ```
@@ -105,7 +105,7 @@ Pass an `AbortSignal` to `fetch`. `AbortSignal.timeout(ms)` aborts with a `Timeo
 try {
   await getJSON(`${baseUrl}/slow`, { signal: AbortSignal.timeout(2000) })
 } catch (err) {
-  if (err.name === "TimeoutError") showToast("The job board is slow right now")   // showToast: the UI's notice helper
+  if (err.name === "TimeoutError") showToast("Saffron is slow right now")   // showToast: the UI's notice helper
   else throw err
 }
 ```
@@ -124,13 +124,13 @@ confirmButton.addEventListener("click", () => resolve("confirmed"), { once: true
 await promise                                   // waits for the click
 
 await Promise.try(JSON.parse, "{bad")          // rejects with SyntaxError, doesn't throw synchronously
-const pages = await Array.fromAsync(jobPages(baseUrl))   // [[j1, j2], [j3, j4]]: see Iterators note
+const pages = await Array.fromAsync(dishPages(baseUrl))   // [[j1, j2], [j3, j4]]: see Iterators note
 ```
 
 ## Gotchas
 
 > [!warning] A forgotten `await` gives you a promise, not data
-> `const job = getJSON(url); job.title` is `undefined`. Linters (`no-floating-promises` in typescript-eslint) catch this.
+> `const dish = getJSON(url); dish.title` is `undefined`. Linters (`no-floating-promises` in typescript-eslint) catch this.
 
 > [!warning] `forEach` doesn't wait for async callbacks
 > `ids.forEach(async (id) => …)` returns immediately. Use `for…of` with `await` (sequential) or `Promise.all(ids.map(…))` (parallel).
@@ -159,13 +159,13 @@ flowchart LR
 ```
 *Replicas → First success → Result in the example below.*[^lab]
 
-Use `src/settle.mjs` for this isolated job-feed exercise. Run `node src/settle.mjs`.
+Use `src/settle.mjs` for this isolated menu exercise. Run `node src/settle.mjs`.
 
 ```js
 import assert from "node:assert/strict"
 const failed = Promise.reject(new Error("offline"))
-const ok = Promise.resolve("jobs")
-assert.equal(await Promise.any([failed,ok]),"jobs")
+const ok = Promise.resolve("dishes")
+assert.equal(await Promise.any([failed,ok]),"dishes")
 await assert.rejects(Promise.any([]),AggregateError)
 assert.deepEqual(await Promise.all([]),[]) // no work required
 ```
@@ -183,7 +183,8 @@ Make both mirrors fail in reverse order.
 > [!example]- One way to check your solution
 > Inspect AggregateError.errors. Its entries follow input order, even if the second fails first.
 
-> [!ai] Verified on 2026-12-15
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The new runnable example passed on Node 26.15.0 with strict JavaScript checking in TypeScript 7.0.2. Browser support comes from documentation.
 
 ## Combining pending results
@@ -194,12 +195,12 @@ Make both mirrors fail in reverse order.
 ## Independent downloads
 
 > [!ai] Try this case
-> Job details and holiday policy use the same known ID. Starting both before waiting lets the requests overlap. If a second request needs the company number from the first, the dependency forces a wait.
+> Dish details and holiday policy use the same known ID. Starting both before waiting lets the requests overlap. If a second request needs the restaurant number from the first, the dependency forces a wait.
 
 ## Two panels waiting in line
 
 > [!ai] Try this case
-> If salary and team details can both use the original job ID, starting the second request only after drawing the first panel wastes a round trip. Begin independent requests together. Keep real dependencies in order.
+> If price and team details can both use the original dish ID, starting the second request only after drawing the first panel wastes a round trip. Begin independent requests together. Keep real dependencies in order.
 
 ## Collecting results in input order
 
@@ -229,13 +230,14 @@ Make both mirrors fail in reverse order.
 > [!question]- A 404 from `fetch`: fulfilled or rejected?
 > Fulfilled. Only network failures (and aborts) reject. Check `res.ok`.
 
-> [!question]- You need the job, then its company, then three unrelated logos. How many `await` steps?
-> Three: job, then company (it needs `job.companyId`), then one `Promise.all` for the logos.
+> [!question]- You need the dish, then its restaurant, then three unrelated logos. How many `await` steps?
+> Three: dish, then restaurant (it needs `dish.restaurantId`), then one `Promise.all` for the logos.
 
 > [!question]- `Promise.all` vs `Promise.allSettled`?
 > `all` fails fast on the first rejection; `allSettled` waits for everything and reports each outcome.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3 and 26.13.1)
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3 and 26.13.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `src/api.js` ran against a local `node:http` test server with 20–30 ms delays. The 94 ms vs 33 ms timings, the combinator outcomes (including `AggregateError` with 2 errors), the `TimeoutError`, `withResolvers`, `Promise.try`, `Array.fromAsync`, the missing-`await` and `forEach` gotchas, the `return` vs `return await` difference and the Node exit code 1 were all observed.
 > The `no-floating-promises` lint rule is from my own knowledge, not from these sources.
 
@@ -252,7 +254,7 @@ Make both mirrors fail in reverse order.
 [^7]: [[src 2026-11-29 javascript docs]]: MDN, await (improving stack trace)
 [^8]: [[src 2026-11-29 javascript docs]]: Node docs, cli → `--unhandled-rejections`
 
-[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN promises, Promise.any and AggregateError. The job-feed constraints and exercises are teaching examples.
+[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN promises, Promise.any and AggregateError. The menu constraints and exercises are teaching examples.
 
 > [!lesson-nav] JavaScript · 8 of 63
 > [[JavaScript Event Loop|← Previous]] · [[_JavaScript|Topic map]] · [[JavaScript Iterators and Generators|Next → Iterators and Generators]]

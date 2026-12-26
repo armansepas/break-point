@@ -1,7 +1,7 @@
 ---
 id: git/merge-conflicts
 title: "Git Merge Conflicts"
-description: "Two editors change the same message to “Closed” and “Applications paused”. Which wording wins?"
+description: "Two editors change the same message to “Closed” and “Orders paused”. Which wording wins?"
 type: howto
 status: draft
 sources: ["[[src 2026-11-30 git docs]]"]
@@ -17,19 +17,19 @@ tags: [git, version-control]
 
 # Git Merge Conflicts
 
-> [!ai] Job Board · Try it
-> Two editors change the same message to “Closed” and “Applications paused”. Which wording wins?
+> [!ai] Saffron · Try it
+> Two editors change the same message to “Closed” and “Orders paused”. Which wording wins?
 
 > [!example]- Walk through the answer
-> First determine whether the job may reopen. Resolve the conflicting line to reflect the product decision and test that state.
+> First determine whether the dish may reopen. Resolve the conflicting line to reflect the product decision and test that state.
 
 > [!abstract] In one breath
 > A conflict happens when both sides changed **the same lines** since the merge base. Git stages everything that merged cleanly, writes markers into the conflicted files and keeps all three versions in the index (stages 1, 2, 3). You either resolve (edit, `git add`, `--continue`) or back out (`--abort`).
 
 ## The story
 
-On `main`, Sam added `currency` to the job schema. On `feat/salary-range` you replaced `salary` with `salaryMin` and `salaryMax`. Both edited the same lines of `packages/validators/job.ts`.
-`git merge feat/salary-range` stops with "CONFLICT (content)". Here's how to read it and get out safely.
+On `main`, Sam added `currency` to the dish schema. On `feat/price-range` you replaced `price` with `priceMin` and `priceMax`. Both edited the same lines of `packages/validators/dish.ts`.
+`git merge feat/price-range` stops with "CONFLICT (content)". Here's how to read it and get out safely.
 
 ## The picture
 
@@ -50,11 +50,11 @@ flowchart TD
 ### 1. What a conflict is
 "if both sides edited overlapping lines of the same file … Git will not try to guess how to combine those changes. This is called a "merge conflict"."[^1]
 
-**In the job board** (real output):
+**In Saffron** (real output):
 ```sh
-$ git merge feat/salary-range
-Auto-merging packages/validators/job.ts
-CONFLICT (content): Merge conflict in packages/validators/job.ts
+$ git merge feat/price-range
+Auto-merging packages/validators/dish.ts
+CONFLICT (content): Merge conflict in packages/validators/dish.ts
 Automatic merge failed; fix conflicts and then commit the result.
 $ git status
 You have unmerged paths.
@@ -62,28 +62,28 @@ You have unmerged paths.
   (use "git merge --abort" to abort the merge)
 Unmerged paths:
   (use "git add <file>..." to mark resolution)
-	both modified:   packages/validators/job.ts
+	both modified:   packages/validators/dish.ts
 ```
 `git status` always names the right `--continue` / `--abort` for whatever is in progress.[^1]
 
 ### 2. Read the markers: ours, then theirs
 ```ts
-// packages/validators/job.ts during the conflict
-export const Job = {
+// packages/validators/dish.ts during the conflict
+export const Dish = {
   title: "string",
 <<<<<<< HEAD
-  salary: "number",        // "ours": the branch you're on (main)
+  price: "number",        // "ours": the branch you're on (main)
   currency: "string",
 =======
-  salaryMin: "number",     // "theirs": the branch being merged
-  salaryMax: "number",
->>>>>>> feat/salary-range
+  priceMin: "number",     // "theirs": the branch being merged
+  priceMax: "number",
+>>>>>>> feat/price-range
 }
 ```
 ""ours" is the current `HEAD` commit, and "theirs" is the other side being merged."[^1]
 
 > [!warning] During a rebase, ours and theirs flip
-> Rebase replays *your* commits onto the other branch, so `HEAD` ("ours") is the branch you're rebasing **onto** and "theirs" is your own commit. It "can seem "upside down"".[^1] Real: rebasing `feat/salary-range` onto `main` put main's `salary`/`currency` under `<<<<<<< HEAD` and your commit under `>>>>>>> d078139 (feat(validators): split salary into a range)`.
+> Rebase replays *your* commits onto the other branch, so `HEAD` ("ours") is the branch you're rebasing **onto** and "theirs" is your own commit. It "can seem "upside down"".[^1] Real: rebasing `feat/price-range` onto `main` put main's `price`/`currency` under `<<<<<<< HEAD` and your commit under `>>>>>>> d078139 (feat(validators): split price into a range)`.
 
 ### 3. See the base with `zdiff3`
 The default style hides the original. `diff3` adds it after `|||||||`, and `zdiff3` does the same but trims lines both sides agree on.[^2]
@@ -93,34 +93,34 @@ git config --global merge.conflictStyle zdiff3      # once, for every repo
 Same conflict, real output:
 ```ts
 <<<<<<< HEAD
-  salary: "number",
+  price: "number",
   currency: "string",
-||||||| 05e81f9            // the merge base: there was only "salary"
-  salary: "number",
+||||||| 05e81f9            // the merge base: there was only "price"
+  price: "number",
 =======
-  salaryMin: "number",
-  salaryMax: "number",
->>>>>>> feat/salary-range
+  priceMin: "number",
+  priceMax: "number",
+>>>>>>> feat/price-range
 ```
-Now the story is readable: main *added* `currency`, the [[Programming Fundamentals First Words#Branch|branch]] *replaced* `salary`. So the resolution keeps both intents.
+Now the story is readable: main *added* `currency`, the [[Programming Fundamentals First Words#Branch|branch]] *replaced* `price`. So the resolution keeps both intents.
 
 ### 4. The three versions live in the index
 ```sh
-$ git ls-files --stage packages/validators/job.ts
-100644 7c67bf3… 1	packages/validators/job.ts    # stage 1: base
-100644 71da961… 2	packages/validators/job.ts    # stage 2: ours (HEAD)
-100644 7ec9ac6… 3	packages/validators/job.ts    # stage 3: theirs (MERGE_HEAD)
-$ git show :1:packages/validators/job.ts         # print the base version
+$ git ls-files --stage packages/validators/dish.ts
+100644 7c67bf3… 1	packages/validators/dish.ts    # stage 1: base
+100644 71da961… 2	packages/validators/dish.ts    # stage 2: ours (HEAD)
+100644 7ec9ac6… 3	packages/validators/dish.ts    # stage 3: theirs (MERGE_HEAD)
+$ git show :1:packages/validators/dish.ts         # print the base version
 ```
 "`git show :1:filename` shows the common ancestor, `git show :2:filename` shows the `HEAD` version, and `git show :3:filename` shows the `MERGE_HEAD` version."[^3] Staging the file collapses these into stage 0.
 
 ### 5. Resolve and continue
 Edit the file to what it *should* be:
 ```ts
-export const Job = {
+export const Dish = {
   title: "string",
-  salaryMin: "number",   // the branch's split...
-  salaryMax: "number",
+  priceMin: "number",   // the branch's split...
+  priceMax: "number",
   currency: "string",    // ...plus main's new field
 }
 ```
@@ -128,21 +128,21 @@ Then check and stage (real output):
 ```sh
 $ git diff AUTO_MERGE           # what YOU changed vs Git's attempt (markers removed, lines kept)
 -<<<<<<< HEAD
--  salary: "number",
+-  price: "number",
 -  currency: "string",
 -||||||| 05e81f9
--  salary: "number",
+-  price: "number",
 -=======
-   salaryMin: "number",
-   salaryMax: "number",
-->>>>>>> feat/salary-range
+   priceMin: "number",
+   priceMax: "number",
+->>>>>>> feat/price-range
 +  currency: "string",
 $ git diff --check              # prints leftover markers; silent = none
 $ git add --resolved            # new in 2.56: stage only the conflicted paths, refuse if markers remain
 $ git merge --continue          # same as "git commit" during a merge
-[main 626849d] Merge branch 'feat/salary-range'
+[main 626849d] Merge branch 'feat/price-range'
 ```
-`git add --resolved` stages "unmerged paths … where no conflict markers remain", and "any path with leftover conflict markers causes the command to refuse to stage any files".[^4] Run too early, it said `fatal: the following paths still have conflict markers: packages/validators/job.ts`.
+`git add --resolved` stages "unmerged paths … where no conflict markers remain", and "any path with leftover conflict markers causes the command to refuse to stage any files".[^4] Run too early, it said `fatal: the following paths still have conflict markers: packages/validators/dish.ts`.
 An unrelated untracked `NOTES.md` stayed unstaged, which is the point: `git add .` would have swept it into the merge commit.
 
 ### 6. Back out
@@ -170,7 +170,8 @@ An unrelated untracked `NOTES.md` stayed unstaged, which is the point: `git add 
 > [!question]- Why prefer `git add --resolved` over `git add .` after a conflict?
 > It stages only the conflicted paths, and refuses if any still have markers, so you can't [[Programming Fundamentals First Words#Commit|commit]] a half-resolved file or sweep in unrelated changes.
 
-> [!ai] Verified (2026-11-30, git 2.56.1)
+> [!ai]- Earlier checks (2026-11-30, git 2.56.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The whole session was scripted in a scratch repo: the CONFLICT and `git status` text, both marker styles, `ls-files --stage` stages 1–3, `show :1:`, `diff AUTO_MERGE`, `diff --check`, `add --resolved` refusing then succeeding (leaving the untracked file alone), and `merge --continue` are real output. The ours/theirs flip was reproduced with `git rebase main` (markers shown above). `gitmergeconflicts(7)` comes from the master docs (2.98 in development), which isn't in 2.56.1; its advice matches the 2.56.1 git-merge(1) page.
 
 ## Related

@@ -17,7 +17,7 @@ tags: [auth, security, tokens, oauth]
 
 # Auth Concepts Access and Refresh Tokens
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Why give a short-lived access pass and a separate renewal credential?
 
 > [!example]- Walk through the answer
@@ -29,8 +29,8 @@ tags: [auth, security, tokens, oauth]
 
 ## The story
 
-The candidate mobile app holds a JWT access token ([[Auth Concepts JWT]]) that expires after 10 minutes. Making Ada type her password every 10 minutes is unacceptable; making the token last 30 days means a stolen one works for 30 days.
-The fix splits the jobs: the access token is short and goes everywhere; the refresh token is long-lived but goes **only** to the auth endpoint, where it can be checked against a database and revoked.[^1]
+The customer mobile app holds a JWT access token ([[Auth Concepts JWT]]) that expires after 10 minutes. Making Ada type her password every 10 minutes is unacceptable; making the token last 30 days means a stolen one works for 30 days.
+The fix splits the dishes: the access token is short and goes everywhere; the refresh token is long-lived but goes **only** to the auth endpoint, where it can be checked against a database and revoked.[^1]
 
 ## The picture
 
@@ -39,22 +39,22 @@ sequenceDiagram
   participant M as Mobile app
   participant Auth as /api/auth/refresh
   participant API as /api/* endpoints
-  M->>API: GET /api/saved-jobs, Bearer AT1
+  M->>API: GET /api/saved-dishes, Bearer AT1
   API-->>M: 200
   Note over M,API: 10 minutes later AT1 has expired
-  M->>API: GET /api/saved-jobs, Bearer AT1
+  M->>API: GET /api/saved-dishes, Bearer AT1
   API-->>M: 401 expired
   M->>Auth: POST refresh_token=RT1
   Auth->>Auth: mark RT1 used, issue RT2 in the same family
   Auth-->>M: AT2 (10 min) + RT2
-  M->>API: GET /api/saved-jobs, Bearer AT2
+  M->>API: GET /api/saved-dishes, Bearer AT2
   API-->>M: 200
 ```
 *The API endpoints never see the refresh token. RFC 6749: refresh tokens "are never sent to resource servers".*[^1]
 
 ## How it works
 
-### 1. Two tokens, two jobs
+### 1. Two tokens, two dishes
 | | Access token | Refresh token |
 |---|---|---|
 | Sent to | every API call (`Authorization: Bearer`) | only the token/refresh endpoint |
@@ -66,7 +66,7 @@ A stolen refresh token is the bigger prize: it "represent[s] the full scope of a
 RFC 10017's example uses a 10-minute access token and an 8-hour refresh token.[^3]
 
 ### 2. Rotation and reuse detection
-RFC 9700: refresh tokens for **public clients** "MUST be sender-constrained or use refresh token rotation".[^4] A public client is one that can't keep a secret, such as "an installed native application or a web browser-based application"; our mobile app is one.[^5]
+RFC 9700: refresh tokens for **public clients** "MUST be sender-constrained or use refresh token rotation".[^4] A public client is one that can't keep a secret, such as "an installed native order or a web browser-based order"; our mobile app is one.[^5]
 
 **Rotation:** every refresh returns a *new* refresh token and invalidates the old one, "but information about the relationship is retained". If the attacker and the real app both use a copy, one of them presents an invalidated token. The server can't tell which one is the thief, so it revokes the active token too, and the user signs in again.[^2]
 
@@ -82,7 +82,7 @@ stateDiagram-v2
 ```
 *A **family** is one sign-in on one device. Every token in it shares one end date, and reuse anywhere kills them all.*[^2][^3]
 
-**In the job board** (`apps/api/src/auth/refresh.ts`): one SQL statement claims the old token *and* inserts its successor, so two racing refreshes can't both win.
+**In Saffron** (`apps/api/src/auth/refresh.ts`): one SQL statement claims the old token *and* inserts its successor, so two racing refreshes can't both win.
 ```ts
 const claimed = await db.query(
   `with claimed as (
@@ -112,7 +112,7 @@ The real scenario run against PostgreSQL:
 - Refresh tokens "SHOULD expire if the client has been inactive for some time".[^2]
 - Revoke on security events such as password change or logout.[^2]
 
-The job board: family lifetime 30 days, copied into each successor (`expires_at` from `claimed`).
+Saffron: family lifetime 30 days, copied into each successor (`expires_at` from `claimed`).
 
 ### 4. Store only hashes
 Like session IDs, refresh tokens are random 256-bit strings, so the table stores `sha256(token)` and a DB leak doesn't hand out live tokens. RFC 6749 requires refresh tokens to stay confidential "in transit and storage".[^2]
@@ -199,10 +199,11 @@ Like session IDs, refresh tokens are random 256-bit strings, so the table stores
 > A first version read `expires_at` into a JS `Date` and wrote it back. `Date` has millisecond precision and PostgreSQL `timestamptz` has microseconds, so successors got a *different* end date (the test counted 2 distinct end dates in one family). Copying the value inside SQL (the CTE above) fixed it.
 
 > [!ai] Added context, not from a source
-> The *mobile app* holding tokens is this topic's design choice. In the *web* app the job board doesn't use refresh tokens at all: the [[Programming Fundamentals First Words#Session|session]] [[Programming Fundamentals First Words#Cookie|cookie]] already gives revocable, long-lived sign-in ([[Auth Concepts Sessions and Cookies]]). Rotation is the server side; on the device the tokens belong in the OS keychain/keystore, not in plain app storage.
+> The *mobile app* holding tokens is this topic's design choice. In the *web* app Saffron doesn't use refresh tokens at all: the [[Programming Fundamentals First Words#Session|session]] [[Programming Fundamentals First Words#Cookie|cookie]] already gives revocable, long-lived sign-in ([[Auth Concepts Sessions and Cookies]]). Rotation is the server side; on the device the tokens belong in the OS keychain/keystore, not in plain app storage.
 > The other RFC 9700 option, **sender-constrained** tokens (DPoP, mTLS), binds a token to a key the client holds. It's not covered here yet.
 
-> [!ai] Verified (2026-11-29, pg 8.23.1, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
+> [!ai]- Earlier checks (2026-11-29, pg 8.23.1, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Both files pass `tsc --strict` and ran against PostgreSQL 19. Every row of the scenario table is real output, including the concurrent-refresh result and `{ revoked: 2, total: 2, end_dates: 1 }` for the family after the fix (it was `end_dates: 2` before, which is how the timestamp gotcha was found).
 
 ## Several requests need renewal

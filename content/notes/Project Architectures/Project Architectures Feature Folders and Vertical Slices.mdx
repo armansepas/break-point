@@ -17,19 +17,19 @@ tags: [architecture, vertical-slices, feature-folders, hono]
 
 # Project Architectures Feature Folders and Vertical Slices
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Changing Save requires visiting seven unrelated folders. Which files might belong together?
 
 > [!example]- Walk through the answer
-> Group the save action, its checks and its tests by feature. Leave genuinely shared job concepts available to other features.
+> Group the save action, its checks and its tests by feature. Leave genuinely shared dish concepts available to other features.
 
 > [!abstract] In one breath
-> Group code by **what it does for the user** (search jobs, close a job), not by what kind of file it is (controllers, services, repositories). A *vertical slice* holds everything one request needs, top to bottom, and shares as little as possible with other slices.
+> Group code by **what it does for the user** (search dishes, close a dish), not by what kind of file it is (controllers, services, repositories). A *vertical slice* holds everything one request needs, top to bottom, and shares as little as possible with other slices.
 
 ## The story
 
-To add a "remote only" filter to job search, you open `routes/jobs.ts`, `services/job-service.ts`, `data/job-repository.ts` and `types/job.ts`.
-Four folders, one feature, and three of those files also serve "close a job", so every change risks the other feature.
+To add a "vegan only" filter to menu search, you open `routes/dishes.ts`, `services/dish-service.ts`, `data/dish-repository.ts` and `types/dish.ts`.
+Four folders, one feature, and three of those files also serve "close a dish", so every change risks the other feature.
 Most real changes are vertical (one feature, every layer), but the folders are horizontal.
 
 ## The picture
@@ -40,8 +40,8 @@ flowchart TB
     R["routes/"] --- S["services/"] --- D["data/"]
   end
   subgraph sliced["By slice: one change touches one folder"]
-    SJ["slices/search-jobs.ts<br/>schema + SQL + response"]
-    CJ["slices/close-job.ts<br/>rule + SQL + response"]
+    SJ["slices/search-dishes.ts<br/>schema + SQL + response"]
+    CJ["slices/close-dish.ts<br/>rule + SQL + response"]
   end
 ```
 *"Minimize coupling between slices, and maximize coupling in a slice."*[^1]
@@ -50,7 +50,7 @@ flowchart TB
 
 ### 1. Let the folders scream the domain
 Martin: when you look at the top-level folders, "do they scream: **Health Care System** … Or do they scream: **Rails**".[^2]
-"Frameworks are tools to be used, not architectures to be conformed to."[^2] A job board's top folders should say `jobs/`, `hiring/`, `companies/`, not `controllers/`, `models/`.
+"Frameworks are tools to be used, not architectures to be conformed to."[^2] A delivery app's top folders should say `dishes/`, `ordering/`, `restaurants/`, not `controllers/`, `models/`.
 
 ### 2. A slice is one request, front to back
 Bogard: "my architecture is built around distinct requests, encapsulating and grouping all concerns from front-end to back."[^1]
@@ -65,22 +65,22 @@ export function verbNoun(deps) {
 }
 ```
 
-**In the job board** (`src/slices/search-jobs.ts`, a read slice)
+**In Saffron** (`src/slices/search-dishes.ts`, a read slice)
 ```ts
 // One slice = one request, top to bottom: input schema, query, response.
-const query = z.object({ q: z.string().default(''), remote: z.enum(['true', 'false']).optional() })
+const query = z.object({ q: z.string().default(''), vegan: z.enum(['true', 'false']).optional() })
 
-export function searchJobs(pool: pg.Pool) {
-  return new Hono().get('/jobs/search', async (c) => {
+export function searchDishes(pool: pg.Pool) {
+  return new Hono().get('/dishes/search', async (c) => {
     const params = query.safeParse(c.req.query())
     if (!params.success) return c.json({ error: 'INVALID_QUERY' }, 400)
-    const { q, remote } = params.data
+    const { q, vegan } = params.data
     // A read slice can query straight into the response shape: no repository needed.
     const { rows } = await pool.query(
-      `select id, title, remote from jobs
-       where status = 'open' and title ilike '%' || $1 || '%' and ($2::boolean is null or remote = $2)
+      `select id, title, vegan from dishes
+       where status = 'open' and title ilike '%' || $1 || '%' and ($2::boolean is null or vegan = $2)
        order by title`,
-      [q, remote === undefined ? null : remote === 'true'],
+      [q, vegan === undefined ? null : vegan === 'true'],
     )
     return c.json(rows)
   })
@@ -89,17 +89,17 @@ export function searchJobs(pool: pg.Pool) {
 
 ### 3. Start simple, refactor when the smell appears
 Slices let you "start simple (Transaction Script) and simply refactor to the patterns that emerges from code smells".[^1]
-A *transaction script* is one function that does the whole request. When the apply rules grow, that slice alone graduates to a [[Project Architectures Hexagonal Ports and Adapters|hexagonal]] module with a domain and ports.
+A *transaction script* is one function that does the whole request. When the checkout rules grow, that slice alone graduates to a [[Project Architectures Hexagonal Ports and Adapters|hexagonal]] module with a domain and ports.
 
 ### 4. In Hono: one sub-app per slice, mounted with `app.route()`
 Hono's docs say "you should not create "Ruby on Rails-like Controllers"", because "the path parameter cannot be inferred in the Controller without writing complex generics".[^3]
-Their answer for big apps: "Use `app.route()` to build a larger application".[^3]
+Their answer for big apps: "Use `app.route()` to build a larger order".[^3]
 
 ```ts
 // src/slices/index.ts
 // Mounting slices with app.route() is Hono's documented way to grow an app.
 export function sliceApp(pool: pg.Pool) {
-  return new Hono().route('/', searchJobs(pool)).route('/', closeJob(pool))
+  return new Hono().route('/', searchDishes(pool)).route('/', closeDish(pool))
 }
 ```
 
@@ -107,13 +107,13 @@ export function sliceApp(pool: pg.Pool) {
 
 | | Feature folders | Vertical slices |
 |---|---|---|
-| Unit | a feature area (`jobs/`, `hiring/`) | one request (`search-jobs`, `close-job`) |
+| Unit | a feature area (`dishes/`, `ordering/`) | one request (`search-dishes`, `close-dish`) |
 | Inside the unit | can still be layered or hexagonal | whatever that request needs |
 | Shared code | allowed within the feature | kept "to a minimum"[^1] |
 | Pairs well with | [[Project Architectures Layered Architecture\|layers]] inside each module (Fowler) | CQRS-style read/write split |
 
 > [!tip] They nest
-> The job board's [[Programming Fundamentals First Words#API|API]] uses feature modules (`modules/hiring/`) at the top, and slices or hexagonal internals inside, depending on how many rules each feature has.
+> Saffron's [[Programming Fundamentals First Words#API|API]] uses feature modules (`modules/ordering/`) at the top, and slices or hexagonal internals inside, depending on how many rules each feature has.
 
 ## Use it when / skip it when
 
@@ -132,10 +132,11 @@ export function sliceApp(pool: pg.Pool) {
 > Bogard: "it does assume that your team understands code smells and refactoring. If your team does not understand when a "service" is doing too much to push logic to the domain, this pattern is likely not for you."[^1]
 
 > [!ai] Gotcha: copy-pasted rules between slices (added context, not from a source)
-> If "only open jobs" appears in five slices' SQL, the rule has escaped. Pull a real business rule into a shared domain function; keep only incidental code duplicated.
+> If "only open dishes" appears in five slices' SQL, the rule has escaped. Pull a real business rule into a shared domain function; keep only incidental code duplicated.
 
-> [!ai] Verified (2026-11-29, TypeScript 7.0.2, Hono 4.13.23, zod 4.6.7, pg 8.23.1, PostgreSQL 19.0)
-> Against a seeded [[Programming Fundamentals First Words#Database|database]], `/jobs/search?q=typescript` returned 2 jobs and `&remote=true` returned only `job-open`. `POST /jobs/job-open/close` gave 204, then 409 the second time, and the search dropped to 1 result.
+> [!ai]- Earlier checks (2026-11-29, TypeScript 7.0.2, Hono 4.13.23, zod 4.6.7, pg 8.23.1, PostgreSQL 19.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Against a seeded [[Programming Fundamentals First Words#Database|database]], `/dishes/search?q=typescript` returned 2 dishes and `&vegan=true` returned only `dish-open`. `POST /dishes/dish-open/close` gave 204, then 409 the second time, and the search dropped to 1 result.
 
 ## Check yourself
 

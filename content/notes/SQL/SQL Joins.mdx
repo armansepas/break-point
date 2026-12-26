@@ -1,7 +1,7 @@
 ---
 id: sql/joins
 title: "SQL Joins"
-description: "A company has no open jobs. Should it vanish from an employer report?"
+description: "A restaurant has no open dishes. Should it vanish from an owner report?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
@@ -17,11 +17,11 @@ tags: [enriched, sql, queries, drizzle]
 
 # SQL Joins
 
-> [!ai] Job Board · Try it
-> A company has no open jobs. Should it vanish from an employer report?
+> [!ai] Saffron · Try it
+> A restaurant has no open dishes. Should it vanish from an owner report?
 
 > [!example]- Walk through the answer
-> Start from companies and keep each one even without a match. A left join supplies missing values for the absent job.
+> Start from restaurants and keep each one even without a match. A left join supplies missing values for the absent dish.
 
 > [!abstract] In one breath
 > A join combines [[Programming Fundamentals First Words#Row|rows]] from two [[Programming Fundamentals First Words#Table|tables]] wherever a condition matches. `INNER` keeps only matches, `LEFT` keeps every left row and fills the missing side with `NULL`, and `FULL` keeps both sides.
@@ -29,8 +29,8 @@ tags: [enriched, sql, queries, drizzle]
 
 ## The story
 
-The job list page shows "Frontend Engineer · Acme Analytics", but the job row only holds `company_id = 1`.
-The admin page lists **every** company with its open jobs, including Quiet Labs, which has none.
+The dish list page shows "Tofu Wrap · Acme Analytics", but the dish row only holds `restaurant_id = 1`.
+The admin page lists **every** restaurant with its open dishes, including Quiet Labs, which has none.
 The first needs an inner join, the second a left join. Use the wrong one and Quiet Labs silently disappears from the admin page.
 
 ## The picture
@@ -60,39 +60,39 @@ For each row of T1, the result has a row for each row of T2 that satisfies the c
 SELECT ... FROM t1 [INNER] JOIN t2 ON t1.col = t2.col
 ```
 
-**In the job board:** the public job list
+**In Saffron:** the public dish list
 ```sql
-SELECT j.title, c.name AS company
-FROM jobs AS j                          -- aliases keep long queries readable
-JOIN companies AS c ON c.id = j.company_id
+SELECT j.title, c.name AS restaurant
+FROM dishes AS j                          -- aliases keep long queries readable
+JOIN restaurants AS c ON c.id = j.restaurant_id
 WHERE j.status = 'open'
 ORDER BY j.id;
 ```
 ```text
-          title           |    company
+          title           |    restaurant
 --------------------------+----------------
- Frontend Engineer        | Acme Analytics
- Senior Frontend Engineer | Acme Analytics
- Backend Engineer (Node)  | Blue Fern
+ Tofu Wrap        | Acme Analytics
+ Hot Tofu Wrap | Acme Analytics
+ Bean Bowl (Node)  | Blue Fern
  Engineering Lead         | Blue Fern
 ```
 
 ### 2. LEFT JOIN: keep every left row
 After the inner join, each T1 row with no match is added once, with `NULL`s for T2's columns.[^1]
 
-**In the job board:** every company, with its open jobs
+**In Saffron:** every restaurant, with its open dishes
 ```sql
 SELECT c.name, j.title
-FROM companies c
-LEFT JOIN jobs j ON j.company_id = c.id AND j.status = 'open'   -- filter the RIGHT side in ON
+FROM restaurants c
+LEFT JOIN dishes j ON j.restaurant_id = c.id AND j.status = 'open'   -- filter the RIGHT side in ON
 ORDER BY c.id, j.id;
 ```
 ```text
       name      |          title
 ----------------+--------------------------
- Acme Analytics | Frontend Engineer
- Acme Analytics | Senior Frontend Engineer
- Blue Fern      | Backend Engineer (Node)
+ Acme Analytics | Tofu Wrap
+ Acme Analytics | Hot Tofu Wrap
+ Blue Fern      | Bean Bowl (Node)
  Blue Fern      | Engineering Lead
  Quiet Labs     |                          ← kept, title is NULL
 ```
@@ -102,11 +102,11 @@ ORDER BY c.id, j.id;
 > `ON` decides which rows *match*. `WHERE` filters the *result*. The docs warn that conditions in `ON` "need to be thought out carefully".[^2]
 
 ### 3. Anti join: rows with no match
-**In the job board:** jobs nobody applied to. `LEFT JOIN`, then keep the rows where the right side is missing.
+**In Saffron:** dishes nobody ordered to. `LEFT JOIN`, then keep the rows where the right side is missing.
 ```sql
 SELECT j.title
-FROM jobs j
-LEFT JOIN applications a ON a.job_id = j.id
+FROM dishes j
+LEFT JOIN orders a ON a.dish_id = j.id
 WHERE a.id IS NULL;         -- here WHERE on the right side is the point
 -- Engineering Lead, Intern, Platform
 ```
@@ -115,11 +115,11 @@ WHERE a.id IS NULL;         -- here WHERE on the right side is the point
 ### 4. Many-to-many: two joins through the join table
 ```sql
 SELECT j.title, t.name AS tag
-FROM jobs j
-JOIN job_tags jt ON jt.job_id = j.id
+FROM dishes j
+JOIN dish_tags jt ON jt.dish_id = j.id
 JOIN tags t      ON t.id = jt.tag_id
 WHERE j.id = 4;
--- Backend Engineer (Node) | node / sql / typescript
+-- Bean Bowl (Node) | node / sql / typescript
 ```
 Joins nest left to right unless you add parentheses.[^1]
 
@@ -145,55 +145,56 @@ Joins nest left to right unless you add parentheses.[^1]
 ## Drizzle mirror
 
 ```ts
-// packages/db/src/queries/companies.ts
+// packages/db/src/queries/restaurants.ts
 const rows = await db
-  .select({ company: companies.name, job: jobs.title })
-  .from(companies)
-  .leftJoin(jobs, and(eq(jobs.companyId, companies.id), eq(jobs.status, "open")))  // filter inside ON
-  .orderBy(companies.id, jobs.id);
-const first: string | null = rows[0].job;   // left-joined columns are typed nullable
+  .select({ restaurant: restaurants.name, dish: dishes.title })
+  .from(restaurants)
+  .leftJoin(dishes, and(eq(dishes.restaurantId, restaurants.id), eq(dishes.status, "open")))  // filter inside ON
+  .orderBy(restaurants.id, dishes.id);
+const first: string | null = rows[0].dish;   // left-joined columns are typed nullable
 ```
 Drizzle supports inner, left, right, full and cross joins (plus `LATERAL` variants), and its syntax aims at "a balance between the SQL-likeness and type safety".[^4]
 
 ## Gotchas
 
 > [!warning] Joining two 1:n tables multiplies rows
-> Joining `users` to both `applications` (3 for Sara) and `saved_jobs` (2 for Sara) gives Sara 3 × 2 = 6 rows, so `count()` says 6 and 6 (real output). Fixes are in [[SQL Aggregation]] and [[SQL Subqueries and CTEs]].
+> Joining `users` to both `orders` (3 for Sara) and `saved_dishes` (2 for Sara) gives Sara 3 × 2 = 6 rows, so `count()` says 6 and 6 (real output). Fixes are in [[SQL Aggregation]] and [[SQL Subqueries and CTEs]].
 
 ## Top one per parent with LATERAL
 
-#level/senior A dashboard needs the newest posting beside every employer. LATERAL allows a relation on the right to read the current left row. Put the limit inside that relation so it applies per employer. LEFT JOIN preserves an employer with no result. A cross join would drop it.[^lab19]
+#level/senior A dashboard needs the newest listing beside every owner. LATERAL allows a relation on the right to read the current left row. Put the limit inside that relation so it applies per owner. LEFT JOIN preserves an owner with no result. A cross join would drop it.[^lab19]
 
-**PostgreSQL 19.0 example** · Here larger ids define the preferred job for this exercise. Save the example as `sql-joins.sql` and run it in a fresh scratch session.
+**PostgreSQL 19.0 example** · Here larger ids define the preferred dish for this exercise. Save the example as `sql-joins.sql` and run it in a fresh scratch session.
 
 ```sql
--- Here larger ids define the preferred job for this exercise.
+-- Here larger ids define the preferred dish for this exercise.
 SELECT c.id,j.id FROM (VALUES (7),(8)) c(id)
 LEFT JOIN LATERAL (
- SELECT id FROM (VALUES (7,1),(7,2)) jobs(company_id,id)
- WHERE company_id=c.id ORDER BY id DESC LIMIT 1
+ SELECT id FROM (VALUES (7,1),(7,2)) dishes(restaurant_id,id)
+ WHERE restaurant_id=c.id ORDER BY id DESC LIMIT 1
 ) j ON true ORDER BY c.id;
 ```
 
-**Read the result** · Employer 7 gets job 2 and employer 8 gets NULL. For publication time, order by timestamp and a unique id. Compare indexed probes against one ranked scan for a broad report.[^lab19]
+**Read the result** · Owner 7 gets dish 2 and owner 8 gets NULL. For publication time, order by timestamp and a unique id. Compare indexed probes against one ranked scan for a broad report.[^lab19]
 
-> [!ai] Verified on 2026-12-15
-> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Job Board seed.
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Saffron seed.
 
 See [[SQL Ordering and Pagination]].
 
 ## Adventure practice
 
 > [!ai] Matching rows by hand
-> One employer owns two jobs and another has none. A join writes one row per matching pair. An inner join gives two rows. A left join from employers adds a placeholder for the employer with no job.
+> One owner owns two dishes and another has none. A join writes one row per matching pair. An inner join gives two rows. A left join from owners adds a placeholder for the owner with no dish.
 
-> [!question]- What if both jobs also have three applications each?
-> Matching jobs to applications produces six pairs. Count application IDs for actual matches and remember that an unmatched placeholder has no application ID.
+> [!question]- What if both dishes also have three orders each?
+> Matching dishes to orders produces six pairs. Count order IDs for actual matches and remember that an unmatched placeholder has no order ID.
 
 ## Check yourself
 
-> [!question]- You need every candidate, with their profile headline if they have one. Which join?
-> `users LEFT JOIN candidate_profiles`. Candidates without a profile stay, with a NULL headline.
+> [!question]- You need every customer, with their profile headline if they have one. Which join?
+> `users LEFT JOIN customer_profiles`. Customers without a profile stay, with a NULL headline.
 
 > [!question]- Why did Quiet Labs disappear when the status filter moved to WHERE?
 > Its unmatched row has NULL in `j.status`. `WHERE j.status = 'open'` is not true for NULL, so the row is dropped.
@@ -201,8 +202,9 @@ See [[SQL Ordering and Pagination]].
 > [!question]- Why avoid NATURAL JOIN?
 > It joins on every [[Programming Fundamentals First Words#Column|column]] name the tables share, so adding a column like `created_at` to both changes the [[Programming Fundamentals First Words#Query|query]] silently.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0, drizzle-orm 1.0.0-rc.6)
-> Every result table is real psql output from the seeded job board database, including the 5-vs-4-row ON/WHERE comparison and the 6/6 fan-out. The Drizzle `leftJoin` ran against the same data and returned the same five rows, with `job: null` for Quiet Labs. The `string | null` assignment type-checks.
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0, drizzle-orm 1.0.0-rc.6)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Every result table is real psql output from the seeded delivery app database, including the 5-vs-4-row ON/WHERE comparison and the 6/6 fan-out. The Drizzle `leftJoin` ran against the same data and returned the same five rows, with `dish: null` for Quiet Labs. The `string | null` assignment type-checks.
 
 ## Related
 

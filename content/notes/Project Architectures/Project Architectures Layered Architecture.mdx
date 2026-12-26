@@ -17,7 +17,7 @@ tags: [architecture, layers]
 
 # Project Architectures Layered Architecture
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Where should an application rule live if both the website and a nightly import use it?
 
 > [!example]- Walk through the answer
@@ -28,17 +28,17 @@ tags: [architecture, layers]
 
 ## The story
 
-The job board's "list open jobs" [[Programming Fundamentals First Words#Endpoint|endpoint]] started as one Hono handler with SQL inside.
-Now the web app and an admin export both need the same "salary midpoint" rule, and the SQL is copy-pasted twice.
+Saffron's "list open dishes" [[Programming Fundamentals First Words#Endpoint|endpoint]] started as one Hono handler with SQL inside.
+Now the web app and an admin export both need the same "price midpoint" rule, and the SQL is copy-pasted twice.
 Pulling the rule into one place and the SQL into another is the oldest fix there is: layers.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  P["Presentation<br/>routes/jobs.ts · HTTP in, JSON out"]
-  D["Domain / service<br/>services/job-service.ts · rules"]
-  A["Data access<br/>data/job-repository.ts · SQL"]
+  P["Presentation<br/>routes/dishes.ts · HTTP in, JSON out"]
+  D["Domain / service<br/>services/dish-service.ts · rules"]
+  A["Data access<br/>data/dish-repository.ts · SQL"]
   DB[("PostgreSQL")]
   P --> D --> A --> DB
 ```
@@ -57,23 +57,23 @@ services/  → knows rules, calls repositories
 data/      → knows SQL, returns rows
 ```
 
-**In the job board** (`src/layered/`)
+**In Saffron** (`src/layered/`)
 ```ts
-// services/job-service.ts: domain layer, depends DOWN on data
-export function jobService(repo: JobRepository) {
+// services/dish-service.ts: domain layer, depends DOWN on data
+export function dishService(repo: DishRepository) {
   return {
-    async listOpenJobs() {
+    async listOpenDishes() {
       const rows = await repo.findOpen()
-      // A business rule: show the salary midpoint on every card.
-      return rows.map((r) => ({ id: r.id, title: r.title, salaryMid: (r.salary_min + r.salary_max) / 2 }))
+      // A business rule: show the price midpoint on every card.
+      return rows.map((r) => ({ id: r.id, title: r.title, priceMid: (r.price_min + r.price_max) / 2 }))
     },
   }
 }
 ```
 ```ts
-// routes/jobs.ts: presentation layer, depends DOWN on the service
-export function jobRoutes(service: JobService) {
-  return new Hono().get('/jobs', async (c) => c.json(await service.listOpenJobs()))
+// routes/dishes.ts: presentation layer, depends DOWN on the service
+export function dishRoutes(service: DishService) {
+  return new Hono().get('/dishes', async (c) => c.json(await service.listOpenDishes()))
 }
 ```
 
@@ -88,9 +88,9 @@ export function jobRoutes(service: JobService) {
 
 ```text
 src/                          src/
-├─ routes/   (40 files)       ├─ jobs/      routes · service · data
-├─ services/ (40 files)  →    ├─ hiring/    routes · service · data
-└─ data/     (40 files)       └─ companies/ routes · service · data
+├─ routes/   (40 files)       ├─ dishes/      routes · service · data
+├─ services/ (40 files)  →    ├─ ordering/    routes · service · data
+└─ data/     (40 files)       └─ restaurants/ routes · service · data
 ```
 *Left: layers at the top level ("screams" framework). Right: domain modules, each layered inside.*
 
@@ -108,13 +108,14 @@ src/                          src/
 ## Gotchas
 
 > [!warning] The domain still depends on the database
-> `job-service.ts` receives rows shaped like the `jobs` table (`salary_min`). Rename a column and the domain changes. Cockburn's complaint: people "let the application logic leak across the layer boundaries".[^2] The fix is a mapper or port, which is [[Project Architectures Hexagonal Ports and Adapters|hexagonal]].
+> `dish-service.ts` receives rows shaped like the `dishes` table (`price_min`). Rename a column and the domain changes. Cockburn's complaint: people "let the application logic leak across the layer boundaries".[^2] The fix is a mapper or port, which is [[Project Architectures Hexagonal Ports and Adapters|hexagonal]].
 
 > [!warning] Don't split teams by layer
 > Fowler calls separate UI, back-end and database teams an anti-pattern: "Developers don't have to be full-stack but teams should be."[^1]
 
-> [!ai] Verified (2026-11-29, TypeScript 7.0.2, Hono 4.13.23, pg 8.23.1, PostgreSQL 19.0)
-> `routes → service → repository` was wired against a real Postgres database. `GET /jobs` returned the two open jobs sorted by title, and the first card had `salaryMid: 80000` (70 000–90 000).
+> [!ai]- Earlier checks (2026-11-29, TypeScript 7.0.2, Hono 4.13.23, pg 8.23.1, PostgreSQL 19.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `routes → service → repository` was wired against a real Postgres database. `GET /dishes` returned the two open dishes sorted by title, and the first card had `priceMid: 80000` (70 000–90 000).
 
 ## Check yourself
 
@@ -122,7 +123,7 @@ src/                          src/
 > Reducing the [[Programming Fundamentals First Words#Scope|scope]] of attention: you can think about UI, rules and data one at a time. He rarely sees anyone actually swap the data layer.
 
 > [!question]- Your `services/` folder has 60 files. What does Fowler suggest?
-> Split the top level into domain modules (`jobs/`, `hiring/`), each layered inside.
+> Split the top level into domain modules (`dishes/`, `ordering/`), each layered inside.
 
 ## Related
 

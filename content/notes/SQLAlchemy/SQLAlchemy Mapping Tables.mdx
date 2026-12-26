@@ -16,13 +16,13 @@ tags: [enriched, sqlalchemy]
 
 # SQLAlchemy Mapping Tables
 
-> [!ai] Job Board · Try it
-> A Python Job and a jobs [[Programming Fundamentals First Words#Table|table]] both have an ID. How do they describe the same listing?
+> [!ai] Saffron · Try it
+> A Python Dish and a dishes [[Programming Fundamentals First Words#Table|table]] both have an ID. How do they describe the same listing?
 
 > [!example]- Walk through the answer
 > The mapping pairs attributes with [[Programming Fundamentals First Words#Column|columns]] and identifies the key. Load one known [[Programming Fundamentals First Words#Row|row]] and compare every displayed field.
 
-> [!abstract] A job has many applications. Describe the database structure once so Python and the migration tool can inspect it.[^1]
+> [!abstract] A dish has many orders. Describe the database structure once so Python and the migration tool can inspect it.[^1]
 
 ## The pattern
 
@@ -30,11 +30,11 @@ An ORM maps classes to tables and instances to rows. A DeclarativeBase supplies 
 
 ```mermaid
 flowchart LR
-  A["Job"] --> B["Many applications"] --> C["One event per application"]
+  A["Dish"] --> B["Many orders"] --> C["One event per order"]
 ```
 *The database references run from child to parent. The diagram reads from parent to children.*[^1]
 
-## In the Job Board
+## In Saffron
 
 In `app/models.py`
 
@@ -43,14 +43,14 @@ class Base(DeclarativeBase):
     pass
 
 
-class Job(Base):
-    __tablename__ = "job"
-    __table_args__ = (Index("ix_job_org_id", "org", "id"),)
+class Dish(Base):
+    __tablename__ = "dish"
+    __table_args__ = (Index("ix_dish_org_id", "org", "id"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     org: Mapped[int]
     title: Mapped[str] = mapped_column(String(100))
     description: Mapped[str | None]
-    applications: Mapped[list[Application]] = relationship(lazy="raise")
+    orders: Mapped[list[Order]] = relationship(lazy="raise")
 
 ```
 
@@ -64,51 +64,52 @@ class Job(Base):
 >     pass
 >
 >
-> class Job(Base):
->     __tablename__ = "job"
->     __table_args__ = (Index("ix_job_org_id", "org", "id"),)
+> class Dish(Base):
+>     __tablename__ = "dish"
+>     __table_args__ = (Index("ix_dish_org_id", "org", "id"),)
 >     id: Mapped[int] = mapped_column(primary_key=True)
 >     org: Mapped[int]
 >     title: Mapped[str] = mapped_column(String(100))
 >     description: Mapped[str | None]
->     applications: Mapped[list[Application]] = relationship(lazy="raise")
+>     orders: Mapped[list[Order]] = relationship(lazy="raise")
 >
 >
-> class Application(Base):
->     __tablename__ = "application"
->     __table_args__ = (UniqueConstraint("job_id", "person", name="uq_job_person"),)
+> class Order(Base):
+>     __tablename__ = "order"
+>     __table_args__ = (UniqueConstraint("dish_id", "person", name="uq_dish_person"),)
 >     id: Mapped[int] = mapped_column(primary_key=True)
->     job_id: Mapped[int] = mapped_column(ForeignKey("job.id"))
+>     dish_id: Mapped[int] = mapped_column(ForeignKey("dish.id"))
 >     person: Mapped[int]
 >
 >
 > class Event(Base):
 >     __tablename__ = "event"
 >     id: Mapped[int] = mapped_column(primary_key=True)
->     application_id: Mapped[int] = mapped_column(
->         ForeignKey("application.id"), unique=True
+>     order_id: Mapped[int] = mapped_column(
+>         ForeignKey("order.id"), unique=True
 >     )
 >     delivered: Mapped[bool] = mapped_column(default=False)
 > ```
 
-Job.id is a primary key. A nullable description becomes a nullable column. Application.job_id references job.id and the pair job_id and person must be unique. Event.application_id is unique, so the lab allows one event per application.[^1]
+Dish.id is a primary key. A nullable description becomes a nullable column. Order.dish_id references dish.id and the pair dish_id and person must be unique. Event.order_id is unique, so the lab allows one event per order.[^1]
 
 ## Try a change #level/mid
 
-Open the generated revision and locate each constraint. Add a second event type on paper. One event per application is now too narrow. A compound identity could distinguish application and kind.
+Open the generated revision and locate each constraint. Add a second event type on paper. One event per order is now too narrow. A compound identity could distinguish order and kind.
 
 ## Design review #level/senior
 
-> [!ai] Application decision
+> [!ai] Order decision
 > A Python relationship alone cannot enforce integrity for another [[Programming Fundamentals First Words#Database|database]] client. Put required invariants in the schema. The sample title length has a database limit while whitespace [[Programming Fundamentals First Words#Validation|validation]] is confined to Pydantic.
 
-> [!ai] Verified · 2026-12-16
+> [!ai]- Earlier checks · 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The linked [[FastAPI Local Lab]] ran on Python 3.15.3, FastAPI 0.168.1, Pydantic 2.14.4 and SQLAlchemy 2.1.10. The changes proposed above are exercises.
 
 ## Check yourself
 
 > [!question]- Where does the foreign key live?
-> On Application.job_id, the referencing side.
+> On Order.dish_id, the referencing side.
 
 > [!question]- Does creating a class change the live database?
 > No. Metadata describes the target. Apply a migration to change storage.

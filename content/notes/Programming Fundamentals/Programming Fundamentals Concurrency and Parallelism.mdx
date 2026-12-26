@@ -1,7 +1,7 @@
 ---
 id: programming-fundamentals/concurrency-and-parallelism
 title: "Programming Fundamentals Concurrency and Parallelism"
-description: "Two company feeds each make us wait. Must we finish one before asking for the other?"
+description: "Two restaurant feeds each make us wait. Must we finish one before asking for the other?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
@@ -17,8 +17,8 @@ tags: [programming-fundamentals, concurrency, runtime, node, go, python]
 
 # Programming Fundamentals Concurrency and Parallelism
 
-> [!ai] Job Board · Try it
-> Two company feeds each make us wait. Must we finish one before asking for the other?
+> [!ai] Saffron · Try it
+> Two restaurant feeds each make us wait. Must we finish one before asking for the other?
 
 > [!example]- Walk through the answer
 > Start both requests if they are independent. Their waits can overlap even when one processor handles both replies.
@@ -31,9 +31,9 @@ tags: [programming-fundamentals, concurrency, runtime, node, go, python]
 
 The nightly import has two slow parts.
 - **Fetching five partner feeds.** Each takes about 200 ms, mostly waiting on the network. One after another, that's a full second.
-- **Hashing every posting for dedupe.** Pure CPU work, 1.6 s on one core of a 24-core machine.
+- **Hashing every listing for dedupe.** Pure CPU work, 1.6 s on one core of a 24-core machine.
 
-Someone also "sped up" a counter with `Promise.all`, and the imported-jobs total started coming out wrong.
+Someone also "sped up" a counter with `Promise.all`, and the imported-dishes total started coming out wrong.
 
 ## The picture
 
@@ -45,8 +45,8 @@ flowchart LR
   end
   subgraph par["Parallelism: several cores at once"]
     direction TB
-    P1["core 1: hash jobs 0–49,999"]
-    P2["core 2: hash jobs 50,000–99,999"]
+    P1["core 1: hash dishes 0–49,999"]
+    P2["core 2: hash dishes 50,000–99,999"]
     P3["core 3: …"]
   end
 ```
@@ -59,11 +59,11 @@ flowchart LR
 A concurrent program *can* run in parallel when cores are available, but it's correct and useful even on one core.
 
 ### 2. JavaScript: concurrency on one thread
-A JS agent "is a thread, which means the interpreter can only process one statement at a time". Async results come back as **jobs** on a queue, and "each job is processed completely before any other job is processed" (run-to-completion).[^2] The details are in [[JavaScript Event Loop]].
+A JS agent "is a thread, which means the interpreter can only process one statement at a time". Async results come back as **dishes** on a queue, and "each dish is processed completely before any other dish is processed" (run-to-completion).[^2] The details are in [[JavaScript Event Loop]].
 
 **In the feed fetch** (`src/concurrency.ts`):
 ```ts
-const fetchFeed = async (name: string) => { await sleep(200); return `${name}: 50 jobs` } // stand-in for fetch()
+const fetchFeed = async (name: string) => { await sleep(200); return `${name}: 50 dishes` } // stand-in for fetch()
 
 for (const f of feeds) await fetchFeed(f)        // sequential: 1002 ms, the waits add up
 await Promise.all(feeds.map(fetchFeed))          // concurrent: 200 ms, the waits overlap
@@ -71,7 +71,7 @@ await Promise.all(feeds.map(fetchFeed))          // concurrent: 200 ms, the wait
 No extra threads were needed: while one request waits, the event [[Programming Fundamentals First Words#Loop|loop]] runs the others.
 
 ### 3. Race conditions without threads
-A **race condition** is when the result depends on how tasks interleave. Run-to-completion means one synchronous block can't be interrupted, but **every `await` is a point where other jobs run**.
+A **race condition** is when the result depends on how tasks interleave. Run-to-completion means one synchronous block can't be interrupted, but **every `await` is a point where other dishes run**.
 
 ```mermaid
 sequenceDiagram
@@ -151,9 +151,10 @@ For CPU work on the standard build, `ProcessPoolExecutor` uses processes to "sid
 > Starting workers, sending data and collecting results cost time, and the split work isn't perfectly even. Speedup is always below the core count.
 
 > [!question]- How can single-threaded JavaScript have a race condition?
-> Any `await` between reading and writing shared state lets other jobs run in between, so they can read the same old value.
+> Any `await` between reading and writing shared state lets other dishes run in between, so they can read the same old value.
 
-> [!ai] Verified (2026-11-30, Node 26.13.1, TypeScript 7.0.2, Python 3.14.10, 24 cores)
+> [!ai]- Earlier checks (2026-11-30, Node 26.13.1, TypeScript 7.0.2, Python 3.14.10, 24 cores)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `src/concurrency.ts` and `src/parallel.ts` pass `tsc --strict`. The timings (1002 ms vs 200 ms, 1611 ms vs 541 ms) and the lost update (`30 (expected 80)`, then `80` for the safe version) are real runs. `sys._is_gil_enabled()` returned `True`. The Go claims come from the Go blog and the Go topic; no Go concurrency code was run for this note.
 
 ## Related

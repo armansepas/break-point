@@ -1,7 +1,7 @@
 ---
 id: system-design/queues-and-events
 title: "System Design Queues and Events"
-description: "An application succeeds while email delivery is unavailable. Should the applicant wait?"
+description: "An order succeeds while email delivery is unavailable. Should the customer wait?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 system-design docs]]"]
@@ -17,35 +17,35 @@ tags: [system-design, queues, events, async, postgresql]
 
 # System Design Queues and Events
 
-> [!ai] Job Board · Try it
-> An application succeeds while email delivery is unavailable. Should the applicant wait?
+> [!ai] Saffron · Try it
+> An order succeeds while email delivery is unavailable. Should the customer wait?
 
 > [!example]- Walk through the answer
-> Keep the submission durable and [[Programming Fundamentals First Words#Queue|queue]] the notification. Show the accepted application independently of the later email.
+> Keep the submission durable and [[Programming Fundamentals First Words#Queue|queue]] the notification. Show the accepted order independently of the later email.
 
 > [!abstract] In one breath
-> A **queue** lets the [[Programming Fundamentals First Words#Request|request]] do the must-have part now (save the application) and hand slow or flaky work (emails, search indexing, PDF parsing) to **workers** later. Queues deliver **at least once**, so workers must tolerate duplicates. **Events** go one step further: a service announces "this happened" and doesn't care who listens.
+> A **queue** lets the [[Programming Fundamentals First Words#Request|request]] do the must-have part now (save the order) and hand slow or flaky work (emails, search indexing, PDF parsing) to **workers** later. Queues deliver **at least once**, so workers must tolerate duplicates. **Events** go one step further: a service announces "this happened" and doesn't care who listens.
 
 ## The story
 
-When a candidate clicks **Apply**, the [[Programming Fundamentals First Words#API|API]] saves the application, emails the candidate, emails the employer, updates search counts and parses the CV.
-Done inline, one slow email provider makes "Apply" take 8 seconds. If it fails, the user sees an error for an application that *was* saved.
+When a customer clicks **Checkout**, the [[Programming Fundamentals First Words#API|API]] saves the order, emails the customer, emails the owner, updates search counts and parses the CV.
+Done inline, one slow email provider makes "Checkout" take 8 seconds. If it fails, the user sees an error for an order that *was* saved.
 Instead: save the row and an event in one [[Programming Fundamentals First Words#Transaction|transaction]], return **201** in milliseconds, and let workers do the rest.
 
 ## The picture
 
 ```mermaid
 sequenceDiagram
-  participant C as Candidate
+  participant C as Customer
   participant API as API server
   participant DB as Postgres
   participant W as Worker
   participant E as Email provider
-  C->>API: POST /applications
-  API->>DB: one transaction: INSERT application + INSERT outbox event
+  C->>API: POST /orders
+  API->>DB: one transaction: INSERT order + INSERT outbox event
   API-->>C: 201 Created (fast)
   W->>DB: claim event (FOR UPDATE SKIP LOCKED)
-  W->>E: send "application received"
+  W->>E: send "order received"
   alt sent
     W->>DB: mark processed
   else failed
@@ -71,7 +71,7 @@ In SQS, a received message is hidden for the **visibility timeout** (default 30 
 So a slow or crashed worker means the message runs **again**: "there's no absolute guarantee that a message won't be delivered more than once".[^3]
 
 > [!warning] Design every worker to be idempotent
-> Sending the "application received" email twice is annoying; charging twice is a bug. Record what you've processed (by event ID) and skip repeats. See [[System Design Idempotency and Rate Limiting]].
+> Sending the "order received" email twice is annoying; charging twice is a bug. Record what you've processed (by event ID) and skip repeats. See [[System Design Idempotency and Rate Limiting]].
 
 ### 3. Poison messages and dead-letter queues
 A **poison message** fails every time (bad data, a bug). Retried forever, it blocks or wastes workers.
@@ -80,11 +80,11 @@ A **dead-letter queue (DLQ)** catches messages after `maxReceiveCount` failed re
 ### 4. A queue in Postgres you already have
 Before adding a broker, a table works. `FOR UPDATE SKIP LOCKED` lets many workers claim different rows without blocking each other: it "can be used to avoid lock contention with multiple consumers accessing a queue-like table".[^5]
 
-**In the job board** (`packages/db/migrations/0008_outbox.sql`)
+**In Saffron** (`packages/db/migrations/0008_outbox.sql`)
 ```sql
 CREATE TABLE outbox (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  topic        text  NOT NULL,                     -- 'application.submitted'
+  topic        text  NOT NULL,                     -- 'order.submitted'
   payload      jsonb NOT NULL,
   attempts     int   NOT NULL DEFAULT 0,
   available_at timestamptz NOT NULL DEFAULT now(), -- hide the row until then (backoff)
@@ -111,19 +111,19 @@ COMMIT;
 Worker A held row 1; worker B, running at the same time, got row 2 instead of waiting.
 
 ### 5. The transactional outbox
-The trap: `INSERT application` succeeds, then publishing to the broker fails (or the other way round). Two systems, no shared transaction.
+The trap: `INSERT order` succeeds, then publishing to the broker fails (or the other way round). Two systems, no shared transaction.
 The **outbox pattern** writes the event into the same database, in the same transaction, and a relay publishes it later. Messages are then "sent if and only if the database transaction commits".[^6]
 The relay can crash after publishing and publish again, so "a message consumer must be idempotent".[^6]
 
 ### 6. Event-driven: four different things
 Martin Fowler found people mean four different patterns by "event-driven":[^7]
 
-| Pattern | What the event carries | Job board example |
+| Pattern | What the event carries | Saffron example |
 |---|---|---|
-| **Event notification** | "something changed" + an ID | `application.submitted {applicationId}`; the email worker fetches details |
-| **Event-carried state transfer** | the changed data itself | `job.updated {full job}`, so search keeps its own copy without calling the API |
-| **Event sourcing** | every change is stored; state is rebuilt from the log | an application's status history as an append-only log |
-| **CQRS** | separate models for writing and reading | write to Postgres, read job search from a search index |
+| **Event notification** | "something changed" + an ID | `order.submitted {orderId}`; the email worker fetches details |
+| **Event-carried state transfer** | the changed data itself | `dish.updated {full dish}`, so search keeps its own copy without calling the API |
+| **Event sourcing** | every change is stored; state is rebuilt from the log | an order's status history as an append-only log |
+| **CQRS** | separate models for writing and reading | write to Postgres, read menu search from a search index |
 
 Event notification "implies a low level of coupling", but the flow "is not explicit in any program text".[^7] Fowler warns about events used as a "passive-aggressive command": if you need someone to act, send a command.[^7]
 
@@ -145,17 +145,18 @@ Event notification "implies a low level of coupling", but the flow "is not expli
 
 ## Check yourself
 
-> [!question]- Why does the outbox need the event in the same database as the application?
+> [!question]- Why does the outbox need the event in the same database as the order?
 > So both commit in one transaction: either both exist or neither does. A separate broker can't join that transaction.
 
 > [!question]- What does `SKIP LOCKED` change for workers?
-> Rows another worker has locked are skipped instead of waited on, so workers claim different jobs in parallel.
+> Rows another worker has locked are skipped instead of waited on, so workers claim different dishes in parallel.
 
 > [!question]- A message keeps failing. What stops it from looping forever?
 > A max-attempts limit that moves it to a dead-letter queue (or a "failed" state) for a human to inspect.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0)
-> Ran on a scratch [[Programming Fundamentals First Words#Database|database]]: the application + outbox insert committed together; with worker A holding a `FOR UPDATE SKIP LOCKED` lock on row 1 for 3 s, worker B immediately got row 2. The success path set `processed_at`; the failure path set `attempts = 1` and hid the row (`available_at > now()`). `$1`/`$2` are app-supplied parameters.
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran on a scratch [[Programming Fundamentals First Words#Database|database]]: the order + outbox insert committed together; with worker A holding a `FOR UPDATE SKIP LOCKED` lock on row 1 for 3 s, worker B immediately got row 2. The success path set `processed_at`; the failure path set `attempts = 1` and hid the row (`available_at > now()`). `$1`/`$2` are app-supplied parameters.
 
 ## Related
 

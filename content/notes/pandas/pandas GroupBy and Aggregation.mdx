@@ -1,7 +1,7 @@
 ---
 id: pandas/groupby-and-aggregation
 title: "pandas GroupBy and Aggregation"
-description: "Three jobs in one city pay 20, 40 and an unknown amount. What average should we explain?"
+description: "Three dishes in one city pay 20, 40 and an unknown amount. What average should we explain?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 pandas docs]]"]
@@ -17,27 +17,27 @@ tags: [pandas, python, data-analysis]
 
 # pandas GroupBy and Aggregation
 
-> [!ai] Job Board · Try it
-> Three jobs in one city pay 20, 40 and an unknown amount. What average should we explain?
+> [!ai] Saffron · Try it
+> Three dishes in one city pay 20, 40 and an unknown amount. What average should we explain?
 
 > [!example]- Walk through the answer
 > The known amounts total 60 across two observations, giving 30. Show the count of known values alongside the average.
 
 > [!abstract] In one breath
 > `groupby` **splits** rows into groups, **applies** a function to each, and **combines** the answers: one row per group for `agg`, one value per original row for `transform`.
-> It's pandas' `GROUP BY`, and it answers "median salary per seniority" in one line.
+> It's pandas' `GROUP BY`, and it answers "median price per heatLevel" in one line.
 
 ## The story
 
-The admin page's first widget: **median salary per seniority**, with how many jobs back each number.
-A second one: **the top tags**, but each job stores its tags as one `"python|spark|sql"` string.
-A third: for each job, **how far is it from the median of its own seniority?** That's a per-row answer computed from a per-group stat.
+The admin page's first widget: **median price per heatLevel**, with how many dishes back each number.
+A second one: **the top tags**, but each dish stores its tags as one `"python|spark|sql"` string.
+A third: for each dish, **how far is it from the median of its own heatLevel?** That's a per-row answer computed from a per-group stat.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  A["jobs<br/>11 rows"] -->|"split by seniority"| B["junior: 2<br/>mid: 5<br/>senior: 3<br/>lead: 1"]
+  A["dishes<br/>11 rows"] -->|"split by heatLevel"| B["mild: 2<br/>medium: 5<br/>hot: 3<br/>lead: 1"]
   B -->|"apply median"| C["42000<br/>67000<br/>82500<br/>135000"]
   C -->|"combine: agg"| D["4 rows<br/>one per group"]
   C -->|"combine: transform"| E["11 rows<br/>group value on each row"]
@@ -46,74 +46,74 @@ flowchart TB
 
 ## How it works
 
-Snippets live in `scripts/scrape/analysis/metrics.py`. `jobs` is the cleaned frame from [[pandas Cleaning Data]], plus a midpoint:
+Snippets live in `scripts/scrape/analysis/metrics.py`. `dishes` is the cleaned frame from [[pandas Cleaning Data]], plus a midpoint:
 ```python
-jobs = jobs.assign(salaryMid=(pd.col("salaryMin") + pd.col("salaryMax")) / 2)
+dishes = dishes.assign(priceMid=(pd.col("priceMin") + pd.col("priceMax")) / 2)
 ```
 
 ### 1. One key, one statistic
 **Pattern:** `df.groupby(key)[column].stat()`
 ```python
-jobs.groupby("seniority")["salaryMid"].median()
-# junior     42000.0
+dishes.groupby("heatLevel")["priceMid"].median()
+# mild     42000.0
 # lead      135000.0
-# mid        67000.0
-# senior     82500.0
+# medium        67000.0
+# hot     82500.0
 ```
 Group keys become the index and are sorted. `as_index=False` keeps them as a column instead.[^2]
 
 ### 2. Named aggregation: several stats, your column names
 **Pattern:** `agg(output_name=("column", "function"))`[^3]
 ```python
-stats = jobs.groupby("seniority").agg(
-    jobs=("id", "count"),              # how many jobs back the number
-    medianMid=("salaryMid", "median"),
-    maxSalary=("salaryMax", "max"),
+stats = dishes.groupby("heatLevel").agg(
+    dishes=("id", "count"),              # how many dishes back the number
+    medianMid=("priceMid", "median"),
+    maxPrice=("priceMax", "max"),
 )
-#            jobs  medianMid  maxSalary
-# junior        2    42000.0      55000
+#            dishes  medianMid  maxPrice
+# mild        2    42000.0      55000
 # lead          1   135000.0     150000
-# mid           5    67000.0      78000
-# senior        3    82500.0      95000
+# medium           5    67000.0      78000
+# hot        3    82500.0      95000
 ```
-Why not `agg({"salaryMid": "median"})`? A dict keeps the input names, so two stats on one column collide. Named aggregation names every output.
+Why not `agg({"priceMid": "median"})`? A dict keeps the input names, so two stats on one column collide. Named aggregation names every output.
 
 ### 3. `count` vs `size`
 ```python
-jobs.groupby("seniority")["salaryMax"].count()   # mid 4, senior 2: non-missing values only
-jobs.groupby("seniority").size()                 # mid 5, senior 3: all rows
+dishes.groupby("heatLevel")["priceMax"].count()   # medium 4, hot 2: non-missing values only
+dishes.groupby("heatLevel").size()                 # medium 5, hot 3: all rows
 ```
-Use `size` for "how many jobs", `count` for "how many jobs have a salary".
+Use `size` for "how many dishes", `count` for "how many dishes have a price".
 
 ### 4. Several keys
 ```python
-jobs.groupby(["seniority", "remote"])["salaryMid"].mean().round(0)
-# mid     False    71500.0
+dishes.groupby(["heatLevel", "vegan"])["priceMid"].mean().round(0)
+# medium     False    71500.0
 #         True     66000.0
-# senior  True     82500.0   …
+# hot  True     82500.0   …
 ```
 The result has a two-level index (a MultiIndex). To lay it out as a grid, see [[pandas Pivot and Melt]].
 
 ### 5. `transform`: a group stat on every row
 A transformation returns a result "indexed the same as the one being grouped", so you can add it as a column.[^4]
 ```python
-jobs["vsSeniorityMedian"] = jobs["salaryMid"] - jobs.groupby("seniority")["salaryMid"].transform("median")
-#                 title seniority  salaryMid  vsSeniorityMedian
-#          Data Analyst    junior    50000.0             8000.0
-#    Frontend Developer       mid    66000.0            -1000.0
-#      Junior Developer    junior    34000.0            -8000.0
+dishes["vsHeatLevelMedian"] = dishes["priceMid"] - dishes.groupby("heatLevel")["priceMid"].transform("median")
+#                 title heatLevel  priceMid  vsHeatLevelMedian
+#          Fruit Salad    mild    50000.0             8000.0
+#    Garden Wrap       medium    66000.0            -1000.0
+#      Garden Wrap    mild    34000.0            -8000.0
 ```
 
 ### 6. `filter`: drop whole groups
 ```python
-jobs.groupby("seniority").filter(lambda g: len(g) >= 2)   # drops "lead": one job isn't a statistic
+dishes.groupby("heatLevel").filter(lambda g: len(g) >= 2)   # drops "extra": one dish isn't a statistic
 ```
 A filtration returns the original rows of the groups that pass.[^5]
 
 ### 7. Counting tags: `explode` + `value_counts`
 `explode` turns each list element into its own row, repeating the other columns.[^6]
 ```python
-tags = jobs.assign(tag=jobs["tags"].str.split("|")).explode("tag")   # 11 jobs → 23 job-tag rows
+tags = dishes.assign(tag=dishes["tags"].str.split("|")).explode("tag")   # 11 dishes → 23 dish-tag rows
 tags["tag"].value_counts().head(5)
 # python 5 · sql 4 · pandas 2 · react 2 · spark 1
 ```
@@ -132,21 +132,22 @@ tags["tag"].value_counts().head(5)
 > [!warning] Rows with a missing key disappear
 > `groupby` drops `NaN` keys by default. Pass `dropna=False` to keep them as their own group (real run: `{'a': 4}` vs `{'a': 4, nan: 2}`).[^8]
 
-> [!warning] A one-job group gives a "median" too
-> `lead` shows €135,000 from a single posting. Always show the count next to the stat.
+> [!warning] A one-dish group gives a "median" too
+> `lead` shows €135,000 from a single listing. Always show the count next to the stat.
 
 ## Check yourself
 
-> [!question]- `agg` or `transform` for "each job's salary as a % of its seniority's median"?
+> [!question]- `agg` or `transform` for "each dish's price as a % of its heatLevel's median"?
 > `transform("median")`: it returns a value per original row, so you can divide row by row.
 
-> [!question]- Why did `count()` say mid = 4 when there are 5 mid jobs?
-> `count` skips missing values: one mid job has no salary. `size` counts rows.
+> [!question]- Why did `count()` say medium = 4 when there are 5 medium dishes?
+> `count` skips missing values: one medium dish has no price. `size` counts rows.
 
 > [!question]- How do you count tags stored as `"a|b|c"` strings?
 > `.str.split("|")`, then `explode` the lists into rows, then `value_counts()`.
 
-> [!ai] Verified (2026-11-29, pandas 3.1.1, Python 3.14.10)
+> [!ai]- Earlier checks (2026-11-29, pandas 3.1.1, Python 3.14.10)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every snippet ran on the cleaned example data; outputs are copied from the run (trimmed to the [[Programming Fundamentals First Words#Row|rows]] shown).
 
 ## Related

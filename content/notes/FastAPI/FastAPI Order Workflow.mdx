@@ -1,6 +1,6 @@
 ---
 id: fastapi/application-workflow
-title: "FastAPI Application Workflow"
+title: "FastAPI Order Workflow"
 type: howto
 status: draft
 sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
@@ -10,61 +10,62 @@ verified:
 review_after: 2027-06-16
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
-aliases: []
+aliases: ["FastAPI Application Workflow"]
 tags: [enriched, fastapi]
 ---
 
-# FastAPI Application Workflow
+# FastAPI Order Workflow
 
-> [!ai] Job Board · Try it
-> A candidate double-clicks Apply. How many applications should exist?
+> [!ai] Saffron · Try it
+> A customer double-clicks Checkout. How many orders should exist?
 
 > [!example]- Walk through the answer
-> Define one accepted submission for that candidate and job. Protect the rule where records are saved and return a consistent result on retry.
+> Define one accepted submission for that customer and dish. Protect the rule where records are saved and return a consistent result on retry.
 
-> [!abstract] A candidate double-clicks Apply. Write the application and its delivery record together, then explain the two HTTP results.[^1]
+> [!abstract] A customer double-clicks Checkout. Write the order and its delivery record together, then explain the two HTTP results.[^1]
 
 ## The pattern
 
-The route checks the candidate role and the job’s organization. The service attempts a constrained insert and adds an event. The route owns the surrounding transaction.[^1]
+The route checks the customer role and the dish’s organization. The service attempts a constrained insert and adds an event. The route owns the surrounding transaction.[^1]
 
 ```mermaid
 flowchart LR
-  A["Authorize"] --> B["Look up tenant job"] --> C["Insert application"] --> D["Record event"] --> E["Commit"]
+  A["Authorize"] --> B["Look up tenant dish"] --> C["Insert order"] --> D["Record event"] --> E["Commit"]
 ```
 *A failure before commit rolls back both writes.*[^1]
 
-## In the Job Board
+## In Saffron
 
 In `app/routes.py`
 
 ```python
-@router.post("/{job_id}/applications", status_code=201)
-async def apply(job_id: int, user: User, db: DB) -> dict[str, int]:
-    require(user, "candidate")
+@router.post("/{dish_id}/orders", status_code=201)
+async def checkout(dish_id: int, user: User, db: DB) -> dict[str, int]:
+    require(user, "customer")
     async with db.begin():
-        await owned_job(db, user[0], job_id)
-        return {"id": await apply_once(db, job_id, user[1])}
+        await owned_dish(db, user[0], dish_id)
+        return {"id": await checkout_once(db, dish_id, user[1])}
 ```
 
 The first accepted insert returns an ID. A duplicate raises 409. An exception leaving the block aborts its transaction. The Redis worker is independent of the HTTP request.[^1]
 
 ## Try a change #level/mid
 
-Run test_workflow. Two caller [[Programming Fundamentals First Words#Thread|threads]] submit the same candidate and job. Expect statuses 201 and 409 in either order. Verify one application in review counts and one pending event before delivery.
+Run test_workflow. Two caller [[Programming Fundamentals First Words#Thread|threads]] submit the same customer and dish. Expect statuses 201 and 409 in either order. Verify one order in review counts and one pending event before delivery.
 
 ## Design review #level/senior
 
-> [!ai] Application decision
+> [!ai] Order decision
 > If a [[Programming Fundamentals First Words#Response|response]] disappears after commit, an automatic [[Programming Fundamentals First Words#Retry|retry]] can receive 409 even though the original write succeeded. Decide whether callers need an existing-resource lookup or idempotent response replay. Never retry a non-idempotent write indiscriminately.
 
-> [!ai] Verified · 2026-12-16
+> [!ai]- Earlier checks · 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The linked [[FastAPI Local Lab]] ran on Python 3.15.3, FastAPI 0.168.1, Pydantic 2.14.4 and SQLAlchemy 2.1.10. The changes proposed above are exercises.
 
 ## Check yourself
 
 > [!question]- Which two writes must be atomic?
-> The application and the event that describes it.
+> The order and the event that describes it.
 
 > [!question]- Can a role check prevent a duplicate?
 > No. The unique [[Programming Fundamentals First Words#Database|database]] key arbitrates concurrent requests.

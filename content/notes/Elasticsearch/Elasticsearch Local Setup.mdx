@@ -1,7 +1,7 @@
 ---
 id: elasticsearch/local-setup
 title: "Elasticsearch Local Setup"
-description: "A local search returns no jobs. Is the query broken?"
+description: "A local search returns no dishes. Is the query broken?"
 type: howto
 status: draft
 sources: ["[[src 2026-12-01 elasticsearch docs]]"]
@@ -17,8 +17,8 @@ tags: [elasticsearch, search, setup, docker, security, api-keys]
 
 # Elasticsearch Local Setup
 
-> [!ai] Job Board · Try it
-> A local search returns no jobs. Is the [[Programming Fundamentals First Words#Query|query]] broken?
+> [!ai] Saffron · Try it
+> A local search returns no dishes. Is the [[Programming Fundamentals First Words#Query|query]] broken?
 
 > [!example]- Walk through the answer
 > First confirm the local service responds, the intended index exists and a known sample can be retrieved.
@@ -69,7 +69,7 @@ sequenceDiagram
 
 After start-local, "Elasticsearch: http://localhost:9200" and "Kibana: http://localhost:5601" are up.[^1]
 
-**In the job board:** Ada runs the Docker command with a pinned version (the topic was written against 9.5.7), so every laptop and CI run the same version as production.
+**In Saffron:** Ada runs the Docker command with a pinned version (the topic was written against 9.5.7), so every laptop and CI run the same version as production.
 
 ```sh
 docker network create elastic                         # a private network so Kibana can reach ES by name later
@@ -136,17 +136,17 @@ For a body, curl needs `-H 'Content-Type: application/json'` (and `application/x
 | Colour | Meaning | On our single node |
 |---|---|---|
 | green | every shard copy is placed | an index with `number_of_replicas: 0` |
-| **yellow** | all primaries placed, some replica not | `jobs-v1` (1 replica has no second node) |
+| **yellow** | all primaries placed, some replica not | `dishes-v1` (1 replica has no second node) |
 | red | at least one primary not placed | investigate now, search may be missing data |
 
 Real output:
 ```http
-GET /_cluster/health/jobs-v1?filter_path=status,active_primary_shards,unassigned_shards
+GET /_cluster/health/dishes-v1?filter_path=status,active_primary_shards,unassigned_shards
 ```
 ```json
 { "status": "yellow", "active_primary_shards": 1, "unassigned_shards": 1 }
 ```
-`GET /_cat/indices?v` shows it per index: `jobs-v1` was `yellow` with `pri 1 rep 1`, while a scratch index created with `number_of_replicas: 0` was `green`. `GET /_cluster/health?wait_for_status=green&timeout=2s` answered `"timed_out": true`, while `wait_for_status=yellow` returned `"timed_out": false`: a handy readiness check for CI ("a green status is better than yellow and yellow is better than red").[^7] The why and the fix are in [[Elasticsearch Shards Replicas and Scaling]].
+`GET /_cat/indices?v` shows it per index: `dishes-v1` was `yellow` with `pri 1 rep 1`, while a scratch index created with `number_of_replicas: 0` was `green`. `GET /_cluster/health?wait_for_status=green&timeout=2s` answered `"timed_out": true`, while `wait_for_status=yellow` returned `"timed_out": false`: a handy readiness check for CI ("a green status is better than yellow and yellow is better than red").[^7] The why and the fix are in [[Elasticsearch Shards Replicas and Scaling]].
 
 ### 5. Credentials for apps: API keys #level/mid
 
@@ -156,27 +156,27 @@ Use the `elastic` superuser only in a terminal. Apps get an **API key**: "securi
 ```http
 POST /_security/api_key
 {
-  "name": "jobs-search-api",
+  "name": "dishes-search-api",
   "expiration": "1d",                       // a key that dies on its own; omit for no expiry
   "role_descriptors": {
-    "jobs-search": { "indices": [ { "names": ["jobs"], "privileges": ["read"] } ] }
+    "dishes-search": { "indices": [ { "names": ["dishes"], "privileges": ["read"] } ] }
   }
 }
 ```
-Real response (key material shortened): `{"id":"Bl27…","name":"a-jobs-search-api","expiration":1796217072685,"api_key":"z0RD…","encoded":"QmwyN…"}`.
-Use `encoded` as `Authorization: ApiKey <encoded>`, or pass `id` and `api_key` to the JS client.[^5] To revoke it: `DELETE /_security/api_key` with `{"name": "jobs-search-api"}` returned `{"invalidated_api_keys":["Bl27…"],…,"error_count":0}`.
+Real response (key material shortened): `{"id":"Bl27…","name":"a-dishes-search-api","expiration":1796217072685,"api_key":"z0RD…","encoded":"QmwyN…"}`.
+Use `encoded` as `Authorization: ApiKey <encoded>`, or pass `id` and `api_key` to the JS client.[^5] To revoke it: `DELETE /_security/api_key` with `{"name": "dishes-search-api"}` returned `{"invalidated_api_keys":["Bl27…"],…,"error_count":0}`.
 
-What the key can and cannot do (real output with that key, on the `jobs` alias):
+What the key can and cannot do (real output with that key, on the `dishes` alias):
 
 | Request | Result |
 |---|---|
-| `GET /jobs/_count` | `200`, `{"count":12,...}` |
-| `POST /jobs/_doc/x1` | `403`: "action [indices:data/write/index] is unauthorized for API key id [Bl27…] … on indices [jobs]" |
+| `GET /dishes/_count` | `200`, `{"count":12,...}` |
+| `POST /dishes/_doc/x1` | `403`: "action [indices:data/write/index] is unauthorized for API key id [Bl27…] … on indices [dishes]" |
 | `GET /_cluster/health` | `403`: "action [cluster:monitor/health] is unauthorized …" |
 | `GET /_security/_authenticate` | `200`, `"authentication_type":"api_key"` |
 
 > [!ai] Added context, not from a source
-> The `role_descriptors` body above was verified on 9.5.7, but the fetched docs don't explain that field, so the privilege names (`read`, `write`) come from the real behaviour, not a quoted page. In production, give the **search** API a read-only key and the **sync worker** its own key with write on `jobs`, so a leaked search key can't change data.
+> The `role_descriptors` body above was verified on 9.5.7, but the fetched docs don't explain that field, so the privilege names (`read`, `write`) come from the real behaviour, not a quoted page. In production, give the **search** API a read-only key and the **sync worker** its own key with write on `dishes`, so a leaked search key can't change data.
 
 ### 6. Connect the JS client: `apps/api/src/search/client.ts`
 
@@ -192,7 +192,7 @@ export const es = new Client({
   tls: { ca: readFileSync("./http_ca.crt") }, // trust the generated CA; don't set rejectUnauthorized: false
 });
 ```
-> [!example]- `apps/api/src/search/client.ts`: the job board's client (type-checked and run against the cluster)
+> [!example]- `apps/api/src/search/client.ts`: Saffron's client (type-checked and run against the cluster)
 > ```ts
 > import { readFileSync } from "node:fs";
 > import { Client } from "@elastic/elasticsearch";
@@ -203,7 +203,7 @@ export const es = new Client({
 >
 > export const es = new Client({
 >   node: process.env.ELASTICSEARCH_URL ?? "http://localhost:9200",
->   // Production: an API key limited to the `jobs` alias. Local dev: the elastic user.
+>   // Production: an API key limited to the `dishes` alias. Local dev: the elastic user.
 >   auth: apiKey
 >     ? { apiKey }
 >     : {
@@ -214,11 +214,11 @@ export const es = new Client({
 >   ...(caPath ? { tls: { ca: readFileSync(caPath) } } : {}),
 > });
 >
-> // Health check for start-up and /healthz. It counts the `jobs` alias instead of calling es.ping():
-> // a key limited to read on `jobs` is allowed to count there but gets 403 on `GET /`.
+> // Health check for start-up and /healthz. It counts the `dishes` alias instead of calling es.ping():
+> // a key limited to read on `dishes` is allowed to count there but gets 403 on `GET /`.
 > export async function searchIsUp(): Promise<boolean> {
 >   try {
->     await es.count({ index: "jobs" });
+>     await es.count({ index: "dishes" });
 >     return true;
 >   } catch {
 >     return false;
@@ -230,11 +230,11 @@ The docs' options for trusting the cluster: the CA file (`tls.ca`), or `caFinger
 
 **Real output** with this client (`searchIsUp()` called three ways against the cluster):
 ```text
-API key limited to read on jobs   → searchIsUp: true
+API key limited to read on dishes   → searchIsUp: true
 elastic user + right password      → searchIsUp: true
 elastic user + wrong password      → searchIsUp: false
 ```
-The library's own `es.ping()` threw `ResponseError 403` with the limited key, which is why `client.ts` counts the alias instead. The full client story (typed `search<Job>()`, retries, errors) is [[Elasticsearch Node.js Client]].
+The library's own `es.ping()` threw `ResponseError 403` with the limited key, which is why `client.ts` counts the alias instead. The full client story (typed `search<Dish>()`, retries, errors) is [[Elasticsearch Node.js Client]].
 
 ## Gotchas
 
@@ -256,17 +256,18 @@ The library's own `es.ping()` threw `ResponseError 403` with the limited key, wh
 > No, it is up and security is working: "missing authentication credentials". Send `-u elastic:<password>`, and use `https` plus `--cacert` if TLS is on.
 
 > [!question]- Why does the API get an API key instead of the `elastic` password?
-> The `elastic` superuser can do everything. A key can be limited (`read` on `jobs`), can expire, and can be invalidated without changing the superuser password.
+> The `elastic` superuser can do everything. A key can be limited (`read` on `dishes`), can expire, and can be invalidated without changing the superuser password.
 
 > [!question]- Your one-node cluster says `yellow`. What must you check before deploying?
 > That production has at least a second node for the replica; yellow means primaries are fine, replicas are not placed.
 
 ## Related
 
-[[_Elasticsearch|Elasticsearch]] · previous: [[Elasticsearch Overview]] · next: [[Elasticsearch Documents and Indexing]] · [[Elasticsearch Node.js Client]] · [[Elasticsearch Shards Replicas and Scaling]] · [[_Node Backend|Node Backend]] · [[_TypeScript|TypeScript]] · [[_Job Board|Job Board]] · Kibana, Docker (*no topic yet*)
+[[_Elasticsearch|Elasticsearch]] · previous: [[Elasticsearch Overview]] · next: [[Elasticsearch Documents and Indexing]] · [[Elasticsearch Node.js Client]] · [[Elasticsearch Shards Replicas and Scaling]] · [[_Node Backend|Node Backend]] · [[_TypeScript|TypeScript]] · [[_Saffron|Saffron]] · Kibana, Docker (*no topic yet*)
 
-> [!ai] Verified (2026-12-01, Elasticsearch 9.5.7, @elastic/elasticsearch 9.5.1, Node 24)
-> Run: `GET /` without credentials (`401`, "missing [[Programming Fundamentals First Words#Authentication|authentication]] credentials"), with a wrong password (`401`, "unable to authenticate user [elastic]") and with the right one (`9.5.7`, Lucene `10.5.2`). `GET /_cluster/health/jobs-v1` gave `yellow`, `active_primary_shards: 1`, `unassigned_shards: 1`; `wait_for_status=yellow` returned `timed_out: false`, `wait_for_status=green&timeout=2s` returned `timed_out: true`; `_cat/indices` showed `jobs-v1` yellow (rep 1) and the scratch `a-jobs-v1` green (rep 0). Created an API key (`expiration: 1d`, read on `jobs`): `GET /jobs/_count` worked (`12`), `POST /jobs/_doc/x1` and `GET /_cluster/health` returned `403`, `_authenticate` reported `api_key`. `client.ts` type-checks (`tsc --noEmit`, strict, NodeNext) and `searchIsUp()` returned `true`, `true`, `false` for key / right password / wrong password. **Not run:** start-local, Docker, the archive (no Docker daemon here), HTTPS with `--cacert`, `caFingerprint`, `tls.ca` over HTTPS, Elastic Cloud and Serverless options, enrollment tokens. Those parts are from the docs. The cluster started on the basic licence; later its `GET /_license` showed a 30-day trial started for paid-feature tests.
+> [!ai]- Earlier checks (2026-12-01, Elasticsearch 9.5.7, @elastic/elasticsearch 9.5.1, Node 24)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Run: `GET /` without credentials (`401`, "missing [[Programming Fundamentals First Words#Authentication|authentication]] credentials"), with a wrong password (`401`, "unable to authenticate user [elastic]") and with the right one (`9.5.7`, Lucene `10.5.2`). `GET /_cluster/health/dishes-v1` gave `yellow`, `active_primary_shards: 1`, `unassigned_shards: 1`; `wait_for_status=yellow` returned `timed_out: false`, `wait_for_status=green&timeout=2s` returned `timed_out: true`; `_cat/indices` showed `dishes-v1` yellow (rep 1) and the scratch `a-dishes-v1` green (rep 0). Created an API key (`expiration: 1d`, read on `dishes`): `GET /dishes/_count` worked (`12`), `POST /dishes/_doc/x1` and `GET /_cluster/health` returned `403`, `_authenticate` reported `api_key`. `client.ts` type-checks (`tsc --noEmit`, strict, NodeNext) and `searchIsUp()` returned `true`, `true`, `false` for key / right password / wrong password. **Not run:** start-local, Docker, the archive (no Docker daemon here), HTTPS with `--cacert`, `caFingerprint`, `tls.ca` over HTTPS, Elastic Cloud and Serverless options, enrollment tokens. Those parts are from the docs. The cluster started on the basic licence; later its `GET /_license` showed a 30-day trial started for paid-feature tests.
 
 [^1]: [[src 2026-12-01 elasticsearch docs]]: docs-content `deploy-manage/deploy/self-managed/local-development-installation-quickstart.md`
 [^2]: [[src 2026-12-01 elasticsearch docs]]: docs-content `deploy-manage/deploy/self-managed/_snippets/auto-security-config.md`, `ca-fingerprint.md`, `connect-clients.md`

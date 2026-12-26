@@ -1,7 +1,7 @@
 ---
 id: sql/overview
 title: "SQL Overview"
-description: "An employer asks which jobs are open. What is the smallest useful answer?"
+description: "An owner asks which dishes are open. What is the smallest useful answer?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
@@ -17,11 +17,11 @@ tags: [enriched, sql, database, postgresql]
 
 # SQL Overview
 
-> [!ai] Job Board · Try it
-> An employer asks which jobs are open. What is the smallest useful answer?
+> [!ai] Saffron · Try it
+> An owner asks which dishes are open. What is the smallest useful answer?
 
 > [!example]- Walk through the answer
-> Read the jobs [[Programming Fundamentals First Words#Table|table]], keep [[Programming Fundamentals First Words#Row|rows]] marked open and return their titles and IDs. A [[Programming Fundamentals First Words#Query|query]] describes the result we want.
+> Read the dishes [[Programming Fundamentals First Words#Table|table]], keep [[Programming Fundamentals First Words#Row|rows]] marked open and return their titles and IDs. A [[Programming Fundamentals First Words#Query|query]] describes the result we want.
 
 > [!abstract] In one breath
 > SQL is the language for relational [[Programming Fundamentals First Words#Database|databases]]: data lives in **tables**, the database enforces your rules, and one query can combine and summarise many tables.
@@ -29,26 +29,26 @@ tags: [enriched, sql, database, postgresql]
 
 ## The story
 
-You're building **the database of the job board**: companies post jobs, candidates apply, and admins want salary stats.
-You could store each job as a [[Programming Fundamentals First Words#JSON|JSON]] file. But then "no application for a job that doesn't exist" and "one application per candidate per job" become rules every piece of code must remember, and "average salary per seniority" becomes a loop you write by hand.
+You're building **the database of Saffron**: restaurants post dishes, customers check out, and admins want price stats.
+You could store each dish as a [[Programming Fundamentals First Words#JSON|JSON]] file. But then "no order for a dish that doesn't exist" and "one order per customer per dish" become rules every piece of code must remember, and "average price per heatLevel" becomes a loop you write by hand.
 SQL moves those rules into the database and makes those questions one query.
 
 ## The picture
 
 ```mermaid
 erDiagram
-  companies ||--o{ jobs : posts
-  companies |o--o{ users : "employs (employers only)"
-  users ||--o| candidate_profiles : "has (1:1)"
-  users ||--o{ applications : submits
-  jobs ||--o{ applications : receives
-  applications ||--o{ application_experiences : lists
-  jobs ||--o{ job_tags : ""
-  tags ||--o{ job_tags : ""
-  users ||--o{ saved_jobs : ""
-  jobs ||--o{ saved_jobs : ""
+  restaurants ||--o{ dishes : posts
+  restaurants |o--o{ users : "employs (owners only)"
+  users ||--o| customer_profiles : "has (1:1)"
+  users ||--o{ orders : submits
+  dishes ||--o{ orders : receives
+  orders ||--o{ order_items : lists
+  dishes ||--o{ dish_tags : ""
+  tags ||--o{ dish_tags : ""
+  users ||--o{ saved_dishes : ""
+  dishes ||--o{ saved_dishes : ""
 ```
-*The running example: the job board's tables. `job_tags` and `saved_jobs` are join tables for the two many-to-many relationships.*[^1]
+*The running example: Saffron's tables. `dish_tags` and `saved_dishes` are join tables for the two many-to-many relationships.*[^1]
 
 ## How it works
 
@@ -56,7 +56,7 @@ erDiagram
 A **relation** is the maths word for a table. Each table is a named collection of rows, every row has the same named, typed columns, and **rows have no order** unless you ask for one with `ORDER BY`.[^2]
 
 ```sql
-SELECT title, status FROM jobs ORDER BY posted_at DESC;  -- without ORDER BY, row order is unspecified
+SELECT title, status FROM dishes ORDER BY posted_at DESC;  -- without ORDER BY, row order is unspecified
 ```
 
 ### 2. Four families of statements
@@ -83,20 +83,20 @@ The standard is **ISO/IEC 9075**, last revised in 2023 (SQL:2023). PostgreSQL ai
 The worked examples use PostgreSQL 19.0. The original lessons also flag standard forms explicitly. When you switch databases, check the PostgreSQL-only bits first.
 
 ### 4. The same thing in TypeScript
-The job board's `packages/db` uses Drizzle ORM ([[src 2026-11-29 sql docs|source]]). The original lessons generally end with a short **Drizzle mirror**, so you can see that the ORM is a typed way to write the same SQL.
+Saffron's `packages/db` uses Drizzle ORM ([[src 2026-11-29 sql docs|source]]). The original lessons generally end with a short **Drizzle mirror**, so you can see that the ORM is a typed way to write the same SQL.
 
 ```ts
 // packages/db/src/queries.ts: the SELECT above, in Drizzle
-await db.select({ title: jobs.title, status: jobs.status }).from(jobs).orderBy(desc(jobs.postedAt))
+await db.select({ title: dishes.title, status: dishes.status }).from(dishes).orderBy(desc(dishes.postedAt))
 ```
 
 ## Use it when / skip it when
 
 | Use SQL when | Look elsewhere when |
 |---|---|
-| data has relationships (jobs ↔ companies ↔ applications) | you only store blobs by key (see [[_Caching\|Caching]]) |
+| data has relationships (dishes ↔ restaurants ↔ orders) | you only store blobs by key (see [[_Caching\|Caching]]) |
 | rules must hold no matter which code writes | the data has no stable shape and no rules |
-| you need ad-hoc questions ("salary per seniority") | you need full-text ranking at scale (a search engine) |
+| you need ad-hoc questions ("price per heatLevel") | you need full-text ranking at scale (a search engine) |
 
 > [!ai] Added context, not from a source
 > The "use it when" table is general guidance, not from the PostgreSQL or Drizzle docs.
@@ -108,39 +108,41 @@ await db.select({ title: jobs.title, status: jobs.status }).from(jobs).orderBy(d
 
 ## Grain before syntax
 
-#level/senior A recruiter wants one row per company. Write that promise down before choosing columns. A company with two jobs produces two joined rows, even when both project to the same company name. Projection chooses columns. DISTINCT removes equal output tuples and can silently combine different companies that share a name.[^lab19]
+#level/senior A manager wants one row per restaurant. Write that promise down before choosing columns. A restaurant with two dishes produces two joined rows, even when both project to the same restaurant name. Projection chooses columns. DISTINCT removes equal output tuples and can silently combine different restaurants that share a name.[^lab19]
 
-**PostgreSQL 19.0 example** · Compare application rows with distinct employers. Save the example as `sql-overview.sql` and run it in a fresh scratch session.
+**PostgreSQL 19.0 example** · Compare order rows with distinct owners. Save the example as `sql-overview.sql` and run it in a fresh scratch session.
 
 ```sql
--- Compare application rows with distinct employers.
-SELECT count(*), count(DISTINCT company_id)
-FROM (VALUES (7,1),(7,2),(8,3)) jobs(company_id,id);
+-- Compare order rows with distinct owners.
+SELECT count(*), count(DISTINCT restaurant_id)
+FROM (VALUES (7,1),(7,2),(8,3)) dishes(restaurant_id,id);
 ```
 
-**Read the result** · 3 jobs, 2 employers. Group by the stable company key when calculating a measure for each employer.[^lab19]
+**Read the result** · 3 dishes, 2 owners. Group by the stable restaurant key when calculating a measure for each owner.[^lab19]
 
-> [!ai] Verified on 2026-12-15
-> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The fixture is independent of the full Job Board seed.
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The fixture is independent of the full Saffron seed.
 
 See [[SQL Tables and Keys]].
 
 ## Check yourself
 
-> [!question]- Why does `SELECT * FROM jobs` sometimes return rows in a different order?
+> [!question]- Why does `SELECT * FROM dishes` sometimes return rows in a different order?
 > SQL guarantees no row order. Only `ORDER BY` does.
 
 > [!question]- Is `LIMIT 10` standard SQL?
 > No. It's PostgreSQL and MySQL syntax. The standard form is `FETCH FIRST 10 ROWS ONLY`.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0)
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The schema behind the diagram was created and seeded on a real PostgreSQL 19.0 server. `FETCH FIRST 2 ROWS ONLY` and `LIMIT` both ran and returned the same rows. The Drizzle line type-checks with drizzle-orm 1.0.0-rc.6 and TypeScript 7.0.2.
 
 ## Related
 
-[[SQL Tables and Keys]] · [[_Job Board|Job Board]] (the domain model) · [[_PostgreSQL|PostgreSQL]] (the dialect in depth) · [[src 2026-11-29 sql docs|Drizzle ORM sources]]
+[[SQL Tables and Keys]] · [[_Saffron|Saffron]] (the domain model) · [[_PostgreSQL|PostgreSQL]] (the dialect in depth) · [[src 2026-11-29 sql docs|Drizzle ORM sources]]
 
-[^1]: [[src 2026-11-29 sql docs]]: postgres `ddl` (Foreign Keys: many-to-many); the table names follow [[_Job Board|Job Board]]
+[^1]: [[src 2026-11-29 sql docs]]: postgres `ddl` (Foreign Keys: many-to-many); the table names follow [[_Saffron|Saffron]]
 [^2]: [[src 2026-11-29 sql docs]]: postgres `query` (Concepts), `ddl` (Table Basics)
 [^3]: [[src 2026-11-29 sql docs]]: postgres `features` (SQL Conformance)
 [^4]: [[src 2026-11-29 sql docs]]: postgres `BEGIN` (Compatibility)

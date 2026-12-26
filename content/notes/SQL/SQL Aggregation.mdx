@@ -17,11 +17,11 @@ tags: [enriched, sql, queries, analytics, drizzle]
 
 # SQL Aggregation
 
-> [!ai] Job Board · Try it
-> Job 7 received two applications and job 8 received none. Why might a report show one for job 8?
+> [!ai] Saffron · Try it
+> Dish 7 received two orders and dish 8 received none. Why might a report show one for dish 8?
 
 > [!example]- Walk through the answer
-> A left join keeps an empty placeholder for job 8. Count matched application IDs rather than all joined rows.
+> A left join keeps an empty placeholder for dish 8. Count matched order IDs rather than all joined rows.
 
 > [!abstract] In one breath
 > `GROUP BY` folds rows that share values into one row per group, and aggregate functions (`count`, `sum`, `avg`, `max`) summarise each group.
@@ -29,8 +29,8 @@ tags: [enriched, sql, queries, analytics, drizzle]
 
 ## The story
 
-The admin dashboard of the job board wants "applications per job", "salary stats per seniority" and "trending tags".
-Fetching every [[Programming Fundamentals First Words#Row|row]] and summing in JavaScript works for six jobs but not for six hundred thousand.
+The admin dashboard of Saffron wants "orders per dish", "price stats per heatLevel" and "trending tags".
+Fetching every [[Programming Fundamentals First Words#Row|row]] and summing in JavaScript works for six dishes but not for six hundred thousand.
 One `GROUP BY` asks the [[Programming Fundamentals First Words#Database|database]] to do it where the data lives.
 
 ## The picture
@@ -52,21 +52,21 @@ GROUP BY group_col;
 ```
 After grouping, a column that isn't in `GROUP BY` may only appear inside an aggregate, because a group has no single value for it.[^2]
 
-**In the job board:** applications per job
+**In Saffron:** orders per dish
 ```sql
-SELECT j.title, count(a.id) AS applications
-FROM jobs j
-LEFT JOIN applications a ON a.job_id = j.id     -- LEFT: keep jobs with zero applications
+SELECT j.title, count(a.id) AS orders
+FROM dishes j
+LEFT JOIN orders a ON a.dish_id = j.id     -- LEFT: keep dishes with zero orders
 GROUP BY j.id, j.title
-ORDER BY applications DESC, j.title;
+ORDER BY orders DESC, j.title;
 ```
 ```text
-          title           | applications
+          title           | orders
 --------------------------+--------------
- Backend Engineer (Node)  |            2
- Frontend Engineer        |            2
- Data Analyst             |            1
- Senior Frontend Engineer |            1
+ Bean Bowl (Node)  |            2
+ Tofu Wrap        |            2
+ Fruit Salad             |            1
+ Hot Tofu Wrap |            1
  Engineering Lead         |            0
  Intern, Platform         |            0
 ```
@@ -76,7 +76,7 @@ ORDER BY applications DESC, j.title;
 ```text
        title       | count(*) | count(a.id)
 -------------------+----------+-------------
- Frontend Engineer |        2 |           2
+ Tofu Wrap |        2 |           2
  Engineering Lead  |        1 |           0    ← the NULL-filled row is still a row
 ```
 
@@ -86,18 +86,18 @@ ORDER BY applications DESC, j.title;
 ### 3. WHERE vs HAVING
 `WHERE` picks the input rows before aggregation, so it can't contain aggregates. `HAVING` picks groups after aggregation, so it usually does.[^3]
 
-**In the job board:** salary stats for open jobs, only for seniorities with at least 2 open jobs
+**In Saffron:** price stats for open dishes, only for heatLevels with at least 2 available dishes
 ```sql
-SELECT seniority,
-       count(*)               AS jobs,
-       round(avg(salary_min)) AS avg_min,
-       max(salary_max)        AS top_max
-FROM jobs
+SELECT heatLevel,
+       count(*)               AS dishes,
+       round(avg(price_min)) AS avg_min,
+       max(price_max)        AS top_max
+FROM dishes
 WHERE status = 'open'          -- row filter: before grouping (cheaper)
-GROUP BY seniority
+GROUP BY heatLevel
 HAVING count(*) >= 2           -- group filter: after grouping
-ORDER BY seniority;
--- mid | 2 | 62500 | 80000
+ORDER BY heatLevel;
+-- medium | 2 | 62500 | 80000
 ```
 Putting the aggregate in `WHERE` fails: `ERROR: aggregate functions are not allowed in WHERE` (real output).
 A condition with no aggregate belongs in `WHERE`, where it runs before the grouping work.[^3]
@@ -107,18 +107,18 @@ A condition with no aggregate belongs in `WHERE`, where it runs before the group
 ```sql
 SELECT j.title,
        count(a.id)                                      AS total,
-       count(a.id) FILTER (WHERE a.status = 'offer')    AS offers,
+       count(a.id) FILTER (WHERE a.status = 'confirmation')    AS confirmations,
        count(a.id) FILTER (WHERE a.status = 'rejected') AS rejected
-FROM jobs j JOIN applications a ON a.job_id = j.id
+FROM dishes j JOIN orders a ON a.dish_id = j.id
 GROUP BY j.id, j.title;
--- Backend Engineer (Node) | 2 | 1 | 1
+-- Bean Bowl (Node) | 2 | 1 | 1
 ```
 
 ### 5. Group by the primary key
 If you group by a table's primary key, PostgreSQL lets you select that table's other columns, because they're *functionally dependent* on the key.[^4]
 ```sql
-SELECT c.name, count(j.id) AS jobs
-FROM companies c LEFT JOIN jobs j ON j.company_id = c.id
+SELECT c.name, count(j.id) AS dishes
+FROM restaurants c LEFT JOIN dishes j ON j.restaurant_id = c.id
 GROUP BY c.id;                 -- c.name allowed: it depends on c.id
 ```
 Grouping by a non-key [[Programming Fundamentals First Words#Column|column]] and selecting another fails: `column "j.title" must appear in the GROUP BY clause or be used in an aggregate function` (real output).
@@ -139,15 +139,15 @@ Grouping by a non-key [[Programming Fundamentals First Words#Column|column]] and
 ## Drizzle mirror
 
 ```ts
-// packages/db/src/queries/analytics.ts: trending tags among open jobs
+// packages/db/src/queries/analytics.ts: trending tags among open dishes
 const trending = await db
-  .select({ tag: tags.name, openJobs: count() })
+  .select({ tag: tags.name, openDishes: count() })
   .from(tags)
-  .innerJoin(jobTags, eq(jobTags.tagId, tags.id))
-  .innerJoin(jobs, and(eq(jobs.id, jobTags.jobId), eq(jobs.status, "open")))
+  .innerJoin(dishTags, eq(dishTags.tagId, tags.id))
+  .innerJoin(dishes, and(eq(dishes.id, dishTags.dishId), eq(dishes.status, "open")))
   .groupBy(tags.name)
-  .having(({ openJobs }) => gte(openJobs, 2))       // HAVING on the selected alias
-  .orderBy(({ openJobs }) => [desc(openJobs), tags.name]);
+  .having(({ openDishes }) => gte(openDishes, 2))       // HAVING on the selected alias
+  .orderBy(({ openDishes }) => [desc(openDishes), tags.name]);
 // real output: typescript 3, node 2, react 2
 ```
 `count()`, `countDistinct()`, `sum()`, `avg()`, `max()` are Drizzle helpers over the SQL functions.[^6]
@@ -155,28 +155,29 @@ const trending = await db
 ## Gotchas
 
 > [!warning] Fan-out inflates aggregates
-> Joining `users` to `applications` **and** `saved_jobs` gives Sara 6 and 6 instead of 3 and 2 (real output). `count(DISTINCT a.id)` fixes counts. Sums need pre-aggregating in a subquery or CTE first (see [[SQL Subqueries and CTEs]]).
+> Joining `users` to `orders` **and** `saved_dishes` gives Sara 6 and 6 instead of 3 and 2 (real output). `count(DISTINCT a.id)` fixes counts. Sums need pre-aggregating in a subquery or CTE first (see [[SQL Subqueries and CTEs]]).
 
 > [!warning] Aggregates over no rows
 > `count` of nothing is `0`, but `sum` and `avg` of nothing are `NULL` (real run). Wrap them in `coalesce(sum(x), 0)` when the UI expects a number.
 
 ## Subtotal rows and real nulls
 
-#level/senior A report can contain a missing company and a grand total that both display NULL. GROUPING marks absent grouping columns with a 1 bit, with the rightmost argument in the lowest bit. GROUPING SETS requests specific grains. ROLLUP(a,b) produces (a,b), (a), (). CUBE adds (b).[^lab19]
+#level/senior A report can contain a missing restaurant and a grand total that both display NULL. GROUPING marks absent grouping columns with a 1 bit, with the rightmost argument in the lowest bit. GROUPING SETS requests specific grains. ROLLUP(a,b) produces (a,b), (a), (). CUBE adds (b).[^lab19]
 
 **PostgreSQL 19.0 example** · The empty grouping set creates one overall total. Save the example as `sql-aggregation.sql` and run it in a fresh scratch session.
 
 ```sql
 -- The empty grouping set creates one overall total.
 SELECT c,grouping(c) AS total,count(*)
-FROM (VALUES (7),(7),(NULL)) jobs(c)
+FROM (VALUES (7),(7),(NULL)) dishes(c)
 GROUP BY GROUPING SETS ((c),()) ORDER BY total,c;
 ```
 
-**Read the result** · The unknown company has total 0 and count 1. The grand total has total 1 and count 3. Summing every output row would double count jobs.[^lab19]
+**Read the result** · The unknown restaurant has total 0 and count 1. The grand total has total 1 and count 3. Summing every output row would double count dishes.[^lab19]
 
-> [!ai] Verified on 2026-12-15
-> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Job Board seed.
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Saffron seed.
 
 See [[SQL Window Functions]].
 
@@ -193,13 +194,14 @@ See [[SQL Window Functions]].
 > [!question]- Why can't `WHERE count(*) > 1` work?
 > `WHERE` runs before grouping, when no groups and no counts exist yet. Use `HAVING`.
 
-> [!question]- Jobs with zero applications show up with `count(a.id)` but show 1 with `count(*)`. Why?
+> [!question]- Dishes with zero orders show up with `count(a.id)` but show 1 with `count(*)`. Why?
 > The LEFT JOIN adds one NULL-filled row. `count(*)` counts it, and `count(a.id)` skips the NULL.
 
 > [!question]- When is a filter better in WHERE than in HAVING?
 > Whenever it doesn't use an aggregate. Rows are removed before the grouping work.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0, drizzle-orm 1.0.0-rc.6)
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0, drizzle-orm 1.0.0-rc.6)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every result and error above is real psql output from the seeded database. The Drizzle `groupBy`/`having` [[Programming Fundamentals First Words#Query|query]] ran and returned the same three tags, and `countDistinct` returned 3/2 for Sara, the same as raw SQL `count(DISTINCT …)`.
 
 ## Related

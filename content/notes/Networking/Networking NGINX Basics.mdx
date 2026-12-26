@@ -1,7 +1,7 @@
 ---
 id: networking/nginx-basics
 title: "Networking NGINX Basics"
-description: "The home page loads but the jobs request goes to the wrong service. Where is the split?"
+description: "The home page loads but the dishes request goes to the wrong service. Where is the split?"
 type: howto
 status: draft
 sources: ["[[src 2026-11-29 networking docs]]"]
@@ -17,8 +17,8 @@ tags: [networking, nginx, reverse-proxy]
 
 # Networking NGINX Basics
 
-> [!ai] Job Board · Try it
-> The home page loads but the jobs [[Programming Fundamentals First Words#Request|request]] goes to the wrong service. Where is the split?
+> [!ai] Saffron · Try it
+> The home page loads but the dishes [[Programming Fundamentals First Words#Request|request]] goes to the wrong service. Where is the split?
 
 > [!example]- Walk through the answer
 > Follow the incoming path through the matching location rule and inspect the destination that receives it.
@@ -29,17 +29,17 @@ tags: [networking, nginx, reverse-proxy]
 
 ## The story
 
-The job board runs `apps/web` (the Next.js site) on `127.0.0.1:3000` and `apps/api` (the [[Programming Fundamentals First Words#API|API]]) on `127.0.0.1:4001`. Browsers must see one site, `jobs.example.com`: `/` from web, `/api/…` from the API.
-NGINX is the front door ([[Networking Routing NAT and Proxies]]). The first version "works", but `/api/jobs` hits the web app, a stray `Host` header shows the job board on someone else's domain, and one path arrives at the API with its prefix cut off.
+Saffron runs `apps/web` (the Next.js site) on `127.0.0.1:3000` and `apps/api` (the [[Programming Fundamentals First Words#API|API]]) on `127.0.0.1:4001`. Browsers must see one site, `dishes.example.com`: `/` from web, `/api/…` from the API.
+NGINX is the front door ([[Networking Routing NAT and Proxies]]). The first version "works", but `/api/dishes` hits the web app, a stray `Host` header shows Saffron on someone else's domain, and one path arrives at the API with its prefix cut off.
 Each of those is one rule in this note.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  R["Request: Host jobs.example.com, GET /api/jobs?tag=react"] --> L{"listen: which address:port?"}
+  R["Request: Host dishes.example.com, GET /api/dishes?tag=react"] --> L{"listen: which address:port?"}
   L --> S{"server_name matches Host?"}
-  S -->|"yes"| SV["server jobs.example.com"]
+  S -->|"yes"| SV["server dishes.example.com"]
   S -->|"no match / no Host"| DF["default_server for that port"]
   SV --> E{"location = exact match?"}
   E -->|"yes"| USE["use it, stop"]
@@ -61,12 +61,12 @@ events { }                      # connection handling (workers)
 http {                          # everything HTTP
     server {                    # one virtual site
         listen 80;
-        server_name jobs.example.com;
+        server_name dishes.example.com;
         location /api/ { … }    # one path rule
     }
 }
 ```
-The official Docker image includes `/etc/nginx/conf.d/*.conf` inside `http`, so each site gets its own file: `conf.d/jobboard.conf`.
+The official Docker image includes `/etc/nginx/conf.d/*.conf` inside `http`, so each site gets its own file: `conf.d/saffron.conf`.
 Always test before you reload:
 ```bash
 nginx -t            # "syntax is ok" / "test is successful", or the exact line that's wrong
@@ -77,12 +77,12 @@ nginx -s reload     # graceful: old workers finish their requests, new ones use 
 "nginx tests only the request's header field 'Host' to determine which server the request should be routed to. If its value does not match any server name, or the request does not contain this header field at all, then nginx will route the request to the default server for this port."[^1]
 The default is the first `server` for that port, unless one says `default_server`. And "the default server is a property of the listen port and not of the server name."[^1]
 
-**In the job board** (`conf.d/jobboard.conf`): name the real site, and make the default a dead end. Otherwise any domain pointed at your IP shows the job board.
+**In Saffron** (`conf.d/saffron.conf`): name the real site, and make the default a dead end. Otherwise any domain pointed at your IP shows Saffron.
 ```nginx
 server {
     listen 80;
-    server_name jobs.example.com;
-    return 200 "jobs server\n";
+    server_name dishes.example.com;
+    return 200 "dishes server\n";
 }
 server {
     listen 80 default_server;   # catches unknown or missing Host
@@ -92,7 +92,7 @@ server {
 ```
 Real results:
 ```text
-curl -H 'Host: jobs.example.com' …  →  jobs server
+curl -H 'Host: dishes.example.com' …  →  dishes server
 curl -H 'Host: evil.example' …      →  curl exit 52 (empty reply: connection closed)
 ```
 For [[Programming Fundamentals First Words#HTTP|HTTPS]], the same idea is `ssl_reject_handshake on;` in the default `server`. It refuses the TLS handshake for unknown names, so you never send your certificate to strangers. The lab got curl exit 35 (TLS connect error).
@@ -124,7 +124,7 @@ location ~* \.(gif|jpg|jpeg)$ { return 200 "E\n"; }
 /documents/1.jpg          -> E   the regex beats the prefix /documents/
 ```
 
-**In the job board:**
+**In Saffron:**
 ```nginx
 location = /healthz { return 200 "ok\n"; }  # exact: cheap, for the uptime checker
 location /api/      { proxy_pass http://127.0.0.1:4001; }   # longest prefix for API calls
@@ -143,11 +143,11 @@ location /no-uri/   { proxy_pass http://127.0.0.1:3000;  }  # no URI: path passe
 location /with-uri/ { proxy_pass http://127.0.0.1:3000/; }  # URI "/": replaces "/with-uri/"
 ```
 ```text
-GET /no-uri/jobs/42    → backend sees /no-uri/jobs/42
-GET /with-uri/jobs/42  → backend sees /jobs/42
+GET /no-uri/dishes/42    → backend sees /no-uri/dishes/42
+GET /with-uri/dishes/42  → backend sees /dishes/42
 GET /with-uri          → 301 to /with-uri/   (location ends in "/" and uses proxy_pass)
 ```
-**In the job board:** `apps/api` defines its routes *with* the `/api` prefix (`GET /api/jobs`), so `proxy_pass` has **no** URI. If the API's routes had no prefix, `proxy_pass http://api/;` would strip it.
+**In Saffron:** `apps/api` defines its routes *with* the `/api` prefix (`GET /api/dishes`), so `proxy_pass` has **no** URI. If the API's routes had no prefix, `proxy_pass http://api/;` would strip it.
 
 ### 5. What NGINX forwards, and what it changes
 "By default, the header fields 'Host' and 'Connection' from the original request are not passed to the proxied server."[^4] For HTTP/1.x, NGINX sends `Host: $proxy_host`, the name in the `proxy_pass` URL, such as `127.0.0.1:4001`.[^4]
@@ -158,9 +158,9 @@ proxy_set_header X-Real-IP         $remote_addr;
 proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;   # so the app knows the browser used https
 ```
-Real view from `apps/api` behind that config: `"host":"jobs.example.com"`, `"xForwardedProto":"https"`, `"proto":"HTTP/1.1"`. Why to treat `X-Forwarded-For` carefully is in [[Networking Routing NAT and Proxies]].
+Real view from `apps/api` behind that config: `"host":"dishes.example.com"`, `"xForwardedProto":"https"`, `"proto":"HTTP/1.1"`. Why to treat `X-Forwarded-For` carefully is in [[Networking Routing NAT and Proxies]].
 
-> [!example]- `conf.d/jobboard.conf`: the basic version (production version in the next note)
+> [!example]- `conf.d/saffron.conf`: the basic version (production version in the next note)
 > ```nginx
 > server {
 >     listen 80 default_server;
@@ -170,12 +170,12 @@ Real view from `apps/api` behind that config: `"host":"jobs.example.com"`, `"xFo
 >
 > server {
 >     listen 80;
->     server_name jobs.example.com;
+>     server_name dishes.example.com;
 >
 >     location = /healthz { default_type text/plain; return 200 "ok\n"; }
 >
 >     location /api/ {
->         proxy_pass http://127.0.0.1:4001;         # no URI: /api/jobs stays /api/jobs
+>         proxy_pass http://127.0.0.1:4001;         # no URI: /api/dishes stays /api/dishes
 >         proxy_set_header Host              $host;
 >         proxy_set_header X-Real-IP         $remote_addr;
 >         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
@@ -196,7 +196,7 @@ Real view from `apps/api` behind that config: `"host":"jobs.example.com"`, `"xFo
 > These directives "are inherited from the previous configuration level if and only if there are no proxy_set_header directives defined on the current level."[^4] One `proxy_set_header` in a `location` drops every one set in `server`. Repeat them, or keep them in an `include`d snippet.
 
 > [!warning] A regex location can steal your prefix
-> `location /api/` loses to `location ~* \.json$` for `/api/jobs.json`, because regexes beat plain prefixes. Use `location ^~ /api/` when the API must always win.
+> `location /api/` loses to `location ~* \.json$` for `/api/dishes.json`, because regexes beat plain prefixes. Use `location ^~ /api/` when the API must always win.
 
 > [!warning] No default server = surprise site
 > Without your own `default_server`, the *first* `server` on the port answers every unknown `Host`, so anyone can point their domain at your IP and show your app.
@@ -206,21 +206,22 @@ Real view from `apps/api` behind that config: `"host":"jobs.example.com"`, `"xFo
 > [!question]- Which location handles `/documents/1.jpg` given `location /documents/` and `location ~* \.jpg$`?
 > The regex. NGINX remembers the longest prefix (`/documents/`), then checks regexes in order, and the first matching regex wins.
 
-> [!question]- `location /api/ { proxy_pass http://api/; }`: what path does the backend see for `/api/jobs`?
-> `/jobs`. The URI `/` in `proxy_pass` replaces the matched `/api/` part.
+> [!question]- `location /api/ { proxy_pass http://api/; }`: what path does the backend see for `/api/dishes`?
+> `/dishes`. The URI `/` in `proxy_pass` replaces the matched `/api/` part.
 
 > [!question]- A request arrives with `Host: random.example` on port 80. Which server handles it?
 > The `default_server` for port 80, or the first `server` listening on 80 if none is marked.
 
 > [!ai] Added context, not from a source
-> The `nginx -s reload` behaviour (graceful worker handover), `server_name _` as a never-matching name, and the "regex steals your prefix" example are standard NGINX practice. The `.json` example is constructed, not from the docs, but it was run: `/api/jobs.json` returned the regex block with `location /api/` and the prefix block with `location ^~ /api/`.
+> The `nginx -s reload` behaviour (graceful worker handover), `server_name _` as a never-matching name, and the "regex steals your prefix" example are standard NGINX practice. The `.json` example is constructed, not from the docs, but it was run: `/api/dishes.json` returned the regex block with `location /api/` and the prefix block with `location ^~ /api/`.
 
-> [!ai] Verified (2026-11-29, `nginx:1.31.10` Docker image, curl 8.23.0)
-> Every block here ran in a real NGINX 1.31.10 with `nginx -t` passing. The A–E results, the `Host` routing (`jobs server` / exit 52), the `proxy_pass` paths and the 301, and the backend's view of `Host` and `X-Forwarded-Proto` are real responses. The lab used ports 2808x and backends on 5300x/5400x instead of 80/3000/4001.
+> [!ai]- Earlier checks (2026-11-29, `nginx:1.31.10` Docker image, curl 8.23.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Every block here ran in a real NGINX 1.31.10 with `nginx -t` passing. The A–E results, the `Host` routing (`dishes server` / exit 52), the `proxy_pass` paths and the 301, and the backend's view of `Host` and `X-Forwarded-Proto` are real responses. The lab used ports 2808x and backends on 5300x/5400x instead of 80/3000/4001.
 
 ## Related
 
-[[Networking NGINX in Production]] · [[Networking Routing NAT and Proxies]] · [[Networking HTTP Versions]] · [[_Next.js|Next.js]] · [[_Hono|Hono]] · [[_Job Board|Job Board]]
+[[Networking NGINX in Production]] · [[Networking Routing NAT and Proxies]] · [[Networking HTTP Versions]] · [[_Next.js|Next.js]] · [[_Hono|Hono]] · [[_Saffron|Saffron]]
 
 [^1]: [[src 2026-11-29 networking docs]]: nginx "How nginx processes a request" (name-based virtual servers, default server, `return 444`)
 [^2]: [[src 2026-11-29 networking docs]]: nginx core module, `location`

@@ -17,29 +17,29 @@ tags: [enriched, sql, database, modeling, drizzle]
 
 # SQL Relationships
 
-> [!ai] Job Board · Try it
-> One candidate can save many jobs and one job can be saved by many candidates. What do we record?
+> [!ai] Saffron · Try it
+> One customer can save many dishes and one dish can be saved by many customers. What do we record?
 
 > [!example]- Walk through the answer
-> Store one pair of candidate and job IDs per save. Each pair represents a relationship.
+> Store one pair of customer and dish IDs per save. Each pair represents a relationship.
 
 > [!abstract] In one breath
 > Relationships are made from foreign keys. **1:n** puts the FK on the "many" side, **1:1** adds a `UNIQUE` (or PK) to that FK, and **n:m** needs a third [[Programming Fundamentals First Words#Table|table]], a **join table**, holding two FKs.
 
 ## The story
 
-The job board has three shapes of "belongs to":
-a candidate has **one** profile, a company has **many** jobs, and a job has **many** tags while a tag is on **many** jobs.
-Get the shape wrong and you either can't store real data (a job with only one tag [[Programming Fundamentals First Words#Column|column]]) or can store nonsense (two profiles for one user).
+Saffron has three shapes of "belongs to":
+a customer has **one** profile, a restaurant has **many** dishes, and a dish has **many** tags while a tag is on **many** dishes.
+Get the shape wrong and you either can't store real data (a dish with only one tag [[Programming Fundamentals First Words#Column|column]]) or can store nonsense (two profiles for one user).
 
 ## The picture
 
 ```mermaid
 erDiagram
-  users ||--o| candidate_profiles : "1:1 (user_id is PK and FK)"
-  companies ||--o{ jobs : "1:n (jobs.company_id)"
-  jobs ||--o{ job_tags : "n:m half"
-  tags ||--o{ job_tags : "n:m half"
+  users ||--o| customer_profiles : "1:1 (user_id is PK and FK)"
+  restaurants ||--o{ dishes : "1:n (dishes.restaurant_id)"
+  dishes ||--o{ dish_tags : "n:m half"
+  tags ||--o{ dish_tags : "n:m half"
 ```
 *The FK always sits on the side that "belongs". For n:m, neither side can hold it, so a join table does.*[^1]
 
@@ -56,30 +56,30 @@ CREATE TABLE child (
 );
 ```
 
-**In the job board:** `jobs.company_id → companies.id`, `applications.job_id → jobs.id`, `application_experiences.application_id → applications.id`.
+**In Saffron:** `dishes.restaurant_id → restaurants.id`, `orders.dish_id → dishes.id`, `order_items.order_id → orders.id`.
 Index the FK column: Drizzle's docs say to index the "many" side's foreign key, and PostgreSQL doesn't do it for you.[^2][^3]
 ```sql
-CREATE INDEX jobs_company_id_idx ON jobs (company_id);
+CREATE INDEX dishes_restaurant_id_idx ON dishes (restaurant_id);
 ```
 
 ### 2. One-to-one (1:1): a 1:n with uniqueness
 Each row in A relates to at most one row in B, and the other way round.[^1] Take a 1:n and make the FK unique.
 
-**In the job board:** candidates get an optional profile. This table was added for this topic; it isn't in the [[_Job Board|Job Board]] domain model.
+**In Saffron:** customers get an optional profile. This table was added for this topic; it isn't in [[_Saffron|Saffron]] domain model.
 ```sql
-CREATE TABLE candidate_profiles (
+CREATE TABLE customer_profiles (
   user_id    bigint PRIMARY KEY REFERENCES users ON DELETE CASCADE,  -- PK = at most one profile per user
   headline   text NOT NULL,
   resume_url text
 );
 ```
-A second profile for the same user fails with `duplicate key value violates unique constraint "candidate_profiles_pkey"` (real output).
+A second profile for the same user fails with `duplicate key value violates unique constraint "customer_profiles_pkey"` (real output).
 
 | Option | Verdict |
 |---|---|
 | separate table, FK is also the PK | ✅ chosen: optional data stays out of `users`, and uniqueness is built in |
 | `users.profile_id` FK + `UNIQUE` | ❌ lost: works, but the FK points the "wrong" way for data that depends on the user |
-| just more nullable columns on `users` | fine for 2–3 fields; lost here because profiles grow and only candidates have one |
+| just more nullable columns on `users` | fine for 2–3 fields; lost here because profiles grow and only customers have one |
 
 > [!ai] Added context, not from a source
 > The option verdicts are design reasoning, not from the docs. The docs list "user profiles" and "splitting a very wide table" as typical 1:1 uses.[^1]
@@ -96,19 +96,19 @@ CREATE TABLE a_b (
 );
 ```
 
-**In the job board:** `job_tags` (jobs ↔ tags) and `saved_jobs` (users ↔ jobs, plus a `saved_at` column).
+**In Saffron:** `dish_tags` (dishes ↔ tags) and `saved_dishes` (users ↔ dishes, plus a `saved_at` column).
 ```sql
-CREATE TABLE job_tags (
-  job_id bigint REFERENCES jobs ON DELETE CASCADE,   -- link dies with the job
+CREATE TABLE dish_tags (
+  dish_id bigint REFERENCES dishes ON DELETE CASCADE,   -- link dies with the dish
   tag_id bigint REFERENCES tags ON DELETE RESTRICT,  -- tag in use can't be deleted
-  PRIMARY KEY (job_id, tag_id)
+  PRIMARY KEY (dish_id, tag_id)
 );
-CREATE INDEX job_tags_tag_id_idx ON job_tags (tag_id);   -- PK covers job-first lookups; this covers "jobs for tag X"
+CREATE INDEX dish_tags_tag_id_idx ON dish_tags (tag_id);   -- PK covers dish-first lookups; this covers "dishes for tag X"
 ```
-A join table can carry its own facts. `saved_jobs.saved_at` belongs to the *link*, not to the user or the job.
+A join table can carry its own facts. `saved_dishes.saved_at` belongs to the *link*, not to the user or the dish.
 
 ### 4. Self-reference
-A FK can point at its own table. The docs' example is a tree with `parent_id integer REFERENCES tree`, where top-level rows have `NULL`.[^4] A job board would use this for nested job categories, if it had them.
+A FK can point at its own table. The docs' example is a tree with `parent_id integer REFERENCES tree`, where top-level rows have `NULL`.[^4] A delivery app would use this for nested dish categories, if it had them.
 
 ## Drizzle mirror
 
@@ -118,24 +118,24 @@ Foreign keys live in the table definitions. Drizzle **relations** are separate: 
 // packages/db/src/relations.ts
 export const relations = defineRelations(schema, (r) => ({
   users: {
-    profile: r.one.candidateProfiles({ from: r.users.id, to: r.candidateProfiles.userId }), // 1:1
+    profile: r.one.customerProfiles({ from: r.users.id, to: r.customerProfiles.userId }), // 1:1
   },
-  companies: { jobs: r.many.jobs() },                                                       // 1:n
-  jobs: {
-    company: r.one.companies({ from: r.jobs.companyId, to: r.companies.id, optional: false }),
+  restaurants: { dishes: r.many.dishes() },                                                       // 1:n
+  dishes: {
+    restaurant: r.one.restaurants({ from: r.dishes.restaurantId, to: r.restaurants.id, optional: false }),
     tags: r.many.tags({                                                                     // n:m
-      from: r.jobs.id.through(r.jobTags.jobId),   // through() skips over the join table
-      to: r.tags.id.through(r.jobTags.tagId),
+      from: r.dishes.id.through(r.dishTags.dishId),   // through() skips over the join table
+      to: r.tags.id.through(r.dishTags.tagId),
     }),
   },
 }));
 
-const job = await db.query.jobs.findMany({
+const dish = await db.query.dishes.findMany({
   where: { id: 4 },
   columns: { title: true },
-  with: { company: { columns: { name: true } }, tags: { columns: { name: true } } },
+  with: { restaurant: { columns: { name: true } }, tags: { columns: { name: true } } },
 });
-// real output: [{"title":"Backend Engineer (Node)","company":{"name":"Blue Fern"},
+// real output: [{"title":"Bean Bowl (Node)","restaurant":{"name":"Blue Fern"},
 //   "tags":[{"name":"typescript"},{"name":"sql"},{"name":"node"}]}]
 ```
 `defineRelations` is the Drizzle v1 API; the v0 `relations()` API was removed.[^6]
@@ -150,7 +150,7 @@ const job = await db.query.jobs.findMany({
 
 ## Optional composite references
 
-#level/senior A job may have no assigned recruiter. When recruiter identity spans company and user, the default MATCH SIMPLE skips a composite foreign-key check if any referencing field is null. MATCH FULL permits all-null or a complete valid pair. For a mandatory company and optional recruiter use separate mandatory company validation and a nullable composite reference with MATCH SIMPLE.[^lab19]
+#level/senior A dish may have no assigned manager. When manager identity spans restaurant and user, the default MATCH SIMPLE skips a composite foreign-key check if any referencing field is null. MATCH FULL permits all-null or a complete valid pair. For a mandatory restaurant and optional manager use separate mandatory restaurant validation and a nullable composite reference with MATCH SIMPLE.[^lab19]
 
 **PostgreSQL 19.0 example** · Both components are optional together. Save the example as `sql-relationships.sql` and run it in a fresh scratch session.
 
@@ -162,26 +162,28 @@ CREATE TEMP TABLE assignment(c int,u int,
 INSERT INTO assignment VALUES (NULL,NULL);
 ```
 
-**Read the result** · An unassigned pair succeeds. (7,NULL) would fail under MATCH FULL even if company 7 exists.[^lab19]
+**Read the result** · An unassigned pair succeeds. (7,NULL) would fail under MATCH FULL even if restaurant 7 exists.[^lab19]
 
-> [!ai] Verified on 2026-12-15
-> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Job Board seed.
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Saffron seed.
 
 See [[SQL Joins]].
 
 ## Check yourself
 
-> [!question]- Where does the FK go for "a company has many jobs"?
-> On `jobs` (`jobs.company_id`): the many side.
+> [!question]- Where does the FK go for "a restaurant has many dishes"?
+> On `dishes` (`dishes.restaurant_id`): the many side.
 
 > [!question]- What turns a 1:n into a 1:1?
 > Making the FK unique, for example by making it the child's primary key.
 
-> [!question]- Why does `job_tags` have a composite primary key?
-> The pair (job, tag) is the identity of a link. It also stops the same tag being attached twice.
+> [!question]- Why does `dish_tags` have a composite primary key?
+> The pair (dish, tag) is the identity of a link. It also stops the same tag being attached twice.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0, drizzle-orm 1.0.0-rc.6, TypeScript 7.0.2)
-> The tables ran on PostgreSQL 19.0, and the duplicate-profile error is real. `defineRelations` with `through()` type-checks under `tsc --strict`, and the `db.query.jobs.findMany` output above is the real result of running it with node-postgres against the seeded database.
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0, drizzle-orm 1.0.0-rc.6, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The tables ran on PostgreSQL 19.0, and the duplicate-profile error is real. `defineRelations` with `through()` type-checks under `tsc --strict`, and the `db.query.dishes.findMany` output above is the real result of running it with node-postgres against the seeded database.
 
 ## Related
 

@@ -1,7 +1,7 @@
 ---
 id: sql/indexes
 title: "SQL Indexes"
-description: "A lookup reads thousands of rows to find one application. What would a directory buy us?"
+description: "A lookup reads thousands of rows to find one order. What would a directory buy us?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
@@ -17,8 +17,8 @@ tags: [enriched, sql, performance, postgresql, drizzle]
 
 # SQL Indexes
 
-> [!ai] Job Board · Try it
-> A lookup reads thousands of [[Programming Fundamentals First Words#Row|rows]] to find one application. What would a directory buy us?
+> [!ai] Saffron · Try it
+> A lookup reads thousands of [[Programming Fundamentals First Words#Row|rows]] to find one order. What would a directory buy us?
 
 > [!example]- Walk through the answer
 > An index can lead directly to likely matches. Every change to an indexed value also needs to maintain that directory.
@@ -29,7 +29,7 @@ tags: [enriched, sql, performance, postgresql, drizzle]
 
 ## The story
 
-The job board's home page shows "the 20 newest open jobs". With 300,000 jobs, PostgreSQL reads the whole table, sorts it and keeps 20, on every page view.
+Saffron's home page shows "the 20 newest open dishes". With 300,000 dishes, PostgreSQL reads the whole table, sorts it and keeps 20, on every page view.
 An index on the right [[Programming Fundamentals First Words#Column|columns]] turns that into "walk the first 20 entries of a sorted list".
 The craft is picking those columns, because each extra index costs disk space and write time.
 
@@ -48,30 +48,30 @@ flowchart LR
 ### 1. Create one (PostgreSQL)
 "`CREATE INDEX` is a PostgreSQL language extension. There are no provisions for indexes in the SQL standard."[^2]
 ```sql
-CREATE INDEX jobs_company_id_idx ON jobs (company_id);   -- name it so you know later why it exists
-DROP INDEX jobs_company_id_idx;
+CREATE INDEX dishes_restaurant_id_idx ON dishes (restaurant_id);   -- name it so you know later why it exists
+DROP INDEX dishes_restaurant_id_idx;
 ```
 Once it exists, PostgreSQL keeps it in sync and uses it when it thinks that's faster. Run `ANALYZE` so its statistics stay current.[^1]
 The default index type is **B-tree**. It handles `<`, `<=`, `=`, `>=`, `>`, `BETWEEN`, `IN`, prefix `LIKE 'foo%'` and sorted output.[^10]
 
 ### 2. Indexes you already have
-`PRIMARY KEY` and `UNIQUE` create a unique B-tree index automatically.[^3] Foreign keys **don't** index the referencing column, so index `jobs.company_id`, `applications.user_id` and `job_tags.tag_id` yourself.[^4]
+`PRIMARY KEY` and `UNIQUE` create a unique B-tree index automatically.[^3] Foreign keys **don't** index the referencing column, so index `dishes.restaurant_id`, `orders.user_id` and `dish_tags.tag_id` yourself.[^4]
 
 ### 3. Read the plan with EXPLAIN
-`EXPLAIN` shows the plan, and `EXPLAIN ANALYZE` runs the query and shows what really happened. On 300,000 jobs (real plans):
+`EXPLAIN` shows the plan, and `EXPLAIN ANALYZE` runs the query and shows what really happened. On 300,000 dishes (real plans):
 
 **Before**
 ```text
 Limit
   ->  Gather Merge
         ->  Sort  (Sort Key: posted_at DESC)
-              ->  Parallel Seq Scan on jobs
+              ->  Parallel Seq Scan on dishes
                     Filter: (status = 'open'::text)
 ```
-**After** `CREATE INDEX jobs_status_posted_at_idx ON jobs (status, posted_at DESC);`
+**After** `CREATE INDEX dishes_status_posted_at_idx ON dishes (status, posted_at DESC);`
 ```text
 Limit
-  ->  Index Scan using jobs_status_posted_at_idx on jobs
+  ->  Index Scan using dishes_status_posted_at_idx on dishes
         Index Cond: (status = 'open'::text)
 ```
 
@@ -90,11 +90,11 @@ Since version 18, PostgreSQL's B-tree can **skip scan**: it repeats the search f
 > "Since version 18" comes from general knowledge of the PostgreSQL 18 release. The PostgreSQL 19 docs describe skip scan without saying when it arrived.
 
 ### 5. Partial indexes: index only the rows you query
-A partial index covers only rows matching a `WHERE`.[^6] The home page only ever asks for open jobs:
+A partial index covers only rows matching a `WHERE`.[^6] The home page only ever asks for open dishes:
 ```sql
-CREATE INDEX jobs_open_posted_at_idx ON jobs (posted_at DESC) WHERE status = 'open';
+CREATE INDEX dishes_open_posted_at_idx ON dishes (posted_at DESC) WHERE status = 'open';
 ```
-Real sizes on 300,000 jobs: **672 kB** partial vs **6600 kB** for the same index on all rows. A query for `status = 'closed'` can't use it and does a sequential scan (real plan).
+Real sizes on 300,000 dishes: **672 kB** partial vs **6600 kB** for the same index on all rows. A query for `status = 'closed'` can't use it and does a sequential scan (real plan).
 
 ### 6. Expression indexes and unique indexes
 An index can be on an expression, and a unique index enforces uniqueness on it. This fixes the case-sensitive email from [[SQL Constraints]]:
@@ -103,15 +103,15 @@ CREATE UNIQUE INDEX users_email_lower_key ON users (lower(email));
 -- INSERT 'SARA@example.com' → ERROR: duplicate key … Key (lower(email))=(sara@example.com) already exists.
 ```
 Queries must use the same expression (`WHERE lower(email) = $1`) to benefit.[^7]
-A partial **unique** index can enforce a rule a plain constraint can't: "at most one offer per job" (see [[SQL Transactions and Isolation]]).
+A partial **unique** index can enforce a rule a plain constraint can't: "at most one confirmation per last-portion special" (see [[SQL Transactions and Isolation]]).
 ```sql
-CREATE UNIQUE INDEX applications_one_offer_per_job ON applications (job_id) WHERE status = 'offer';
+CREATE UNIQUE INDEX orders_one_confirmation_per_dish ON orders (dish_id) WHERE status = 'confirmation';
 ```
 
 ### 7. When the index is ignored
 | Situation | Why (real plans) |
 |---|---|
-| `WHERE remote` (half of all rows) | `Seq Scan`: reading half the table through an index is slower than reading it straight |
+| `WHERE vegan` (half of all rows) | `Seq Scan`: reading half the table through an index is slower than reading it straight |
 | `WHERE date(posted_at AT TIME ZONE 'UTC') = '2024-03-01'` | `Parallel Seq Scan`: a function wrapped around the column hides it from a plain index |
 | tiny tables | `Seq Scan on users`: six rows fit in one page |
 
@@ -120,15 +120,15 @@ Indexes cost write time, and unused ones should be removed.[^1]
 ## Drizzle mirror
 
 ```ts
-// packages/db/src/schema.ts (third argument of pgTable("jobs", …))
+// packages/db/src/schema.ts (third argument of pgTable("dishes", …))
 (t) => [
-  index("jobs_company_id_idx").on(t.companyId),
-  index("jobs_open_posted_at_idx").on(t.postedAt.desc()).where(sql`${t.status} = 'open'`),  // partial
+  index("dishes_restaurant_id_idx").on(t.restaurantId),
+  index("dishes_open_posted_at_idx").on(t.postedAt.desc()).where(sql`${t.status} = 'open'`),  // partial
 ]
-// applications:
-uniqueIndex("applications_one_offer_per_job").on(t.jobId).where(sql`${t.status} = 'offer'`)
+// orders:
+uniqueIndex("orders_one_confirmation_per_dish").on(t.dishId).where(sql`${t.status} = 'confirmation'`)
 ```
-drizzle-kit generated `CREATE INDEX "jobs_open_posted_at_idx" ON "jobs" ("posted_at" DESC NULLS LAST) WHERE "status" = 'open';` (real output).[^8]
+drizzle-kit generated `CREATE INDEX "dishes_open_posted_at_idx" ON "dishes" ("posted_at" DESC NULLS LAST) WHERE "status" = 'open';` (real output).[^8]
 
 > [!conflict] Drizzle docs vs drizzle-orm 1.0.0-rc.6
 > The Drizzle docs show `index('name').on(...).concurrently()`.[^8] In drizzle-orm **1.0.0-rc.6**, `.concurrently` doesn't exist: running it throws `index(...).on(...).concurrently is not a function` (real run). For `CREATE INDEX CONCURRENTLY`, see [[SQL Migrations]].
@@ -140,37 +140,39 @@ drizzle-kit generated `CREATE INDEX "jobs_open_posted_at_idx" ON "jobs" ("posted
 
 ## Prove an access path pays for itself
 
-#level/senior An index earns its maintenance cost only when a workload benefits. Equality on company followed by descending id supports the first page. A covering column can supply a title without becoming a search key. PostgreSQL still checks visibility and may visit heap pages. Compare plans and write volume before keeping a wider index.[^lab19]
+#level/senior An index earns its maintenance cost only when a workload benefits. Equality on restaurant followed by descending id supports the first page. A covering column can supply a title without becoming a search key. PostgreSQL still checks visibility and may visit heap pages. Compare plans and write volume before keeping a wider index.[^lab19]
 
 **PostgreSQL 19.0 example** · A tiny relation may favor a sequential scan. Save the example as `sql-indexes.sql` and run it in a fresh scratch session.
 
 ```sql
 -- A tiny relation may favor a sequential scan.
-CREATE TEMP TABLE jobs(id int,company_id int,title text);
-CREATE INDEX feed ON jobs(company_id,id DESC) INCLUDE(title);
-EXPLAIN SELECT id,title FROM jobs WHERE company_id=7 ORDER BY id DESC LIMIT 10;
+CREATE TEMP TABLE dishes(id int,restaurant_id int,title text);
+CREATE INDEX feed ON dishes(restaurant_id,id DESC) INCLUDE(title);
+EXPLAIN SELECT id,title FROM dishes WHERE restaurant_id=7 ORDER BY id DESC LIMIT 10;
 ```
 
 **Read the result** · The plan is evidence for this table size only. PostgreSQL may also use a multicolumn B-tree via skip scan when a leading key has few distinct values. Verify the production distribution before relying on it.[^lab19]
 
-> [!ai] Verified on 2026-12-15
-> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The fixture is independent of the full Job Board seed.
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The fixture is independent of the full Saffron seed.
 
 See [[SQL Ordering and Pagination]].
 
 ## Check yourself
 
-> [!question]- You have an index on `(company_id, status)`. Does `WHERE status = 'open'` use it well?
-> Not well. `status` isn't the leading column, so at best the planner tries a skip scan over every `company_id` value.
+> [!question]- You have an index on `(restaurant_id, status)`. Does `WHERE status = 'open'` use it well?
+> Not well. `status` isn't the leading column, so at best the planner tries a skip scan over every `restaurant_id` value.
 
-> [!question]- Why does the planner ignore an index on `remote`?
+> [!question]- Why does the planner ignore an index on `vegan`?
 > About half the rows match. Reading them through the index costs more than one sequential pass.
 
 > [!question]- What does a partial index buy you?
 > A smaller index (here 10× smaller) that's cheaper to maintain, for queries that always include its `WHERE`.
 
-> [!ai] Verified (2026-11-29, PostgreSQL 19.0, drizzle-orm/drizzle-kit 1.0.0-rc.6)
-> All plans are real `EXPLAIN (COSTS OFF)` output on the seeded database plus 300,000 generated jobs (inserted in a transaction and rolled back). Index sizes come from `pg_relation_size`. The Drizzle `index`/`uniqueIndex(...).where(...)` lines type-check, and drizzle-kit generated the SQL quoted. The `.concurrently()` failure was reproduced.
+> [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0, drizzle-orm/drizzle-kit 1.0.0-rc.6)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> All plans are real `EXPLAIN (COSTS OFF)` output on the seeded database plus 300,000 generated dishes (inserted in a transaction and rolled back). Index sizes come from `pg_relation_size`. The Drizzle `index`/`uniqueIndex(...).where(...)` lines type-check, and drizzle-kit generated the SQL quoted. The `.concurrently()` failure was reproduced.
 
 ## Related
 

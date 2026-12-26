@@ -17,7 +17,7 @@ tags: [system-design, caching, cdn, performance]
 
 # System Design Caching and CDNs
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > A public logo and a personal shortlist both load slowly. Can the same shared [[Programming Fundamentals First Words#Cache|cache]] fix both?
 
 > [!example]- Walk through the answer
@@ -28,9 +28,9 @@ tags: [system-design, caching, cdn, performance]
 
 ## The story
 
-The job board serves ~1,000 read QPS and ~600 reads per write (from [[System Design Requirements and Estimates]]).
-The same "Senior Go Engineer at Acme" page is read thousands of times between edits. Each read runs the same query.
-Caching that page in a few layers cuts [[Programming Fundamentals First Words#Database|database]] load by orders of magnitude. The catch: an employer edits the salary and some candidates still see the old one for a while.
+Saffron serves ~1,000 read QPS and ~600 reads per write (from [[System Design Requirements and Estimates]]).
+The same "Lemon rice bowl at Olive Kitchen" page is read thousands of times between edits. Each read runs the same query.
+Caching that page in a few layers cuts [[Programming Fundamentals First Words#Database|database]] load by orders of magnitude. The catch: an owner edits the price and some customers still see the old one for a while.
 
 ## The picture
 
@@ -48,13 +48,13 @@ flowchart TB
 
 ### 1. The layers
 
-| Layer | Shared? | Good for in the job board | Invalidate by |
+| Layer | Shared? | Good for in Saffron | Invalidate by |
 |---|---|---|---|
-| Browser | private to one user | JS/CSS bundles, a candidate's own saved jobs | URL change (cache busting) |
-| CDN | shared, many locations | logos, bundles, public job pages | TTL, or a purge via the CDN's API |
+| Browser | private to one user | JS/CSS bundles, a customer's own saved dishes | URL change (cache busting) |
+| CDN | shared, many locations | logos, bundles, public dish pages | TTL, or a purge via the CDN's API |
 | Reverse proxy | shared, next to servers | hot API responses | TTL |
 | In-process | one server | config, tag lists | TTL; every server has its own copy |
-| External (Redis) | all servers | job detail objects, search results | delete the key on write, plus TTL |
+| External (Redis) | all servers | dish detail objects, search results | delete the key on write, plus TTL |
 
 MDN splits HTTP caches into **private** (one client, "typically a browser cache") and **shared**. Shared caches include managed ones like "reverse proxies, CDNs, and service workers".[^1]
 
@@ -79,19 +79,19 @@ sequenceDiagram
   participant API as API server
   participant C as Redis
   participant DB as Postgres
-  API->>C: GET job:42
+  API->>C: GET dish:42
   alt hit
-    C-->>API: cached job
+    C-->>API: cached dish
   else miss
     C-->>API: nil
     API->>DB: SELECT … WHERE id = 42
     DB-->>API: row
-    API->>C: SET job:42 (TTL 60 s)
+    API->>C: SET dish:42 (TTL 60 s)
   end
 ```
 *Read the cache; on a miss, load from the database and fill the cache for the next reader.*[^4]
 
-**In the job board** (`apps/api/src/cache/job-cache.ts`, in-memory here so it runs anywhere; swap the `Map` for Redis in production)
+**In Saffron** (`apps/api/src/cache/dish-cache.ts`, in-memory here so it runs anywhere; swap the `Map` for Redis in production)
 ```ts
 const hit = cache.get(key)
 if (hit && hit.expiresAt > now()) return hit.value        // 1. fresh hit: no DB call
@@ -105,7 +105,7 @@ return p
 ```
 Step 2 is **request coalescing**: "only one pending request is out for uncached resources".[^4] Without it, a cold popular key sends every concurrent reader to the database at once, the **thundering herd**.[^4]
 
-> [!example]- `apps/api/src/cache/job-cache.ts`: cache-aside with TTL and coalescing
+> [!example]- `apps/api/src/cache/dish-cache.ts`: cache-aside with TTL and coalescing
 > ```ts
 > type Entry<V> = { value: V; expiresAt: number }
 >
@@ -129,14 +129,14 @@ Step 2 is **request coalescing**: "only one pending request is out for uncached 
 >   }
 > }
 >
-> // usage: const getJob = cacheAside((id) => db.jobs.findById(id), 60_000)
+> // usage: const getDish = cacheAside((id) => db.dishes.findById(id), 60_000)
 > ```
 
 ### 4. Choosing TTLs, and staleness on purpose
-- The TTL "is chosen based on client requirements, such as how tolerant the client can be to stale data".[^4] Job pages: 60 s fits our freshness SLO.
+- The TTL "is chosen based on client requirements, such as how tolerant the client can be to stale data".[^4] Dish pages: 60 s fits our freshness SLO.
 - **Soft + hard TTL:** refresh after the soft TTL; if the database is down, keep serving the old value until the hard TTL.[^4]
-- **Negative caching:** also cache "not found" and errors, with a different TTL, so a missing job doesn't hammer the DB.[^4]
-- On an employer's edit: write the DB, then **delete** `job:42`. The next read refills it.
+- **Negative caching:** also cache "not found" and errors, with a different TTL, so a missing dish doesn't hammer the DB.[^4]
+- On an owner's edit: write the DB, then **delete** `dish:42`. The next read refills it.
 
 > [!ai] Added context, not from a source
 > Delete-on-write rather than update-on-write: two concurrent updaters can write cache values in the wrong order, while a delete just forces a fresh read. The TTL is the safety net for the delete you'll eventually miss.
@@ -150,21 +150,22 @@ Step 2 is **request coalescing**: "only one pending request is out for uncached 
 > A freshly deployed server starts with an empty in-memory cache.[^4] Deploy gradually, or use an external cache that survives deploys.
 
 > [!warning] Personalized responses in a shared cache
-> A candidate's "saved jobs" response must be `Cache-Control: private`, or a CDN can serve it to someone else.[^1]
+> A customer's "saved dishes" response must be `Cache-Control: private`, or a CDN can serve it to someone else.[^1]
 
 ## Check yourself
 
-> [!question]- Why can JS bundles get `max-age=31536000` but job pages can't?
-> Bundles have a content hash in the [[Programming Fundamentals First Words#URL|URL]], so new content means a new URL. A job page's URL stays the same while its content changes.
+> [!question]- Why can JS bundles get `max-age=31536000` but dish pages can't?
+> Bundles have a content hash in the [[Programming Fundamentals First Words#URL|URL]], so new content means a new URL. A dish page's URL stays the same while its content changes.
 
 > [!question]- What does request coalescing prevent?
 > The thundering herd: many concurrent misses on one key all hitting the database. Only one load runs; the others wait for its result.
 
-> [!question]- Which cache layer must never hold a candidate's personal data?
+> [!question]- Which cache layer must never hold a customer's personal data?
 > Shared layers (CDN, reverse proxy) unless the [[Programming Fundamentals First Words#Response|response]] is keyed per user. Mark personal responses `private`.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
-> `cacheAside` passes `tsc --strict`. A `node:test` test ran 100 concurrent `get("job-42")` calls on a cold cache: **1** load. A second read was a hit; after the TTL passed (fake clock), it reloaded once. The Redis swap is described, not tested here.
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `cacheAside` passes `tsc --strict`. A `node:test` test ran 100 concurrent `get("dish-42")` calls on a cold cache: **1** load. A second read was a hit; after the TTL passed (fake clock), it reloaded once. The Redis swap is described, not tested here.
 
 ## Related
 

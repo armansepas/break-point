@@ -1,7 +1,7 @@
 ---
 id: node-backend/middleware
 title: "Node Backend Middleware"
-description: "Every jobs request needs timing and an account check. Which step should run first?"
+description: "Every dishes request needs timing and an account check. Which step should run first?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 node-backend docs]]"]
@@ -17,8 +17,8 @@ tags: [node, backend, http, middleware, pattern]
 
 # Node Backend Middleware
 
-> [!ai] Job Board · Try it
-> Every jobs [[Programming Fundamentals First Words#Request|request]] needs timing and an account check. Which step should run first?
+> [!ai] Saffron · Try it
+> Every dishes [[Programming Fundamentals First Words#Request|request]] needs timing and an account check. Which step should run first?
 
 > [!example]- Walk through the answer
 > Start timing before the account check if denied requests also matter. Shared steps wrapping the handler are middleware.
@@ -28,7 +28,7 @@ tags: [node, backend, http, middleware, pattern]
 
 ## The story
 
-Every job board route needs the same chores: give the request an id, log it, turn thrown errors into [[Programming Fundamentals First Words#JSON|JSON]], parse the JSON body.
+Every delivery app route needs the same chores: give the request an id, log it, turn thrown errors into [[Programming Fundamentals First Words#JSON|JSON]], parse the JSON body.
 Copying those lines into each handler means one forgotten `try/catch` crashes the server.
 Middleware pulls the chores out into small functions that wrap every route, in one place, in a fixed order.
 Express, Koa and [[_Hono|Hono]] all work this way; this note builds the pattern by hand on `node:http`.
@@ -77,7 +77,7 @@ A middleware can do three things: work and call `next()`, **answer and not call 
 ### 2. `compose`: the engine behind `app.use`
 `compose([a, b, c])` returns one function. `a` gets a `next` that runs `b`, `b` gets one that runs `c`, and the last `next` does nothing.[^2]
 
-**In the job board API** (`src/http/compose.ts`, ~20 lines; Koa's `koa-compose` and Hono's internals work the same way):
+**In Saffron’s API** (`src/http/compose.ts`, ~20 lines; Koa's `koa-compose` and Hono's internals work the same way):
 ```ts
 export function compose(stack: Middleware[]): (ctx: Context) => Promise<void> {
   return function run(ctx) {
@@ -111,7 +111,7 @@ A out
 ### 3. Order is the design
 "Middleware functions that are loaded first are also executed first."[^3] In the onion, *first* also means *outermost*: it runs first on the way in and **last** on the way out.
 
-**In the job board API** (`src/app.ts`):
+**In Saffron’s API** (`src/app.ts`):
 ```ts
 const stack: Middleware[] = [
   requestId,           // 1. first: every later log line needs the id
@@ -128,7 +128,7 @@ const stack: Middleware[] = [
 | `errorHandler` before `accessLog` | the client gets the right 404, but the log line says **200**: the log ran while the error was still in flight |
 | `jsonBody` before `errorHandler` | invalid JSON escapes the error handler: the client gets an empty **500** instead of a 400 JSON error |
 | an auth check after the router | the route has already answered: the check is useless |
-| `/jobs/:id` before `/jobs/export.ndjson` in the router | `:id` swallows `export.ndjson` → 404 |
+| `/dishes/:id` before `/dishes/export.ndjson` in the router | `:id` swallows `export.ndjson` → 404 |
 
 ### 4. Early exit
 A middleware that answers and doesn't call `next()` stops the chain. Layers outside it still run their "way out" code.[^2] Real output with `[trace('A'), guard, handler]`:
@@ -147,7 +147,7 @@ Two styles, same idea: something that sees errors thrown by everything after it.
 | **Onion** (Koa, Hono, ours) | an ordinary middleware with `try { await next() } catch` | **early** in the list (outer layer) |
 | **Callback chain** (Express) | a 4-argument function `(err, req, res, next)` | **last**, after all routes[^4] |
 
-**In the job board API** (`src/middleware/error-handler.ts`):
+**In Saffron’s API** (`src/middleware/error-handler.ts`):
 ```ts
 export const errorHandler: Middleware = async (ctx, next) => {
   try {
@@ -201,8 +201,9 @@ Hono goes one step further: it catches errors itself and routes them to `app.onE
 > [!question]- How does a middleware stop a request from reaching the handler?
 > It sends a response and doesn't call `next()`.
 
-> [!ai] Verified (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
-> `src/http/compose.ts` type-checks under `tsc --strict`. All outputs above are real runs of `demo/onion.ts`: onion order, early exit, `next()` called twice, and the catcher-order pair. The first two rows of the "If you swap" table are real runs of `demo/swap.ts` (log said 200 while the client got 404; empty 500 instead of 400). The job board stack ran end to end (curl results in [[Node Backend HTTP Server]]), and `test/app.test.ts` checks onion order and early exit with `node:test`. The Express and Hono behaviour is quoted from their guides, not run.
+> [!ai]- Earlier checks (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `src/http/compose.ts` type-checks under `tsc --strict`. All outputs above are real runs of `demo/onion.ts`: onion order, early exit, `next()` called twice, and the catcher-order pair. The first two rows of the "If you swap" table are real runs of `demo/swap.ts` (log said 200 while the client got 404; empty 500 instead of 400). Saffron stack ran end to end (curl results in [[Node Backend HTTP Server]]), and `test/app.test.ts` checks onion order and early exit with `node:test`. The Express and Hono behaviour is quoted from their guides, not run.
 
 ## Related
 

@@ -17,7 +17,7 @@ tags: [enriched, python, asyncio, concurrency]
 
 # Python Async with asyncio
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > Three websites respond slowly. Can the importer make progress while one is silent?
 
 > [!example]- Walk through the answer
@@ -28,7 +28,7 @@ tags: [enriched, python, asyncio, concurrency]
 
 ## The story
 
-The scraper has 100 job [[Programming Fundamentals First Words#URL|URLs]] to fetch detail pages for. Each request takes about 0.5 s, almost all of it waiting for the server.
+The scraper has 100 dish [[Programming Fundamentals First Words#URL|URLs]] to fetch detail pages for. Each request takes about 0.5 s, almost all of it waiting for the server.
 One after another, that's 50 s of a CPU doing nothing. Fired all at once, the target site sees 100 hits in a second and blocks you.
 You want **up to 5 requests in flight**, a timeout on each, and the whole batch to fail cleanly if one page errors.
 
@@ -38,14 +38,14 @@ You want **up to 5 requests in flight**, a timeout on each, and the whole batch 
 sequenceDiagram
   participant M as fetch_all (body)
   participant TG as TaskGroup
-  participant A as task: job 1
-  participant B as task: job 2
+  participant A as task: dish 1
+  participant B as task: dish 2
   participant L as event loop
   M->>TG: async with TaskGroup() as tg
   M->>TG: tg.create_task(one(url1)), tg.create_task(one(url2))
   TG->>L: schedule both tasks
   A->>L: await fetch_text(...) (pauses)
-  L->>B: run job 2 while job 1 waits
+  L->>B: run dish 2 while dish 1 waits
   B->>L: await fetch_text(...) (pauses)
   L-->>A: response ready, resume
   L-->>B: response ready, resume
@@ -96,7 +96,7 @@ If one task fails, "the remaining tasks in the group are cancelled", and the err
 ### 3. Blocking code goes to a thread
 The scraper uses `urllib` from the standard library, which **blocks**: while it waits, nothing else on the loop runs. `asyncio.to_thread` is "primarily intended to be used for executing IO-bound functions/methods that would otherwise block the event loop".[^7]
 
-**In the job board** (`scripts/scrape/src/scrape/fetch.py`: the only module that knows about concurrency, so `parse` and `clean` stay plain functions)
+**In Saffron** (`scripts/scrape/src/scrape/fetch.py`: the only module that knows about concurrency, so `parse` and `clean` stay plain functions)
 ```python
 import asyncio
 import urllib.request
@@ -113,7 +113,7 @@ async def fetch_text(url: str, timeout: float = 5.0) -> str:
 In the real scraper, use httpx's async client instead of `urllib` + [[Programming Fundamentals First Words#Thread|threads]]; see [[Web Scraping Fetching with httpx]]. The shape of the code below stays the same.
 
 ### 4. The whole batch: limit, timeout, fail fast
-**In the job board** (`scripts/scrape/src/scrape/fetch.py`, continued)
+**In Saffron** (`scripts/scrape/src/scrape/fetch.py`, continued)
 ```python
 async def fetch_all(urls: Iterable[str], limit: int = 5) -> dict[str, str]:
     """GET every url, at most `limit` at a time; fail fast if any fails."""
@@ -161,7 +161,7 @@ async def main() -> None:
 # done 0 / done 1 / done 2 / group exited cleanly after 0.2s
 ```
 
-**In the job board** (`scripts/scrape/src/scrape/fetch.py`): "find any job page mentioning Python" stops the rest of the crawl.
+**In Saffron** (`scripts/scrape/src/scrape/fetch.py`): "find any dish page mentioning Python" stops the rest of the crawl.
 ```python
 async def first_matching(urls: Iterable[str], needle: str) -> str | None:
     found: str | None = None
@@ -217,7 +217,7 @@ The docs: "TaskGroup will, while gather will not, cancel the remaining scheduled
 > [!warning] Bare `create_task` tasks can vanish
 > "The event loop only keeps weak references to tasks", so an unreferenced task "may get garbage collected at any time". A TaskGroup keeps them for you.[^10]
 
-## Diagnose it in the Job Board
+## Diagnose it in Saffron
 
 > [!ai] Exercise · [[Python Queues and Dependency Graphs]]
 > Creating a million tasks behind a ten-slot semaphore still allocates a million tasks. The semaphore bounds entry into a section.
@@ -235,8 +235,9 @@ The docs: "TaskGroup will, while gather will not, cancel the remaining scheduled
 > [!question]- One of 100 pages returns 500 inside a TaskGroup. What happens to the other 99?
 > The ones still running are cancelled, and the group raises an `ExceptionGroup` containing the `HTTPError`. Catch it with `except* HTTPError`.
 
-> [!ai] Verified (2026-11-30, CPython 3.15.2, mypy 2.4.1, pyright 1.1.414)
-> `fetch.py` passes `mypy --strict` and `pyright`. The timings (5.0 s / 1.0 s / 0.5 s), `first_matching` finding job 7, the `ExceptionGroup` message, `TaskGroup.cancel()` exiting after 0.2 s, `timed out after 0.2s` and `tick at 1.1s` are real outputs against a local `ThreadingHTTPServer` whose pages sleep 0.5 s.
+> [!ai]- Earlier checks (2026-11-30, CPython 3.15.2, mypy 2.4.1, pyright 1.1.414)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `fetch.py` passes `mypy --strict` and `pyright`. The timings (5.0 s / 1.0 s / 0.5 s), `first_matching` finding dish 7, the `ExceptionGroup` message, `TaskGroup.cancel()` exiting after 0.2 s, `timed out after 0.2s` and `tick at 1.1s` are real outputs against a local `ThreadingHTTPServer` whose pages sleep 0.5 s.
 
 ## Related
 

@@ -17,19 +17,19 @@ tags: [networking, dns]
 
 # Networking DNS Resolution
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > The site has a name. Why would a visitor need a number before connecting?
 
 > [!example]- Walk through the answer
-> DNS looks up addresses for that name. If the lookup fails, the job [[Programming Fundamentals First Words#Server|server]] may be healthy and still receive no visit.
+> DNS looks up addresses for that name. If the lookup fails, the dish [[Programming Fundamentals First Words#Server|server]] may be healthy and still receive no visit.
 
 > [!abstract] In one breath
-> **DNS** (Domain Name System) turns `jobs.example.com` into an IP address. It asks a chain of servers (root → `.com` → the domain's own servers) and caches every answer for its **TTL**.
+> **DNS** (Domain Name System) turns `dishes.example.com` into an IP address. It asks a chain of servers (root → `.com` → the domain's own servers) and caches every answer for its **TTL**.
 > TTLs are why a DNS change "takes a while", and also why you lower them *before* a migration, not during it.
 
 ## The story
 
-The job board is moving from an old server to a new one. You change the `A` record for `jobs.example.com` to the new IP. Half the candidates still reach the old server for an hour.
+Saffron is moving from an old server to a new one. You change the `A` record for `dishes.example.com` to the new IP. Half the customers still reach the old server for an hour.
 Nothing is broken. Resolvers all over the world cached the old answer and will keep it until its TTL runs out. To plan a move like this, you need to know who asks whom and who [[Programming Fundamentals First Words#Cache|caches]] what.
 
 ## The picture
@@ -41,17 +41,17 @@ sequenceDiagram
   participant Root as Root server (.)
   participant TLD as .com server
   participant Auth as example.com authoritative
-  B->>R: jobs.example.com A?
+  B->>R: dishes.example.com A?
   Note over R: cache miss
-  R->>Root: jobs.example.com A?
+  R->>Root: dishes.example.com A?
   Root-->>R: referral: ask a.gtld-servers.net (com. NS)
-  R->>TLD: jobs.example.com A?
+  R->>TLD: dishes.example.com A?
   TLD-->>R: referral: ask the example.com NS servers
-  R->>Auth: jobs.example.com A?
+  R->>Auth: dishes.example.com A?
   Auth-->>R: 203.0.113.10, TTL 300
   R-->>B: 203.0.113.10 (and caches it for 300 s)
 ```
-*The resolver does the walking (iterative queries) on your behalf (a recursive query from you). The next candidate's lookup is answered from cache.*[^1]
+*The resolver does the walking (iterative queries) on your behalf (a recursive query from you). The next customer's lookup is answered from cache.*[^1]
 
 ## How it works
 
@@ -73,15 +73,15 @@ example.com.  300     IN A   104.20.23.154
 
 ### 3. Record types you will touch
 
-| Type | Holds | The job board's record |
+| Type | Holds | Saffron's record |
 |---|---|---|
-| `A` | IPv4 address | `jobs.example.com. 300 IN A 203.0.113.10` |
-| `AAAA` | IPv6 address | `jobs.example.com. 300 IN AAAA 2001:db8::10` |
-| `CNAME` | "this name is an alias of that name" | `www.jobs.example.com. CNAME jobs.example.com.` |
+| `A` | IPv4 address | `dishes.example.com. 300 IN A 203.0.113.10` |
+| `AAAA` | IPv6 address | `dishes.example.com. 300 IN AAAA 2001:db8::10` |
+| `CNAME` | "this name is an alias of that name" | `www.dishes.example.com. CNAME dishes.example.com.` |
 | `NS` | which servers are authoritative | `example.com. NS hera.ns.cloudflare.com.` (real) |
-| `TXT` | free text: verification, SPF, ACME | `_acme-challenge.jobs.example.com. TXT "…"` |
-| `CAA` | which certificate authorities may issue | `jobs.example.com. CAA 0 issue "letsencrypt.org"` |
-| `MX` | mail servers | (the job board's email provider) |
+| `TXT` | free text: verification, SPF, ACME | `_acme-challenge.dishes.example.com. TXT "…"` |
+| `CAA` | which certificate authorities may issue | `dishes.example.com. CAA 0 issue "letsencrypt.org"` |
+| `MX` | mail servers | (Saffron's email provider) |
 [^2]
 
 Real `CAA` records do exist: `letsencrypt.org` lists six CAs that may issue for it, among them `0 issue "letsencrypt.org"` (dig, 2026-11-29).
@@ -95,18 +95,18 @@ example.com.   139   IN  A   172.66.147.243     ← 161 s already used up in the
 
 **Pattern: the migration playbook**, straight from the RFC: "If a change can be anticipated, the TTL can be reduced prior to the change … and then increased back to its former value following the change."[^3]
 
-**In the job board:**
-1. A day before: lower `jobs.example.com A` from `3600` to `60`. Wait at least the *old* TTL (1 h) so every cache picks up the short one.
+**In Saffron:**
+1. A day before: lower `dishes.example.com A` from `3600` to `60`. Wait at least the *old* TTL (1 h) so every cache picks up the short one.
 2. Move day: point the `A` record at the new server. Within about 60 s, everyone follows.
 3. After: raise the TTL back to `3600` to cut lookup traffic and latency.
 
 ### 5. Tools
 
 ```bash
-dig jobs.example.com A +short               # just the answer
-dig @1.1.1.1 jobs.example.com AAAA          # ask a specific resolver
-dig +trace jobs.example.com                 # walk root → TLD → authoritative yourself
-dig _acme-challenge.jobs.example.com TXT    # check a DNS-01 challenge (see TLS note)
+dig dishes.example.com A +short               # just the answer
+dig @1.1.1.1 dishes.example.com AAAA          # ask a specific resolver
+dig +trace dishes.example.com                 # walk root → TLD → authoritative yourself
+dig _acme-challenge.dishes.example.com TXT    # check a DNS-01 challenge (see TLS note)
 ```
 
 ## Gotchas
@@ -131,8 +131,9 @@ dig _acme-challenge.jobs.example.com TXT    # check a DNS-01 challenge (see TLS 
 > [!ai] Added context, not from a source
 > The fetched RFCs 1034/1035 define `A`, `CNAME`, `NS`, `MX` and `TXT`. The meanings of `AAAA` (RFC 3596) and `CAA` (RFC 8659) are from general knowledge, though both were seen in real `dig` output. The CNAME-exclusivity rule, the "ALIAS/flattening" workaround, the migration timing (waiting one old-TTL) and the multi-cache warning are standard DNS operations practice, not quotes from the fetched RFC text. Encrypted DNS (DoH, RFC 8484) is fetched in raw but not covered here.
 
-> [!ai] Verified (2026-11-29, dig 9.20.31)
-> The `+trace` output, the TTL countdown (300 → 139), the `NS`, `A`, `AAAA` and `CAA` records are real `dig` output against the live DNS on 2026-11-29. They are **dated**: `example.com`'s addresses and name servers can change. `jobs.example.com` and `203.0.113.10` are documentation names and addresses.
+> [!ai]- Earlier checks (2026-11-29, dig 9.20.31)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The `+trace` output, the TTL countdown (300 → 139), the `NS`, `A`, `AAAA` and `CAA` records are real `dig` output against the live DNS on 2026-11-29. They are **dated**: `example.com`'s addresses and name servers can change. `dishes.example.com` and `203.0.113.10` are documentation names and addresses.
 
 ## Related
 

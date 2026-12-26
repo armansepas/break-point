@@ -123,5 +123,5 @@ test("standalone Drizzle questions carry the shared starting data", () => {
   );
   const cards = m.challenges.filter((card) => card.topicId === "drizzle-orm");
   assert.ok(cards.length);
-  for (const card of cards) assert.match(card.setup, /Core lists three jobs/, card.id);
+  for (const card of cards) assert.match(card.setup, /Core lists three dishes/, card.id);
 });

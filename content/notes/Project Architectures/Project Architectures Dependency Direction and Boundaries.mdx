@@ -1,7 +1,7 @@
 ---
 id: project-architectures/dependency-direction-and-boundaries
 title: "Project Architectures Dependency Direction and Boundaries"
-description: "Should a rule that rejects closed jobs need a web server to run?"
+description: "Should a rule that rejects closed dishes need a web server to run?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 project-architectures docs]]"]
@@ -17,19 +17,19 @@ tags: [architecture, dependencies, boundaries]
 
 # Project Architectures Dependency Direction and Boundaries
 
-> [!ai] Job Board · Try it
-> Should a rule that rejects closed jobs need a web server to run?
+> [!ai] Saffron · Try it
+> Should a rule that rejects closed dishes need a web server to run?
 
 > [!example]- Walk through the answer
-> No. Give the rule job data and test it directly. Let the web handler translate the request into that data.
+> No. Give the rule dish data and test it directly. Let the web handler translate the request into that data.
 
 > [!abstract] In one breath
 > An architecture is mostly **which arrows are allowed** between modules. Point source-code dependencies at the stable business rules, cross a module only through its public [[Programming Fundamentals First Words#API|API]], wire concrete pieces in one place, and let a tool fail CI when an arrow points the wrong way.
 
 ## The story
 
-In the job board API, `apply-to-job.ts` imports `pg` and runs SQL. The rule "you can't apply to a closed job" is now welded to Postgres.
-A teammate in the `jobs` module renames a column, and the hiring tests break. Nobody decided that hiring depends on the jobs table; it just happened, one import at a time.
+In Saffron’s API, `place-order.ts` imports `pg` and runs SQL. The rule "you can't order a sold-out dish" is now welded to Postgres.
+A teammate in the `dishes` module renames a column, and the ordering tests break. Nobody decided that ordering depends on the dishes table; it just happened, one import at a time.
 
 ## The picture: control flow vs source dependency
 
@@ -37,12 +37,12 @@ A teammate in the `jobs` module renames a column, and the hiring tests break. No
 flowchart TB
   subgraph outside["Outside (details)"]
     HTTP["adapters/http.ts<br/>Hono route"]
-    PG["adapters/postgres-application-repository.ts"]
+    PG["adapters/postgres-order-repository.ts"]
   end
   subgraph inside["Inside (policy)"]
-    UC["use-cases/apply-to-job.ts"]
-    PORT["use-cases/ports.ts<br/>ApplicationRepository"]
-    DOM["domain/application.ts"]
+    UC["use-cases/place-order.ts"]
+    PORT["use-cases/ports.ts<br/>OrderRepository"]
+    DOM["domain/order.ts"]
   end
   HTTP -->|imports| UC
   UC -->|imports| PORT
@@ -55,7 +55,7 @@ flowchart TB
 
 ### 1. Dependencies point at what changes least
 Martin's Dependency Rule: "source code dependencies can only point inwards. Nothing in an inner circle can know anything at all about something in an outer circle."[^1]
-The inner circle is the business rule (a job must be open). The outer circle is the detail (Hono, `pg`), which changes more often.
+The inner circle is the business rule (a dish must be open). The outer circle is the detail (Hono, `pg`), which changes more often.
 
 ### 2. Invert the arrow with an interface the inside owns
 The **Dependency Inversion Principle** (as Cockburn quotes Martin): "High-level modules should not depend on low-level modules. Both should depend on abstractions."[^2]
@@ -64,30 +64,30 @@ In practice the use case declares the interface it needs (a *port*), and the [[P
 **Pattern**
 ```ts
 // inside: declares what it needs, named by purpose
-export interface ApplicationRepository { save(a: Application): Promise<void> }
+export interface OrderRepository { save(a: Order): Promise<void> }
 // outside: implements it, imports the inside
-export function postgresApplicationRepository(pool: pg.Pool): ApplicationRepository { /* SQL */ }
+export function postgresOrderRepository(pool: pg.Pool): OrderRepository { /* SQL */ }
 ```
 
-**In the job board** (`src/modules/hiring/use-cases/ports.ts`)
+**In Saffron** (`src/modules/ordering/use-cases/ports.ts`)
 ```ts
 // Ports: interfaces OWNED by the inside, named by purpose, not by technology.
-export interface ApplicationRepository {
-  exists(jobId: string, userId: string): Promise<boolean>
-  save(application: Application): Promise<void>
+export interface OrderRepository {
+  exists(dishId: string, userId: string): Promise<boolean>
+  save(order: Order): Promise<void>
 }
 ```
 
 ### 3. Cross a module only through its public API
-A **module** is a folder of code with one job, such as `jobs` or `hiring`. Its **public API** is the one file (`index.ts`) others may import.
+A **module** is a folder of code with one dish, such as `dishes` or `ordering`. Its **public API** is the one file (`index.ts`) others may import.
 FSD calls it "a *contract* between a group of modules, like a slice, and the code that uses it".[^3] Shopify's modules each got "a clean dedicated interface … through a public API and took exclusive ownership of its associated data".[^4]
 
 ```ts
-// src/modules/jobs/index.ts: the only door into "jobs"
-export type { Job, JobStatus } from './domain/job.ts'
-export { canReceiveApplications } from './domain/job.ts'
-export { inMemoryJobCatalog } from './adapters/in-memory-job-catalog.ts'
-export { postgresJobCatalog } from './adapters/postgres-job-catalog.ts'
+// src/modules/dishes/index.ts: the only door into "dishes"
+export type { Dish, DishStatus } from './domain/dish.ts'
+export { canReceiveOrders } from './domain/dish.ts'
+export { inMemoryDishCatalog } from './adapters/in-memory-dish-catalog.ts'
+export { postgresDishCatalog } from './adapters/postgres-dish-catalog.ts'
 ```
 Name each export. FSD labels `export *` "BAD CODE", because it leaks internals and hides the real interface.[^3]
 
@@ -97,16 +97,16 @@ Name each export. FSD labels `export *` "BAD CODE", because it leaks internals a
 
 ```ts
 // src/composition-root.ts
-const catalog = pool ? postgresJobCatalog(pool) : inMemoryJobCatalog(opts.seedJobs)
-// Hiring's JobDirectory port, implemented with the jobs module's public API.
-const jobs: JobDirectory = {
-  async find(jobId) {
-    const job = await catalog.findById(jobId)
-    return job ? { id: job.id, acceptsApplications: canReceiveApplications(job) } : null
+const catalog = pool ? postgresDishCatalog(pool) : inMemoryDishCatalog(opts.seedDishes)
+// Ordering's DishDirectory port, implemented with the dishes module's public API.
+const dishes: DishDirectory = {
+  async find(dishId) {
+    const dish = await catalog.findById(dishId)
+    return dish ? { id: dish.id, acceptsOrders: canReceiveOrders(dish) } : null
   },
 }
 ```
-*Why here and not in `hiring`:* if hiring imported `jobs` itself, the two modules would be coupled. Here hiring only knows its own `JobDirectory` port.
+*Why here and not in `ordering`:* if ordering imported `dishes` itself, the two modules would be coupled. Here ordering only knows its own `DishDirectory` port.
 
 ### 5. Enforce the arrows with a tool
 Fowler on monoliths: "in practice it seems too easy for module boundaries to be breached and monoliths to get tangled as well as large."[^5]
@@ -126,12 +126,12 @@ A rule that only lives in a wiki will be broken. *dependency-cruiser* (*no topic
   to: { path: '^src/modules/([^/]+)/.+', pathNot: ['^src/modules/$1/', '^src/modules/[^/]+/index\\.ts$'] },
 },
 ```
-A file in `hiring/domain/` that imports `hono` and `jobs/domain/job.ts` gets two errors:
+A file in `ordering/domain/` that imports `hono` and `dishes/domain/dish.ts` gets two errors:
 ```text
-error modules-via-public-api: src/modules/hiring/domain/bad.ts → src/modules/jobs/domain/job.ts
-error domain-is-pure: src/modules/hiring/domain/bad.ts → node_modules/hono/dist/cjs/index.js
+error modules-via-public-api: src/modules/ordering/domain/bad.ts → src/modules/dishes/domain/dish.ts
+error domain-is-pure: src/modules/ordering/domain/bad.ts → node_modules/hono/dist/cjs/index.js
 ```
-For the frontend, FSD's own linter (Steiger) does the same job; see [[Project Architectures Feature-Sliced Design]].
+For the frontend, FSD's own linter (Steiger) does the same dish; see [[Project Architectures Feature-Sliced Design]].
 
 ### 6. Boundaries follow teams (Conway's Law)
 "Any organization that designs a system … will produce a design whose structure is a copy of the organization's communication structure."[^6]
@@ -183,21 +183,22 @@ Fowler adds: "A dozen or two people can have deep and informal communications, s
 > [!warning] Barrel files can create cycles
 > An `index.ts` that a file inside the same slice imports back (`import … from '../'`) is a circular import. Inside a module, use relative paths to the real file; use `index.ts` only from outside.[^3]
 
-> [!ai] Verified (2026-11-29, TypeScript 7.0.2, dependency-cruiser 18.9.0, Node 24.22.3)
-> The `hiring` and `jobs` modules type-check under `strict`. `depcruise` reported `no dependency violations found (25 modules, 45 dependencies cruised)`. Planting the bad files produced exactly the errors shown above, including `use-cases-ignore-adapters` for a use case that imported the Postgres adapter.
+> [!ai]- Earlier checks (2026-11-29, TypeScript 7.0.2, dependency-cruiser 18.9.0, Node 24.22.3)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> The `ordering` and `dishes` modules type-check under `strict`. `depcruise` reported `no dependency violations found (25 modules, 45 dependencies cruised)`. Planting the bad files produced exactly the errors shown above, including `use-cases-ignore-adapters` for a use case that imported the Postgres adapter.
 
 ## Checking a dependency rule
 
 > [!ai] Try this case
-> If shared controls must never import a hiring page, turn that rule into a build check. Try one prohibited import in a disposable example and verify the check points to the exact dependency.
+> If shared controls must never import an ordering page, turn that rule into a build check. Try one prohibited import in a disposable example and verify the check points to the exact dependency.
 
 ## Check yourself
 
 > [!question]- At runtime the use case calls Postgres. Why does the source arrow point the other way?
-> The use case calls an interface it owns (`ApplicationRepository`); the Postgres adapter imports and implements that interface. Control flows out, the dependency points in.
+> The use case calls an interface it owns (`OrderRepository`); the Postgres adapter imports and implements that interface. Control flows out, the dependency points in.
 
-> [!question]- Why does hiring declare its own `JobDirectory` port instead of importing the jobs module?
-> So hiring doesn't depend on jobs' internals or even its public API. Only the composition root knows both, and either module can change without breaking the other.
+> [!question]- Why does ordering declare its own `DishDirectory` port instead of importing the dishes module?
+> So ordering doesn't depend on dishes' internals or even its public API. Only the composition root knows both, and either module can change without breaking the other.
 
 > [!question]- What's the cheapest way to stop boundaries eroding?
 > Encode them as lint rules (dependency-cruiser, Steiger) that fail CI.

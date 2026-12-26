@@ -1,7 +1,7 @@
 ---
 id: go/packages-and-modules
 title: "Go Packages and Modules"
-description: "Two commands format job titles the same way. Where should that code live?"
+description: "Two commands format dish titles the same way. Where should that code live?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 go docs]]"]
@@ -17,8 +17,8 @@ tags: [go, golang, tooling]
 
 # Go Packages and Modules
 
-> [!ai] Job Board · Try it
-> Two commands format job titles the same way. Where should that code live?
+> [!ai] Saffron · Try it
+> Two commands format dish titles the same way. Where should that code live?
 
 > [!example]- Walk through the answer
 > Put it in an importable package. A module records the package paths and dependencies used by the project.
@@ -28,36 +28,36 @@ tags: [go, golang, tooling]
 
 ## The story
 
-`jobfeed` will have a `Job` type, a feed fetcher, an HTTP layer and a `main`. Put it all in `main.go` and it's 600 lines nobody can test in parts.
+`menu` will have a `Dish` type, a feed fetcher, an HTTP layer and a `main`. Put it all in `main.go` and it's 600 lines nobody can test in parts.
 Split it into packages and each one gets a small public surface. Put them under `internal/` and no other module can import them, so you can refactor freely.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  subgraph mod["module example.com/jobfeed (go.mod)"]
-    MAIN["cmd/jobfeed<br/>package main"]
+  subgraph mod["module example.com/menu (go.mod)"]
+    MAIN["cmd/menu<br/>package main"]
     API["internal/httpapi<br/>package httpapi"]
     FEED["internal/feed<br/>package feed"]
-    JOB["internal/job<br/>package job"]
+    DISH["internal/dish<br/>package dish"]
   end
-  MAIN --> API --> JOB
-  MAIN --> JOB
-  FEED --> JOB
-  OTHER["another module"] -. "import blocked:<br/>internal/" .-> JOB
+  MAIN --> API --> DISH
+  MAIN --> DISH
+  FEED --> DISH
+  OTHER["another module"] -. "import blocked:<br/>internal/" .-> DISH
 ```
-*Arrows are imports. Go forbids import cycles, so `job` (the domain) imports nothing of ours. Code outside the module can't import `internal/` packages.*[^1]
+*Arrows are imports. Go forbids import cycles, so `dish` (the domain) imports nothing of ours. Code outside the module can't import `internal/` packages.*[^1]
 
 ## How it works
 
 ### 1. Create the module
 **Pattern**
 ```bash
-go mod init example.com/jobfeed   # module path = how others would import it; usually the repo URL
+go mod init example.com/menu   # module path = how others would import it; usually the repo URL
 ```
 This writes `go.mod`:
 ```text
-module example.com/jobfeed
+module example.com/menu
 
 go 1.27.4
 ```
@@ -70,42 +70,42 @@ The `go` line is the **language version** for this module. Features newer than i
 ### 2. Lay out the packages
 The official guide: commands in `cmd/<name>/`, helper packages in `internal/`.[^1]
 
-**In jobfeed:**
+**In menu:**
 ```text
-jobfeed/
+menu/
 ├─ go.mod
-├─ cmd/jobfeed/main.go          # package main: wires everything, starts the server
+├─ cmd/menu/main.go          # package main: wires everything, starts the server
 └─ internal/
-   ├─ job/job.go, store.go, page.go   # package job: Job type, Store, generic Page
+   ├─ dish/dish.go, store.go, page.go   # package dish: Dish type, Store, generic Page
    ├─ feed/feed.go                     # package feed: concurrent partner-feed fetching
    └─ httpapi/server.go                # package httpapi: routes, handlers, JSON
 ```
 | Choice | Why | The alternative, and why it lost |
 |---|---|---|
-| `internal/` | other modules can't import it, so the API can change | top-level `job/`: it becomes a public API you must keep stable |
-| `cmd/jobfeed/` | room for a second binary later (`cmd/jobfeed-import`) | `main.go` at the root: fine for one binary, cramped for two |
+| `internal/` | other modules can't import it, so the API can change | top-level `dish/`: it becomes a public API you must keep stable |
+| `cmd/menu/` | room for a second binary later (`cmd/menu-import`) | `main.go` at the root: fine for one binary, cramped for two |
 | one package per concern | each has a small surface and its own tests | one big package: no boundaries, everything sees everything |
 
 ### 3. Package clause, imports, exported names
 Every file in a folder starts with the same `package` line. An identifier is **exported** (visible to importers) when it starts with an uppercase letter.[^3]
 
-**In jobfeed** (`internal/httpapi/server.go`)
+**In menu** (`internal/httpapi/server.go`)
 ```go
 package httpapi                           // same name in every file of this folder
 
 import (
 	"log/slog"                         // standard library: no module needed
 
-	"example.com/jobfeed/internal/job" // our package: module path + folder
+	"example.com/menu/internal/dish" // our package: module path + folder
 )
 
 type Server struct { // exported: main can use httpapi.Server
-	store job.Store  // unexported field: only httpapi sees it
+	store dish.Store  // unexported field: only httpapi sees it
 	log   *slog.Logger
 }
 
 // New is the exported constructor, the usual way to build a Server from outside.
-func New(store job.Store, log *slog.Logger) *Server {
+func New(store dish.Store, log *slog.Logger) *Server {
 	return &Server{store: store, log: log}
 }
 ```
@@ -113,10 +113,10 @@ func New(store job.Store, log *slog.Logger) *Server {
 ### 4. Dependencies
 `go get` adds or upgrades a module and records it in `go.mod` (versions) and `go.sum` (checksums).[^4]
 ```bash
-go get golang.org/x/sync@latest   # add errgroup's module (jobfeed doesn't need it; example only)
+go get golang.org/x/sync@latest   # add errgroup's module (menu doesn't need it; example only)
 go mod tidy                       # add what's imported, drop what isn't
 ```
-`jobfeed` uses only the standard library, so its `go.mod` has no `require` lines.
+`menu` uses only the standard library, so its `go.mod` has no `require` lines.
 
 > [!tip] Go 1.27 `go mod tidy`
 > With `go 1.27` or later in `go.mod`, `go mod tidy` merges scattered `require` blocks into at most two: direct and indirect.[^2]
@@ -124,32 +124,33 @@ go mod tidy                       # add what's imported, drop what isn't
 ### 5. The everyday commands
 | Command | Does |
 |---|---|
-| `go run ./cmd/jobfeed` | compile and run, no binary left behind |
+| `go run ./cmd/menu` | compile and run, no binary left behind |
 | `go build ./...` | compile every package (`./...` = this folder and all below) |
-| `go install ./cmd/jobfeed` | build and put the binary in `$GOBIN` (default `$GOPATH/bin`, here `~/go/bin`) |
+| `go install ./cmd/menu` | build and put the binary in `$GOBIN` (default `$GOPATH/bin`, here `~/go/bin`) |
 | `go test ./...` | run every package's tests ([[Go Testing and Tooling]]) |
 | `go doc net/http.ServeMux` | print package docs in the terminal |
 
 ## Gotchas
 
 > [!warning] Import cycles don't compile
-> If `job` imports `httpapi` and `httpapi` imports `job`, the build fails. Keep the domain package (`job`) at the bottom and let the outer layers import it.
+> If `dish` imports `httpapi` and `httpapi` imports `dish`, the build fails. Keep the domain package (`dish`) at the bottom and let the outer layers import it.
 
 > [!warning] Unused imports and variables are errors
 > Go refuses to compile an unused import or local variable. Delete it, or assign it to `_` while you're still writing code.
 
 ## Check yourself
 
-> [!question]- What makes `job.Store` visible outside package `job`, and `store` not?
+> [!question]- What makes `dish.Store` visible outside package `dish`, and `store` not?
 > The first letter: uppercase identifiers are exported, lowercase ones are package-private.
 
-> [!question]- Why does jobfeed put its packages under `internal/`?
+> [!question]- Why does menu put its packages under `internal/`?
 > Other modules can't import them, so their [[Programming Fundamentals First Words#API|APIs]] can change without breaking anyone.
 
 > [!question]- Your code uses a Go 1.27 feature and fails with "-lang was set to go1.26". Why?
 > The `go` line in `go.mod` sets the language version. Raise it (`go get go@1.27`).
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The layout above is a real scratch module that builds, vets and tests clean. `go mod init` output, the "-lang was set to go1.26" error and the internal-package rule match what the toolchain did.
 > The import-cycle and unused-import rules are standard [[Programming Fundamentals First Words#Compiler|compiler]] behaviour I added. They weren't quoted from the fetched pages.
 

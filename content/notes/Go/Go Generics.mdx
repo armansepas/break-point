@@ -1,7 +1,7 @@
 ---
 id: go/generics
 title: "Go Generics"
-description: "A helper takes the first item from jobs or employers. What stays the same?"
+description: "A helper takes the first item from dishes or owners. What stays the same?"
 type: concept
 status: draft
 sources: ["[[src 2026-11-29 go docs]]"]
@@ -17,26 +17,26 @@ tags: [go, golang, generics, types]
 
 # Go Generics
 
-> [!ai] Job Board · Try it
-> A helper takes the first item from jobs or employers. What stays the same?
+> [!ai] Saffron · Try it
+> A helper takes the first item from dishes or owners. What stays the same?
 
 > [!example]- Walk through the answer
 > The selection rule and empty case stay the same. A [[Programming Fundamentals First Words#Type|type]] [[Programming Fundamentals First Words#Parameter|parameter]] lets the returned item keep the list’s element type.
 
 > [!abstract] In one breath
-> **Generics** let one function or type work for many element types: `Paginate[T any]` pages jobs, companies or tags with the same code. A **constraint** (an interface) says which types are allowed and which operations, such as `+` or `<`, you may use. New in Go 1.27: **methods** can have their own type parameters.
+> **Generics** let one function or type work for many element types: `Paginate[T any]` pages dishes, restaurants or tags with the same code. A **constraint** (an interface) says which types are allowed and which operations, such as `+` or `<`, you may use. New in Go 1.27: **methods** can have their own type parameters.
 
 ## The story
 
-`GET /jobs` returns a page of jobs, `{"items": [...], "total": 42}`. Soon `GET /companies` needs the same shape, and the admin stats need "average salary" for `int` salaries and `float64` ratings.
-Without generics you'd copy `PaginateJobs` and `PaginateCompanies` and keep them in sync forever, or use `any` and lose type safety.
+`GET /dishes` returns a page of dishes, `{"items": [...], "total": 42}`. Soon `GET /restaurants` needs the same shape, and the admin stats need "average price" for `int` prices and `float64` ratings.
+Without generics you'd copy `PaginateDishes` and `PaginateRestaurants` and keep them in sync forever, or use `any` and lose type safety.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-  G["Paginate[T any](all []T, offset, limit) Page[T]"] -->|"T = Job (inferred)"| PJ["Page[Job]"]
-  G -->|"T = Company"| PC["Page[Company]"]
+  G["Paginate[T any](all []T, offset, limit) Page[T]"] -->|"T = Dish (inferred)"| PJ["Page[Dish]"]
+  G -->|"T = Restaurant"| PC["Page[Restaurant]"]
   PJ -->|"Map[U any] (generic method, Go 1.27)<br/>U = string"| PS["Page[string]"]
 ```
 *One definition, instantiated per type at compile time. The type argument is usually inferred from the call.*[^1]
@@ -51,9 +51,9 @@ Name[int](3)                           // explicit instantiation
 Name(3)                                // usually inferred from the arguments
 ```
 
-**In jobfeed** (`internal/job/page.go`)
+**In menu** (`internal/dish/page.go`)
 ```go
-type Page[T any] struct {     // a generic type: Page[Job], Page[string]…
+type Page[T any] struct {     // a generic type: Page[Dish], Page[string]…
 	Items []T `json:"items"`
 	Total int `json:"total"`
 }
@@ -64,7 +64,7 @@ func Paginate[T any](all []T, offset, limit int) Page[T] {
 	return Page[T]{Items: all[offset:end], Total: len(all)}
 }
 
-page := Paginate(jobs, 0, 20) // T inferred as Job → Page[Job]
+page := Paginate(dishes, 0, 20) // T inferred as Dish → Page[Dish]
 ```
 
 ### 2. Constraints say what you may do with T
@@ -77,7 +77,7 @@ A constraint is an interface. With `any` you can only move values around. To add
 | `cmp.Ordered` | `<`, `>`, `==` on numbers and strings | `MaxBy[T any, K cmp.Ordered]` |
 | your own union | exactly the listed operations | `Number` below |
 
-**In jobfeed:** average salary for any numeric type, including defined ones.
+**In menu:** average price for any numeric type, including defined ones.
 ```go
 type Number interface {
 	~int | ~int64 | ~float64 // ~int = "any type whose underlying type is int"
@@ -101,7 +101,7 @@ Without the `~`, `Cents` wouldn't satisfy `int`. Only the exact type `int` would
 
 ### 3. Two type parameters
 ```go
-// MaxBy returns the element with the largest key, e.g. the best-paid job.
+// MaxBy returns the element with the largest key, e.g. the best-paid dish.
 func MaxBy[T any, K cmp.Ordered](xs []T, key func(T) K) (T, bool) {
 	var best T
 	if len(xs) == 0 {
@@ -116,13 +116,13 @@ func MaxBy[T any, K cmp.Ordered](xs []T, key func(T) K) (T, bool) {
 	return best, true
 }
 
-best, _ := MaxBy(jobs, func(j Job) int { return j.SalaryMax })
+best, _ := MaxBy(dishes, func(j Dish) int { return j.PriceMax })
 ```
 
 ### 4. Generic methods (Go 1.27)
 Before 1.27, a method could only use its type's parameters (`T` of `Page[T]`). Now a method can declare its **own**.[^3]
 
-**In jobfeed:** turn a page of jobs into a page of titles, keeping `Total`.
+**In menu:** turn a page of dishes into a page of titles, keeping `Total`.
 ```go
 func (p Page[T]) Map[U any](f func(T) U) Page[U] { // U belongs to the method only
 	out := make([]U, len(p.Items))
@@ -132,7 +132,7 @@ func (p Page[T]) Map[U any](f func(T) U) Page[U] { // U belongs to the method on
 	return Page[U]{Items: out, Total: p.Total}
 }
 
-titles := page.Map(func(j Job) string { return j.Title }) // Page[Job] → Page[string]
+titles := page.Map(func(j Dish) string { return j.Title }) // Page[Dish] → Page[string]
 ```
 Needs `go 1.27` or later in `go.mod`. Otherwise: *"generic [[Programming Fundamentals First Words#Method|method]] requires go1.27 or later"* (real output).
 
@@ -162,13 +162,14 @@ The Go team's rule: "avoid type parameters until you notice that you are about t
 > [!question]- `Store` has three methods. Should handlers take `[S Store]` instead of `Store`?
 > No. They only call methods, so a plain interface is simpler and works the same.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
-> `page.go` compiles and its tests pass. On three jobs A, B, C, `Paginate(…, 1, 5)` + `Map` gave `Total 3` and items `[B C]`. `Average([]Cents{100,200})` returned `150`, and `MaxBy` picked the highest `SalaryMax`.
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `page.go` compiles and its tests pass. On three dishes A, B, C, `Paginate(…, 1, 5)` + `Map` gave `Total 3` and items `[B C]`. `Average([]Cents{100,200})` returned `150`, and `MaxBy` picked the highest `PriceMax`.
 > Both error messages are real compiler/vet output: the go1.26 language-version error and the interface type-parameter error.
 
 ## Related
 
-[[Go Slices and Maps]] · [[Go Methods and Interfaces]] · [[Go JSON]] (`Page[Job]` is what `GET /jobs` encodes) · [[_TypeScript|TypeScript]] (generics with structural constraints)
+[[Go Slices and Maps]] · [[Go Methods and Interfaces]] · [[Go JSON]] (`Page[Dish]` is what `GET /dishes` encodes) · [[_TypeScript|TypeScript]] (generics with structural constraints)
 
 [^1]: [[src 2026-11-29 go docs]]: blog intro-generics (type parameters, type inference)
 [^2]: [[src 2026-11-29 go docs]]: blog intro-generics (type sets, underlying types `~`); spec (Type constraints)

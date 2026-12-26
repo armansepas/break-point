@@ -17,18 +17,18 @@ tags: [zod, validation, typescript]
 
 # Zod Objects and Arrays
 
-> [!ai] Job Board · Try it
-> The second item in a list of jobs has no title. How do we help the sender find it?
+> [!ai] Saffron · Try it
+> The second item in a list of dishes has no title. How do we help the sender find it?
 
 > [!example]- Walk through the answer
-> Validate each item and keep its position with the failing field. “Second job, title missing” points to a fix.
+> Validate each item and keep its position with the failing field. “Second dish, title missing” points to a fix.
 
 > [!abstract] In one breath
 > `z.object` and `z.array` combine single fields into real data shapes. `pick`, `omit`, `extend` and `partial` reshape an existing schema, so a form step or a draft never needs a second, drifting copy.
 
 ## The story
 
-The job application is an [[Programming Fundamentals First Words#Object|object]] with a **list** of past jobs.
+The food order is an [[Programming Fundamentals First Words#Object|object]] with a **list** of scheduled dishes.
 It's also a 3-step form, and each step should validate only its own fields. Copy-pasting the fields into three step [[Programming Fundamentals First Words#Schema|schemas]] would drift the first time someone edits one of them.
 So you write **one** full schema and derive the steps from it.
 
@@ -36,12 +36,12 @@ So you write **one** full schema and derive the steps from it.
 
 ```mermaid
 flowchart TD
-  FULL["JobApplication<br/>(the one source)"] -->|".pick({ name, email })"| S1["Step 1 · Contact"]
+  FULL["Order<br/>(the one source)"] -->|".pick({ name, email })"| S1["Step 1 · Contact"]
   FULL -->|".pick({ role, yearsOfExperience })"| S2["Step 2 · Role"]
-  FULL -->|".pick({ pastJobs })"| S3["Step 3 · History"]
+  FULL -->|".pick({ scheduledDishes })"| S3["Step 3 · History"]
   FULL -->|".partial()"| DR["Draft<br/>(everything optional)"]
-  FULL -->|".extend({ coverLetter })"| CL["With cover letter"]
-  PJ["PastJob object"] -->|"z.array(PastJob)"| FULL
+  FULL -->|".extend({ coverLetter })"| CL["With delivery note"]
+  PJ["PastDish object"] -->|"z.array(PastDish)"| FULL
 ```
 *Everything comes from one schema. Change a rule once and every derived schema follows.*[^1]
 
@@ -76,34 +76,34 @@ z.array(z.string()).nonempty()      // same as .min(1)
 ```
 [^2]
 
-**In the job application** (`src/features/apply/schema.ts`)
+**In the food order** (`src/features/checkout/schema.ts`)
 ```ts
-export const PastJob = z.object({
-  company: z.string().trim().min(1, "Company is required"),
+export const PastDish = z.object({
+  restaurant: z.string().trim().min(1, "Restaurant is required"),
   role: z.string().trim().min(1, "Role is required"),
   start: z.iso.date("Use YYYY-MM-DD"),   // from <input type="date">
   end: z.iso.date("Use YYYY-MM-DD"),
 })                                         // a cross-field rule comes next, in Refinements
 
-pastJobs: z.array(PastJob).max(10, "List at most 10 jobs"),
-// a bad item reports its index in the path: ["pastJobs", 0, "company"] → "Company is required"
+scheduledDishes: z.array(PastDish).max(10, "List at most 10 dishes"),
+// a bad item reports its index in the path: ["scheduledDishes", 0, "restaurant"] → "Restaurant is required"
 ```
 
 ### 3. Reshape without copying
-| Method | Does | Job application use |
+| Method | Does | Food order use |
 |---|---|---|
 | `.pick({ a: true })` | keep only these keys | a schema per form step |
 | `.omit({ a: true })` | drop these keys | the public profile without `email` |
 | `.extend({ … })` | add or overwrite keys | the senior form adds `coverLetter` |
 | `.partial()` | make all (or some) keys optional | autosaved drafts |
-| `.required()` | the reverse: make keys required | the final review requires `portfolioUrl` |
+| `.required()` | the reverse: make keys required | the final review requires `mapLinkUrl` |
 [^1]
 
-**In the job application**
+**In the food order**
 ```ts
-export const ContactStep = JobApplication.pick({ name: true, email: true })   // { name: string; email: string }
-export const Draft = JobApplication.partial()                                  // {} is a valid draft
-export const SeniorApplication = JobApplication.extend({ coverLetter: z.string().max(2000) })
+export const ContactStep = Order.pick({ name: true, email: true })   // { name: string; email: string }
+export const Draft = Order.partial()                                  // {} is a valid draft
+export const SeniorOrder = Order.extend({ coverLetter: z.string().max(2000) })
 ```
 
 > [!tip] Spread instead of `.extend()`
@@ -112,7 +112,7 @@ export const SeniorApplication = JobApplication.extend({ coverLetter: z.string()
 ### 4. Unions and discriminated unions
 A **union** means "one of these schemas". A **discriminated union** uses a shared key (the *discriminator*) to pick the right schema directly, with clearer errors.[^3]
 
-**In the job application:** how the applicant wants to be contacted.
+**In the food order:** how the customer wants to be contacted.
 ```ts
 const ContactMethod = z.discriminatedUnion("method", [          // "method" decides the branch
   z.object({ method: z.literal("email"), email: z.email() }),
@@ -139,12 +139,12 @@ const Skills = z.record(z.string(), z.int().min(0))   // { react: 4, sql: 2 }
 > `.extend()` throws if the object has a `.refine()` on it. Use `.safeExtend()`, or refine *after* extending.[^1]
 
 > [!conflict] Re-checked 2026-11-29 on zod 4.6.7: it only throws when you **overwrite** a key
-> On a refined object, `.extend({ b: z.string() })` (a new key) works. `.extend({ a: z.number() })` (an existing key) throws "Cannot overwrite keys on object schemas containing refinements". The docs ([[src 2026-11-29 zod docs]]) say it always throws. Found while building [[Zod Capstone - Job Board Shared Validators]].
+> On a refined object, `.extend({ b: z.string() })` (a new key) works. `.extend({ a: z.number() })` (an existing key) throws "Cannot overwrite keys on object schemas containing refinements". The docs ([[src 2026-11-29 zod docs]]) say it always throws. Found while building [[Zod Capstone - Saffron Shared Validators]].
 
 ## Check yourself
 
 > [!question]- Why derive step schemas with `.pick` instead of writing new ones?
-> One source of truth. A rule changed on `JobApplication` updates every step automatically.
+> One source of truth. A rule changed on `Order` updates every step automatically.
 
 > [!question]- What does `z.object` do with keys it doesn't know?
 > It strips them from the result. `strictObject` rejects them, and `looseObject` keeps them.
@@ -152,7 +152,8 @@ const Skills = z.record(z.string(), z.int().min(0))   // { react: 4, sql: 2 }
 > [!question]- When is a discriminated union better than a union?
 > When the options share a key that says which shape it is. Parsing goes straight to that branch, and errors point to the right field.
 
-> [!ai] Verified (2026-11-29, zod 4.6.7, TypeScript 7.0)
+> [!ai]- Earlier checks (2026-11-29, zod 4.6.7, TypeScript 7.0)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every result shown is real `tsx` output. The `pick`/`extend`/`omit`/`required` [[Programming Fundamentals First Words#Type|types]] and `nonempty() → string[]` were checked with `tsc --strict` type assertions.
 
 ## Related

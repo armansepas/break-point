@@ -1,7 +1,7 @@
 ---
 id: elasticsearch/query-dsl
 title: "Elasticsearch Query DSL"
-description: "Mina needs remote jobs and prefers Python. Which condition may change the score?"
+description: "Mina needs vegan dishes and prefers Python. Which condition may change the score?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-01 elasticsearch docs]]"]
@@ -17,19 +17,19 @@ tags: [elasticsearch, search, query-dsl, bm25]
 
 # Elasticsearch Query DSL
 
-> [!ai] Job Board · Try it
-> Mina needs remote jobs and prefers Python. Which condition may change the score?
+> [!ai] Saffron · Try it
+> Mina needs vegan dishes and prefers Python. Which condition may change the score?
 
 > [!example]- Walk through the answer
-> Remote is required and excludes office jobs. Python can raise a matching job’s position without excluding others.
+> Vegan is required and excludes office dishes. Python can raise a matching dish’s position without excluding others.
 
 > [!abstract] In one breath
 > The **[[Programming Fundamentals First Words#Query|Query]] DSL** is the [[Programming Fundamentals First Words#JSON|JSON]] language you send to `_search`. Full-text queries (`match`, `multi_match`, `match_phrase`) analyze your text and **score** documents with BM25. Term-level queries (`term`, `terms`, `range`, `exists`) match exact stored values. A `bool` query glues them together: `must` and `should` score, `filter` and `must_not` only include or exclude.
-> The job board's search is one `bool`: a scored text clause plus a stack of filters.
+> Saffron's search is one `bool`: a scored text clause plus a stack of filters.
 
 ## The story
 
-Sam's search page sends "building apis". Ada's new query finds six jobs, and one of them is `job_112`, a **draft** that no candidate should ever see. Then the seniority checkbox is ticked and the draft is still there, ranked like everything else.
+Sam's search page sends "building apis". Ada's new query finds six dishes, and one of them is `dish_112`, a **draft** that no candidate should ever see. Then the heatLevel checkbox is ticked and the draft is still there, ranked like everything else.
 Both problems have the same cause: she put every condition in the part of the query that scores. This note is the map of the parts: what scores, what only filters, and how to read the numbers.
 
 The analysis that makes "building" meet "Build" is in [[Elasticsearch Text Analysis]]. The index and its fields are in [[Elasticsearch Mappings]]. Here we only write queries.
@@ -38,13 +38,13 @@ The analysis that makes "building" meet "Build" is in [[Elasticsearch Text Analy
 
 ```mermaid
 flowchart TB
-  REQ["GET /jobs/_search"] --> Q["query: bool"]
+  REQ["GET /dishes/_search"] --> Q["query: bool"]
   Q --> M["must / should<br/>(query context: scored)"]
   Q --> F["filter / must_not<br/>(filter context: yes or no)"]
   M --> MM["multi_match on title^3, description"]
   F --> F1["term status = open"]
-  F --> F2["terms seniority"]
-  F --> F3["range salaryMin"]
+  F --> F2["terms heatLevel"]
+  F --> F3["range priceMin"]
   MM --> S["_score from BM25"]
   F1 --> IN["document stays in or drops out"]
   F2 --> IN
@@ -71,7 +71,7 @@ Every clause runs in one of two contexts. In **query context** a clause answers 
 
 Docs: `filter` clauses are "executed in filter context, meaning that scoring is ignored and clauses are considered for caching".[^2]
 
-**In the job board:** a filter-only query returns every open job with `_score` `0.0`; the order then comes from a `sort` (see [[Elasticsearch Pagination Sorting and Highlighting]]). Moving `{"term": {"remote": true}}` from `filter` to `must` changed the top score for `match description "postgres"` from `1.167` to `1.5918` on the same documents, because the `term` clause now scored too.
+**In Saffron:** a filter-only query returns every open dish with `_score` `0.0`; the order then comes from a `sort` (see [[Elasticsearch Pagination Sorting and Highlighting]]). Moving `{"term": {"vegan": true}}` from `filter` to `must` changed the top score for `match description "postgres"` from `1.167` to `1.5918` on the same documents, because the `term` clause now scored too.
 
 ### 2. `match`: analyzed full text
 
@@ -79,17 +79,17 @@ Docs: `filter` clauses are "executed in filter context, meaning that scoring is 
 
 **Pattern**
 ```http
-GET /jobs/_search
+GET /dishes/_search
 { "query": { "match": { "description": { "query": "building apis", "operator": "and" } } } }   // operator defaults to "or"
 ```
 
-**In the job board** (real results on the 12 seed jobs)
+**In Saffron** (real results on the 12 seed dishes)
 
 | Query | Hits | Why |
 |---|---|---|
 | `match title "building apis"` | 0 | no title contains `build` or `api` |
 | `match description "building apis"` | 6 | `building` → `build`, `apis` → `api`; OR semantics |
-| same with `"operator": "and"` | 2 (`job_107` 3.5647, `job_101` 3.2547) | both words must appear |
+| same with `"operator": "and"` | 2 (`dish_107` 3.5647, `dish_101` 3.2547) | both words must appear |
 | `match description "postgres"` | 6 | the search analyzer expands it to `postgr` or `postgresql` |
 
 `_validate/query?explain=true` shows what the query became, and it is the quickest way to see the analyzer at work:
@@ -97,11 +97,11 @@ GET /jobs/_search
 match description "postgres"              → Synonym(description:postgr description:postgresql)
 match description "building apis" (AND)   → +description:build +description:api
 ```
-The first line is the `tech_synonyms` filter from [[Elasticsearch Text Analysis]] doing "postgres finds PostgreSQL". Results for the plain OR query, in score order: `job_107` 2.4533, `job_101` 2.24, `job_112` 0.7625 (the draft), `job_104` 0.7262, `job_111` 0.6931, `job_103` 0.6354.
+The first line is the `tech_synonyms` filter from [[Elasticsearch Text Analysis]] doing "postgres finds PostgreSQL". Results for the plain OR query, in score order: `dish_107` 2.4533, `dish_101` 2.24, `dish_112` 0.7625 (the draft), `dish_104` 0.7262, `dish_111` 0.6931, `dish_103` 0.6354.
 
 ### 3. `multi_match`: one question, several fields
 
-The candidate types one box; the answer may live in the title or the description. `multi_match` runs a `match` per field, and `type` decides how the field scores combine.[^4]
+The customer types one box; the answer may live in the title or the description. `multi_match` runs a `match` per field, and `type` decides how the field scores combine.[^4]
 
 | `type` | Combines field scores by | Use it when |
 |---|---|---|
@@ -112,9 +112,9 @@ The candidate types one box; the answer may live in the title or the description
 
 `"fields": ["title^3", "description"]` multiplies the title field's score by 3; the `^` boost syntax is the same everywhere.[^4]
 
-**In the job board** (real scores for `"go postgres"` on `title^3`, `description`):
+**In Saffron** (real scores for `"go postgres"` on `title^3`, `description`):
 
-| `type` | `job_110` Go Developer | `job_101` Senior Backend Engineer (Go) |
+| `type` | `dish_110` Green Curry | `dish_101` Hot Bean Bowl (Chili) |
 |---|---|---|
 | `best_fields` | 5.7762 | 4.4097 |
 | `best_fields`, `tie_breaker: 0.3` | 6.8389 | 5.3338 |
@@ -130,16 +130,16 @@ The order didn't change, but the gaps did. `tie_breaker` is the slider between "
 |---|---|
 | `best_fields` | 0 (no single field has both words) |
 | `most_fields` | 0 |
-| `cross_fields` | 2 (`job_107` 2.7785, `job_101` 2.4846) |
+| `cross_fields` | 2 (`dish_107` 2.7785, `dish_101` 2.4846) |
 
 > [!warning] `cross_fields` needs the same analyzer on every field
-> The docs say it "can only work in term-centric mode on fields that have the same analyzer".[^4] Real check: `"acme engineer"` with `cross_fields` and `operator: and` over `title` and `companyName` returned **0 hits**, because `title` uses `job_text` and `companyName` the standard analyzer. `_validate` explained why: `((+companyName:acme +companyName:engineer) | (+title:acm +title:engin))`. Two groups, each needing both words. Search `companyName` separately, or use [`combined_fields`](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-combined-fields-query), which the docs offer as the alternative.
+> The docs say it "can only work in term-centric mode on fields that have the same analyzer".[^4] Real check: `"acme engineer"` with `cross_fields` and `operator: and` over `title` and `restaurantName` returned **0 hits**, because `title` uses `dish_text` and `restaurantName` the standard analyzer. `_validate` explained why: `((+restaurantName:acme +restaurantName:engineer) | (+title:acm +title:engin))`. Two groups, each needing both words. Search `restaurantName` separately, or use [`combined_fields`](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-combined-fields-query), which the docs offer as the alternative.
 
 ### 4. `match_phrase`: words in order
 
 `match_phrase` analyzes the text and requires the tokens to appear next to each other, in order. `slop` allows gaps (default `0`; "transposed terms have a slop of `2`").[^5]
 
-**In the job board** (real): `match_phrase description "build APIs"` → 1 hit (`job_101`, 2.24). `"APIs build"` → 0. `"build go"` has no hit at `slop` 0 or 1 but matches `job_101` at `slop: 2`. `_analyze` on the description shows why: the tokens are `build` (position 0), `api` (1), `go` (3), because the removed stop word `in` still takes up position 2.
+**In Saffron** (real): `match_phrase description "build APIs"` → 1 hit (`dish_101`, 2.24). `"APIs build"` → 0. `"build go"` has no hit at `slop` 0 or 1 but matches `dish_101` at `slop: 2`. `_analyze` on the description shows why: the tokens are `build` (position 0), `api` (1), `go` (3), because the removed stop word `in` still takes up position 2.
 
 ### 5. Term-level queries: exact values, no analysis
 
@@ -147,61 +147,61 @@ The order didn't change, but the gaps did. `tie_breaker` is the slider between "
 
 ```http
 { "term":   { "status": "open" } }                       // one exact value
-{ "terms":  { "seniority": ["mid", "senior"] } }         // any of these (an OR over values)
-{ "range":  { "salaryMin": { "gte": 60000 } } }          // numbers; dates work too: "postedAt": { "gte": "now-7d/d" }
-{ "exists": { "field": "salaryMax" } }                   // the field has an indexed value
+{ "terms":  { "heatLevel": ["medium", "hot"] } }         // any of these (an OR over values)
+{ "range":  { "priceMin": { "gte": 60000 } } }          // numbers; dates work too: "postedAt": { "gte": "now-7d/d" }
+{ "exists": { "field": "priceMax" } }                   // the field has an indexed value
 ```
 
 > [!warning] Never `term` a `text` field
-> The docs: "Avoid using the `term` query for `text` fields", because analysis changed the stored tokens.[^6] Real: `term title "Engineer"` → 0 hits (the token is `engin`, lowercase and stemmed), while `term title "engin"` → 7 hits, which proves what is stored. For the exact title use the keyword sub-field: `term title.raw "Data Engineer"` → `job_103`. Also case matters on keywords: `term tags "Go"` → 0, `terms tags ["go","react"]` → 4.
+> The docs: "Avoid using the `term` query for `text` fields", because analysis changed the stored tokens.[^6] Real: `term title "Engineer"` → 0 hits (the token is `engin`, lowercase and stemmed), while `term title "engin"` → 7 hits, which proves what is stored. For the exact title use the keyword sub-field: `term title.raw "Rice Bowl"` → `dish_103`. Also case matters on keywords: `term tags "Go"` → 0, `terms tags ["go","react"]` → 4.
 
-`range` on dates takes date math: `now-7d/d` is "seven days ago, rounded down to the start of the day", and `now` is always UTC.[^7] A `range` + `exists` filter run on 2026-12-01 with `postedAt >= now-7d/d` returned the 7 jobs posted since 2026-11-24.
+`range` on dates takes date math: `now-7d/d` is "seven days ago, rounded down to the start of the day", and `now` is always UTC.[^7] A `range` + `exists` filter run on 2026-12-01 with `postedAt >= now-7d/d` returned the 7 dishes posted since 2026-11-24.
 
 ### 6. `bool`: the whole query
 
 **Pattern**
 ```http
-GET /jobs/_search
+GET /dishes/_search
 {
   "query": {
     "bool": {
       "must":     [ { "match": { "description": "postgres" } } ],  // scored, required
-      "should":   [ { "term":  { "remote": true } } ],            // scored, optional
+      "should":   [ { "term":  { "vegan": true } } ],            // scored, optional
       "filter":   [ { "term":  { "status": "open" } } ],          // required, not scored
-      "must_not": [ { "term":  { "seniority": "lead" } } ]        // excluded, not scored
+      "must_not": [ { "term":  { "heatLevel": "extra" } } ]        // excluded, not scored
     }
   }
 }
 ```
 The `bool` query "takes a *more-matches-is-better* approach": scores of matching `must` and `should` clauses are added.[^2]
 
-**In the job board** (the search page's query): the text goes in `multi_match`, everything the user can click goes in `filter`.
+**In Saffron** (the search page's query): the text goes in `multi_match`, everything the user can click goes in `filter`.
 ```http
-GET /jobs/_search
+GET /dishes/_search
 {
-  "_source": ["title", "seniority"],
+  "_source": ["title", "heatLevel"],
   "query": {
     "bool": {
       "must": [
         { "multi_match": { "query": "postgres api", "fields": ["title^3", "description"] } }
       ],
       "filter": [
-        { "term":  { "status": "open" } },                        // drafts and closed jobs never show
-        { "terms": { "seniority": ["mid", "senior"] } },
-        { "range": { "salaryMin": { "gte": 60000 } } },
-        { "term":  { "remote": true } }
+        { "term":  { "status": "open" } },                        // drafts and closed dishes never show
+        { "terms": { "heatLevel": ["medium", "hot"] } },
+        { "range": { "priceMin": { "gte": 60000 } } },
+        { "term":  { "vegan": true } }
       ]
     }
   }
 }
 ```
-Real response (trimmed): `hits.total` = `{ "value": 3, "relation": "eq" }`, then `job_101` (`_score` 2.591725), `job_110` (1.1669592) and `job_103` (0.9725). `job_107` matches the text but earns 55,000, so the `range` drops it.
+Real response (trimmed): `hits.total` = `{ "value": 3, "relation": "eq" }`, then `dish_101` (`_score` 2.591725), `dish_110` (1.1669592) and `dish_103` (0.9725). `dish_107` matches the text but earns 55,000, so the `range` drops it.
 
 The production version of this query, with typed parameters, is in [[Elasticsearch Node.js Client]]. Tuning its scoring is [[Elasticsearch Relevance Tuning]].
 
 ### 7. Where `_score` comes from (BM25) #level/mid
 
-Elasticsearch's default similarity is Okapi BM25, "a variation of the TF-IDF algorithm", based on term frequency, document frequency and document length.[^8] To see the arithmetic, ask for it: `GET /jobs/_explain/job_110` with the query in the body, or `"explain": true` in a search. Real output for `match description "postgres"` on `job_110`:
+Elasticsearch's default similarity is Okapi BM25, "a variation of the TF-IDF algorithm", based on term frequency, document frequency and document length.[^8] To see the arithmetic, ask for it: `GET /dishes/_explain/dish_110` with the query in the body, or `"explain": true` in a search. Real output for `match description "postgres"` on `dish_110`:
 
 ```text
 1.167  weight(Synonym(description:postgr description:postgresql) in 9)
@@ -218,10 +218,10 @@ Elasticsearch's default similarity is Okapi BM25, "a variation of the TF-IDF alg
 With `title^3` the same explain shows `6.6 boost` (3 × 2.2) and a `max of:` node, which is the `dis_max` that `best_fields` builds.
 
 > [!tip] A negative explain is just as useful
-> `GET /jobs/_explain/job_102` with `match description "kubernetes"` returns `"matched": false` and `0.0 no matching term`.
+> `GET /dishes/_explain/dish_102` with `match description "kubernetes"` returns `"matched": false` and `0.0 no matching term`.
 
 #### Scores are relative, not absolute #level/senior
-The `explain` tree shows `N` (documents with the field) and `n` (documents with the term) as inputs, so the same document scores differently as the corpus changes. In the job board's 12-job index `kubernetes` has `idf` 2.1595; the numbers here will not look like production ones.
+The `explain` tree shows `N` (documents with the field) and `n` (documents with the term) as inputs, so the same document scores differently as the corpus changes. In Saffron's 12-dish index `kubernetes` has `idf` 2.1595; the numbers here will not look like production ones.
 
 > [!ai] Added context, not from a source
 > It follows that a score such as `5.7` means nothing on its own: compare scores only inside one result list. Not stated in the fetched pages.
@@ -229,10 +229,10 @@ The `explain` tree shows `N` (documents with the field) and `n` (documents with 
 ## Gotchas
 
 > [!warning] A scored clause that should be a filter
-> `job_112` (draft) appeared in the first results because `status` wasn't filtered. Put `status: open` in `filter`, not `must`: it can't change the ranking, and it can be cached.
+> `dish_112` (draft) appeared in the first results because `status` wasn't filtered. Put `status: open` in `filter`, not `must`: it can't change the ranking, and it can be cached.
 
 > [!warning] `should` is optional when a `must` or `filter` exists
-> The docs: with at least one `should` and no `must`/`filter`, `minimum_should_match` defaults to `1`; otherwise `0`.[^2] Real: `filter: status=open` plus `should: [tags go, tags react]` returned all 10 open jobs (the matching ones just ranked higher); adding `"minimum_should_match": 1` returned 3.
+> The docs: with at least one `should` and no `must`/`filter`, `minimum_should_match` defaults to `1`; otherwise `0`.[^2] Real: `filter: status=open` plus `should: [tags go, tags react]` returned all 10 open dishes (the matching ones just ranked higher); adding `"minimum_should_match": 1` returned 3.
 
 > [!warning] `match` is OR by default
 > `capital of Hungary` is `capital OR of OR Hungary`.[^3] A long query matches almost everything weakly. Tighten it with `operator: and` or `minimum_should_match` ([[Elasticsearch Relevance Tuning]]).
@@ -251,8 +251,9 @@ The `explain` tree shows `N` (documents with the field) and `n` (documents with 
 > [!question]- `best_fields` with `operator: and` finds nothing, though every word is somewhere in the document. Why?
 > It builds one `match` per field, so all words must sit in a single field. `cross_fields` (same analyzer on every field) or `combined_fields` work per word instead.
 
-> [!ai] Verified (2026-12-01, Elasticsearch 9.5.7)
-> Every request and number above was run on a single-node 9.5.7 cluster against the 12-document `jobs` alias (read-only). Quoted outputs: the `match`/`match_phrase`/`term`/`terms`/`range` hit counts and scores, the `multi_match` score table (`best_fields` 5.7762 / 4.4097, with `tie_breaker` 0.3 6.8389 / 5.3338, `most_fields` 9.3186 / 7.49), the `cross_fields` results (2 hits with the same analyzer, 0 for `title` + `companyName`), the `_validate/query?explain=true` strings, the `_explain` trees for `job_110` and `job_106`, and the `bool` job board query (3 hits). `now-7d/d` was evaluated on 2026-12-01. Also run: `_analyze` for the token positions, and `slop` 0, 1 and 2. Not run: `combined_fields`, `dis_max`, `constant_score` beyond a single check (`constant_score` with `boost: 1.2` scored every match `1.2`).
+> [!ai]- Earlier checks (2026-12-01, Elasticsearch 9.5.7)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> Every request and number above was run on a single-node 9.5.7 cluster against the 12-document `dishes` alias (read-only). Quoted outputs: the `match`/`match_phrase`/`term`/`terms`/`range` hit counts and scores, the `multi_match` score table (`best_fields` 5.7762 / 4.4097, with `tie_breaker` 0.3 6.8389 / 5.3338, `most_fields` 9.3186 / 7.49), the `cross_fields` results (2 hits with the same analyzer, 0 for `title` + `restaurantName`), the `_validate/query?explain=true` strings, the `_explain` trees for `dish_110` and `dish_106`, and the `bool` delivery app query (3 hits). `now-7d/d` was evaluated on 2026-12-01. Also run: `_analyze` for the token positions, and `slop` 0, 1 and 2. Not run: `combined_fields`, `dis_max`, `constant_score` beyond a single check (`constant_score` with `boost: 1.2` scored every match `1.2`).
 
 ## Related
 

@@ -1,7 +1,7 @@
 ---
 id: javascript/error-handling
 title: "JavaScript Error Handling"
-description: "A salary service fails. Is it safe to show zero?"
+description: "A price service fails. Is it safe to show zero?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
@@ -17,32 +17,32 @@ tags: [enriched, javascript, language]
 
 # JavaScript Error Handling
 
-> [!ai] Job Board · Try it
-> A salary service fails. Is it safe to show zero?
+> [!ai] Saffron · Try it
+> A price service fails. Is it safe to show zero?
 
 > [!example]- Walk through the answer
-> Zero would claim the job pays nothing. Preserve the failure and display “Salary unavailable” while keeping the rest of the card useful.
+> Zero would claim the dish pays nothing. Preserve the failure and display “Price unavailable” while keeping the rest of the card useful.
 
 > [!abstract] In one breath
 > `throw` an `Error` (or a subclass), catch it with `try…catch` where you can actually **do something** about it, and re-throw everything else. Wrap low-level errors with `{ cause }` so the original survives, check errors with `instanceof` or `Error.isError`, and use `using` to run cleanup automatically when a block exits.
 
 ## The story
 
-The job detail page calls the API. Sometimes the job was deleted (404), sometimes the [[Programming Fundamentals First Words#Database|database]] is down (500), sometimes the network drops.
-Each case needs a different screen: "Job not found", "Try again later", or "You're offline".
-With one generic `catch (e) { showError(e.message) }`, the user sees `HTTP 404 for /jobs/j9`, the log loses the original cause, and the loading spinner sometimes stays on forever.
+The dish detail page calls the API. Sometimes the dish was deleted (404), sometimes the [[Programming Fundamentals First Words#Database|database]] is down (500), sometimes the network drops.
+Each case needs a different screen: "Dish not found", "Try again later", or "You're offline".
+With one generic `catch (e) { showError(e.message) }`, the user sees `HTTP 404 for /dishes/j9`, the log loses the original cause, and the loading spinner sometimes stays on forever.
 
 ## The picture
 
 ```mermaid
 flowchart TD
-  F["fetch /jobs/j9"] -->|"404"| H["HttpError(404)"]
-  H --> G{"getJob: status 404?"}
-  G -->|"yes"| NF["throw JobNotFoundError<br/>{ cause: HttpError }"]
+  F["fetch /dishes/j9"] -->|"404"| H["HttpError(404)"]
+  H --> G{"getDish: status 404?"}
+  G -->|"yes"| NF["throw DishNotFoundError<br/>{ cause: HttpError }"]
   G -->|"no"| RE["re-throw HttpError"]
-  NF --> UI{"showJob: which error?"}
+  NF --> UI{"showDish: which error?"}
   RE --> UI
-  UI -->|"JobNotFoundError"| P404["404 page"]
+  UI -->|"DishNotFoundError"| P404["404 page"]
   UI -->|"HttpError 5xx"| RETRY["'Try again later'"]
   UI -->|"anything else"| UP["re-throw: a real bug"]
 ```
@@ -55,7 +55,7 @@ flowchart TD
 ```js
 try {
   showSpinner()
-  render(await getJob(baseUrl, id))
+  render(await getDish(baseUrl, id))
 } catch (err) {
   showFallback(err)          // only if something above threw
 } finally {
@@ -67,7 +67,7 @@ try {
 ### 2. Custom error classes
 Subclass `Error` so callers can branch with `instanceof`. MDN: this "results in cleaner and more consistent error handling code."[^3]
 
-**In the job feed** (`src/errors.js`: one file of error types, imported by `api.js` and the UI)
+**In the menu** (`src/errors.js`: one file of error types, imported by `api.js` and the UI)
 ```js
 export class HttpError extends Error {
   constructor(status, url, options) {
@@ -77,10 +77,10 @@ export class HttpError extends Error {
   }
 }
 
-export class JobNotFoundError extends Error {
+export class DishNotFoundError extends Error {
   constructor(id, options) {
-    super(`Job ${id} not found`, options)
-    this.name = "JobNotFoundError"
+    super(`Dish ${id} not found`, options)
+    this.name = "DishNotFoundError"
     this.id = id
   }
 }
@@ -90,12 +90,12 @@ export class JobNotFoundError extends Error {
 `cause` is "used when catching and re-throwing an error with a more-specific or useful error message in order to still have access to the original error."[^4]
 ```js
 // src/api.js
-export async function getJob(baseUrl, id) {
+export async function getDish(baseUrl, id) {
   try {
-    return await getJSON(`${baseUrl}/jobs/${id}`)   // `return await`, or this catch never sees the rejection
+    return await getJSON(`${baseUrl}/dishes/${id}`)   // `return await`, or this catch never sees the rejection
   } catch (err) {
     if (err instanceof HttpError && err.status === 404) {
-      throw new JobNotFoundError(id, { cause: err })   // more meaningful name, original kept
+      throw new DishNotFoundError(id, { cause: err })   // more meaningful name, original kept
     }
     throw err                                           // not ours: let it go up
   }
@@ -103,12 +103,12 @@ export async function getJob(baseUrl, id) {
 ```
 And the UI decides what the user sees:
 ```js
-async function showJob(id) {
+async function showDish(id) {
   try {
-    const job = await getJob(baseUrl, id)
-    return `show ${job.title}`
+    const dish = await getDish(baseUrl, id)
+    return `show ${dish.title}`
   } catch (err) {
-    if (err instanceof JobNotFoundError) return "404 page"
+    if (err instanceof DishNotFoundError) return "404 page"
     if (err instanceof HttpError && err.status >= 500) return "try again later"
     throw err                                           // a TypeError here is a bug: don't hide it
   }
@@ -159,7 +159,7 @@ Support: Chrome 134, Firefox 141, Safari 27.3, Node 24 (as of 2026-11), though t
 > `try { return "try" } finally { return "finally" }` returns `"finally"`, and it also swallows a thrown error. Never return from `finally`.
 
 > [!warning] Catching too much hides bugs
-> A `catch` that handles every error turns a typo (`TypeError`) into "Job not found". Check the [[Programming Fundamentals First Words#Type|type]] and re-throw the rest.
+> A `catch` that handles every error turns a typo (`TypeError`) into "Dish not found". Check the [[Programming Fundamentals First Words#Type|type]] and re-throw the rest.
 
 > [!warning] Forgetting `super(message, options)`
 > If a subclass doesn't pass `options` to `super`, `cause` is silently lost.[^3]
@@ -182,7 +182,7 @@ flowchart LR
 ```
 *Read → Translate failure → Inspect cause in the example below.*[^lab]
 
-Use `src/causes.mjs` for this isolated job-feed exercise. Run `node src/causes.mjs`.
+Use `src/causes.mjs` for this isolated menu exercise. Run `node src/causes.mjs`.
 
 ```js
 import assert from "node:assert/strict"
@@ -209,13 +209,14 @@ Pass valid [[Programming Fundamentals First Words#JSON|JSON]] with the wrong sha
 > [!example]- One way to check your solution
 > Parsing succeeds. Add a separate [[Programming Fundamentals First Words#Schema|schema]] step and assert a different error category.
 
-> [!ai] Verified on 2026-12-15
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The new runnable example passed on Node 26.15.0 with strict JavaScript checking in TypeScript 7.0.2. Browser support comes from documentation.
 
 ## Check yourself
 
-> [!question]- Why wrap the 404 `HttpError` in a `JobNotFoundError` instead of letting it through?
-> The UI should branch on what happened ("job not found"), not on transport details. `cause` keeps the HTTP error for logs.
+> [!question]- Why wrap the 404 `HttpError` in a `DishNotFoundError` instead of letting it through?
+> The UI should branch on what happened ("dish not found"), not on transport details. `cause` keeps the HTTP error for logs.
 
 > [!question]- Where does `hideSpinner()` go so it always runs?
 > In `finally`, or as a `using` resource whose `[Symbol.dispose]()` hides it.
@@ -223,8 +224,9 @@ Pass valid [[Programming Fundamentals First Words#JSON|JSON]] with the wrong sha
 > [!question]- In which order do two `using` resources in one block get disposed?
 > Reverse order of declaration: last declared, first disposed.
 
-> [!ai] Verified (2026-11-29, Node 24.22.3 and 26.13.1)
-> `src/errors.js` and `getJob` ran against a local test server: the 404 → `JobNotFoundError` with `cause.status === 404`, the three `showJob` outcomes, the missed catch without `return await`, `finally` overriding `return`, `Error.isError` vs `instanceof` on a fake, the `using` disposal order on throw, `await using`, `DisposableStack` order and `SuppressedError` fields were all asserted.
+> [!ai]- Earlier checks (2026-11-29, Node 24.22.3 and 26.13.1)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `src/errors.js` and `getDish` ran against a local test server: the 404 → `DishNotFoundError` with `cause.status === 404`, the three `showDish` outcomes, the missed catch without `return await`, `finally` overriding `return`, `Error.isError` vs `instanceof` on a fake, the `using` disposal order on throw, `await using`, `DisposableStack` order and `SuppressedError` fields were all asserted.
 
 ## Related
 
@@ -239,7 +241,7 @@ Pass valid [[Programming Fundamentals First Words#JSON|JSON]] with the wrong sha
 [^7]: [[src 2026-11-29 javascript docs]]: MDN, using
 [^8]: [[src 2026-11-29 javascript docs]]: browser-compat-data 8.1.11; tc39 finished-proposals.md (Explicit Resource Management, 2027)
 
-[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN Error.cause, AggregateError and finally. The job-feed constraints and exercises are teaching examples.
+[^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN Error.cause, AggregateError and finally. The menu constraints and exercises are teaching examples.
 
 > [!lesson-nav] JavaScript · 10 of 63
 > [[JavaScript Iterators and Generators|← Previous]] · [[_JavaScript|Topic map]] · [[JavaScript Collections and Immutability|Next → Collections and Immutability]]

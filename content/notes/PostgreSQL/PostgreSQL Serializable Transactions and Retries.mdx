@@ -1,7 +1,7 @@
 ---
 id: postgresql/serializable-transactions-and-retries
 title: "PostgreSQL Serializable Transactions and Retries"
-description: "Two recruiters each see no offer and promote different applications.[^lab19]"
+description: "Two managers each see no confirmation and promote different orders.[^lab19]"
 type: concept
 status: draft
 sources: ["[[src 2026-12-15 postgresql server and operations]]", "[[src 2026-12-15 sql language and queries]]"]
@@ -17,20 +17,20 @@ tags: [postgresql, enriched, concept]
 
 # PostgreSQL Serializable Transactions and Retries
 
-> [!ai] Job Board · Try it
-> Two recruiters independently see one seat left. What if one [[Programming Fundamentals First Words#Transaction|transaction]] must restart?
+> [!ai] Saffron · Try it
+> Two managers independently see one portion left. What if one [[Programming Fundamentals First Words#Transaction|transaction]] must restart?
 
 > [!example]- Walk through the answer
-> Repeat the complete decision with fresh data. Replaying only the final write could claim a seat that no longer exists.
+> Repeat the complete decision with fresh data. Replaying only the final write could claim a portion that no longer exists.
 
-> [!abstract] Job Board
-> Two recruiters each see no offer and promote different applications.[^lab19]
+> [!abstract] Saffron
+> Two managers each see no confirmation and promote different orders.[^lab19]
 
 ## Prove the invariant under contention
 
-Even a stable snapshot lets each transaction miss the other’s write. This write skew breaks the one-offer rule without overwriting the same row.
+Even a stable snapshot lets each transaction miss the other’s write. This write skew breaks the one-confirmation rule without overwriting the same row.
 
-Use a partial unique index for a simple per-job maximum of one. For a cross-row budget that cannot be expressed this way, have every participating transaction use Serializable. PostgreSQL tracks read/write dependencies with nonblocking [[Programming Fundamentals First Words#Predicate|predicate]] locks and may cancel a transaction when it cannot prove a serial order.
+Use a partial unique index for a simple per-dish maximum of one. For a cross-row budget that cannot be expressed this way, have every participating transaction use Serializable. PostgreSQL tracks read/write dependencies with nonblocking [[Programming Fundamentals First Words#Predicate|predicate]] locks and may cancel a transaction when it cannot prove a serial order.
 
 ### Retry boundary
 At SQLSTATE 40001 discard the result, roll back and rerun every read, decision and write in a fresh transaction. Commit can be the failing step. Bound retries and defer irreversible actions until the result is durable. A 23505 unique violation can be a genuine duplicate, so classify it against the business key.[^lab19]
@@ -39,21 +39,22 @@ At SQLSTATE 40001 discard the result, roll back and rerun every read, decision a
 
 ```sql
 -- The index is the final authority even for other writers.
-CREATE TEMP TABLE applications(id int PRIMARY KEY,job_id int,state text);
-CREATE UNIQUE INDEX one_offer ON applications(job_id) WHERE state='offer';
-INSERT INTO applications VALUES (1,7,'offer');
-INSERT INTO applications VALUES (2,7,'offer')
-ON CONFLICT (job_id) WHERE state='offer' DO NOTHING RETURNING id;
+CREATE TEMP TABLE orders(id int PRIMARY KEY,dish_id int,state text);
+CREATE UNIQUE INDEX one_confirmation ON orders(dish_id) WHERE state='confirmation';
+INSERT INTO orders VALUES (1,7,'confirmation');
+INSERT INTO orders VALUES (2,7,'confirmation')
+ON CONFLICT (dish_id) WHERE state='confirmation' DO NOTHING RETURNING id;
 ```
 
-**Read the result** · The second insert returns no id. The invariant holds even if a caller skips the preflight read. A competing uncommitted insert can still make the caller wait. For a budget of several offers use a shared locked job row or a serializable read of the budget.[^lab19]
+**Read the result** · The second insert returns no id. The invariant holds even if a caller skips the preflight read. A competing uncommitted insert can still make the caller wait. For a budget of several confirmations use a shared locked dish row or a serializable read of the budget.[^lab19]
 
-> [!ai] Verified on 2026-12-15
+> [!ai]- Earlier checks on 2026-12-15
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1).
 
 ## Reproduce write skew
 
-Use two psql sessions in the same empty scratch database. In A, create the [[Programming Fundamentals First Words#Fixture|fixture]] once in autocommit mode. The absence of a unique offer index is intentional.
+Use two psql sessions in the same empty scratch database. In A, create the [[Programming Fundamentals First Words#Fixture|fixture]] once in autocommit mode. The absence of a unique confirmation index is intentional.
 
 ```sql
 -- Setup in A before either transaction starts.
@@ -65,18 +66,18 @@ Run the first two lines on both connections before either update. Then finish A 
 
 ```sql
 BEGIN ISOLATION LEVEL SERIALIZABLE;
-SELECT count(*) FROM race WHERE state='offer';
+SELECT count(*) FROM race WHERE state='confirmation';
 -- A only, then commit A.
-UPDATE race SET state='offer' WHERE id=1;
+UPDATE race SET state='confirmation' WHERE id=1;
 COMMIT;
 -- B only, still in its original transaction.
-SELECT count(*) FROM race WHERE state='offer';
-UPDATE race SET state='offer' WHERE id=2;
+SELECT count(*) FROM race WHERE state='confirmation';
+UPDATE race SET state='confirmation' WHERE id=2;
 COMMIT;
 ```
 
 > [!ai] Two-session result · PostgreSQL 19.0
-> On fresh [[Programming Fundamentals First Words#Row|rows]] at Repeatable Read both commits succeeded and two offers survived. At Serializable B’s UPDATE failed with `40001` and only one offer survived. The observed victim and failure point are specific to this schedule. A [[Programming Fundamentals First Words#Retry|retry]] must read the new count and decline the second offer.
+> On fresh [[Programming Fundamentals First Words#Row|rows]] at Repeatable Read both commits succeeded and two confirmations survived. At Serializable B’s UPDATE failed with `40001` and only one confirmation survived. The observed victim and failure point are specific to this schedule. A [[Programming Fundamentals First Words#Retry|retry]] must read the new count and decline the second confirmation.
 
 ## Check yourself
 
@@ -84,7 +85,7 @@ COMMIT;
 > Both decisions can rely on an earlier empty result. Different write targets allow write skew.
 
 > [!question]- Should every 23505 enter the serialization retry loop?
-> No. A committed conflicting offer may permanently invalidate the request. Classify the constraint and refresh the business decision.
+> No. A committed conflicting confirmation may permanently invalidate the request. Classify the constraint and refresh the business decision.
 
 ## Related
 

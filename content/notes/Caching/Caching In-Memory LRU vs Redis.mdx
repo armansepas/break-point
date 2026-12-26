@@ -17,7 +17,7 @@ tags: [caching, redis, valkey, memory]
 
 # Caching In-Memory LRU vs Redis
 
-> [!ai] Job Board · Try it
+> [!ai] Saffron · Try it
 > One server remembers a search. Why does the second server still recompute it?
 
 > [!example]- Walk through the answer
@@ -29,8 +29,8 @@ tags: [caching, redis, valkey, memory]
 
 ## The story
 
-The job board's [[Programming Fundamentals First Words#API|API]] runs as 4 processes. You first cache job 42 in a `Map` inside each one: blazing fast.
-Then an employer edits the job. Your write handler clears the `Map` in the process that handled the edit. The other three keep serving the old title.
+Saffron's [[Programming Fundamentals First Words#API|API]] runs as 4 processes. You first cache dish 42 in a `Map` inside each one: blazing fast.
+Then an owner edits the dish. Your write handler clears the `Map` in the process that handled the edit. The other three keep serving the old title.
 Redis describes exactly this: an in-process cache "breaks across multiple stateless services: each instance warms independently, duplicates memory, and cannot be invalidated consistently."[^1]
 
 ## The picture
@@ -76,23 +76,23 @@ tiny.set("d", 4)            // full: evicts b
 ;[...tiny.keys()]           // ["d", "a", "c"]: most recent first
 ```
 
-**In the job board** (`apps/api/src/cache/local.ts`: L1 in front of `getJob`, the Redis cache-aside from [[Caching Patterns]])
+**In Saffron** (`apps/api/src/cache/local.ts`: L1 in front of `getDish`, the Redis cache-aside from [[Caching Patterns]])
 ```ts
 const MISSING = Object.freeze({ missing: true as const })   // lru-cache can't store null/undefined
 
-const localJobs = new LRUCache<number, Job | typeof MISSING>({
-  max: 1_000,              // keep the 1,000 most recently used jobs
+const localDishes = new LRUCache<number, Dish | typeof MISSING>({
+  max: 1_000,              // keep the 1,000 most recently used dishes
   ttl: 10_000,             // 10 s: other processes can't clear this copy, so keep it short
   allowStale: true,        // while a refresh runs, return the old value instead of waiting
-  fetchMethod: async (id) => (await getJob(id)) ?? MISSING,   // L1 miss → Redis → DB
+  fetchMethod: async (id) => (await getDish(id)) ?? MISSING,   // L1 miss → Redis → DB
 })
 
-export async function getJobLocal(id: number): Promise<Job | null> {
-  const v = await localJobs.fetch(id)            // 100 concurrent calls → ONE fetchMethod call
-  return v === undefined || v === MISSING ? null : (v as Job)
+export async function getDishLocal(id: number): Promise<Dish | null> {
+  const v = await localDishes.fetch(id)            // 100 concurrent calls → ONE fetchMethod call
+  return v === undefined || v === MISSING ? null : (v as Dish)
 }
 ```
-Real run: 100 concurrent `getJobLocal(44)` calls on a cold cache gave **1** DB read.
+Real run: 100 concurrent `getDishLocal(44)` calls on a cold cache gave **1** DB read.
 
 > [!warning] `lru-cache` is not a TTL cache
 > Its README says so: "This is not primarily a TTL cache, and does not make strong TTL guarantees." Expired items aren't pruned in the background unless you turn on `ttlAutopurge`; they're dropped when next read.[^3] And it "never stores undefined values": `set(key, undefined)` is a delete.[^3]
@@ -119,7 +119,7 @@ Check how well it's working with `INFO stats`: hit rate = `keyspace_hits / (keys
 
 ### 3. Two tiers and cross-process invalidation
 An L1 copy can't hear about a `DEL` in another process. Three ways out, from simplest:
-1. **Short L1 TTL** (the job board's 10 s): processes disagree for at most that long.
+1. **Short L1 TTL** (Saffron's 10 s): processes disagree for at most that long.
 2. **Broadcast invalidation:** FusionCache publishes "key X changed" on Redis pub/sub so every node drops its L1 copy.[^5]
 3. **Server-assisted client-side caching:** with `CLIENT TRACKING ON`, Redis/Valkey remember which keys a client read and send it an invalidation message when one changes, expires or is evicted. "When clients receive invalidation messages, they are required to remove the corresponding keys."[^6]
 
@@ -133,21 +133,22 @@ Differences hit in this topic (as of 2026-11, Redis 8.12 / Valkey 9.2): `DELIFEQ
 ## Evicting the least recently used item
 
 > [!ai] Try this case
-> With room for two jobs, read A, B, then A again. When C arrives, remove B. Updating the record of recent use on reads is what distinguishes this from removing the oldest insertion.
+> With room for two dishes, read A, B, then A again. When C arrives, remove B. Updating the record of recent use on reads is what distinguishes this from removing the oldest insertion.
 
 ## Check yourself
 
-> [!question]- Four API processes each cache job 42 in a `Map`. An edit arrives. What goes wrong?
+> [!question]- Four API processes each cache dish 42 in a `Map`. An edit arrives. What goes wrong?
 > Only the process that handled the edit clears its copy. The other three keep serving the old title until their copies expire, and they never will unless there's a TTL.
 
 > [!question]- Your Redis is only a cache and has `maxmemory` set. Which policy, and what happens with the default?
 > `allkeys-lru`. With the default `noeviction`, writes start failing with an OOM error once memory is full.
 
-> [!question]- Why does the job board's L1 have a 10-second TTL when Redis has 5 minutes?
+> [!question]- Why does Saffron's L1 have a 10-second TTL when Redis has 5 minutes?
 > Nobody can clear L1 copies in other processes, so a short TTL is the only thing bounding how long they disagree.
 
-> [!ai] Verified (2026-11-29, Valkey 9.2.1 and Redis 8.12.0 in Docker, node-redis 6.4.0, lru-cache 11.5.4, Node 24.22.3, TypeScript 7.0.2)
-> `local.ts` passes `tsc --strict`. Real `tsx` output: the LRU `max: 3` example printed `["d", "a", "c"]`; 100 concurrent `getJobLocal(44)` → 1 DB read. Eviction test with `CONFIG SET maxmemory 3mb`: `noeviction` failed after 1,391 keys (Valkey) and 1,054 keys (Redis) with the OOM error; `allkeys-lru` then took 6,000 writes with `evicted_keys` 4,608 (Valkey) and 4,933 (Redis). Both servers report `maxmemory 0`, `noeviction` and `maxmemory-samples 5` by default. `CONFIG SET maxmemory-policy allkeys-lrm` returned `OK` on Redis and an "argument(s) must be one of …" error on Valkey.
+> [!ai]- Earlier checks (2026-11-29, Valkey 9.2.1 and Redis 8.12.0 in Docker, node-redis 6.4.0, lru-cache 11.5.4, Node 24.22.3, TypeScript 7.0.2)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
+> `local.ts` passes `tsc --strict`. Real `tsx` output: the LRU `max: 3` example printed `["d", "a", "c"]`; 100 concurrent `getDishLocal(44)` → 1 DB read. Eviction test with `CONFIG SET maxmemory 3mb`: `noeviction` failed after 1,391 keys (Valkey) and 1,054 keys (Redis) with the OOM error; `allkeys-lru` then took 6,000 writes with `evicted_keys` 4,608 (Valkey) and 4,933 (Redis). Both servers report `maxmemory 0`, `noeviction` and `maxmemory-samples 5` by default. `CONFIG SET maxmemory-policy allkeys-lrm` returned `OK` on Redis and an "argument(s) must be one of …" error on Valkey.
 
 ## Related
 

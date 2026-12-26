@@ -1,7 +1,7 @@
 ---
 id: go/testing-and-tooling
 title: "Go Testing and Tooling"
-description: "The jobs service sometimes loses an update under load. Will a single sequential test expose it?"
+description: "The dishes service sometimes loses an update under load. Will a single sequential test expose it?"
 type: howto
 status: draft
 sources: ["[[src 2026-11-29 go docs]]"]
@@ -17,8 +17,8 @@ tags: [go, golang, testing, tooling]
 
 # Go Testing and Tooling
 
-> [!ai] Job Board · Try it
-> The jobs service sometimes loses an update under load. Will a single sequential test expose it?
+> [!ai] Saffron · Try it
+> The dishes service sometimes loses an update under load. Will a single sequential test expose it?
 
 > [!example]- Walk through the answer
 > Exercise overlapping updates and check the final count. Use race detection alongside the behavior check.
@@ -28,7 +28,7 @@ tags: [go, golang, testing, tooling]
 
 ## The story
 
-Before `jobfeed` goes live you want proof that bad seniority gives a 422, unknown [[Programming Fundamentals First Words#JSON|JSON]] keys give a 400, the feed timeout really fires, and nothing races.
+Before `menu` goes live you want proof that bad heatLevel gives a 422, unknown [[Programming Fundamentals First Words#JSON|JSON]] keys give a 400, the feed timeout really fires, and nothing races.
 You don't want a test framework, an [[Programming Fundamentals First Words#Assertion|assertion]] library and a mock generator to get there. The toolchain has all of it.
 
 ## The picture
@@ -62,21 +62,21 @@ flowchart TB
 ### 2. Table-driven tests
 One slice of cases, one loop, one subtest per row.[^3]
 
-**In jobfeed** (`internal/job/job_test.go`)
+**In menu** (`internal/dish/dish_test.go`)
 ```go
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		name    string
-		job     Job
+		dish     Dish
 		wantErr string // "" means valid
 	}{
-		{"valid", Job{Title: "Go Dev", Seniority: Mid}, ""},
-		{"missing title", Job{Seniority: Mid}, "title: is required"},
-		{"bad level", Job{Title: "Go Dev", Seniority: "guru"}, `seniority: "guru" is not a level`},
+		{"valid", Dish{Title: "Go Dev", HeatLevel: Mid}, ""},
+		{"missing title", Dish{HeatLevel: Mid}, "title: is required"},
+		{"bad level", Dish{Title: "Go Dev", HeatLevel: "guru"}, `heatLevel: "guru" is not a level`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { // shows as TestValidate/bad_level
-			err := tt.job.Validate()
+			err := tt.dish.Validate()
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -98,39 +98,39 @@ Adding a case is one line. That's why this is the house style in Go.
 | `httptest.NewRecorder()` | a fake `ResponseWriter`; call `h.ServeHTTP(rec, req)` directly | one handler, fastest |
 | `httptest.NewServer(h)` | a real server on a random local port + `ts.Client()` | the full stack: mux, middleware, real HTTP |
 
-**In jobfeed** (`internal/httpapi/server_test.go`)
+**In menu** (`internal/httpapi/server_test.go`)
 ```go
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	store := job.NewMemStore()
-	_ = store.Save(t.Context(), job.Job{ID: "j1", Title: "Go Developer", Seniority: job.Mid})
+	store := dish.NewMemStore()
+	_ = store.Save(t.Context(), dish.Dish{ID: "j1", Title: "Green Curry", HeatLevel: dish.Mid})
 	ts := httptest.NewServer(New(store, slog.New(slog.DiscardHandler)).Routes()) // logs off
 	t.Cleanup(ts.Close)
 	return ts
 }
 
 // one row per behaviour of the API
-{"GET", "/jobs/nope", "", 404, `"job not found"`},
-{"DELETE", "/jobs/j1", "", 405, ""},
-{"POST", "/jobs", `{"id":"j2","titel":"x"}`, 400, `unknown field \"titel\"`},
-{"POST", "/jobs", `{"id":"j2","seniority":"guru"}`, 422, `"title: is required"`},
+{"GET", "/dishes/nope", "", 404, `"dish not found"`},
+{"DELETE", "/dishes/j1", "", 405, ""},
+{"POST", "/dishes", `{"id":"j2","titel":"x"}`, 400, `unknown field \"titel\"`},
+{"POST", "/dishes", `{"id":"j2","heatLevel":"guru"}`, 422, `"title: is required"`},
 ```
 Fakes are just [[Programming Fundamentals First Words#Type|types]] that satisfy an interface ([[Go Methods and Interfaces]]). No mocking library is needed.
 
 ### 4. Testing time and concurrency: `testing/synctest`
 `synctest.Test` runs code in a "bubble" with a **fake clock**. Time only moves when every goroutine in the bubble is blocked, so a 2-second timeout passes instantly.[^4]
 
-**In jobfeed** (`internal/feed/feed_test.go`)
+**In menu** (`internal/feed/feed_test.go`)
 ```go
 func TestFetchAll(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sources := []Source{
-			fakeSource{name: "acme", delay: 100 * time.Millisecond, jobs: []job.Job{{ID: "1"}}},
+			fakeSource{name: "acme", delay: 100 * time.Millisecond, dishes: []dish.Dish{{ID: "1"}}},
 			fakeSource{name: "globex", delay: 200 * time.Millisecond, err: errDown},
 			fakeSource{name: "slowcorp", delay: time.Hour}, // never answers in time
 		}
-		jobs, err := FetchAll(context.Background(), sources)
-		// want: 1 job; err wraps errDown AND context.DeadlineExceeded
+		dishes, err := FetchAll(context.Background(), sources)
+		// want: 1 dish; err wraps errDown AND context.DeadlineExceeded
 	})
 }
 ```
@@ -148,21 +148,21 @@ func BenchmarkX(b *testing.B) {
 ```
 `b.N`-style loops made "easy mistakes … that would silently result in bogus benchmark results". `b.Loop` keeps call arguments and results alive, so the compiler can't optimise the work away.[^6]
 
-**In jobfeed**
+**In menu**
 ```go
 func BenchmarkPaginate(b *testing.B) {
-	jobs := make([]Job, 1000)
+	dishes := make([]Dish, 1000)
 	for b.Loop() {
-		sink = Paginate(jobs, 500, 20)
+		sink = Paginate(dishes, 500, 20)
 	}
 }
-// go test -run '^$' -bench . -benchmem ./internal/job/
+// go test -run '^$' -bench . -benchmem ./internal/dish/
 // BenchmarkPaginate-12   1000000000   0.7775 ns/op   0 B/op   0 allocs/op
 ```
 `-run '^$'` skips the tests, and `-benchmem` adds allocations. The number is from one laptop run, so compare numbers only on the same machine.
 
 ### 6. The tools
-| Command | Does | Real example from jobfeed |
+| Command | Does | Real example from menu |
 |---|---|---|
 | `gofmt -l .` / `gofmt -w .` | list / rewrite unformatted files; tabs for indent, spaces for alignment[^7] | re-aligned comments in `feed.go` and `server.go` |
 | `go vet ./...` | static checks for likely bugs; "guidance only, not … a firm indicator of program correctness"[^8] | *"Get passes lock by value"*, *"%w wants operand of error type NotFound, not pointer type \*NotFound"* |
@@ -194,7 +194,8 @@ func BenchmarkPaginate(b *testing.B) {
 > [!question]- What should you run after upgrading Go?
 > `go fix ./...` (modernizers), then `go vet ./...` and `go test -race ./...`.
 
-> [!ai] Verified (2026-11-29, go1.27.4 linux/amd64)
+> [!ai]- Earlier checks (2026-11-29, go1.27.4 linux/amd64)
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Every test shown passes with `go test -race ./...`. The subtest filter, coverage numbers, benchmark line, gofmt changes, vet messages and the `go fix -diff` rewrite are all real output from this scratch module.
 > The coverage and benchmark numbers are from one machine (i5-12400), so treat them as examples.
 

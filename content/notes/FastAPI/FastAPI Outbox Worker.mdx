@@ -16,13 +16,13 @@ tags: [enriched, fastapi]
 
 # FastAPI Outbox Worker
 
-> [!ai] Job Board · Try it
-> The application was saved but the confirmation email was lost. What can be recorded together?
+> [!ai] Saffron · Try it
+> The order was saved but the confirmation email was lost. What can be recorded together?
 
 > [!example]- Walk through the answer
-> Store a pending email task alongside the application in one transaction. A worker can deliver it later and handle retries.
+> Store a pending email task alongside the order in one transaction. A worker can deliver it later and handle retries.
 
-> [!abstract] A process can crash right after committing an application. Preserve the work to do in PostgreSQL so another process can recover it.[^1]
+> [!abstract] A process can crash right after committing an order. Preserve the work to do in PostgreSQL so another process can recover it.[^1]
 
 ## The pattern
 
@@ -34,7 +34,7 @@ flowchart LR
 ```
 *The Redis and PostgreSQL writes have separate failure boundaries.*[^1]
 
-## In the Job Board
+## In Saffron
 
 In `app/worker.py`
 
@@ -88,9 +88,9 @@ In `app/worker.py`
 >             if event is None:
 >                 return None
 >             # Repeating this write sets the same marker.
->             await redis.set(f"board:seen:{event.application_id}", "1")
+>             await redis.set(f"board:seen:{event.order_id}", "1")
 >             event.delivered = True
->             return event.application_id
+>             return event.order_id
 >     finally:
 >         await engine.dispose()
 >
@@ -99,7 +99,7 @@ In `app/worker.py`
 >     print(asyncio.run(deliver()))
 > ```
 
-Run `uv run python -m app.worker` after an application. It processes at most one event and prints its application ID. The next call prints None if no eligible work remains. The key is board:seen: followed by the application ID.[^1]
+Run `uv run python -m app.worker` after an order. It processes at most one event and prints its order ID. The next call prints None if no eligible work remains. The key is board:seen: followed by the order ID.[^1]
 
 ## Try a change #level/mid
 
@@ -107,10 +107,11 @@ Study the RedisFailure block in test_board.py. A failed SET leaves the row pendi
 
 ## Design review #level/senior
 
-> [!ai] Application decision
+> [!ai] Order decision
 > If SET succeeds and commit fails the worker can repeat the effect. Writing the same value to the same key converges. Email delivery needs provider deduplication or a durable reconciliation policy. Add backoff, an attempt limit, dead-letter handling and monitoring before running continuously.
 
-> [!ai] Verified · 2026-12-16
+> [!ai]- Earlier checks · 2026-12-16
+> These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The linked [[FastAPI Local Lab]] ran on Python 3.15.3, FastAPI 0.168.1, Pydantic 2.14.4 and SQLAlchemy 2.1.10. The changes proposed above are exercises.
 
 ## Check yourself
