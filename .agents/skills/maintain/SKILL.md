@@ -5,6 +5,8 @@ description: Health check and cleanup for Break Point's MDX vault and content pi
 
 # Maintain
 
+Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
+
 Follow `AGENTS.md`. Check today's date first.
 
 ## 1. Automated & content scan (report before editing)

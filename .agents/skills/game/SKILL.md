@@ -5,6 +5,8 @@ description: Build or enrich playable Break Point adventures, movement, monster 
 
 # Break Point games
 
+Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
+
 Read AGENTS.md, the topic map, lessons and relevant Interview questions. Load lesson and interview. Use enrich for requested deeper coverage. Every puzzle must point to an exact teaching lesson. Keep old lessons, links, maps and question IDs intact.
 
 ## Decide where the game lives
@@ -43,9 +45,9 @@ Start from `content/templates/Game.mdx`. List the cartridge in `_<Topic>.mdx`'s 
    - `id`: globally unique, immutable forever (e.g. `jsf-01`, `react-hooks-03`). **Never renumber or reuse an `id`** — SQLite/libSQL keys `user_challenge_attempts` and `user_challenge_srs` on it.
    - `difficulty`: `"easy" | "medium" | "hard" | "boss"`
    - `xp`: `10` (easy), `15` (medium), `25` (hard), `40` (boss)
-   - `prompt`: crisp question (plus optional short runnable `"code"` field)
+   - `prompt`: starting data, observable goal and response format (plus optional short runnable `"code"` field)
    - `options`: 3–4 distinct choices; `"answer"` is the 0-based index of the single correct option (never leaked to the browser before submission)
-   - `explanation`: 1–2 sentences explaining *why* the answer is right
+   - `explanation`: work through actual values and rule out a plausible alternative
    - `lesson`: exact note title in `content/notes/` (no `[[...]]`, no `.mdx`), plus optional `"anchor"` matching a real heading in that lesson (e.g. `"How it works"`).
    - Good patterns: predict output, spot the bug, pick the right API/trade-off, compare approaches. Vary `"answer"` indices; avoid trivia.
 4. **Write clean MDX prose:** `[!abstract]`, `[!tip]`, encounter bullet list linking lessons with `[[...]]`, then the single ```json fence under `## Encounters`.

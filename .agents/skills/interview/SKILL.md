@@ -5,6 +5,8 @@ description: Build or extend an MDX interview question bank in content/notes/<To
 
 # Interview
 
+Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
+
 An interview bank holds real engineering interview questions from **easy → expert**, each with an authoritative answer linking back to the exact lesson section that teaches it.
 
 **Dual purpose in Break Point:**
@@ -50,7 +52,7 @@ Use this exact parseable heading + answer callout shape so `packages/content-sdk
 > [!success]- Answer
 > **Short answer:** 2–4 lines you'd actually say in an interview.
 >
-> **Why:** concise reasoning with commented code if helpful.
+> **Why:** trace an input through the rule and show the observable result. Define new words before using them.
 >
 > **Common wrong answer:** the classic trap and why it fails.
 >

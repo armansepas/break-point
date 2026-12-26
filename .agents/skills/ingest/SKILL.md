@@ -5,6 +5,8 @@ description: Digest raw engineering docs, articles, specs, pastes, and URLs from
 
 # Ingest
 
+Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
+
 Follow `AGENTS.md`. This repo is public and strictly for engineering knowledge — never ingest private/personal life material here.
 
 ## Steps

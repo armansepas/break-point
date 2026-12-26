@@ -5,6 +5,8 @@ description: Create MDX practice notes (scenarios and capstones) in content/note
 
 # Practice
 
+Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
+
 Lessons teach *what* a tool does. Practice teaches *how to engineer* with it.
 Follow `AGENTS.md` (trust, MDX rules, stable IDs, git) and load `lesson` for writing style and verification.
 
@@ -18,7 +20,7 @@ Follow `AGENTS.md` (trust, MDX rules, stable IDs, git) and load `lesson` for wri
 2. **Grill if ambiguous:** use `grill-me` if topic, scenario vs capstone, seniority level, or stack is unclear.
 3. **Draft in valid MDX v3:**
    - Name honest strengths of losing options; explain every file path and why it lives there.
-   - Show Pattern + real code with concise `//` comments; collapse full files in `> [!example]- path`.
+   - Show real code followed by the reusable pattern with concise `//` comments; collapse full files in `> [!example]- path`.
    - Escape bare `<` and `{` outside code spans/fences; use `{/* ... */}` comments.
    - Set `levels:` and tag elevated pieces inline (`#level/mid`, `#level/senior`); keep `level:` for the prompt's target difficulty.
 4. **Verify:**

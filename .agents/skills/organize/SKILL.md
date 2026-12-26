@@ -5,6 +5,8 @@ description: Change Break Point's content structure in content/notes/: create a 
 
 # Organize
 
+Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
+
 Follow `AGENTS.md`. Commit or stash pending work first so every structural change is cleanly revertible (**one operation per commit**).
 
 ## Critical Break Point invariant: NEVER break stable IDs

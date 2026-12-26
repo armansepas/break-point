@@ -5,6 +5,8 @@ description: Write or rewrite engineering learning notes (.mdx) in content/notes
 
 # Lesson
 
+Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
+
 A lesson is a self-contained teaching page compiled into the static Fumadocs site (`apps/docs`) and referenced by quests in `apps/game`. It must teach a reader from cold while staying clean and readable inside Obsidian (`content/`).
 
 Follow `AGENTS.md` (trust, freshness, MDX rules, stable IDs, git). **Fetch the latest official docs into `content/raw/` first** (golden rule 6). Never write a lesson from memory. Start each note from `content/templates/Note.mdx`, and each topic entry map from `content/templates/Map.mdx`.
@@ -29,7 +31,7 @@ Every lesson `.mdx` MUST have:
 - **A picture wherever there's a shape.** Use Mermaid (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`). Never ASCII-art diagrams. Folder trees in `text` fences are fine.
 - **Diagrams are claims:** every diagram matches cited facts and carries a one-line caption with a footnote.
 - **No walls.** Paragraphs ≤ 3 lines, one idea per section, tables for comparisons, Obsidian callouts (`[!tip]`, `[!warning]`, `[!example]-`, `[!question]-`) — compiled automatically by `packages/content-sdk`.
-- **Pattern, then real use.** Show the abstract **Pattern**, then apply it to the running example with concise `//` comments on non-obvious lines. Collapse full files in `> [!example]- path`.
+- **Real use, then pattern.** Trace the running example first, then extract the reusable **Pattern** with concise `//` comments on non-obvious lines. Collapse full files in `> [!example]- path`.
 - **Define terms on first use**, in one plain-English clause. Name every file path and why it lives there.
 - **MDX v3 safety:** escape literal `<` (`\<10ms`, `\<T>`) and bare `{` / `}` outside code fences and inline backticks. Use `{/* comment */}` instead of `%% ... %%` or `<!-- ... -->`. Registered JSX components (e.g. `<PracticeCta />`) are allowed when they add real interactive value.
 - **End with "Check yourself":** 2–3 collapsed `[!question]-` callouts.

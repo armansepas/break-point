@@ -5,6 +5,8 @@ description: Enrich MDX lessons in content/notes/<Topic>/ and build or extend th
 
 # Enrich
 
+Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
+
 Normal lessons cover the core path. **Enrich covers a chosen topic or subtopic completely**, so at its target levels nothing in official scope is missing or glossed over.
 
 Follow `AGENTS.md` (trust, freshness, MDX safety, stable IDs, git) and load both `lesson` and `interview`. Include interview questions automatically unless the human explicitly opts out. **Latest official docs into `content/raw/`** is mandatory.

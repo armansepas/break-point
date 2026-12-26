@@ -1,0 +1,11 @@
+# Teach a reader starting from zero
+
+Assume this vault is the reader’s only textbook. Read the actual page in order, including the landing point of every deep link. A working link alone cannot teach a concept.
+
+1. Start with a person, a concrete input, and the result they expect. Show the simplest attempt. Change one input so the reader sees why the new idea matters. Give the idea its technical name after showing the need.
+2. At first use, explain each unfamiliar word in ordinary language. Read new punctuation aloud and trace one line with actual values. Link the exact section that explains it further. Put shared vocabulary in Programming Fundamentals and language rules in their language. Follow prerequisites until the reader can start without searching outside. Avoid circular definitions.
+3. For a Job Board example, say who clicked what, what one record contains, which field changes and what the person sees. Show a failure and a check with a different input. Separate project choices from language guarantees. Never paste the same project preface into unrelated pages.
+4. Ask for one prediction before revealing the result. Explain the tempting wrong answer with a counterexample. Finish with a small variation the learner can solve unaided and a worked answer.
+5. For each question specify starting information, goal, answer shape and constraints. Give a first hint that prompts an observation and a second step that teaches the rule. Separate the worked explanation from hints. Walk the sample to its outcome and explain a near miss. Preserve every published ID, accepted solution and reward. Check what is visible before answering, after a mistake and after success.
+6. For each source distinguish the exact claim supported by a quote from the example invented to teach it. Link back to the pages using the claim. Keep original dates and evidence when adding navigation.
+7. Review each page and question individually. Can someone explain every symbol, predict the example and spot the failure using only this page and its links? Track unfinished reviews separately from automated formatting, link and schema checks. Never count mechanical edits as teaching rewrites.
