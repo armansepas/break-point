@@ -11,3 +11,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-26] lesson | Added 209 worked predictions across Python, scraping, analytics, AI, services, architecture, Rust and Drizzle.
 - [2026-12-26] interview | Wrote 1,189 individual hints. Added separate hint extraction for study, practice and battles.
 - [2026-12-26] interview | Added hints to 20 standalone flashcards, kept them readable without an empty game session and updated the authoring templates.
+- [2026-12-26] sources | Added 70 source-specific reading questions and lesson links. Retained original evidence and snapshot dates.
