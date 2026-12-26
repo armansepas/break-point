@@ -6,16 +6,22 @@ type: concept
 status: draft
 sources: ["[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-26
 verified:
 review_after: 2027-05-29
-generated_by: "claude-opus-5-5 · high · Claude Code (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid]
 aliases: [Node errors, unhandledRejection, uncaughtException, error.cause, error.code, HttpError]
 tags: [node, backend, errors]
 ---
 
 # Node Backend Error Handling
+
+> [!ai] Job Board · Try it
+> The [[Programming Fundamentals First Words#Database|database]] fails while loading job 8. Why would “Job missing” mislead Mina?
+
+> [!example]- Walk through the answer
+> We could not determine whether the job exists. Report temporary unavailability and record the internal failure separately.
 
 > [!abstract] In one breath
 > In Node, an error nobody catches **kills the whole process**, including every other request in flight. Catch errors per request (an error middleware), branch on `error.code` not `error.message`, wrap with `{ cause }`, and treat `uncaughtException` as "log, then die".
@@ -83,7 +89,7 @@ export class HttpError extends Error {
 export const notFound = (what: string) => new HttpError(404, 'NOT_FOUND', `${what} not found`)
 ```
 A route just throws: ``if (!job) throw notFound(`Job ${params.id}`)`` gives `404 {"error":{"code":"NOT_FOUND","message":"Job j9 not found"}}`.
-Anything that is *not* an `HttpError` is a bug: log the full error, answer a generic 500 with the request id, and never leak the stack to the client.
+Anything that is *not* an `HttpError` is a bug: log the full error, answer a generic 500 with the [[Programming Fundamentals First Words#Request|request]] id, and never leak the stack to the client.
 
 > [!ai] Added context, not from a source
 > This split is often called *operational errors* (expected: bad input, a timeout, a missing row) vs *programmer errors* (bugs: `undefined is not a function`). Handle the first, report and fix the second.
@@ -138,13 +144,13 @@ process.on('uncaughtException', (err, origin) => {
 ## Check yourself
 
 > [!question]- Why does `http.createServer(async (req, res) => { throw … })` crash the whole server?
-> The `'request'` event ignores the returned promise, so the rejection is unhandled, and by default an unhandled rejection is raised as an uncaught exception, which exits the process.
+> The `'request'` event ignores the returned [[Programming Fundamentals First Words#Promise|promise]], so the rejection is unhandled, and by default an unhandled rejection is raised as an uncaught [[Programming Fundamentals First Words#Exception|exception]], which exits the process.
 
 > [!question]- Your code checks `err.message.includes('no such file')`. What's wrong?
 > Node's messages can change in any release. Check `err.code === 'ENOENT'`.
 
 > [!question]- Is it OK to log in `'uncaughtException'` and keep serving?
-> No. The process state is undefined. Log synchronously, exit non-zero, and let the process manager restart it.
+> No. The [[Programming Fundamentals First Words#Process|process]] state is undefined. Log synchronously, exit non-zero, and let the process manager restart it.
 
 > [!ai] Verified (2026-11-29, Node 26.13.1, TypeScript 7.0.2)
 > Real runs in the scratch project: `demo/async-throw.ts` crashed with exit code 1; `demo/unhandled.ts` exited 1 by default and kept running with `--unhandled-rejections=warn`; `demo/ee-error.ts` exited 1; `demo/cause.ts` printed `ENOENT open`, kept `.cause.code`, and showed `JSON.stringify(new Error('x'))` → `{}`. The 404, 400, 415 and 422 JSON errors come from curl against `apps/api`.

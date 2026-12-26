@@ -6,7 +6,7 @@ type: concept
 status: draft
 sources: ["[[src 2026-12-15 postgresql server and operations]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-26
 verified:
 review_after: 2027-06-15
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -17,6 +17,12 @@ tags: [postgresql, enriched, concept]
 
 # PostgreSQL Serializable Transactions and Retries
 
+> [!ai] Job Board · Try it
+> Two recruiters independently see one seat left. What if one [[Programming Fundamentals First Words#Transaction|transaction]] must restart?
+
+> [!example]- Walk through the answer
+> Repeat the complete decision with fresh data. Replaying only the final write could claim a seat that no longer exists.
+
 > [!abstract] Job Board
 > Two recruiters each see no offer and promote different applications.[^lab19]
 
@@ -24,7 +30,7 @@ tags: [postgresql, enriched, concept]
 
 Even a stable snapshot lets each transaction miss the other’s write. This write skew breaks the one-offer rule without overwriting the same row.
 
-Use a partial unique index for a simple per-job maximum of one. For a cross-row budget that cannot be expressed this way, have every participating transaction use Serializable. PostgreSQL tracks read/write dependencies with nonblocking predicate locks and may cancel a transaction when it cannot prove a serial order.
+Use a partial unique index for a simple per-job maximum of one. For a cross-row budget that cannot be expressed this way, have every participating transaction use Serializable. PostgreSQL tracks read/write dependencies with nonblocking [[Programming Fundamentals First Words#Predicate|predicate]] locks and may cancel a transaction when it cannot prove a serial order.
 
 ### Retry boundary
 At SQLSTATE 40001 discard the result, roll back and rerun every read, decision and write in a fresh transaction. Commit can be the failing step. Bound retries and defer irreversible actions until the result is durable. A 23505 unique violation can be a genuine duplicate, so classify it against the business key.[^lab19]
@@ -47,7 +53,7 @@ ON CONFLICT (job_id) WHERE state='offer' DO NOTHING RETURNING id;
 
 ## Reproduce write skew
 
-Use two psql sessions in the same empty scratch database. In A, create the fixture once in autocommit mode. The absence of a unique offer index is intentional.
+Use two psql sessions in the same empty scratch database. In A, create the [[Programming Fundamentals First Words#Fixture|fixture]] once in autocommit mode. The absence of a unique offer index is intentional.
 
 ```sql
 -- Setup in A before either transaction starts.
@@ -70,7 +76,7 @@ COMMIT;
 ```
 
 > [!ai] Two-session result · PostgreSQL 19.0
-> On fresh rows at Repeatable Read both commits succeeded and two offers survived. At Serializable B’s UPDATE failed with `40001` and only one offer survived. The observed victim and failure point are specific to this schedule. A retry must read the new count and decline the second offer.
+> On fresh [[Programming Fundamentals First Words#Row|rows]] at Repeatable Read both commits succeeded and two offers survived. At Serializable B’s UPDATE failed with `40001` and only one offer survived. The observed victim and failure point are specific to this schedule. A [[Programming Fundamentals First Words#Retry|retry]] must read the new count and decline the second offer.
 
 ## Check yourself
 

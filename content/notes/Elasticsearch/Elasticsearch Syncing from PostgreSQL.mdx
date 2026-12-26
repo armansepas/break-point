@@ -6,10 +6,10 @@ type: howto
 status: draft
 sources: ["[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-26
 verified:
 review_after: 2027-06-01
-generated_by: "claude-sonnet-5-5 · unknown · Claude Code (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [mid, senior]
 aliases: [Elasticsearch sync, Postgres to Elasticsearch, search index sync, outbox to Elasticsearch, external versioning, version_type external, dual write, search read model, Elasticsearch repair reindex, sync-worker]
 tags: [elasticsearch, search, postgresql, sync, outbox, consistency, operations]
@@ -17,13 +17,19 @@ tags: [elasticsearch, search, postgresql, sync, outbox, consistency, operations]
 
 # Elasticsearch Syncing from PostgreSQL
 
+> [!ai] Job Board · Try it
+> PostgreSQL says closed while search says open. Which copy should accept an application?
+
+> [!example]- Walk through the answer
+> Check the authoritative listing before accepting. Trace the missing update through the search synchronization process.
+
 > [!abstract] In one breath
-> Postgres stays the **source of truth**; Elasticsearch is a **read model** you keep up to date. Write a change and an **outbox** row in one Postgres transaction, let a **worker** upsert into Elasticsearch by `_id`, and stamp every write with the row's **version** (`version_type=external`) so a late or replayed event can never overwrite newer data. A nightly **repair** job re-sends everything to heal drift. (as of 2026-12, ES 9.5, PostgreSQL 18)
+> Postgres stays the **source of truth**; Elasticsearch is a **read model** you keep up to date. Write a change and an **outbox** row in one Postgres [[Programming Fundamentals First Words#Transaction|transaction]], let a **worker** upsert into Elasticsearch by `_id`, and stamp every write with the row's **version** (`version_type=external`) so a late or replayed event can never overwrite newer data. A nightly **repair** job re-sends everything to heal drift. (as of 2026-12, ES 9.5, PostgreSQL 18)
 
 ## The story
 
-Ada's first sync was two lines in the API: save the job to Postgres, then `client.index(...)`. It worked until a deploy killed the process between the two calls. Postgres had the new salary, search kept showing the old one, and nobody noticed for a week.
-A second bug was nastier: a retry of an old "job updated" message arrived after a newer one and quietly put the old salary back.
+Ada's first sync was two lines in the [[Programming Fundamentals First Words#API|API]]: save the job to Postgres, then `client.index(...)`. It worked until a deploy killed the process between the two calls. Postgres had the new salary, search kept showing the old one, and nobody noticed for a week.
+A second bug was nastier: a [[Programming Fundamentals First Words#Retry|retry]] of an old "job updated" message arrived after a newer one and quietly put the old salary back.
 She needs three things: no lost changes, no stale overwrites, and a way to see (and fix) drift.
 
 ## The picture
@@ -49,7 +55,7 @@ sequenceDiagram
 ## How it works
 
 ### 1. Why two writes can't be trusted #level/mid
-Writing to Postgres and then to Elasticsearch ("dual write") has no shared transaction, so any crash, timeout or Elasticsearch outage between the two leaves them disagreeing, silently. The transactional outbox from [[System Design Queues and Events]] fixes the first half: the event is stored in the same database, in the same transaction, so it exists **if and only if** the job change committed. The pattern, the CQRS idea and the nightly repair are introduced in [[System Design Search]]; this note is the Elasticsearch side.
+Writing to Postgres and then to Elasticsearch ("dual write") has no shared transaction, so any crash, timeout or Elasticsearch outage between the two leaves them disagreeing, silently. The transactional outbox from [[System Design Queues and Events]] fixes the first half: the event is stored in the same [[Programming Fundamentals First Words#Database|database]], in the same transaction, so it exists **if and only if** the job change committed. The pattern, the CQRS idea and the nightly repair are introduced in [[System Design Search]]; this note is the Elasticsearch side.
 
 | Approach | What goes wrong | Verdict |
 |---|---|---|
@@ -266,7 +272,7 @@ Observed on 9.5.7: right after deleting `job_110`, replaying its old upsert (ver
 > [!warning] A "deleted" document can return after `gc_deletes`
 > Replays are safe only for roughly the first minute after a delete. A very late retry can resurrect the job. The nightly repair job (below) removes such ghosts, and keeping outbox events short-lived (process them in seconds, don't replay old ones) shrinks the risk.
 
-For the job board a closed job is **not** deleted: its `status` becomes `closed` and the document stays, filtered out at query time. Real deletes are for rows removed from Postgres.
+For the job board a closed job is **not** deleted: its `status` becomes `closed` and the document stays, filtered out at [[Programming Fundamentals First Words#Query|query]] time. Real deletes are for rows removed from Postgres.
 
 ### 6. The bulk helper: backfills and the nightly repair
 The JS client's bulk helper batches, retries and reports; its options include `datasource`, `onDocument`, `onDrop`, `flushBytes` (default 5 MB), `concurrency` (default 5) and `refreshOnCompletion`.[^5] `onDocument` returns the action; for `index` the datasource item itself becomes the document body, so the version can't ride inside the document (the strict mapping would reject a `version` field). The repair job keeps versions in a side `Map`.

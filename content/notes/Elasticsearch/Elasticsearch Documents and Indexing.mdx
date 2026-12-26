@@ -6,10 +6,10 @@ type: howto
 status: draft
 sources: ["[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-26
 verified:
 review_after: 2027-06-01
-generated_by: "claude-sonnet-5-5 · unknown · Claude Code (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: [Elasticsearch bulk, Elasticsearch CRUD, Elasticsearch index API, Elasticsearch refresh parameter, Elasticsearch optimistic concurrency, _bulk, _seq_no, if_seq_no, Elasticsearch seeding]
 tags: [elasticsearch, search, indexing, bulk, concurrency]
@@ -17,8 +17,14 @@ tags: [elasticsearch, search, indexing, bulk, concurrency]
 
 # Elasticsearch Documents and Indexing
 
+> [!ai] Job Board · Try it
+> A recruiter edits a title twice. Should search return two copies of the same position?
+
+> [!example]- Walk through the answer
+> Use the same document ID when replacing the listing. Check the new title after the change becomes searchable.
+
 > [!abstract] In one breath
-> A document is a JSON object stored under an `_id` in an index. You **index** it (create or replace), **get** it by id, **update** parts of it, **delete** it, and load many at once with the **`_bulk`** API (NDJSON, one failure never fails the whole request). Writes become searchable after a refresh; `?refresh=wait_for` waits for it, and `if_seq_no` + `if_primary_term` stop two writers from silently overwriting each other. (as of 2026-12, ES 9.5)
+> A document is a [[Programming Fundamentals First Words#JSON|JSON]] object stored under an `_id` in an index. You **index** it (create or replace), **get** it by id, **update** parts of it, **delete** it, and load many at once with the **`_bulk`** [[Programming Fundamentals First Words#API|API]] (NDJSON, one failure never fails the whole request). Writes become searchable after a refresh; `?refresh=wait_for` waits for it, and `if_seq_no` + `if_primary_term` stop two writers from silently overwriting each other. (as of 2026-12, ES 9.5)
 
 ## The story
 
@@ -102,7 +108,7 @@ PUT /jobs-v1/_doc/job_113
 ```
 (`"successful": 1` of `"total": 2` is the missing replica of the one-node cluster, see [[Elasticsearch Overview]].)
 
-Use the Postgres job id as `_id`: indexing the same job again just replaces it, so a retry or a re-run changes nothing. That is **idempotent**, the property the sync worker in [[Elasticsearch Syncing from PostgreSQL]] depends on. Without an id (`POST /jobs-v1/_doc`) Elasticsearch generates one (we got `CF27MaIBvNLjcFNongTE`), so a retry would create a duplicate.
+Use the Postgres job id as `_id`: indexing the same job again just replaces it, so a [[Programming Fundamentals First Words#Retry|retry]] or a re-run changes nothing. That is **idempotent**, the property the sync worker in [[Elasticsearch Syncing from PostgreSQL]] depends on. Without an id (`POST /jobs-v1/_doc`) Elasticsearch generates one (we got `CF27MaIBvNLjcFNongTE`), so a retry would create a duplicate.
 
 **Create only** if the id must not exist: `PUT /jobs-v1/_create/job_113` returned `409 version_conflict_engine_exception`: "document already exists (current version [2])".
 
@@ -159,7 +165,7 @@ POST /jobs-v1/_bulk?refresh=wait_for
 { "doc": { "status": "closed" } }
 { "delete": { "_id": "job_104" } }
 ```
-Each line is one line of JSON, and the body must end with a newline. Seeding the 12 jobs this way (`jobs.bulk.ndjson`, 24 lines) returned `"errors": false` and 12 items with `"result": "created"` (HTTP status `201` each); `GET /jobs-v1/_count` then returned 12.
+Each line is one line of JSON, and the body must end with a newline. Seeding the 12 jobs this way (`jobs.bulk.ndjson`, 24 lines) returned `"errors": false` and 12 items with `"result": "created"` ([[Programming Fundamentals First Words#HTTP|HTTP]] status `201` each); `GET /jobs-v1/_count` then returned 12.
 
 > [!warning] A bulk request can succeed and still contain failures
 > "A bulk request can return a successful HTTP response even when an individual operation fails. Confirm that the response contains `"errors": false`."[^8] A real mixed request returned `errors: true` with a status per item:
@@ -171,7 +177,7 @@ Each line is one line of JSON, and the body must end with a newline. Seeding the
 > ```
 > The first item was stored even though the second failed. Always read `items[]`.
 
-Other things we hit: a body without a final newline was refused (`400`: "The bulk request must be terminated by a newline [\n]"); a pretty-printed multi-line document was refused (`Malformed action/metadata line [3]`); and an `_index` inside an action line **overrides** the URL: with `_index: "a-override"` a new index was auto-created. Check typos.
+Other things we hit: a body without a final newline was refused (`400`: "The bulk request must be terminated by a newline [\n]"); a pretty-printed multi-line document was refused (`Malformed action/metadata line [3]`); and an `_index` inside an action line **overrides** the [[Programming Fundamentals First Words#URL|URL]]: with `_index: "a-override"` a new index was auto-created. Check typos.
 
 ### 7. The `refresh` parameter: read your own write
 

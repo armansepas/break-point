@@ -6,16 +6,22 @@ type: concept
 status: draft
 sources: ["[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-26
 verified:
 review_after: 2027-06-01
-generated_by: "claude-sonnet-5-5 · unknown · Claude Code (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: [pagination, from and size, search_after, point in time, PIT, max_result_window, track_total_hits, sort, highlighting, deep paging]
 tags: [elasticsearch, search, pagination, sorting, highlighting]
 ---
 
 # Elasticsearch Pagination Sorting and Highlighting
+
+> [!ai] Job Board · Try it
+> Two jobs tie on score. How do we continue to the next page accurately?
+
+> [!example]- Walk through the answer
+> Include a stable tie-breaker and retain the last result’s sort values. For changing data, decide whether pages need one consistent view.
 
 > [!abstract] In one breath
 > A results page is three decisions: **which page** (`from`/`size` up to 10,000 hits, then `search_after` with a **point in time**), **what order** (sort on keyword, number or date fields, never on `text`, and always add a unique tiebreaker), and **what to show** (highlight the matched words in the stored text). Also decide how much of the total you really need to count (`track_total_hits`).
@@ -147,7 +153,7 @@ Rules from the docs: the `query` and `sort` must not change between pages, and `
 
 #### Cursors for a UI, and the scroll API #level/senior
 > [!ai] Added context, not from a source
-> A "Load more" button can hand the browser an opaque cursor holding the `pit_id` and the last `sort` array, and the next request replays the same query with it. A PIT is a held resource, so keep `keep_alive` short (`1m`) and close PITs you don't need. Not in the fetched pages as a UI recipe; the docs only describe the request flow.
+> A "Load more" button can hand the browser an opaque cursor holding the `pit_id` and the last `sort` array, and the next request replays the same [[Programming Fundamentals First Words#Query|query]] with it. A PIT is a held resource, so keep `keep_alive` short (`1m`) and close PITs you don't need. Not in the fetched pages as a UI recipe; the docs only describe the request flow.
 
 The docs say "We no longer recommend using the scroll API for deep pagination" and point to `search_after` with a PIT instead; scroll remains for bulk processing such as reindexing.[^1]
 
@@ -216,10 +222,10 @@ The highlight marks the **original** words that matched after analysis: `Build` 
 > A unique tiebreaker as the last sort field (`id`), or a PIT, which adds `_shard_doc` for you. Equal `postedAt` values otherwise tie on internal doc IDs that differ between replicas.
 
 > [!question]- Why does `<em>Build</em>` highlight a search for "building"?
-> The query was analyzed to the stem `build`, and the highlighter marks the original words that produced matching tokens. The tags are HTML, so set `encoder: "html"`.
+> The query was analyzed to the stem `build`, and the highlighter marks the original words that produced matching tokens. The tags are [[Programming Fundamentals First Words#HTML|HTML]], so set `encoder: "html"`.
 
 > [!ai] Verified (2026-12-01, Elasticsearch 9.5.7, `@elastic/elasticsearch` 9.5.1)
-> Run against the `jobs` alias: `from`/`size` pages (job_107/job_101 then job_104/job_111) and the `from: 10000` error; sorts on `postedAt`, `title.raw`, `salaryMax`, and the `title` fielddata error; `track_scores`; the `[from] … search_after` validation error; a PIT with `search_after` (4 + 4 hits, `_shard_doc` values 3, 0, 4, 6) and `DELETE /_pit`; `track_total_hits` `true`/`false`/`5`/default; highlighting with default tags, custom tags, `no_match_size`, `fuzziness`, and `encoder` default vs `html` (on a scratch index `b-jobs-v1`, deleted afterwards). `iterate-jobs.ts` type-checked with TypeScript 7.0.2 (`tsc --noEmit`) and ran against the cluster (10 jobs, 3 pages, 0 open contexts afterwards). Not run: scroll, sliced PIT, `fvh`/`plain` highlighters.
+> Run against the `jobs` alias: `from`/`size` pages (job_107/job_101 then job_104/job_111) and the `from: 10000` error; sorts on `postedAt`, `title.raw`, `salaryMax`, and the `title` fielddata error; `track_scores`; the `[from] … search_after` [[Programming Fundamentals First Words#Validation|validation]] error; a PIT with `search_after` (4 + 4 hits, `_shard_doc` values 3, 0, 4, 6) and `DELETE /_pit`; `track_total_hits` `true`/`false`/`5`/default; highlighting with default tags, custom tags, `no_match_size`, `fuzziness`, and `encoder` default vs `html` (on a scratch index `b-jobs-v1`, deleted afterwards). `iterate-jobs.ts` type-checked with TypeScript 7.0.2 (`tsc --noEmit`) and ran against the cluster (10 jobs, 3 pages, 0 open contexts afterwards). Not run: scroll, sliced PIT, `fvh`/`plain` highlighters.
 
 ## Related
 

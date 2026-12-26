@@ -6,10 +6,10 @@ type: concept
 status: draft
 sources: ["[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-26
 verified:
 review_after: 2027-05-29
-generated_by: "claude-opus-5-5 · high · Claude Code (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid]
 aliases: [Node streams, backpressure, stream.pipeline, highWaterMark, NDJSON export, Readable.from]
 tags: [node, backend, streams]
@@ -17,13 +17,19 @@ tags: [node, backend, streams]
 
 # Node Backend Streams
 
+> [!ai] Job Board · Try it
+> A job export is larger than available memory. Must it fit in memory at once?
+
+> [!example]- Walk through the answer
+> Read and send chunks. If the receiver slows down, wait before loading the next chunk.
+
 > [!abstract] In one breath
 > A stream moves data in chunks instead of all at once, so memory stays flat whatever the size. Connect streams with `pipeline()` from `node:stream/promises`: it handles **backpressure** (a slow reader slows the writer) and destroys every stage if one fails.
 
 ## The story
 
-A partner wants **every open job** from the job board as a file. `JSON.stringify(allJobs)` on 200 000 jobs builds one huge string, blocks the event loop while doing it, and holds it all in memory until a slow client has downloaded it.
-Streaming writes one job per line as the client reads, so the server never holds more than a small buffer.
+A partner wants **every open job** from the job board as a file. `JSON.stringify(allJobs)` on 200 000 jobs builds one huge string, blocks the event loop while doing it, and holds it all in memory until a slow [[Programming Fundamentals First Words#Client|client]] has downloaded it.
+Streaming writes one job per line as the client reads, so the [[Programming Fundamentals First Words#Server|server]] never holds more than a small buffer.
 
 ## The picture
 
@@ -72,7 +78,7 @@ Async generator functions work as stages too.[^1]
 
 **Why not `.pipe()`:** if the source errors, `.pipe()` does **not** close the destination, so you leak streams unless you clean up by hand. `pipeline()` calls `destroy(err)` on every stage that hasn't already finished.[^1][^2]
 
-Real output: a 3-stage pipeline whose `Transform` gets a line of invalid JSON:
+Real output: a 3-stage pipeline whose `Transform` gets a line of invalid [[Programming Fundamentals First Words#JSON|JSON]]:
 ```text
 stored j1
 pipeline failed: SyntaxError | destroyed: true true true
@@ -94,7 +100,7 @@ router.get('/jobs/export.ndjson', async ({ res }) => {
 *Why no `content-length`:* the size isn't known up front, so Node sends the body chunked.
 
 > [!ai] Added context, not from a source
-> If the client disconnects mid-download, `pipeline` rejects (the socket was destroyed) and the error handler sees `headersSent === true`, so it destroys the response instead of trying to send JSON. That's the "too late for a status code" path in [[Node Backend Error Handling]].
+> If the client disconnects mid-download, `pipeline` rejects (the socket was destroyed) and the error handler sees `headersSent === true`, so it destroys the [[Programming Fundamentals First Words#Response|response]] instead of trying to send JSON. That's the "too late for a status code" path in [[Node Backend Error Handling]].
 
 ### 5. Reading streams
 - Whole body, small: `await text(req)` / `json(req)` from `node:stream/consumers` ([[Node Backend HTTP Server]]).

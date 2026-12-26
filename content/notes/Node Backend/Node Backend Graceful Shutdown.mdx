@@ -6,10 +6,10 @@ type: howto
 status: draft
 sources: ["[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-26
 verified:
 review_after: 2027-05-29
-generated_by: "claude-opus-5-5 · high · Claude Code (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [mid, senior]
 aliases: [graceful shutdown, SIGTERM, SIGINT, server.close, draining connections, closeAllConnections]
 tags: [node, backend, http, operations]
@@ -17,12 +17,18 @@ tags: [node, backend, http, operations]
 
 # Node Backend Graceful Shutdown
 
+> [!ai] Job Board · Try it
+> A deployment starts while a candidate is submitting. What should happen to the running [[Programming Fundamentals First Words#Request|request]]?
+
+> [!example]- Walk through the answer
+> Stop taking new work, allow active requests a bounded time to finish, then release resources.
+
 > [!abstract] In one breath
-> On `SIGTERM`, stop taking new work, let in-flight requests finish, close your resources, then let the process exit by itself. A timer that force-closes connections makes sure "graceful" never turns into "stuck".
+> On `SIGTERM`, stop taking new work, let in-flight requests finish, close your resources, then let the [[Programming Fundamentals First Words#Process|process]] exit by itself. A timer that force-closes connections makes sure "graceful" never turns into "stuck".
 
 ## The story
 
-Every deploy of the job board API replaces the old process with a new one. Without shutdown handling, the old process dies mid-request: a candidate's `POST /applications` gets a connection reset, and they don't know whether the application was saved.
+Every deploy of the job board [[Programming Fundamentals First Words#API|API]] replaces the old process with a new one. Without shutdown handling, the old process dies mid-request: a candidate's `POST /applications` gets a connection reset, and they don't know whether the application was saved.
 With a graceful shutdown, the old process finishes that request and answers `201` before it exits, while the load balancer already sends new traffic to the new process.
 
 ## The picture
@@ -109,7 +115,7 @@ process exit code: 1
 ```
 
 ### 5. The `/health` flip
-The route reads the same `state` object:
+The route reads the same `state` [[Programming Fundamentals First Words#Object|object]]:
 ```ts
 router.get('/health', ({ res }) => {
   sendJson(res, state.shuttingDown ? 503 : 200, { status: state.shuttingDown ? 'shutting-down' : 'ok' })
@@ -136,7 +142,7 @@ router.get('/health', ({ res }) => {
 > It exits immediately, possibly before pending stdout writes (the last log lines) are flushed. Set `process.exitCode` if needed and let the loop drain.
 
 > [!question]- In which order do you close the HTTP server and the DB pool, and why?
-> Server first, then the pool. In-flight requests may still need the DB until they finish.
+> [[Programming Fundamentals First Words#Server|Server]] first, then the pool. In-flight requests may still need the DB until they finish.
 
 > [!question]- You add `process.on('SIGTERM', …)` but your handler forgets to close the server. What happens on SIGTERM?
 > Nothing visible: the listener replaced Node's default exit, and the open server keeps the process alive.
