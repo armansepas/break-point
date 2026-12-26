@@ -7,6 +7,22 @@ import { Mermaid } from "@/components/Mermaid";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
+// The vault omits level badges from wikilink anchors. Keep Fumadocs’ original
+// IDs for copied links and add the shorter vault target at the same heading.
+function withVaultAnchor(Heading: typeof defaultMdxComponents.h2) {
+  return function LinkedHeading(props: React.HTMLAttributes<HTMLHeadingElement>) {
+    const alias = props.id?.replace(/-level(?:junior|mid|senior|nerd)$/, "");
+    return (
+      <>
+        {alias && alias !== props.id && (
+          <span id={alias} aria-hidden="true" className="block scroll-m-28" />
+        )}
+        <Heading {...props} />
+      </>
+    );
+  };
+}
+
 const challengeCounts = getLessonChallengeCounts();
 
 const registry = loadContentRegistry();
@@ -61,6 +77,11 @@ export default async function Page(props: {
         <MDX
           components={{
             ...defaultMdxComponents,
+            h2: withVaultAnchor(defaultMdxComponents.h2),
+            h3: withVaultAnchor(defaultMdxComponents.h3),
+            h4: withVaultAnchor(defaultMdxComponents.h4),
+            h5: withVaultAnchor(defaultMdxComponents.h5),
+            h6: withVaultAnchor(defaultMdxComponents.h6),
             h1: ({ id }) => <span id={id} />,
             LevelBadge,
             PracticeCta,
