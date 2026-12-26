@@ -208,6 +208,32 @@ export function buildManifestAndMeta(repoRoot = getRepoRoot()): ContentManifest 
   const outDir = path.join(repoRoot, "packages", "content-sdk", "generated");
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
+
+  // Emit static per-lesson JSON payloads for apps/docs CDN so serverless apps/game Lesson Drawer works anywhere
+  const cdnLessonsDir = path.join(repoRoot, "apps", "docs", "public", "content-api");
+  fs.mkdirSync(cdnLessonsDir, { recursive: true });
+  for (const n of registry.notes) {
+    if (!n.id) continue;
+    const cleaned = n.body
+      .replace(/\n\n> \[!lesson-nav\][\s\S]*$/m, "")
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+      .trim();
+    const outFile = path.join(cdnLessonsDir, `${n.id}.json`);
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(
+      outFile,
+      JSON.stringify({
+        id: n.id,
+        title: n.title,
+        description: n.description,
+        topic: n.topic,
+        levels: n.levels,
+        docsUrl: n.docsUrl,
+        markdown: cleaned,
+      }),
+      "utf8",
+    );
+  }
   return manifest;
 }
 

@@ -423,7 +423,7 @@ export function PracticeSession({
               </div>
               {!grade.persisted ? (
                 <Link href="/auth" className="text-xs text-blue-300 hover:underline">
-                  Sign in to save to Postgres →
+                  Sign in to save progress →
                 </Link>
               ) : null}
             </div>

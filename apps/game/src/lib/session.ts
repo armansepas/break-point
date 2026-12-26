@@ -7,7 +7,9 @@ export interface SessionUser {
 }
 
 export function isDatabaseConfigured(): boolean {
-  return Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0);
+  // Always works locally via default SQLite file (`file:./local.db`) or in production via Turso (`libsql://...`)
+  if (process.env.VERCEL && !process.env.DATABASE_URL) return false;
+  return true;
 }
 
 export async function getOptionalSessionUser(headers: Headers): Promise<SessionUser | null> {

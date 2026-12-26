@@ -30,7 +30,7 @@ export default function ReviewPage() {
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <PracticeSession
         title="Daily Spaced-Repetition Review"
-        subtitle="Prioritizes overdue FSRS cards from PostgreSQL, topped up with fresh challenges."
+        subtitle="Prioritizes overdue FSRS cards from your SQLite/Turso profile, topped up with fresh challenges."
         challenges={challenges}
       />
     </main>

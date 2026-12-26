@@ -46,7 +46,7 @@ export default function AuthPage() {
           {mode === "signin" ? "Sign in to sync progress" : "Create your learner profile"}
         </h1>
         <p className="mt-1 text-xs text-neutral-400">
-          Backed by PostgreSQL + Better Auth. Persists XP, streaks, quests, and FSRS spaced repetition.
+          Backed by SQLite (Turso / libSQL) + Better Auth. Persists XP, streaks, quests, and FSRS spaced repetition.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">

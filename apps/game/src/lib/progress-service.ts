@@ -148,7 +148,7 @@ export async function getAuthenticatedDashboardState(user: {
 
   const [dueRows, lessonRows, solvedRows, questRows, achRows, ledgerRows] = await Promise.all([
     db
-      .select({ count: sql<number>`count(*)::int` })
+      .select({ count: sql<number>`count(*)` })
       .from(userChallengeSrs)
       .where(and(eq(userChallengeSrs.userId, user.id), lte(userChallengeSrs.dueAt, now))),
     db
@@ -339,7 +339,7 @@ export async function recordAuthenticatedSubmission(input: {
     const owned = new Set(existingAch.map((a) => a.id));
 
     const [{ correctCount }] = await tx
-      .select({ correctCount: sql<number>`count(*)::int` })
+      .select({ correctCount: sql<number>`count(*)` })
       .from(userChallengeAttempts)
       .where(and(eq(userChallengeAttempts.userId, input.userId), eq(userChallengeAttempts.isCorrect, true)));
 
@@ -474,7 +474,7 @@ export async function recordAuthenticatedLessonCompletion(userId: string, lesson
 
       // Check Codex Scholar achievement (5 lessons completed)
       const [{ count }] = await tx
-        .select({ count: sql<number>`count(*)::int` })
+        .select({ count: sql<number>`count(*)` })
         .from(userLessonProgress)
         .where(and(eq(userLessonProgress.userId, userId), eq(userLessonProgress.status, "completed")));
 
