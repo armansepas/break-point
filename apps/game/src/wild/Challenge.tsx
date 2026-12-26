@@ -49,12 +49,13 @@ export function Challenge({
   useEffect(() => () => cancel.current(), []);
   function grade(ok: boolean) {
     pass(ok);
+    if (!ok) hint(true);
     say(
       ok
         ? task.kind === "code"
           ? "All tests passed. Charge your blade for double damage and restore two hearts."
           : "Seal broken. Recover one heart."
-        : "The seal holds. Try another answer or open the hint.",
+        : task.kind === "code" ? "Compare the first failing test with the expected result." : "Try again using the clue below. You can also open the worked answer.",
     );
   }
   function run() {
@@ -126,6 +127,16 @@ export function Challenge({
           : draft.trim() === task.answer,
       );
   };
+  const [goal, example] = task.prompt.split("\n");
+  const instructions = {
+    repair: "Type only what replaces ___ in the code. Leave out the rest of the line.",
+    trace: "Enter just the result, without quotes or extra words.",
+    choose: "Pick one answer. You can try another if you miss.",
+    order: "Tap the pieces in order. Tap a placed piece to remove it.",
+    code: language === "sql"
+      ? "Write one SQLite SELECT or WITH query. Each test starts with a fresh table. Match the columns and row order shown below."
+      : "Complete solve(values). Return the result instead of printing it. Run the tests below to compare your result with each example.",
+  };
   return (
     <section
       className="seal"
@@ -141,7 +152,9 @@ export function Challenge({
           Retreat
         </button>
       </div>
-      <h2>{task.prompt}</h2>
+      <h2>{goal}</h2>
+      {example && <pre>{example}</pre>}
+      <p>{instructions[task.kind]}</p>
       {"snippet" in task && <pre>{task.snippet}</pre>}
       {task.kind === "code" ? (
         <>
@@ -225,7 +238,7 @@ export function Challenge({
               </button>
             ))}
           </div>
-          <p>Tap fragments in sequence. Tap a placed line to undo it.</p>
+
           <div className="pick">
             {fragments
               .filter((i) => !lines.includes(i))
@@ -257,10 +270,10 @@ export function Challenge({
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            placeholder="Your answer"
+            placeholder={task.kind === "repair" ? "Missing word or symbols" : "Result"}
             value={draft}
             disabled={passed}
-            onChange={(e) => edit(e.target.value)}
+            onChange={(e) => { edit(e.target.value); say(""); }}
           />
           {!passed && (
             <button className="gold" disabled={!draft.trim()}>
@@ -289,7 +302,22 @@ export function Challenge({
           </a>
         </div>
       )}
-      {showHint && !passed && <p>{task.hint}</p>}
+      {showHint && !passed && <p><strong>Hint</strong> · {task.hint}</p>}
+      {passed ? (
+        <div>
+          <strong>Why it works</strong>
+          <p>{task.explanation}</p>
+          <a href={lesson} target="_blank" rel="noreferrer">Read the lesson ↗</a>
+        </div>
+      ) : (
+        <details>
+          <summary>Show worked answer</summary>
+          {task.kind === "order" && <pre>{task.lines.join("\n")}</pre>}
+          {"answer" in task && <pre>{task.kind === "repair"
+            ? task.snippet.replace("___", task.answer) : task.answer}</pre>}
+          <p>{task.explanation}</p>
+        </details>
+      )}
     </section>
   );
 }

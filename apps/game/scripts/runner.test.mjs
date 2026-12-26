@@ -72,3 +72,15 @@ test("published adventure IDs, lesson references, unlock order and all coding ex
     }
   }
 });
+
+test("each puzzle offers a clue and a separate worked explanation", () => {
+  for (const quest of quests) {
+    for (const chapter of quest.chapters) {
+      for (const task of chapter.tasks) {
+        assert.ok(task.prompt.trim() && task.hint.trim() && task.explanation.trim(), task.id);
+        assert.notEqual(task.hint, task.explanation, task.id);
+        if (task.kind === "repair") assert.equal(task.snippet.split("___").length, 2);
+      }
+    }
+  }
+});
