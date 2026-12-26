@@ -16,6 +16,8 @@ Read AGENTS.md, the topic map, lessons and relevant Interview questions. Load le
 
 ## Build an adventure
 
+Each linked lesson needs a single `## Adventure practice` section. Work through a parallel example with different inputs, explain each change, then hide the answer to a short follow-up. Verify the exported `#adventure-practice` link and run the runner tests.
+
 1. Define the campaign in `apps/game/src/wild/campaigns.ts`. Use permanent language, chapter and puzzle IDs. The mark key is language plus slash plus puzzle ID. Never derive it from order, filenames, display text or mutable hashes. Never insert new requirements into a published stage or before an unlocked chapter. Add a side path or append stages. Preserve the IDs in `published-trials.json` and the guest storage namespace.
 2. Give each chapter three monsters. Vary output traces, one-token repairs, ordering, decisions and hands-on coding. Give specific hints that teach a concept. Check that ordering has one defensible sequence and that every answer is unambiguous. For each task use the lesson ID suffix from the generated manifest. Do not invent a link.
 3. Introduce the first coding encounter in stage two or three. Space later ones out. Provide a short contract and starter, with at least three deterministic input and expected-output pairs including boundaries. JavaScript and Python implement solve(values). SQL uses fresh in-memory SQLite fixtures, one SELECT or WITH query and ordered row arrays. Add a reference solution in scripts/runner.test.mjs. Check a wrong answer and malformed code too.

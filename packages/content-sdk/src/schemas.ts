@@ -79,6 +79,7 @@ export interface ManifestChallenge {
   docsUrl: string | null;
   difficulty: Difficulty;
   xpReward: number;
+  setup?: string;
   prompt: string;
   hint?: string;
   code?: string;

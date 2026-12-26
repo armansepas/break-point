@@ -308,6 +308,8 @@ export function PracticeSession({
           ) : null}
         </div>
 
+        {current.lessonTitle && <p className="mt-4 text-sm font-medium">{current.lessonTitle}</p>}
+        {current.setup && <p className="my-3 text-sm leading-relaxed">{current.setup}</p>}
         <h2 className="mt-5 whitespace-pre-wrap text-lg font-semibold leading-relaxed text-white">
           {current.prompt}
         </h2>

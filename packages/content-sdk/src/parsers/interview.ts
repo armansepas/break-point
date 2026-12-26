@@ -18,6 +18,9 @@ export function parseInterviewNote(
   const challenges: ManifestChallenge[] = [];
   const lines = note.body.split("\n");
 
+  const introduction = note.body.split(/^###\s+Q\d+/m, 1)[0];
+  const setup = /^> \[!tip\] Starting example\n> (.+)$/m.exec(introduction)?.[1].trim();
+
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -82,7 +85,7 @@ export function parseInterviewNote(
     const challengeId = `${note.id}::q${qNum}`;
     const contentHash = crypto
       .createHash("sha256")
-      .update(`${challengeId}|${prompt}|${answerMarkdown}|${hint ?? ""}`)
+      .update(`${challengeId}|${prompt}|${answerMarkdown}|${hint ?? ""}${setup ? "|" + setup : ""}`)
       .digest("hex")
       .slice(0, 16);
 
@@ -96,6 +99,7 @@ export function parseInterviewNote(
       docsUrl,
       difficulty,
       xpReward: XP_BY_DIFFICULTY[difficulty] ?? 15,
+      setup,
       prompt,
       hint,
       answerMarkdown,

@@ -14,3 +14,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-26] sources | Added 70 source-specific reading questions and lesson links. Retained original evidence and snapshot dates.
 - [2026-12-26] organize | Added starting tasks to topic and interview maps and traced one Job Board listing from publication through closure.
 - [2026-12-26] interview | Added 126 applied front-end explanations and targeted links from the remaining whole-page references.
+- [2026-12-26] game | Linked the 54 adventure puzzles to 26 practice examples with follow-up questions.

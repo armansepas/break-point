@@ -79,6 +79,9 @@ test("each puzzle offers a clue and a separate worked explanation", () => {
       for (const task of chapter.tasks) {
         assert.ok(task.prompt.trim() && task.hint.trim() && task.explanation.trim(), task.id);
         assert.notEqual(task.hint, task.explanation, task.id);
+        const path = `../../../apps/docs/public/content-api/${quest.language}/${task.lesson}.json`;
+        const lesson = JSON.parse(fs.readFileSync(new URL(path, import.meta.url), "utf8"));
+        assert.match(lesson.markdown, /^## Adventure practice$/m, task.id);
         if (task.kind === "repair") assert.ok(task.snippet.includes("___"), task.id);
       }
     }
@@ -112,4 +115,13 @@ test("rotating classic choices preserves the submitted indices", () => {
   const choices = displayChoices("jsf-04", options);
   assert.equal(new Set(choices.map(c => c.index)).size, options.length);
   for (const { label, index } of choices) assert.equal(options[index], label);
+});
+
+test("standalone Drizzle questions carry the shared starting data", () => {
+  const m = JSON.parse(
+    fs.readFileSync(new URL("../../../packages/content-sdk/generated/manifest.json", import.meta.url)),
+  );
+  const cards = m.challenges.filter((card) => card.topicId === "drizzle-orm");
+  assert.ok(cards.length);
+  for (const card of cards) assert.match(card.setup, /Core lists three jobs/, card.id);
 });

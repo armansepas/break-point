@@ -319,6 +319,8 @@ export function BattleArena({
         <div className="eyebrow">
           Turn {fight.turn - (grade ? 1 : 0)} · {card.difficulty}
         </div>
+        {card.lessonTitle && <p className="mt-4 text-sm font-medium">{card.lessonTitle}</p>}
+        {card.setup && <p className="my-3 text-sm leading-relaxed">{card.setup}</p>}
         <h3>{card.prompt}</h3>
         {card.code && <pre>{card.code}</pre>}
         {card.hint && !grade && (

@@ -73,3 +73,7 @@ Use this exact parseable heading + answer callout shape so `packages/content-sdk
    `pnpm content:nav && pnpm content:manifest && pnpm content:validate && pnpm content:nav:check`
 4. Confirm zero broken `[[Lesson#Heading]]` anchors and zero duplicate/renumbered `Q<n>` IDs.
 5. Append to `content/log.md`, commit (`feat(<topic>): add interview bank <subtopic>`), and push.
+
+## Standalone practice
+
+The reader may draw any one question in isolation. Put shared input data in a single plain paragraph under `> [!tip] Starting example` before the first question. Check that the exported game shows that context. Define each name and include any default data needed to reason through the task. Link every answer to a precise worked section. Verify the subject, set and links in the exported `/interviews` pages during the docs build.

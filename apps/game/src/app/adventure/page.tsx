@@ -19,7 +19,7 @@ export default async function AdventurePage({
         const id = q.language + "/" + task.lesson;
         const lesson = manifest.lessons.find((n) => n.id === id);
         if (!lesson) throw new Error("Missing lesson " + id);
-        lessons[id] = lesson.docsUrl;
+        lessons[id] = lesson.docsUrl + "#adventure-practice";
       }
   return <Adventure initial={index} lessons={lessons} />;
 }

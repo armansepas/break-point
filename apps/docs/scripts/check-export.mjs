@@ -23,6 +23,7 @@ function page(url) {
 
 for (const card of challenges) {
   assert.ok(card.docsUrl, card.id);
+  assert.ok(card.lessonAnchor, card.id);
   page(card.docsUrl);
 }
 const directory = page("/interviews");

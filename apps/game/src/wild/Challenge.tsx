@@ -302,7 +302,7 @@ export function Challenge({
             {showHint ? "Hide hint" : "Hint"}
           </button>
           <a href={lesson} target="_blank" rel="noreferrer">
-            <BookOpen size={16} /> Read lesson ↗
+            <BookOpen size={16} /> See a worked example ↗
           </a>
         </div>
       )}
@@ -311,7 +311,7 @@ export function Challenge({
         <div>
           <strong>Why it works</strong>
           <p>{task.explanation}</p>
-          <a href={lesson} target="_blank" rel="noreferrer">Read the lesson ↗</a>
+          <a href={lesson} target="_blank" rel="noreferrer">See a worked example ↗</a>
         </div>
       ) : (
         <details>
