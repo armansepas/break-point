@@ -38,6 +38,7 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
         <MDX
           components={{
             ...defaultMdxComponents,
+            h1: ({id}) => <span id={id} />,
             LevelBadge,
             PracticeCta,
             Mermaid,

@@ -19,7 +19,7 @@ export function Library({topics,children}:{topics:Topic[];children:ReactNode}){
  const [size,setSize]=useState(17),[options,setOptions]=useState(false);
  const [section,setSection]=useState(""),[outline,setOutline]=useState<{id:string;label:string}[]>([]);
  const [progress,setProgress]=useState(0);
- const note=notes.find(n=>decodeURIComponent(n.docsUrl)===decodeURIComponent(path));
+ const note=notes.find(n=>decodeURIComponent(n.docsUrl)===decodeURIComponent(path).replace(/\.html$/,""));
  const topic=topics.find(t=>t.id===note?.topicId);
  useEffect(()=>{setSaved(read('bp-stars'));setRecent(read('bp-history'));setSize(Number(localStorage.getItem('bp-size'))||17);
  fetch('/api/library').then(r=>r.json()).then(setNotes).catch(()=>{})},[]);
@@ -63,6 +63,6 @@ export function Library({topics,children}:{topics:Topic[];children:ReactNode}){
  <div className={path==='/'?'shelf':'reading'}>
  {path==='/'&&recent.length>0&&<div className="resume"><BookOpen size={16}/>Continue reading {list(recent.slice(0,1))}</div>}
  {children}
- {path!=='/'&&<aside className="outline">{outline.length>0&&<h4>On this page</h4>}{outline.map(h=><a key={h.id} href={'#'+h.id} aria-current={h.id===section?'location':undefined}>{h.label}</a>)}</aside>}
+ {path!=='/'&&<aside className="contents-rail">{outline.length>0&&<h4>On this page</h4>}{outline.map(h=><a key={h.id} href={'#'+h.id} aria-current={h.id===section?'location':undefined}>{h.label}</a>)}</aside>}
  </div></div></div>
 }
