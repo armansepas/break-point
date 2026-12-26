@@ -6,10 +6,10 @@ type: concept
 status: draft
 sources: ["[[src 2026-11-29 system-design docs]]"]
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-26
 verified:
 review_after: 2027-05-29
-generated_by: "claude-opus-5-5 · high · Claude Code (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [mid, senior]
 aliases: [Message queues, Async processing, Background jobs, Event-driven architecture, Transactional outbox, Dead-letter queue, At-least-once delivery]
 tags: [system-design, queues, events, async, postgresql]
@@ -17,14 +17,20 @@ tags: [system-design, queues, events, async, postgresql]
 
 # System Design Queues and Events
 
+> [!ai] Job Board · Try it
+> An application succeeds while email delivery is unavailable. Should the applicant wait?
+
+> [!example]- Walk through the answer
+> Keep the submission durable and [[Programming Fundamentals First Words#Queue|queue]] the notification. Show the accepted application independently of the later email.
+
 > [!abstract] In one breath
-> A **queue** lets the request do the must-have part now (save the application) and hand slow or flaky work (emails, search indexing, PDF parsing) to **workers** later. Queues deliver **at least once**, so workers must tolerate duplicates. **Events** go one step further: a service announces "this happened" and doesn't care who listens.
+> A **queue** lets the [[Programming Fundamentals First Words#Request|request]] do the must-have part now (save the application) and hand slow or flaky work (emails, search indexing, PDF parsing) to **workers** later. Queues deliver **at least once**, so workers must tolerate duplicates. **Events** go one step further: a service announces "this happened" and doesn't care who listens.
 
 ## The story
 
-When a candidate clicks **Apply**, the API saves the application, emails the candidate, emails the employer, updates search counts and parses the CV.
+When a candidate clicks **Apply**, the [[Programming Fundamentals First Words#API|API]] saves the application, emails the candidate, emails the employer, updates search counts and parses the CV.
 Done inline, one slow email provider makes "Apply" take 8 seconds. If it fails, the user sees an error for an application that *was* saved.
-Instead: save the row and an event in one transaction, return **201** in milliseconds, and let workers do the rest.
+Instead: save the row and an event in one [[Programming Fundamentals First Words#Transaction|transaction]], return **201** in milliseconds, and let workers do the rest.
 
 ## The picture
 
@@ -149,7 +155,7 @@ Event notification "implies a low level of coupling", but the flow "is not expli
 > A max-attempts limit that moves it to a dead-letter queue (or a "failed" state) for a human to inspect.
 
 > [!ai] Verified (2026-11-29, PostgreSQL 19.0)
-> Ran on a scratch database: the application + outbox insert committed together; with worker A holding a `FOR UPDATE SKIP LOCKED` lock on row 1 for 3 s, worker B immediately got row 2. The success path set `processed_at`; the failure path set `attempts = 1` and hid the row (`available_at > now()`). `$1`/`$2` are app-supplied parameters.
+> Ran on a scratch [[Programming Fundamentals First Words#Database|database]]: the application + outbox insert committed together; with worker A holding a `FOR UPDATE SKIP LOCKED` lock on row 1 for 3 s, worker B immediately got row 2. The success path set `processed_at`; the failure path set `attempts = 1` and hid the row (`available_at > now()`). `$1`/`$2` are app-supplied parameters.
 
 ## Related
 
