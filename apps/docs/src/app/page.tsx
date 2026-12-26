@@ -26,7 +26,7 @@ export default function HomePage() {
         <p>
           {manifest.stats.lessons} notes across {manifest.stats.topics} topics.
           Start with{" "}
-          <a href={manifest.journeys[0].nodes[0].docsUrl!}>how programs run</a>{" "}
+          <a href={manifest.journeys[0].nodes[0].docsUrl!}>your first three instructions</a>{" "}
           or <a href="/interviews">browse interviews by subject</a>.
         </p>
       </header>
