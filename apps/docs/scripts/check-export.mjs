@@ -42,3 +42,9 @@ for (const lesson of lessons) {
   }
 }
 console.log("Verified exported study links for", lessons.length, "notes and", challenges.length, "questions.");
+
+// Check the practice lab alongside the reading and interview paths.
+assert.match(page("/saffron"), /Dinner for two/);
+assert.match(page("/docs/Saffron/_Saffron#when-the-confirmation-goes-missing"), /href="\/saffron"/);
+assert.match(page("/docs/Job%20Board/_Job%20Board"), /Dinner|Olive Kitchen/);
+assert.match(read("../out/fixture_site.py"), /class Menu/);

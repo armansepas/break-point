@@ -33,6 +33,8 @@ const citations = new Map(
 );
 // Existing bookmarks keep working after a lesson is renamed in the vault.
 const previousPaths: Record<string, string> = {
+  "JavaScript/JavaScript Scenario - Importing Sparse Salaries": "JavaScript/JavaScript Scenario - Importing Sparse Prices",
+  "JavaScript/JavaScript Scenario - A Failing Company Batch": "JavaScript/JavaScript Scenario - A Failing Restaurant Batch",
   "JavaScript/JavaScript Scenario - Duplicate Jobs Across Pages": "JavaScript/JavaScript Scenario - Duplicate Dishes Across Pages",
   "JavaScript/JavaScript Capstone - Searchable Job Feed": "JavaScript/JavaScript Capstone - Searchable Menu",
   "TypeScript/TypeScript Capstone - Job Board Domain and API Client": "TypeScript/TypeScript Capstone - Saffron Domain and API Client",

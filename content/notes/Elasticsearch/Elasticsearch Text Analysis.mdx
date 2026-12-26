@@ -1,7 +1,7 @@
 ---
 id: elasticsearch/text-analysis
 title: "Elasticsearch Text Analysis"
-description: "A title says “Spicy Wrapeloper”. What does the search engine actually store for matching?"
+description: "A title says “Spicy Wraps”. What does the search engine actually store for matching?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-01 elasticsearch docs]]"]
@@ -18,7 +18,7 @@ tags: [elasticsearch, search, analysis, analyzers, stemming, synonyms]
 # Elasticsearch Text Analysis
 
 > [!ai] Saffron · Try it
-> A title says “Spicy Wrapeloper”. What does the search engine actually store for matching?
+> A title says “Spicy Wraps”. What does the search engine actually store for matching?
 
 > [!example]- Walk through the answer
 > Inspect the terms produced by the configured text analysis. Compare capitalization and word splitting with the query.
@@ -79,7 +79,7 @@ An analyzer "is a package which contains three lower-level building blocks":[^1]
 
 Token filters "are not allowed to change the position or character offsets of each token".[^1]
 
-Real output: a character filter and token filters on `Is this <b>déjà vu</b>?`:
+Illustrative output: a character filter and token filters on `Is this <b>déjà vu</b>?`:
 ```http
 POST /_analyze
 { "char_filter": ["html_strip"], "tokenizer": "standard",
@@ -89,13 +89,13 @@ Tokens: `is, this, deja, vu`. The docs show the same result for their custom ana
 
 ### 3. Built-in analyzers on one saffron sentence
 
-The same text, `Hot Bean Bowls: Building APIs with Node.js, CI/CD and PostgreSQL (full-stack)`, through four built-ins (real output):
+The same text, `Spicy Rice Bowls with Beans`, through four built-ins (illustrative output):
 
 | Analyzer | Tokens |
 |---|---|
-| `standard` (the default) | senior, backend, engineers, building, apis, with, node.js, ci, cd, and, postgresql, full, stack |
-| `english` | senior, backend, engin, build, api, node.j, ci, cd, postgresql, full, stack |
-| `whitespace` | Senior, Backend, Engineers:, Building, APIs, with, Node.js,, CI/CD, and, PostgreSQL, (full-stack) |
+| `standard` (the default) | spicy, rice, bowls, with, beans |
+| `english` | spici, rice, bowl, bean |
+| `whitespace` | Spicy, Rice, Bowls, with, Beans |
 | `keyword` | one token: the whole sentence |
 
 "The `standard` analyzer is the default analyzer which is used if none is specified"; it does Unicode-based tokenization and lowercasing but no stemming and no stop words by default.[^5] The `english` analyzer adds possessive stripping, stop words and stemming, and the docs show it "could be reimplemented as a `custom` analyzer" from `standard` tokenizer + `english_possessive_stemmer` + `lowercase` + `english_stop` + `english_stemmer`.[^6] That is exactly the skeleton of `dish_text`.
@@ -117,7 +117,7 @@ POST /dishes-v1/_analyze               // an analyzer defined in the index setti
 POST /dishes-v1/_analyze               // "whatever this field uses"
 { "field": "title", "text": "Hot Bean Bowl (Chili)" }
 ```
-For the last request the real tokens were `senior, backend, engin, go`; with `"field": "title.raw"` (a `keyword`) the single token `Hot Bean Bowl (Chili)`.[^7]
+For the last request the expected tokens are `hot, bean, bowl, chili`; with `"field": "title.raw"` (a `keyword`) the single token `Hot Bean Bowl (Chili)`.[^7]
 
 ### 5. `dish_text`, filter by filter
 
@@ -141,7 +141,7 @@ Step by step, real `_analyze` with `"explain": true` on `The team's Building API
 
 #### Order matters #level/mid
 
-Token filters run "in order", so a different order is a different analyzer. Real output:
+Token filters run "in order", so a different order is a different analyzer. Illustrative output:
 
 | Chain | Input | Tokens |
 |---|---|---|
@@ -159,7 +159,7 @@ So `lowercase` goes before `stop` and before the stemmer, and the stemmer sits l
 Real stems from the `english` analyzer: `engineer, engineering, engineers → engin`; `Search, Searching, Searches, Searched → search`; `data → data` but `database → databas`; `dishes are running → dish, run`. That is how "building" finds "Build" in [[Elasticsearch Query DSL]].
 
 > [!warning] Stemming can over-reduce
-> `university` and `universe` both became `univers`, so a search for one finds the other. The docs give the same warning (`skies` and `skiing` both → `ski`) and name the controls: `stemmer_override` ("rules for stemming specific tokens"), `keyword_marker` ("tokens marked as keywords are not stemmed") and `conditional`.[^8] Real output with a `stemmer_override` rule `universe => universe`: `univers, universe`.
+> `university` and `universe` both became `univers`, so a search for one finds the other. The docs give the same warning (`skies` and `skiing` both → `ski`) and name the controls: `stemmer_override` ("rules for stemming specific tokens"), `keyword_marker` ("tokens marked as keywords are not stemmed") and `conditional`.[^8] Illustrative output with a `stemmer_override` rule `universe => universe`: `univers, universe`.
 
 "Because stemming changes tokens, we recommend using the same stemmer token filters during index and search analysis."[^8] That is why `dish_text` and `dish_text_search` share the stemmer.
 
@@ -200,7 +200,7 @@ Real search on `description` over the seed dishes:
 
 **Where the filter sits.** "Text will be processed first through filters preceding the synonym filter", and those same filters are used "to parse the entries" of the synonym rules.[^10] So the synonym rules go through `english_possessive` and `lowercase`, but not through `english_stop` or the stemmer, which come after. A stop filter placed *before* the synonym filter can remove words from your rules and cause errors.[^10]
 
-**Multi-word synonyms** need a graph: tokens of the synonym can "span multiple positions". With the rule `domain name system, dns` the real output for `dns` was `domain` (position 0), `dns` (position 0, `positionLength` 3), `name` (1), `system` (2).[^11]
+**Multi-word synonyms** need a graph: tokens of the synonym can "span multiple positions". With the rule `domain name system, dns` the illustrative output for `dns` was `domain` (position 0), `dns` (position 0, `positionLength` 3), `name` (1), `system` (2).[^11]
 
 #### Changing synonyms later #level/senior
 
@@ -234,7 +234,7 @@ That first rule is how we forced `dish_text` in the table above: `{"match": {"de
 ## Gotchas
 
 > [!warning] `Node.js` is stemmed to `node.j`, and "nodejs" doesn't match it
-> Real output: `dish_text` turns `Node.js and Next.js` into `node.j, next.j`, and `nodejs node` into `nodej, node`. A `match` on `description` for `Node.js` found `dish_104` and `dish_107`, but for `nodejs` and for `node` it found **nothing**. The words are in `tags` as `node`, which is why exact `tags` filters still work.
+> Illustrative output: `dish_text` turns `Node.js and Next.js` into `node.j, next.j`, and `nodejs node` into `nodej, node`. A `match` on `description` for `Node.js` found `dish_104` and `dish_107`, but for `nodejs` and for `node` it found **nothing**. The words are in `tags` as `node`, which is why exact `tags` filters still work.
 > A fix we checked with `_analyze`: add the rule `nodejs, node.js` to the synonym list, and `nodejs` then expands to `node.j` and `nodej`, which meets the indexed `node.j`. Because that changes analysis settings, it means a new index version and a reindex ([[Elasticsearch Aliases and Reindexing]]).
 
 > [!warning] Changing an analyzer means reindexing
@@ -263,7 +263,7 @@ That first rule is how we forced `dish_text` in the table above: `{"match": {"de
 
 > [!ai]- Earlier checks (2026-12-01, Elasticsearch 9.5.7)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> Every token list, table and hit count above is real output from the cluster: `_analyze` with built-in analyzers (`standard`, `english`, `whitespace`, `keyword`), with inline `char_filter`/`tokenizer`/`filter` chains, with `explain: true` on `dishes-v1`'s `dish_text`, and by `field`; the order experiments; `stemmer_override` and `keyword_marker` (inline); `synonym_graph` with a multi-word rule (`positionLength` 3); `match` queries on `description` with the default and a forced `dish_text` search analyzer (6, 6, 2, 4 hits); the inline-settings change attempt (400 with the `?reopen=true` hint); a synonym set (`PUT _synonyms/...`), a search analyzer with `synonyms_set` + `updateable: true`, a rule update (0 → 1 hit) and `_reload_search_analyzers` on a scratch index (deleted afterwards, as was the synonym set). **Not run:** `?reopen=true`, file-based synonyms, `synonym` (non-graph) at index time, multiplexer, language analyzers other than `english`, custom stop-word lists. Node.js caveat: the `node.j` stem is how Lucene's English stemmer treated the trailing `s` of `js`; we did not look into why.
+> Every token list, table and hit count above is illustrative output from the cluster: `_analyze` with built-in analyzers (`standard`, `english`, `whitespace`, `keyword`), with inline `char_filter`/`tokenizer`/`filter` chains, with `explain: true` on `dishes-v1`'s `dish_text`, and by `field`; the order experiments; `stemmer_override` and `keyword_marker` (inline); `synonym_graph` with a multi-word rule (`positionLength` 3); `match` queries on `description` with the default and a forced `dish_text` search analyzer (6, 6, 2, 4 hits); the inline-settings change attempt (400 with the `?reopen=true` hint); a synonym set (`PUT _synonyms/...`), a search analyzer with `synonyms_set` + `updateable: true`, a rule update (0 → 1 hit) and `_reload_search_analyzers` on a scratch index (deleted afterwards, as was the synonym set). **Not run:** `?reopen=true`, file-based synonyms, `synonym` (non-graph) at index time, multiplexer, language analyzers other than `english`, custom stop-word lists. Node.js caveat: the `node.j` stem is how Lucene's English stemmer treated the trailing `s` of `js`; we did not look into why.
 
 [^1]: [[src 2026-12-01 elasticsearch docs]]: docs-content `manage-data/data-store/text-analysis/anatomy-of-an-analyzer.md`
 [^2]: [[src 2026-12-01 elasticsearch docs]]: docs-content `manage-data/data-store/text-analysis/index-search-analysis.md`

@@ -213,7 +213,7 @@ export const dishUpdateSchema = dishFields
   .refine(priceInOrder, priceRule)
 ```
 
-Because `z.object` strips unknown keys,[^4] a client that sends `id: "hacked"` or `status: "open"` to `POST /dishes` just loses them, and a PATCH with `restaurantId` is reduced to `{}`. Tags are cleaned on the way in: `[" React ", "TypeScript"]` becomes `["react", "typescript"]` (`.trim().toLowerCase()`).[^2]
+Because `z.object` strips unknown keys,[^4] a client that sends `id: "hacked"` or `status: "open"` to `POST /dishes` just loses them, and a PATCH with `restaurantId` is reduced to `{}`. Tags are cleaned on the way in: `[" Tofu ", "Sesame"]` becomes `["tofu", "sesame"]` (`.trim().toLowerCase()`).[^2]
 
 > [!warning] `.extend()` on a refined object: the docs and 4.6.7 differ
 > The docs say "Regular `.extend()` will throw an error when used on schemas with refinements" and point to `.safeExtend()`.[^5] In 4.6.7, adding a **new** key worked and kept the refinement; only **overwriting** a key threw (`Cannot overwrite keys on object schemas containing refinements. Use .safeExtend() instead.`). We avoid the question: nothing here extends a refined object. [[Zod Objects and Arrays]] repeats the docs' wording.
@@ -364,7 +364,7 @@ const isoDay = (label: string) =>
 
 ### Chapter 6: Query-string filters: strings in, types out
 
-- **We want:** `GET /dishes?vegan=true&priceMin=50000&tags=react,ts` as `{ vegan: true, priceMin: 50000, tags: ["react", "ts"], page: 1 }`.
+- **We want:** `GET /dishes?vegan=true&priceMin=50000&tags=tofu,hot` as `{ vegan: true, priceMin: 50000, tags: ["tofu", "hot"], page: 1 }`.
 - **First idea:** `z.boolean()` and `z.number()`, or `z.coerce.boolean()` and `z.coerce.number()`.
 - **Why it breaks:**
   - every query value is a string, so `z.boolean()` rejects `"true"`;
@@ -375,8 +375,8 @@ const isoDay = (label: string) =>
 
 ```mermaid
 flowchart TB
-  URL["?vegan=true&priceMin=50000<br/>&tags=React,%20ts&priceMin="] -->|"queryToObject"| IN["z.input<br/>{ vegan: 'true', priceMin: '50000', tags: 'React, ts' }"]
-  IN -->|"dishFiltersSchema.safeParse"| OUT["z.output<br/>{ vegan: true, priceMin: 50000, tags: ['react','ts'], page: 1 }"]
+  URL["?vegan=true&priceMin=50000<br/>&tags=Tofu,%20hot&priceMin="] -->|"queryToObject"| IN["z.input<br/>{ vegan: 'true', priceMin: '50000', tags: 'Tofu, hot' }"]
+  IN -->|"dishFiltersSchema.safeParse"| OUT["z.output<br/>{ vegan: true, priceMin: 50000, tags: ['tofu','hot'], page: 1 }"]
   IN -->|"vegan=maybe, page=0"| ERR["400<br/>fieldErrors.vegan, fieldErrors.page"]
 ```
 *The input type is all strings; the output type is what the handler wants. `type-tests.ts` checks both sides.*[^8]
@@ -391,7 +391,7 @@ export const dishFiltersSchema = z.object({
   priceMin: z.coerce.number<string>().int("Whole numbers only").min(0).exactOptional(),
   tags: z
     .string()
-    .transform((s) => s.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean)) // "React, ts" → ["react","ts"]
+    .transform((s) => s.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean)) // "Tofu, hot" → ["tofu","hot"]
     .exactOptional(),
   page: z.coerce.number<string>().int().min(1, "Pages start at 1").default(1),
 })
@@ -548,6 +548,9 @@ npm test -w @saffron/validators
 
 ## Verified
 
+> [!ai] Saffron check · 2026-12-26
+> The combined validators and client passed strict checking and 38 tests in Node 24.22.3. The nested schedule uses a dish title in both the client and server.
+
 > [!ai]- Earlier checks (2026-11-29): type-checked and run
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > **Versions:** `zod` 4.6.7 (npm `latest` on 2026-11-29, same as the source note; docs re-fetched from `colinhacks/zod` main at `43f0ef43ff`), TypeScript 7.0.2 (`tsc -p .` and `tsc -p . --strict`, the shared base with `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, exit 0), Node.js 26.13.1, `@types/node` 24.19.4, npm 11.20.0, in an npm-workspaces copy of the monorepo with the TypeScript slice's 14 files extracted unchanged from its note.
@@ -556,7 +559,7 @@ npm test -w @saffron/validators
 > 2. `heatLevel: ""` plus bad prices reports both errors with `when`, and only heatLevel without it.
 > 3. `start: "2024-5-1"` gets one message, not a second "end before start".
 > 4. `mapLinkUrl: ""` goes in, no key comes out; nothing empty is stored.
-> 5. `?vegan=true&priceMin=50000&tags=React,%20ts&heatLevel=hot` parses to `{ vegan: true, priceMin: 50000, tags: ["react","ts"], heatLevel: "hot", page: 1 }`; `priceMin=` means no filter.
+> 5. `?vegan=true&priceMin=50000&tags=Tofu,%20hot&heatLevel=hot` parses to `{ vegan: true, priceMin: 50000, tags: ["tofu","hot"], heatLevel: "hot", page: 1 }`; `priceMin=` means no filter.
 > 6. `POST /dishes` with a body that isn't JSON is a 400 (this test found the crash in Chapter 4).
 > 7. `PATCH /dishes/j1 { priceMax: 50000 }` is a 400 and writes nothing; `{ restaurantId: "c2" }` is stripped.
 > 8. `POST /orders` returns `fieldErrors` keyed `personal.name`, `personal.mapLinkUrl`, `schedule[0].end`.
@@ -779,7 +782,7 @@ All 14 files this slice adds or changes, exactly as verified. The TypeScript sli
 > import * as z from "zod"
 > import { heatLevelSchema } from "./enums.ts"
 >
-> // GET /dishes?q=react&vegan=true&heatLevel=hot&priceMin=50000&tags=react,ts&page=2
+> // GET /dishes?q=tofu&vegan=true&heatLevel=hot&priceMin=50000&tags=tofu,hot&page=2
 > // Every query value is a string. The INPUT type says so; the OUTPUT type is what the code wants.
 > export const dishFiltersSchema = z.object({
 >   q: z.string().trim().min(2, "Search for at least 2 characters").exactOptional(),
@@ -789,7 +792,7 @@ All 14 files this slice adds or changes, exactly as verified. The TypeScript sli
 >   priceMin: z.coerce.number<string>().int("Whole numbers only").min(0).exactOptional(),
 >   tags: z
 >     .string()
->     .transform((s) => s.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean)) // "React, ts" → ["react","ts"]
+>     .transform((s) => s.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean)) // "Tofu, hot" → ["tofu","hot"]
 >     .exactOptional(),
 >   page: z.coerce.number<string>().int().min(1, "Pages start at 1").default(1),
 > })
@@ -1115,14 +1118,14 @@ All 14 files this slice adds or changes, exactly as verified. The TypeScript sli
 > const goodDish = {
 >   restaurantId: "c1",
 >   title: "Tofu Wrap",
->   description: "Build Saffron's search page with React and TypeScript.",
+>   description: "Crispy tofu, sesame and crunchy cabbage.",
 >   location: "Berlin",
 >   vegan: true,
 >   heatLevel: "hot",
 >   priceMin: 70000,
 >   priceMax: 90000,
 >   currency: "EUR",
->   tags: [" React ", "TypeScript"],
+>   tags: [" Tofu ", "Sesame"],
 > }
 >
 > const goodEntry = { restaurant: "Acme", title: "Tofu Wrap", start: "2022-01-01", end: "2024-06-30" }
@@ -1151,7 +1154,7 @@ All 14 files this slice adds or changes, exactly as verified. The TypeScript sli
 >
 > test("dish create: trims and lowercases tags, strips server-owned keys", () => {
 >   const r = dishCreateSchema.parse({ ...goodDish, id: "hacked", status: "open" })
->   assert.deepEqual(r.tags, ["react", "typescript"])
+>   assert.deepEqual(r.tags, ["tofu", "sesame"])
 >   assert.equal("id" in r, false) // z.object strips keys it doesn't know
 >   assert.equal("status" in r, false)
 > })
@@ -1250,11 +1253,11 @@ All 14 files this slice adds or changes, exactly as verified. The TypeScript sli
 > })
 >
 > test("query filters: strings in, typed values out", () => {
->   const params = new URLSearchParams("vegan=true&priceMin=50000&tags=React,%20ts&heatLevel=hot")
+>   const params = new URLSearchParams("vegan=true&priceMin=50000&tags=Tofu,%20hot&heatLevel=hot")
 >   assert.deepEqual(dishFiltersSchema.parse(queryToObject(params)), {
 >     vegan: true,
 >     priceMin: 50000,
->     tags: ["react", "ts"],
+>     tags: ["tofu", "hot"],
 >     heatLevel: "hot",
 >     page: 1, // the default
 >   })
@@ -1301,14 +1304,14 @@ All 14 files this slice adds or changes, exactly as verified. The TypeScript sli
 >   id: "j1",
 >   restaurantId: "c1",
 >   title: "Tofu Wrap",
->   description: "Build Saffron's search page with React and TypeScript.",
+>   description: "Crispy tofu, sesame and crunchy cabbage.",
 >   location: "Berlin",
 >   vegan: true,
 >   heatLevel: "hot",
 >   priceMin: 70000,
 >   priceMax: 90000,
 >   currency: "EUR",
->   tags: ["react", "typescript"],
+>   tags: ["tofu", "sesame"],
 >   postedAt: new Date("2026-11-20T09:00:00.000Z"),
 >   status: "open",
 >   embedding: null,
@@ -1321,9 +1324,9 @@ All 14 files this slice adds or changes, exactly as verified. The TypeScript sli
 >     restaurants: [acme],
 >     dishes: [
 >       dish({ id: "j1" }),
->       dish({ id: "j2", title: "Bean Bowl", vegan: false, tags: ["go"], priceMin: 60000, priceMax: 75000 }),
+>       dish({ id: "j2", title: "Bean Bowl", vegan: false, tags: ["beef"], priceMin: 60000, priceMax: 75000 }),
 >       dish({ id: "j3", title: "Mild Tofu Wrap", heatLevel: "mild", priceMin: 40000, priceMax: 48000 }),
->       dish({ id: "j4", title: "Old Posting", status: "closed" }),
+>       dish({ id: "j4", title: "Winter Soup", status: "closed" }),
 >     ],
 >   })
 >   const fetch: FetchLike = (url, init) => stub.handle(new Request(url, init)) // no network, no server
@@ -1459,7 +1462,7 @@ All 14 files this slice adds or changes, exactly as verified. The TypeScript sli
 
 - **Codecs for the filters (not in the lessons):** `dishFiltersSchema` only goes one way. `z.encode()` throws on any `.transform()`, but codecs such as `z.stringbool()` (now "internally re-implemented as a codec") can turn typed filters back into a query string, so `apps/web` builds links with the same rules the API reads them with. See the docs: [https://zod.dev/codecs](https://zod.dev/codecs).[^14]
 - **A second language:** our messages are English strings on each check. Zod's built-in locales (`z.config(en())`) sit *below* check-level messages in the precedence order, so they would only translate Zod's defaults; ours would have to move into an error map first.[^15]
-- **Ask the TanStack Form capstone to switch** to `@saffron/validators` with the name changes in Chapter 5, and decide whether `position` belongs in Saffron guide.
+- **Ask the TanStack Form capstone to switch** to `@saffron/validators` with the name changes in Chapter 5, and decide whether `delivery` belongs in Saffron guide.
 
 ## Check yourself
 

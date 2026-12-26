@@ -29,7 +29,7 @@ tags: [enriched, sql, migrations, postgresql, drizzle, deployment]
 
 ## The story
 
-Saffron wants to replace `dishes.vegan boolean` with `work_mode` (`onsite`, `hybrid`, `vegan`). There are 300,000 dishes, and the site can't go down.
+Saffron wants to replace `dishes.vegan boolean` with `diet_type` (`unclassified`, `vegetarian`, `vegan`). A false flag tells us only that the dish was not marked vegan. Keep those records unclassified until the kitchen supplies the details. There are 300,000 dishes, and the site can't go down.
 During a deploy, old and new app versions run side by side. A plain `ALTER TABLE dishes RENAME COLUMN` breaks the old version mid-deploy.
 And an `ALTER TABLE` that waits for a lock can freeze every [[Programming Fundamentals First Words#Query|query]] on `dishes` while it waits.
 
@@ -37,10 +37,10 @@ And an `ALTER TABLE` that waits for a lock can freeze every [[Programming Fundam
 
 ```mermaid
 flowchart TB
-  E["1 · EXPAND<br/>ADD COLUMN work_mode (nullable)<br/>CHECK … NOT VALID"] --> D1["deploy: app writes<br/>both columns"]
+  E["1 · EXPAND<br/>ADD COLUMN diet_type (nullable)<br/>CHECK … NOT VALID"] --> D1["deploy: app writes<br/>both columns"]
   D1 --> B["2 · BACKFILL<br/>UPDATE in batches"]
   B --> V["3 · ENFORCE<br/>VALIDATE CONSTRAINT<br/>SET NOT NULL"]
-  V --> D2["deploy: app reads<br/>work_mode only"]
+  V --> D2["deploy: app reads<br/>diet_type only"]
   D2 --> C["4 · CONTRACT<br/>DROP COLUMN vegan"]
 ```
 *Every step is backward-compatible with the app version still running. The old column goes only after no deployed code touches it.*
@@ -55,10 +55,10 @@ A migration file holds the change (**up**) and, in many tools, its inverse (**do
 
 ```text
 packages/db/migrations/
-├─ 0004_work_mode_expand.up.sql      # ALTER TABLE dishes ADD COLUMN work_mode text; …
-├─ 0004_work_mode_expand.down.sql    # ALTER TABLE dishes DROP COLUMN work_mode;
-├─ 0005_work_mode_backfill.sql
-├─ 0006_work_mode_enforce.up.sql
+├─ 0004_diet_type_expand.up.sql      # ALTER TABLE dishes ADD COLUMN diet_type text; …
+├─ 0004_diet_type_expand.down.sql    # ALTER TABLE dishes DROP COLUMN diet_type;
+├─ 0005_diet_type_backfill.sql
+├─ 0006_diet_type_enforce.up.sql
 └─ 0007_drop_vegan_contract.up.sql
 ```
 A migration tool records which files ran (Drizzle uses the `drizzle.__drizzle_migrations` table) and runs only new ones.[^1]
@@ -69,7 +69,7 @@ A migration tool records which files ran (Drizzle uses the `drizzle.__drizzle_mi
 > "DDL commits implicitly in some databases" (MySQL, for example) is general knowledge. The PostgreSQL behaviour was verified by running it.
 
 > [!warning] Down migrations rarely undo data
-> `DROP COLUMN work_mode` as a "down" also deletes every value written since. Treat down files as a dev convenience. In production, roll **forward** with a new migration.
+> `DROP COLUMN diet_type` as a "down" also deletes every value written since. Treat down files as a dev convenience. In production, roll **forward** with a new migration.
 
 ### 2. Why ALTER TABLE can take the site down
 Many `ALTER TABLE` forms take an `ACCESS EXCLUSIVE` lock, the only lock mode that also blocks plain `SELECT`s.[^2] So the migration waits behind any long transaction that touched `dishes`, **and new queries on `dishes` then wait behind the migration** (shown below).
@@ -79,7 +79,7 @@ Real run: one open transaction had read `dishes`, a migration ran `ALTER TABLE d
 **Fix:** set `lock_timeout` in the migration's session, so it fails fast and you can retry later.[^3]
 ```sql
 SET lock_timeout = '2s';                               -- give up instead of queueing everyone
-ALTER TABLE dishes ADD COLUMN work_mode text;
+ALTER TABLE dishes ADD COLUMN diet_type text;
 -- if blocked: ERROR: canceling statement due to lock timeout (55P03); the app is unaffected (verified)
 ```
 Don't set it in `postgresql.conf`, because that affects every session.[^3]
@@ -97,35 +97,35 @@ Don't set it in `postgresql.conf`, because that affects every session.[^3]
 | `DROP COLUMN` | ✅ quick: the column becomes invisible, and space is reclaimed later[^8] | only after code stops using it |
 | `RENAME COLUMN` | ✅ instant | ❌ breaks running code: expand-contract instead |
 
-### 4. The work_mode migration, step by step
+### 4. The diet_type migration, step by step
 
-**Step 1: expand** (`0004_work_mode_expand.up.sql`)
+**Step 1: expand** (`0004_diet_type_expand.up.sql`)
 ```sql
 SET lock_timeout = '2s';
-ALTER TABLE dishes ADD COLUMN work_mode text;                       -- nullable: instant, old code ignores it
-ALTER TABLE dishes ADD CONSTRAINT dishes_work_mode_check
-  CHECK (work_mode IN ('onsite', 'hybrid', 'vegan')) NOT VALID;  -- enforced for new writes, old rows not scanned
+ALTER TABLE dishes ADD COLUMN diet_type text;                       -- nullable: instant, old code ignores it
+ALTER TABLE dishes ADD CONSTRAINT dishes_diet_type_check
+  CHECK (diet_type IN ('unclassified', 'vegetarian', 'vegan')) NOT VALID;  -- enforced for new writes, old rows not scanned
 ```
 `NOT VALID` skips the scan, but new inserts and updates are checked straight away.[^5] Verified: inserting `'moon'` fails at once.
-Then deploy app code that writes **both** `vegan` and `work_mode`.
+Then deploy app code that writes **both** `vegan` and `diet_type`.
 
-**Step 2: backfill in batches** (`0005_work_mode_backfill.sql`, repeat until 0 rows)
+**Step 2: backfill in batches** (`0005_diet_type_backfill.sql`, repeat until 0 rows)
 ```sql
-UPDATE dishes SET work_mode = CASE WHEN vegan THEN 'vegan' ELSE 'onsite' END
-WHERE id IN (SELECT id FROM dishes WHERE work_mode IS NULL LIMIT 1000);   -- small batches = short row locks
+UPDATE dishes SET diet_type = CASE WHEN vegan THEN 'vegan' ELSE 'unclassified' END
+WHERE id IN (SELECT id FROM dishes WHERE diet_type IS NULL LIMIT 1000);   -- small batches = short row locks
 ```
 
-**Step 3: enforce** (`0006_work_mode_enforce.up.sql`)
+**Step 3: enforce** (`0006_diet_type_enforce.up.sql`)
 ```sql
-ALTER TABLE dishes VALIDATE CONSTRAINT dishes_work_mode_check;              -- SHARE UPDATE EXCLUSIVE: writes continue
-ALTER TABLE dishes ADD CONSTRAINT dishes_work_mode_not_null CHECK (work_mode IS NOT NULL) NOT VALID;
-ALTER TABLE dishes VALIDATE CONSTRAINT dishes_work_mode_not_null;
-ALTER TABLE dishes ALTER COLUMN work_mode SET NOT NULL;                   -- scan skipped: the valid CHECK proves it
-ALTER TABLE dishes DROP CONSTRAINT dishes_work_mode_not_null;               -- the column constraint now does the job
+ALTER TABLE dishes VALIDATE CONSTRAINT dishes_diet_type_check;              -- SHARE UPDATE EXCLUSIVE: writes continue
+ALTER TABLE dishes ADD CONSTRAINT dishes_diet_type_not_null CHECK (diet_type IS NOT NULL) NOT VALID;
+ALTER TABLE dishes VALIDATE CONSTRAINT dishes_diet_type_not_null;
+ALTER TABLE dishes ALTER COLUMN diet_type SET NOT NULL;                   -- scan skipped: the valid CHECK proves it
+ALTER TABLE dishes DROP CONSTRAINT dishes_diet_type_not_null;               -- the column constraint now does the job
 ```
 Validation needs only a `SHARE UPDATE EXCLUSIVE` lock, because other transactions already enforce the rule for new rows.[^5]
-PostgreSQL 19 also accepts `ADD CONSTRAINT … NOT NULL work_mode NOT VALID` directly (verified on 19.0).[^6]
-Then deploy code that reads only `work_mode`.
+PostgreSQL 19 also accepts `ADD CONSTRAINT … NOT NULL diet_type NOT VALID` directly (verified on 19.0).[^6]
+Then deploy code that reads only `diet_type`.
 
 **Step 4: contract** (`0007_drop_vegan_contract.up.sql`), once no running code touches `vegan`
 ```sql
@@ -147,12 +147,12 @@ If it fails, it leaves an `INVALID` index that still slows writes. Drop it and r
 
 drizzle-kit diffs your TypeScript schema against the last snapshot and writes a **new SQL folder** for the change. It never writes a down file.[^11]
 ```bash
-npx drizzle-kit generate --name work_mode    # → drizzle/20261129150649_work_mode/migration.sql
+npx drizzle-kit generate --name diet_type    # → drizzle/20261129150649_diet_type/migration.sql
 npx drizzle-kit migrate                      # applies pending folders, logs them in drizzle.__drizzle_migrations
-npx drizzle-kit generate --custom --name backfill_work_mode   # empty file for hand-written SQL
+npx drizzle-kit generate --custom --name backfill_diet_type   # empty file for hand-written SQL
 npx drizzle-kit check                        # finds conflicting migrations across branches
 ```
-Adding `workMode: text("work_mode", …)` produced exactly `ALTER TABLE "dishes" ADD COLUMN "work_mode" text;` (real output). The expand step is generated for you. Backfill, `NOT VALID` and validation go into `--custom` migrations.[^12]
+Adding `dietType: text("diet_type", …)` produced exactly `ALTER TABLE "dishes" ADD COLUMN "diet_type" text;` (real output). The expand step is generated for you. Backfill, `NOT VALID` and validation go into `--custom` migrations.[^12]
 The kit commands are `generate`, `migrate`, `push`, `pull`, `check`, `up`, `studio` and `export`. There is no down command, and v1 removed `drizzle-kit drop`.[^11][^13]
 
 > [!warning] `drizzle-kit migrate` runs each migration in a transaction
@@ -179,10 +179,10 @@ The kit commands are `generate`, `migrate`, `push`, `pull`, `check`, `up`, `stud
 -- Treat a missing new value as a mismatch too.
 WITH dishes(vegan,mode) AS (VALUES (true,'vegan'),(false,NULL))
 SELECT count(*) FROM dishes
-WHERE mode IS DISTINCT FROM CASE WHEN vegan THEN 'vegan' ELSE 'office' END;
+WHERE mode IS DISTINCT FROM CASE WHEN vegan THEN 'vegan' ELSE 'unclassified' END;
 ```
 
-**Read the result** · One row disagrees. A plain inequality would miss NULL. If a new hybrid mode cannot map back to a boolean, postpone that value until rollback no longer needs the old representation.[^lab19]
+**Read the result** · One row disagrees. A plain inequality would miss NULL. If a new vegetarian mode cannot map back to a boolean, postpone that value until rollback no longer needs the old representation.[^lab19]
 
 > [!ai]- Earlier checks on 2026-12-15
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
@@ -192,7 +192,7 @@ See [[SQL Constraints]].
 
 ## Check yourself
 
-> [!question]- Why not just `RENAME COLUMN vegan TO work_mode`?
+> [!question]- Why not just `RENAME COLUMN vegan TO diet_type`?
 > The rename is instant, but the old app version still running mid-deploy queries `vegan` and breaks. Expand-contract keeps both shapes valid until the old code is gone.
 
 > [!question]- What does `NOT VALID` buy you?

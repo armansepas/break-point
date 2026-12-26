@@ -28,10 +28,16 @@ tags: [javascript, enriched, capstone]
 > [!abstract] Build it before opening the files
 > Two searches overlap. Pages disagree about an edited dish. Build a feed that shows only current, validated results, sorts ties consistently and never starts more than two page reads at once.
 
+## Watch a menu change
+
+Mina searches for wrap, then immediately for rice. The wrap request finishes last. Should it be allowed to replace the rice results? Read her last search again before answering.
+
+Now picture an edit from the kitchen. Page one says dish A is lemon rice. Page two carries a newer version of A called garden wrap. If we search each page for rice first, the correction disappears. Keep the newest version of each dish **before** deciding what matches.
+
 ## Acceptance tests
 
-- Start a Go search and immediately search for JS. Only the second search may paint.
-- A later revision changes a JS title to Go. The record must disappear from JS results.
+- Start a wrap search and immediately search for rice. Only the second search may paint.
+- A later revision changes a rice title to wrap. The record must disappear from rice results.
 - Equal scores sort by ascending id. Duplicate ids keep the highest revision, then the first input occurrence.
 - A second query over the same complete snapshot performs zero reads. A failed or canceled load must never populate the cache.
 - Reject malformed rows and non-success statuses. Render no partial page on failure.
@@ -53,7 +59,7 @@ flowchart TD
 
 ## Chapter 1 · Reconcile before searching
 
-Start with `rank(pages, query)` in `feed.mjs`. Filtering first would keep the obsolete JS version when the corrected title says Go. Build a Map by id, then normalize, filter and sort. Require finite scores. See [[JavaScript Scenario - Duplicate Dishes Across Pages]] and [[JavaScript Scenario - Unstable Ranked Pages]].
+Start with `rank(pages, query)` in `feed.mjs`. Filtering first would keep the obsolete rice version when the corrected title says wrap. Build a Map by id, then normalize, filter and sort. Require finite scores. See [[JavaScript Scenario - Duplicate Dishes Across Pages]] and [[JavaScript Scenario - Unstable Ranked Pages]].
 
 ## Chapter 2 · Own the work #level/mid
 
@@ -154,8 +160,8 @@ Keep one snapshot per viewer and dataset revision. Recreate the feed on a change
 > import assert from "node:assert/strict"
 > import {makeFeed, httpReader} from "./feed.mjs"
 > const pages=[
->   [{id:"a",title:"JS",score:9,revision:1},{id:"b",title:"JS",score:4,revision:1}],
->   [{id:"a",title:"Go",score:8,revision:2}],
+>   [{id:"a",title:"Lemon rice",score:9,revision:1},{id:"b",title:"Lemon rice",score:4,revision:1}],
+>   [{id:"a",title:"Garden wrap",score:8,revision:2}],
 >   [{id:"c",title:"Rice bowl",score:4,revision:1}]
 > ]
 > let active=0, peak=0, calls=0
@@ -168,13 +174,13 @@ Keep one snapshot per viewer and dataset revision. Recreate the feed on a change
 >     return pages[page-1]
 >   } finally {active--}
 > },pages.length,rows=>views.push(rows.map(r=>r.id)))
-> const old=feed.search("go")
-> await feed.search("JS")
+> const old=feed.search("wrap")
+> await feed.search("rice")
 > await old
 > assert.deepEqual(views,[["b","c"]]) // latest query only
 > assert.equal(peak,2)
 > const before=calls
-> await feed.search(" GO ")
+> await feed.search( " WRAP ")
 > assert.equal(calls,before) // same snapshot, no new requests
 > assert.deepEqual(views.at(-1),["a"])
 > feed.cancel()
@@ -201,7 +207,7 @@ Keep one snapshot per viewer and dataset revision. Recreate the feed on a change
 > const s=createServer((req,res)=>{
 >   const n=new URL(req.url??"/","http://localhost").searchParams.get("page")
 >   if (n==="2") {res.writeHead(503);res.end();return}
->   res.end(JSON.stringify([{id:"x",title:"JS",score:2,revision:0}]))
+>   res.end(JSON.stringify([{id:"x",title:"Lemon rice",score:2,revision:0}]))
 > })
 > s.listen(0,"127.0.0.1")
 > await once(s,"listening")
@@ -210,7 +216,7 @@ Keep one snapshot per viewer and dataset revision. Recreate the feed on a change
 >   assert.ok(a&&typeof a==="object")
 >   const read=httpReader("http://127.0.0.1:"+a.port)
 >   let rendered=0
->   await makeFeed(read,1,rows=>{rendered+=rows.length}).search("js")
+>   await makeFeed(read,1,rows=>{rendered+=rows.length}).search("rice")
 >   await assert.rejects(makeFeed(read,2,()=>{rendered++}).search(),/503/)
 >   assert.equal(rendered,1)
 > } finally {s.close()}
@@ -240,6 +246,9 @@ For N rows and U unique ids the reconciliation pass is expected O(N) under ordin
 
 > [!question]- How would you test that the cache survives a renderer edit?
 > Mutate the first painted title, repeat the query, then assert the original title appears and the read count stays constant.
+
+> [!ai] Saffron check · 2026-12-26
+> The rice and wrap searches passed the assertions in `demo.mjs` and the local HTTP test in `integration.mjs`.
 
 > [!ai]- Earlier checks on 2026-12-15
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.

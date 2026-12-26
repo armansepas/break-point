@@ -123,7 +123,7 @@ Each chapter goes: **we want → first idea → why it breaks → so instead →
 
 - **We want:** every route to agree on what a key looks like and how long a copy lives.
 - **First idea:** build strings where you need them: `` `dish:${id}` `` in one route, `` `search:${req.url}` `` in another, `EX 300` sprinkled around.
-- **Why it breaks:** `?location=Berlin&tags=React` and `?location=%20berlin&tags=react%20&tags=react` mean the same search but give different URLs, so two keys and two DB reads. Bumping the cached shape means hunting through routes. And keys written in the same second (after a deploy) expire in the same second.
+- **Why it breaks:** `?location=Berlin&tags=Tofu` and `?location=%20berlin&tags=tofu%20&tags=tofu` mean the same search but give different URLs, so two keys and two DB reads. Bumping the cached shape means hunting through routes. And keys written in the same second (after a deploy) expire in the same second.
 - **So instead:** one file for keys, one for lifetimes. Keys are `app:version:type:id` with colons, because Redis has no namespaces and a shared server needs an app prefix.[^1][^2] Search filters are normalised, then hashed, because very long keys are a bad idea.[^2] Every TTL gets ±10% jitter.
 
 **Create `src/dishes/types.ts`:** the search normaliser lives next to the types, because both the key and the SQL must use its output.
@@ -662,7 +662,7 @@ app.get("/dishes/:id{[0-9]+}", async (c) => {
 |---|---|---|
 | `GET /dishes/42` (process 1) | 200, 309 bytes | `cache-control: max-age=60, s-maxage=300, stale-while-revalidate=60, stale-if-error=86400` · `etag: "9iMHj7CePa40Ugr_i1PBSF-qm63"` |
 | same, `If-None-Match: "9iMHj7Ce…"` (process **2**) | 304, no body | the same `cache-control` and `etag` |
-| `GET /dishes?location=Berlin&tags=React` | 200 | `cache-control: no-cache` · `etag: "8mEHJK-r…"` |
+| `GET /dishes?location=Berlin&tags=Tofu` | 200 | `cache-control: no-cache` · `etag: "8mEHJK-r…"` |
 | `GET /dishes/999` | 404 | `cache-control: max-age=30` |
 | `PATCH /dishes/42` | 200 | `cache-control: no-store` |
 
@@ -729,7 +729,7 @@ app.get("/dishes/:id{[0-9]+}", async (c) => {
 >     const entry = await cache.searchDishes({
 >       location: c.req.query("location"),
 >       vegan: vegan === undefined ? undefined : vegan === "true",
->       tags: c.req.queries("tags") ?? [],                      // ?tags=react&tags=node
+>       tags: c.req.queries("tags") ?? [],                      // ?tags=tofu&tags=node
 >     })
 >     return sendEntry(c, entry, CACHE_CONTROL.search)
 >   })
@@ -922,15 +922,15 @@ test("stampede: 4 processes x 25 concurrent requests on a cold key -> 1 DB read"
 >
 > test("search: messy spellings share one key and one DB read; an edit retires every search page", async () => {
 >   const app = await boot()
->   const a = await app.request("/dishes?location=Berlin&tags=React")
->   const b = await app.request("/dishes?location=%20berlin&tags=react%20&tags=react")
+>   const a = await app.request("/dishes?location=Berlin&tags=Tofu")
+>   const b = await app.request("/dishes?location=%20berlin&tags=tofu%20&tags=tofu")
 >   assert.deepEqual((await a.json()).map((j: { id: number }) => j.id), [42])
 >   assert.deepEqual((await b.json()).map((j: { id: number }) => j.id), [42])
 >   assert.equal(repo.reads, 1)
 >   assert.equal(a.headers.get("cache-control"), "no-cache")
 >
 >   await app.request("/dishes/44", { method: "PATCH", body: JSON.stringify({ priceMax: 42000 }), headers: { "Content-Type": "application/json" } })
->   await app.request("/dishes?location=Berlin&tags=React")
+>   await app.request("/dishes?location=Berlin&tags=Tofu")
 >   assert.equal(repo.reads, 2) // list version bumped: the old page is never read again
 >   assert.equal((await redis.keys("jb:v1:dishes:search:*")).length, 2) // old page waits for its TTL
 > })
@@ -1098,7 +1098,7 @@ test("stampede: 4 processes x 25 concurrent requests on a cold key -> 1 DB read"
 >   readonly reads: number // how many SELECTs reached PostgreSQL: the number every test checks
 > }
 >
-> const COLUMNS = `id, restaurant_id, title, description, location, vegan, heatLevel,
+> const COLUMNS = `id, restaurant_id, title, description, location, vegan, heatLevel AS "heatLevel",
 >   price_min, price_max, currency, tags, posted_at, status`
 >
 > type Row = {
@@ -1145,7 +1145,7 @@ test("stampede: 4 processes x 25 concurrent requests on a cold key -> 1 DB read"
 >     async priceStats() {
 >       reads++
 >       const { rows } = await pool.query<{ heatLevel: Dish["heatLevel"]; dishes: number; avg_min: number; avg_max: number }>(
->         `select heatLevel, count(*)::int as dishes,
+>         `select heatLevel AS "heatLevel", count(*)::int as dishes,
 >                 round(avg(price_min))::int as avg_min, round(avg(price_max))::int as avg_max
 >          from dishes where status = 'open' group by heatLevel order by heatLevel`,
 >       )
@@ -1181,10 +1181,10 @@ test("stampede: 4 processes x 25 concurrent requests on a cold key -> 1 DB read"
 >     price_min int not null, price_max int not null, currency text not null,
 >     tags text[] not null, posted_at timestamptz not null, status text not null)`)
 >   await pool.query(`insert into dishes values
->     (42, 1, 'Hot Tofu Wrap', 'React and TypeScript on the customer app.', 'Berlin', true, 'hot', 70000, 90000, 'EUR', '{react,typescript}', '2026-11-20T09:00:00Z', 'open'),
+>     (42, 1, 'Hot Tofu Wrap', 'Grilled tofu, cabbage and sesame sauce.', 'Berlin', true, 'hot', 70000, 90000, 'EUR', '{tofu,sesame}', '2026-11-20T09:00:00Z', 'open'),
 >     (43, 1, 'Bean Bowl', 'Node and PostgreSQL behind Saffron’s API.', 'Berlin', false, 'medium', 55000, 70000, 'EUR', '{node,postgresql}', '2026-11-21T09:00:00Z', 'open'),
->     (44, 2, 'Mild Lentil Soup', 'Red lentils with lemon and herbs.', 'Lisbon', true, 'mild', 30000, 40000, 'EUR', '{react}', '2026-11-22T09:00:00Z', 'open'),
->     (45, 2, 'Chilled Noodles', 'Draft post, not public yet.', 'Lisbon', true, 'extra', 95000, 120000, 'EUR', '{go,kubernetes}', '2026-11-23T09:00:00Z', 'draft')`)
+>     (44, 2, 'Mild Lentil Soup', 'Red lentils with lemon and herbs.', 'Lisbon', true, 'mild', 30000, 40000, 'EUR', '{tofu}', '2026-11-22T09:00:00Z', 'open'),
+>     (45, 2, 'Chilled Noodles', 'Draft post, not public yet.', 'Lisbon', true, 'extra', 95000, 120000, 'EUR', '{rice,ginger}', '2026-11-23T09:00:00Z', 'draft')`)
 > }
 >
 > // Run directly: seed the database in DATABASE_URL.
@@ -1363,6 +1363,9 @@ npm run dev                 # dishes API on http://localhost:3001
 
 > [!question]- An owner edits dish 42. Which copies are cleared at once, and which can be stale, for how long?
 > Redis's `dish:42` (deleted) and every search page (the list version changed) are fresh everywhere at once, and so is the L1 copy in the process that took the write. Other processes' L1 can be stale for up to 10 s, the price stats for up to fresh + stale (11 min), and CDN copies for up to `s-maxage` + `stale-while-revalidate` (6 min), or a day while the API is down (`stale-if-error`).
+
+> [!ai] Saffron check · 2026-12-26
+> The extracted API passed type checking and all 9 tests against temporary PostgreSQL 17 and Redis 8.12 instances. The SQL projection names the mixed-case field explicitly so price groups survive the trip back to JavaScript.
 
 > [!ai]- Earlier checks (2026-11-29, Node 24.22.3, TypeScript 7.0.2, hono 4.13.23, @hono/node-server 2.1.11, redis (node-redis) 6.4.0, lru-cache 11.5.4, pg 8.23.1, tsx 4.23.15, Valkey 9.2.1 and Redis 8.12.0 in Docker with `--maxmemory 64mb --maxmemory-policy allkeys-lru`, PostgreSQL 19.0)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.

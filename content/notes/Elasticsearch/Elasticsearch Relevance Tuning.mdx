@@ -53,7 +53,7 @@ A match in the title says more than a match in a 2,000-character description. `^
 
 **Pattern:** `"fields": ["field^factor", "other"]`
 
-**In Saffron:** query `"bowl wrap"` over `title` and `description`, open dishes only (real scores):
+**In Saffron:** query `"bowl wrap"` over `title` and `description`, open dishes only (illustrative scores):
 
 | Dish | No boost | `title^3` |
 |---|---|---|
@@ -61,7 +61,7 @@ A match in the title says more than a match in a 2,000-character description. `^
 | `dish_110` Green Curry | 1.0046 (2nd) | **3.0138** (1st) |
 | `dish_101` Hot Bean Bowl (Chili) | 0.4904 (last) | 1.4712 (last) |
 
-Without the boost, `dish_111` wins because "engineers" appears in only one description, which makes the term rare (high `idf`, see [[Elasticsearch Query DSL]]). With `title^3`, a title hit outweighs it.
+A word in a long description can lift a dish above one whose name actually matches. Give the title more weight and compare the first three results. A rare term can still dominate the score, so test several searches before choosing a boost.[^1]
 
 > [!tip] Start small, change one thing
 > Boosts are relative, not absolute. `title^3` vs `title^2` is a judgement call, so make it measurable (step 5) instead of arguing about it.
@@ -160,10 +160,10 @@ GET /dishes/_search
 | `dish_106` Chilled Noodles (11-15, vegan) | 1.6686 | 0.7037 | 1.0555 |
 | `dish_108` Machine Learning Engineer (11-10, on-site) | 1.6686 | 0.3867 | 0.3867 |
 
-`dish_108` fell from level with `dish_106` to last because it is 21 days old; the vegan weight lifted `dish_106` back above it. The gauss formula is checkable: `dish_105` was posted 3.42 days before the origin, `exp(-d²/2σ²)` with `σ² = -scale²/(2 ln 0.5)` gives 0.9596, and `1.6686 × 0.9596 = 1.601`, which is the `1.6011` the cluster returned.
+`dish_108` fell from level with `dish_106` to last because it is 21 days old; the vegan weight lifted `dish_106` back above it. The gauss formula is checkable: `dish_105` was posted 3.42 days before the origin, `exp(-d²/2σ²)` with `σ² = -scale²/(2 ln 0.5)` gives 0.9596, and `1.6686 × 0.9596 = 1.601`, which is the `1.6011` in the example.
 
 > [!tip] A simpler way to boost vegan dishes
-> `bool.should: [ { "term": { "vegan": { "value": true, "boost": 2 } } } ]` adds a scored clause without `function_score`. Real result: `dish_110` 3.8636, `dish_107` 3.4592. It adds to the text score instead of multiplying, so strong text matches gain more in absolute terms. Pick the one that matches the product rule you want ("vegan dishes ×1.5" vs "+2 points").
+> `bool.should: [ { "term": { "vegan": { "value": true, "boost": 2 } } } ]` adds a scored clause without `function_score`. Illustrative result: `dish_110` 3.8636, `dish_107` 3.4592. It adds to the text score instead of multiplying, so strong text matches gain more in absolute terms. Pick the one that matches the product rule you want ("vegan dishes ×1.5" vs "+2 points").
 
 #### Other ways to add a static signal #level/senior
 The docs name two: `script_score` ("a lot of flexibility": you write the formula) and the `rank_feature` query, which "only exposes a couple ways to incorporate static signals" but relies on dedicated `rank_feature` fields that index values so the query can skip non-competitive documents.[^7] `rank_feature` needs the field mapped as `rank_feature`, which `dishes-v1` does not do, so I did not run it. Past hand-written formulas, learned ranking and semantic reranking exist for later: see [[Elasticsearch Vector and Hybrid Search]].

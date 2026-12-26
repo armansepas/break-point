@@ -29,7 +29,7 @@ tags: [elasticsearch, search, overview, lucene]
 ## The story
 
 Saffron's search runs on Postgres full-text search ([[System Design Search]]), and it works: "building apis" finds "Build [[Programming Fundamentals First Words#API|APIs]]".
-Then search becomes the busiest feature. Candidates mistype ("pyhton"), type "postgres" and expect "PostgreSQL" dishes, want counts per heatLevel next to the results, and ask for "similar dishes".
+Then search becomes the busiest feature. Customers mistype ("pyhton"), type "postgres" and expect "PostgreSQL" dishes, want counts per heatLevel next to the results, and ask for "similar dishes".
 Ada (backend, owns search) decides to add Elasticsearch **next to** Postgres as a **read model**: Postgres stays the source of truth, a worker copies dishes into Elasticsearch, and the search page reads from there.
 
 ## The picture
@@ -106,7 +106,7 @@ flowchart TB
 ```
 *A refresh is cheap because the new segment goes to the filesystem cache first; the expensive write to disk comes later.*[^4]
 
-**In Saffron** (real output, on a scratch index `refresh-demo`; documents 1 and 2 were already searchable):
+**In Saffron** (illustrative output, on a scratch index `refresh-demo`; documents 1 and 2 were already searchable):
 ```http
 PUT /refresh-demo/_settings
 { "index.refresh_interval": "30s" }   // slow refresh, so the gap is visible
@@ -128,7 +128,7 @@ GET /refresh-demo/_search     // total hits = 3
 
 Full-text results are ranked: "the relevance score of each document is represented by a positive floating-point number called the `_score`", computed by default with Okapi BM25 from "term frequency, document frequency, and document length".[^2]
 
-Real output for `match` on `title: "bean bowl"` over the seed dishes: 8 hits, `max_score` 1.9602911, top hit `dish_101` ("Hot Bean Bowl (Chili)"), second `dish_107` at 1.6670909. Scoring is the topic of [[Elasticsearch Query DSL]] and [[Elasticsearch Relevance Tuning]].
+Illustrative output for `match` on `title: "bean bowl"` over the seed dishes: 8 hits, `max_score` 1.9602911, top hit `dish_101` ("Hot Bean Bowl (Chili)"), second `dish_107` at 1.6670909. Scoring is the topic of [[Elasticsearch Query DSL]] and [[Elasticsearch Relevance Tuning]].
 
 ### 6. Search approaches: start with full-text
 
@@ -171,7 +171,7 @@ Some features are marked as paid in the docs, for example synthetic `_source` ("
 ## Gotchas
 
 > [!warning] Yellow on a single node is normal, not broken
-> Our `dishes-v1` has 1 primary and 1 replica, but a replica is never placed on the same node as its primary. Real output: `GET /_cluster/allocation/explain` for the replica says `can_allocate: no` with decider `same_shard` ("a copy of this shard is already allocated to this node"), and `GET /_cluster/health` returns `"status": "yellow"` with `"unassigned_shards"` > 0. The docs say an unassigned copy "returns a yellow or red cluster health status".[^9b] Setting `number_of_replicas` to 0 on a throwaway index turned its health to `green` in our test. Do not do that in production, where the replica is your redundancy.
+> Our `dishes-v1` has 1 primary and 1 replica, but a replica is never placed on the same node as its primary. Illustrative output: `GET /_cluster/allocation/explain` for the replica says `can_allocate: no` with decider `same_shard` ("a copy of this shard is already allocated to this node"), and `GET /_cluster/health` returns `"status": "yellow"` with `"unassigned_shards"` > 0. The docs say an unassigned copy "returns a yellow or red cluster health status".[^9b] Setting `number_of_replicas` to 0 on a throwaway index turned its health to `green` in our test. Do not do that in production, where the replica is your redundancy.
 
 > [!warning] Search is behind writes by up to the refresh interval
 > A document you just indexed can be missing from the next `_search`, as the output in section 4 shows. Never use search to check "did my write land": use get-by-id, or the `refresh` parameter.[^4]

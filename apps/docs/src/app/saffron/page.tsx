@@ -53,6 +53,9 @@ export default function Saffron() {
           <p>Food {price(subtotal)} + delivery {price(fee)}</p>
           <h2>Total {price(total)}</h2>
           <p>Delivery costs $3 below $20 and is free from $20.</p>
+          {subtotal > 0 && state.stage === 0 && (
+            <p>{fee ? price(2000 - subtotal) + " more food would unlock free delivery." : "Your food total qualifies for free delivery."}</p>
+          )}
           {state.error && <p role="alert"><strong>{state.error}</strong></p>}
           {next && <button className={styles.primary} disabled={!items.length}
             onClick={() => send({ type: "advance", from: state.stage })}>{next}</button>}
@@ -67,6 +70,17 @@ export default function Saffron() {
         <summary>Can an old basket promise you the last bowl?</summary>
         <p>Add a bowl and a wrap. Simulate rice selling out, then place the order. The kitchen needs a fresh stock check. Remove just the bowl and try again. Your wrap stays in the basket.</p>
       </details>
+      <section className={styles.study}>
+        <small>UNDER THE HOOD</small>
+        <h2>{state.error ? "Why keep the wrap?" : state.stage ? "What if the phone tries again?" : "What makes two bowls different?"}</h2>
+        {state.error ? (
+          <p>Stock belongs to the kitchen. The list of choices belongs to you. The failed order leaves the basket intact. <a href="/docs/SQL/SQL%20Transactions%20and%20Isolation">Follow the last portion in SQL</a>.</p>
+        ) : state.stage ? (
+          <p>Once the kitchen accepts an order, repeating the same tap should never start a second meal. <a href="/docs/Saffron/_Saffron#when-the-confirmation-goes-missing">Trace a lost confirmation</a>.</p>
+        ) : (
+          <p>Try a plain bowl and one with tofu. They get separate lines. Add another plain bowl and only its count changes. <a href="/docs/React/React%20State%20and%20Rendering">See how React updates a screen</a>.</p>
+        )}
+      </section>
     </main>
   );
 }

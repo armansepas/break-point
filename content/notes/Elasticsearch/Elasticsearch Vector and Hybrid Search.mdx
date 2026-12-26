@@ -1,7 +1,7 @@
 ---
 id: elasticsearch/vector-and-hybrid-search
 title: "Elasticsearch Vector and Hybrid Search"
-description: "Searching “work from home” misses “vegan”. What extra evidence could improve the match?"
+description: "Searching “plant-based” misses “vegan”. What extra evidence could improve the match?"
 type: concept
 status: draft
 sources: ["[[src 2026-12-01 elasticsearch docs]]"]
@@ -18,7 +18,7 @@ tags: [elasticsearch, search, vector, knn, hybrid, rrf, semantic-search]
 # Elasticsearch Vector and Hybrid Search
 
 > [!ai] Saffron · Try it
-> Searching “work from home” misses “vegan”. What extra evidence could improve the match?
+> Searching “plant-based” misses “vegan”. What extra evidence could improve the match?
 
 > [!example]- Walk through the answer
 > Combine exact word matches with similarity in meaning. Compare both against examples where an exact certification still matters.
@@ -29,7 +29,7 @@ tags: [elasticsearch, search, vector, knn, hybrid, rrf, semantic-search]
 ## The story
 
 Sam is building the dish page and wants a **"Similar dishes"** panel under every listing. Keywords don't help: the best neighbour of "Hot Bean Bowl (Chili)" is "Rice Bowl (Lemon)", and they share almost no words.
-Candidates also type things like "people management" and find nothing, because no dish says exactly that, though "Tomato Soup, Data Platform" is what they mean.
+Customers also type things like "a warm starter" and find nothing, because no dish says exactly that, though "Tomato Soup" is what they mean.
 Ada's plan: give every dish an embedding for "similar dishes", and add *meaning-based* search on top of the keyword search from [[Elasticsearch Query DSL]], then blend the two lists.
 
 ## The picture
@@ -82,7 +82,7 @@ POST /dishes/_search
 ```
 `k` and `num_candidates` are **per shard**: Elasticsearch takes `k` from each shard and merges them into the global top `k`; a larger `num_candidates` usually improves accuracy.[^5]
 
-**In Saffron** (real output, `k: 3`): `dish_101` 1.0, `dish_107` 0.9971, `dish_110` 0.9914, in that order.
+**In Saffron** (illustrative output, `k: 3`): `dish_101` 1.0, `dish_107` 0.9971, `dish_110` 0.9914, in that order.
 
 Two errors worth recognising (both reproduced): `k: 10, num_candidates: 5` fails with `[num_candidates] cannot be less than [k]`, and a 2-number [[Programming Fundamentals First Words#Query|query]] vector fails with `The query vector has a different number of dimensions [2] than the document vectors [4]`.
 
@@ -143,7 +143,7 @@ Instead of sending the vector from the client, tell Elasticsearch to read it fro
 > }
 > ```
 
-Real output for `similarDishes("dish_101")`: `dish_107` Rice Bowl (Lemon) 0.9971, `dish_110` Green Curry 0.9914, `dish_105` Bean Stew (Elasticsearch) 0.9240.
+Illustrative output for `similarDishes("dish_101")`: `dish_107` Rice Bowl (Lemon) 0.9971, `dish_110` Green Curry 0.9914, `dish_105` Bean Stew (Elasticsearch) 0.9240.
 
 ### 5. Managed semantic search: `semantic_text` #level/mid
 Computing embeddings yourself means running a model and keeping it consistent. **`semantic_text`** is the managed alternative: you map a field, and Elasticsearch calls an **inference endpoint** (a configured embedding model) at index time and again at query time, chunking long text for you.[^9]
@@ -164,11 +164,11 @@ The docs recommend `semantic_text` as the starting point for most use cases, and
 
 | Query | BM25 `match` on description | `semantic_text` `match` |
 |---|---|---|
-| `people management` | no hits | `dish_111` Tomato Soup, `dish_106`, `dish_109` |
+| `a warm starter` | no hits | `dish_111` Tomato Soup, `dish_106`, `dish_109` |
 | `machine learning recommendations` | no hits | `dish_108` Miso Soup 6.32, `dish_103` Rice Bowl 5.05 |
 | `crispy tofu` | no hits | `dish_109` Crispy Tofu 6.97 |
 
-On this default setup the mapping reported `inference_id: .elser-2-elasticsearch`, a **sparse** model. Semantic results are not perfect: for "crispy bean wrap" `dish_101` (a Go backend dish) ranked first, ahead of `dish_112` and `dish_102` (React). That is why you blend it with keyword search instead of replacing it.
+On this default setup the mapping reported `inference_id: .elser-2-elasticsearch`, a **sparse** model. Semantic results are not perfect: for "crispy bean wrap" `dish_101` (a bean dish) ranked first, ahead of `dish_112` and `dish_102` (React). That is why you blend it with keyword search instead of replacing it.
 
 ### 6. Hybrid search: fuse two ranked lists #level/senior
 BM25 scores (2.8) and cosine scores (0.99) live on different scales, so adding them is arbitrary. Two ways around it:
@@ -266,7 +266,7 @@ For which paid tier unlocks what, see the official subscription page (https://ww
 
 | Use it when | Skip it when |
 |---|---|
-| the words in the query and the document differ ("people management" vs "Tomato Soup") | exact IDs, codes or filters decide the result (use `term` and filters) |
+| the words in the query and the document differ ("a warm starter" vs "Tomato Soup") | exact IDs, codes or filters decide the result (use `term` and filters) |
 | "similar items" or recommendations (kNN on stored vectors) | you have no embedding model or budget to embed new documents consistently |
 | keyword search misses too much and you want both (hybrid) | the team can't judge result quality: semantic misses look plausible |
 
