@@ -1,5 +1,5 @@
 import { source, references } from "@/lib/source";
-import { loadContentRegistry } from "@break-point/content-sdk";
+import { headingToSlug, loadContentRegistry } from "@break-point/content-sdk";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { getLessonChallengeCounts } from "@break-point/content-sdk";
 import { LevelBadge, PracticeCta } from "@break-point/ui";
@@ -11,7 +11,7 @@ import type { Metadata } from "next";
 // IDs for copied links and add the shorter vault target at the same heading.
 function withVaultAnchor(Heading: typeof defaultMdxComponents.h2) {
   return function LinkedHeading(props: React.HTMLAttributes<HTMLHeadingElement>) {
-    const alias = props.id?.replace(/-level(?:junior|mid|senior|nerd)$/, "");
+    const alias = props.id && headingToSlug(props.id.replace(/-level(?:junior|mid|senior|nerd)$/, ""));
     return (
       <>
         {alias && alias !== props.id && (

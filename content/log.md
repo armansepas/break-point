@@ -13,3 +13,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-26] interview | Added hints to 20 standalone flashcards, kept them readable without an empty game session and updated the authoring templates.
 - [2026-12-26] sources | Added 70 source-specific reading questions and lesson links. Retained original evidence and snapshot dates.
 - [2026-12-26] organize | Added starting tasks to topic and interview maps and traced one Job Board listing from publication through closure.
+- [2026-12-26] interview | Added 126 applied front-end explanations and targeted links from the remaining whole-page references.
