@@ -7,8 +7,10 @@ export interface SessionUser {
 }
 
 export function isDatabaseConfigured(): boolean {
-  // Always works locally via default SQLite file (`file:./local.db`) or in production via Turso (`libsql://...`)
-  if (process.env.VERCEL && !process.env.DATABASE_URL) return false;
+  const hasRemote = Boolean(
+    process.env.DATABASE_URL?.trim() || process.env.TURSO_DATABASE_URL?.trim(),
+  );
+  if (process.env.VERCEL && !hasRemote) return false;
   return true;
 }
 

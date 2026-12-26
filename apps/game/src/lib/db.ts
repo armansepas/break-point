@@ -25,13 +25,13 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 function resolveDbUrl(): string {
-  if (process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0) {
-    const raw = process.env.DATABASE_URL.trim();
-    if (raw.startsWith("file:")) {
-      const filePath = raw.slice("file:".length);
+  const envUrl = process.env.DATABASE_URL?.trim() || process.env.TURSO_DATABASE_URL?.trim();
+  if (envUrl) {
+    if (envUrl.startsWith("file:")) {
+      const filePath = envUrl.slice("file:".length);
       fs.mkdirSync(path.dirname(path.resolve(filePath)), { recursive: true });
     }
-    return raw;
+    return envUrl;
   }
 
   // Local dev default: embedded SQLite file inside apps/game/data/break-point.db
@@ -40,6 +40,10 @@ function resolveDbUrl(): string {
     : path.resolve(process.cwd(), "data");
   fs.mkdirSync(dataDir, { recursive: true });
   return `file:${path.join(dataDir, "break-point.db")}`;
+}
+
+function resolveDbAuthToken(): string | undefined {
+  return process.env.DATABASE_AUTH_TOKEN?.trim() || process.env.TURSO_AUTH_TOKEN?.trim() || undefined;
 }
 
 function findMigrationsFolder(): string {
@@ -262,7 +266,7 @@ export async function getDb(): Promise<BreakPointDb> {
   if (dbInstance) return dbInstance;
   if (!initPromise) {
     initPromise = (async () => {
-      const db = createDb(resolveDbUrl(), process.env.DATABASE_AUTH_TOKEN);
+      const db = createDb(resolveDbUrl(), resolveDbAuthToken());
       await migrate(db, { migrationsFolder: findMigrationsFolder() });
       await seedCatalogIfNeeded(db);
       dbInstance = db;
