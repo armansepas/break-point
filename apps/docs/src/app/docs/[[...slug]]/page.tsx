@@ -45,7 +45,8 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
 }
 
 export async function generateStaticParams() {
-  return source.generateParams();
+  // Next encodes each route segment during export. Fumadocs already encoded it.
+  return source.generateParams().map(({ slug }) => ({ slug: slug.map(decodeURIComponent) }));
 }
 
 export async function generateMetadata(props: {
