@@ -88,6 +88,7 @@ export function DashboardClient({
               </Link>
               <Link href={"/games/region-"+index}>Classic trials</Link>
               <a href="#journeys">Browse journeys</a>
+              <a href={docs + "/interviews"}>Interviews by subject</a>
             </div>
           </div>
           <div className="switches">

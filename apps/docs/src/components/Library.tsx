@@ -53,6 +53,8 @@ export function Library({
   children: ReactNode;
 }) {
   const path = usePathname();
+  const interviews = path.startsWith("/interviews");
+  const shelf = path === "/" || interviews;
   const { resolvedTheme, setTheme } = useTheme();
   const { setOpenSearch } = useSearchContext();
   const [notes, setNotes] = useState<Note[]>([]);
@@ -216,9 +218,12 @@ export function Library({
           <Search size={16} /> Search notes <kbd>⌘ K</kbd>
         </button>
         <div className="tree">
-          <a href="/" className={!note ? "selected" : ""}>
+          <a href="/" className={path === "/" ? "selected" : ""}>
             <LibraryBig size={16} />
             Library
+          </a>
+          <a href="/interviews" className={interviews ? "selected" : ""}>
+            <Folder size={16} /> Interviews
           </a>
           <details>
             <summary>
@@ -359,7 +364,7 @@ export function Library({
           </div>
           <i style={{ transform: "scaleX(" + progress + ")" }} />
         </header>
-        <div className={path === "/" ? "shelf" : "reading"}>
+        <div className={shelf ? "shelf" : "reading"}>
           {path === "/" && recent.length > 0 && (
             <div className="resume">
               <BookOpen size={16} />
@@ -367,7 +372,7 @@ export function Library({
             </div>
           )}
           {children}
-          {path !== "/" && (
+          {!shelf && (
             <aside className="contents-rail">
               {outline.length > 0 && <h4>On this page</h4>}
               {outline.map((h) => (

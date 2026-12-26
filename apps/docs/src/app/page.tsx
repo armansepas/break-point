@@ -1,3 +1,4 @@
+import { subjects } from "./interviews/catalog";
 import manifest from "@break-point/content-sdk/manifest";
 import {
   ArrowUpRight,
@@ -26,10 +27,19 @@ export default function HomePage() {
           {manifest.stats.lessons} notes across {manifest.stats.topics} topics.
           Start with{" "}
           <a href={manifest.journeys[0].nodes[0].docsUrl!}>how programs run</a>{" "}
-          or open a notebook below.
+          or <a href="/interviews">browse interviews by subject</a>.
         </p>
       </header>
       <div className="collections">
+        <section>
+          <h2><BookMarked size={19} /><a href="/interviews">Interviews</a></h2>
+          {subjects.map((subject) => (
+            <a key={subject.id} href={"/interviews/" + subject.id}>
+              {subject.title}<small>{subject.interviewCount} questions</small>
+              <ArrowUpRight size={15} />
+            </a>
+          ))}
+        </section>
         {groups.map(([name, Icon, indices]) => (
           <section key={name}>
             <h2>

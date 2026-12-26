@@ -27,7 +27,7 @@ export default async function PracticePage(props: {
     topic: sp.topic,
     interview: sp.interview,
     difficulty: sp.difficulty,
-    limit: 20,
+    limit: sp.interview ? undefined : 20,
   });
 
   // If a specific lesson has no directly-linked challenges yet, gracefully offer its topic's drills
