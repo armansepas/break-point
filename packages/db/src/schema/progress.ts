@@ -159,3 +159,14 @@ export const xpLedger = sqliteTable(
   },
   (t) => [index("idx_xp_ledger_user_created").on(t.userId, t.createdAt)],
 );
+
+// Independent, append-only adventure journal. Never overwrite classic XP or reviews.
+export const adventureMarks = sqliteTable(
+  "adventure_marks",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    mark: text("mark").notNull(),
+    earnedAt: integer("earned_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.mark] })],
+);

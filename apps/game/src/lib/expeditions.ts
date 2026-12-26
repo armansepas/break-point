@@ -1,4 +1,5 @@
 import { manifest, toPublicChallenge } from "./manifest";
+import published from "./published-trials.json";
 import { regions } from "./world";
 import type { PublicGameCartridge } from "@/components/BattleArena";
 
@@ -9,9 +10,8 @@ export const expeditions: PublicGameCartridge[] = regions.map((r, i) => ({
     .map((id) => manifest.topics.find((t) => t.id === id)!.title)
     .join(" · "),
   encounters: r.topics.map((id, j) => {
-    const pool = manifest.challenges.filter((c) => c.topicId === id);
-    const cards = pool.filter((c) => c.sourceType === "game_mcq");
-    const deck = cards.length >= 4 ? cards : pool;
+    // These IDs earned live players their relics. Catalog order must never rotate them.
+    const ids = published[id as keyof typeof published];
     return {
       id: "trail-" + id,
       title: r.trails[j],
@@ -21,9 +21,11 @@ export const expeditions: PublicGameCartridge[] = regions.map((r, i) => ({
         name: j === 2 ? r.boss : ["The Outrider", "The Sentinel"][j],
         emoji: "",
       },
-      challenges: Array.from({ length: 4 + j }, (_, k) =>
-        toPublicChallenge(deck[Math.floor((k * deck.length) / (4 + j))]),
-      ),
+      challenges: ids.map(key => {
+        const challenge = manifest.challenges.find(c=>c.id===key && c.topicId===id);
+        if(!challenge) throw new Error("Missing published challenge "+key);
+        return toPublicChallenge(challenge);
+      }),
     };
   }),
 }));
