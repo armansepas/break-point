@@ -1,6 +1,6 @@
 # Break Point: Agent Rules
 
-Break Point is a public engineering learning monorepo: an **Obsidian-editable MDX vault** (`content/`), deployed as a **100% static Fumadocs site** (`apps/docs`), paired with a **dynamic PostgreSQL-backed gamification & spaced-repetition app** (`apps/game`).
+Break Point is a public engineering learning monorepo: an **Obsidian-editable MDX vault** (`content/`), deployed as a **100% static Fumadocs site** (`apps/docs`), paired with a **dynamic SQLite/libSQL-backed gamification & spaced-repetition app** (`apps/game`).
 
 The human reads and plays it. The agent authors, verifies, and maintains it.
 Raw docs go in (`content/raw/`). Verified, linked, MDX-valid lessons, interview banks, and playable game cartridges come out.
@@ -13,7 +13,16 @@ Raw docs go in (`content/raw/`). Verified, linked, MDX-valid lessons, interview 
 4. **Vague request? Grill first.** If you can't deliver the exact right output in one shot, run `grill-me` and ask before generating. Never guess.
 5. **Never invent, always cite.** See "Trust rules" below.
 6. **Latest docs, never memory.** Before writing about any library, framework, tool, or spec, fetch its **current official docs** (and release notes) into `content/raw/`, and write from those. Record exact versions and fetch dates in `content/sources/`.
-7. **Never break the MDX or ID contract.** Every note must compile as valid MDX v3, resolve every `[[wikilink]]`, and preserve its immutable frontmatter `id` and challenge/question IDs so user progress in PostgreSQL never breaks. Run `pnpm content:validate` before committing content changes.
+7. **Never break the MDX or ID contract.** Every note must compile as valid MDX v3, resolve every `[[wikilink]]`, and preserve its immutable frontmatter `id` and challenge/question IDs so user progress in SQLite/libSQL never breaks. Run `pnpm content:validate` before committing content changes.
+
+## Live players — preserve earned progress
+
+This game has live players. Treat published saves and unlocks as a compatibility contract.
+
+- Preserve account IDs, guest storage keys, attempts, XP, streaks, SRS schedules, lessons, achievements, relics and previously unlocked stages. Never reset or reseed player data. Never test against production accounts or execute player code against production services.
+- Freeze published challenge membership by ID, including trial requirements. No position-based sampling or new prerequisites for an old reward. Add new IDs for new challenges or incompatible changes. Preserve old routes and saves. Never recycle a retired ID.
+- Use additive, idempotent migrations. Test an upgrade on a disposable database with existing saves, including retries and guest reloads. Verify the old records and unlocks still work. Require a verified backup, rollback plan and explicit owner approval before destructive changes.
+- Run the game compatibility and runner tests from the game skill before shipping. A failed load is not an empty save. Merge progress monotonically and isolate different users on shared devices.
 
 ## Monorepo layout
 
@@ -30,10 +39,10 @@ Raw docs go in (`content/raw/`). Verified, linked, MDX-valid lessons, interview 
 | `content/log.md` | Append-only history of ingests, enrichments, interview banks, games, and maintenance. | Agent |
 | `content/templates/` | `.mdx` templates for all learning note types. | Agent |
 | `packages/content-sdk/` | Shared parser, slugger, Remark plugins (`[[wikilinks]]`, Obsidian callouts, `#level/*` tags), MDX validator, and manifest generator. | Agent |
-| `packages/db/` | Drizzle ORM PostgreSQL schema (auth, catalog, user progress, FSRS spaced repetition, quests, XP ledger) + `sync-content` CLI. | Agent |
+| `packages/db/` | Drizzle ORM SQLite/libSQL schema (auth, catalog, user progress, FSRS spaced repetition, quests, XP ledger) + `sync-content` CLI. | Agent |
 | `packages/ui/` | Shared React/MDX components (`LevelBadge`, `PracticeCta`, callouts). | Agent |
 | `apps/docs/` | **Fumadocs** (`output: 'export'`). Fully static CDN deployment with static Orama search. | Agent |
-| `apps/game/` | **Dynamic Next.js App Router** app with Better Auth, Drizzle + Postgres, Journeys, Quests, FSRS reviews, and lesson drawer linking to `apps/docs`. | Agent |
+| `apps/game/` | **Dynamic Next.js App Router** app with Better Auth, Drizzle + SQLite/libSQL, Journeys, Quests, FSRS reviews, and lesson drawer linking to `apps/docs`. | Agent |
 | `.agents/skills/` | Agent-neutral skills (`.claude/skills` is a symlink here). | Agent |
 
 Never put agent-authored notes in `content/raw/`. Never edit files inside `content/raw/`. Never store personal life data, secrets, or private notes in this public repository.
@@ -45,7 +54,7 @@ Source notes are `src YYYY-MM-DD short-title.mdx`.
 
 ```yaml
 ---
-id: react/components-and-props            # IMMUTABLE slug; Postgres & URLs depend on it
+id: react/components-and-props            # IMMUTABLE slug; SQLite/libSQL & URLs depend on it
 title: "React Components and Props"       # Required by Fumadocs
 description: "One-sentence summary."      # Used for SEO & cards
 type: concept | howto | scenario | capstone | interview | game | source | map | list
@@ -124,7 +133,7 @@ Load skills automatically from `.agents/skills/<name>/SKILL.md` whenever a task 
 | `lesson` | writing or rewriting `.mdx` lessons for a framework, language, or concept |
 | `enrich` | covering a topic or subtopic completely (every concept + linked interview bank) |
 | `interview` | building or extending an `Interview/` question bank (easy → expert), which also powers `apps/game` recall/SRS quests |
-| `game` | building a playable `type: game` cartridge (encounters, MCQ battles, boss) synced into `apps/game` + Postgres |
+| `game` | building a playable `type: game` cartridge (encounters, MCQ battles, boss) synced into `apps/game` + SQLite/libSQL |
 | `practice` | creating worked scenarios (`type: scenario`) or capstone projects (`type: capstone`) |
 | `nerd` | deep-dive internals note — ONLY when the human explicitly asks for a named subject |
 | `organize` | structural changes: new topic, merge, split, move, rename, promote (preserving stable IDs) |
