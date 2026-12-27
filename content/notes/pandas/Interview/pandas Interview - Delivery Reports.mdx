@@ -1,0 +1,202 @@
+---
+id: pandas/interview/delivery-reports
+title: "pandas Interview - Delivery Reports"
+description: "Twelve Saffron cases about receipts, missing deliveries and elapsed time."
+type: interview
+status: draft
+sources: ["[[src 2026-12-27 saffron report reconciliation]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [pandas, saffron-study, enriched]
+questions: 12
+---
+
+# pandas Interview - Delivery Reports
+
+Think aloud before opening a hint. After reading the answer, change one fact in the question and decide whether your reasoning still holds.
+
+## Easy
+
+### Q1 · easy · One receipt for 900 cents has three updates. A report copies the receipt beside every update and sums the price column. What total appears and why is it wrong?
+
+> [!tip]- Hint
+> Count the number of times the same price appears.
+
+> [!success]- Answer
+> **Short answer:** It shows 2,700 cents for one 900-cent purchase.
+>
+> **Why:** Each row now represents an update. Three rows belong to the same purchase, so count the receipt once.
+>
+> **Common wrong answer:** Three status changes do not imply three sales.
+>
+> **Learn it:** [[pandas Saffron Receipt Reconciliation#Start with two different kinds of rows]]
+
+### Q2 · easy · The same delivery event arrives twice with identical fields and ID. How many delivery events should the report retain?
+
+> [!tip]- Hint
+> Compare the entire rows, including identity.
+
+> [!success]- Answer
+> **Short answer:** Keep one copy.
+>
+> **Why:** The second row repeats the same observation. Removing exact duplicates prevents one delivery from counting twice.
+>
+> **Common wrong answer:** Deleting both copies would lose the only evidence of delivery.
+>
+> **Learn it:** [[pandas Saffron Receipt Reconciliation#Decide which repeats are safe to remove]]
+
+### Q3 · easy · An order starts at 18:10 and arrives at 18:50 on the same day in the same time zone. What duration goes into the report?
+
+> [!tip]- Hint
+> Compare the minute values within the hour.
+
+> [!success]- Answer
+> **Short answer:** 40 minutes.
+>
+> **Why:** Subtract checkout from arrival. In code the elapsed 2,400 seconds divided by 60 gives 40.
+>
+> **Common wrong answer:** 50 is the minute shown on the clock, not elapsed time.
+>
+> **Learn it:** [[pandas Saffron Delivery Times#Turn clock readings into elapsed time]]
+
+## Medium
+
+### Q4 · medium · A report starts with three receipts. Only two have delivery events. Which pandas merge keeps all receipts while attaching known delivery times? #level/mid
+
+> [!tip]- Hint
+> Put receipts on the left and think about which side must survive.
+
+> [!success]- Answer
+> **Short answer:** Use a left merge on the order ID.
+>
+> **Why:** Both completed orders gain end times. The third stays in the table with a missing end time.
+>
+> **Common wrong answer:** An inner merge drops the unfinished receipt and hides part of demand.
+>
+> **Learn it:** [[pandas Saffron Receipt Reconciliation#Rebuild one row per order]]
+
+### Q5 · medium · Two rows share event ID b but report different end times. Should the report keep whichever row arrived last? #level/mid
+
+> [!tip]- Hint
+> What promise does a stable event ID make?
+
+> [!success]- Answer
+> **Short answer:** Flag the conflicting event for investigation.
+>
+> **Why:** An identity should describe one event. With conflicting contents you need an authoritative correction rule before choosing a time.
+>
+> **Common wrong answer:** Taking the last row makes results depend on file ordering.
+>
+> **Learn it:** [[pandas Saffron Receipt Reconciliation#Decide which repeats are safe to remove]]
+
+### Q6 · medium · Two completed deliveries took 20 and 40 minutes. One receipt is still waiting. What is the mean duration for completed deliveries? #level/mid
+
+> [!tip]- Hint
+> Decide whether a waiting meal has a measured journey time.
+
+> [!success]- Answer
+> **Short answer:** 30 minutes across two completed trips.
+>
+> **Why:** Add 20 and 40, then divide by two. Report the one pending receipt separately.
+>
+> **Common wrong answer:** Treating the missing duration as zero gives a misleading 20 minutes.
+>
+> **Learn it:** [[pandas Saffron Delivery Times#Change the question]]
+
+## Hard
+
+### Q7 · hard · A receipt has two distinct delivery events after exact repeats are removed. How can a pandas join enforce one row per receipt and one matching end at most? #level/senior
+
+> [!tip]- Hint
+> Look for a merge option that states a relationship between keys.
+
+> [!success]- Answer
+> **Short answer:** Use `validate="one_to_one"` when merging receipts with delivery rows.
+>
+> **Why:** Repeated order keys on either side violate the assumed shape. Investigate the extra delivery before summing prices.
+>
+> **Common wrong answer:** Distinct event IDs alone do not guarantee unique order IDs.
+>
+> **Learn it:** [[pandas Saffron Receipt Reconciliation#Rebuild one row per order]]
+
+### Q8 · hard · Two deliveries take 20 and 40 minutes. Under linear interpolation, what is their 90th percentile? #level/senior
+
+> [!tip]- Hint
+> Move nine tenths of the distance from the lower duration to the higher one.
+
+> [!success]- Answer
+> **Short answer:** 38 minutes.
+>
+> **Why:** The gap is 20. Multiply it by 0.9 and add 20. No trip has to take exactly 38 minutes.
+>
+> **Common wrong answer:** Choosing 40 uses a different percentile rule.
+>
+> **Learn it:** [[pandas Saffron Delivery Times#Read a percentile]]
+
+### Q9 · hard · A receipt starts at 10:00 with offset +02:00 and ends at 08:30 UTC that day. How long did delivery take? #level/senior
+
+> [!tip]- Hint
+> Move both clocks onto UTC before subtracting.
+
+> [!success]- Answer
+> **Short answer:** 30 minutes.
+>
+> **Why:** The start is 08:00 UTC. Subtract it from 08:30. Parsing offset-aware inputs into UTC makes that comparison explicit.
+>
+> **Common wrong answer:** Removing the offset first makes the end appear earlier than the start.
+>
+> **Learn it:** [[pandas Saffron Delivery Times#Turn clock readings into elapsed time]]
+
+## Expert
+
+### Q10 · expert · A delivery references order 91, which is absent from receipts. A left merge from receipts completes successfully. Why should you still flag the input? #level/senior
+
+> [!tip]- Hint
+> Follow a key found only on the right side of a left join.
+
+> [!success]- Answer
+> **Short answer:** The join silently excludes that unmatched event.
+>
+> **Why:** Check membership of every event’s order ID in the receipt keys before merging. Investigate unmatched IDs or incomplete extracts.
+>
+> **Common wrong answer:** A successful merge cannot certify that every incoming event found a home.
+>
+> **Learn it:** [[pandas Saffron Receipt Reconciliation#Break it deliberately]]
+
+### Q11 · expert · A dashboard shows faster delivery after a disruption. It measures only completed trips. Fifty slow orders are still open. What comparison would expose the problem? #level/senior
+
+> [!tip]- Hint
+> Ask which observations have yet to enter the metric.
+
+> [!success]- Answer
+> **Short answer:** Report completion counts and outstanding ages for the same checkout window alongside completed durations.
+>
+> **Why:** Fast trips finish early. Compare similarly aged groups of orders and revisit once the rest finish.
+>
+> **Common wrong answer:** A lower completed-trip percentile alone cannot prove service improved.
+>
+> **Learn it:** [[pandas Saffron Delivery Times#Change the question]]
+
+### Q12 · expert · After a pandas upgrade, a report still prints 3,100 delivered cents. Which additional checks could catch dropped pending orders or duplicated durations? #level/senior
+
+> [!tip]- Hint
+> Choose a separate expected result for each business question.
+
+> [!success]- Answer
+> **Short answer:** Assert receipt count, delivered count and duration percentile independently.
+>
+> **Why:** For three receipts with two deliveries lasting 20 and 40 minutes, expect three, two and 38 minutes using linear interpolation. Test empty and conflicting inputs too.
+>
+> **Common wrong answer:** The correct sum can coexist with a wrong denominator or time calculation.
+>
+> **Learn it:** [[pandas What Is New#Pin a report outcome]]
+
+Return to [[_pandas Interview|the interview sets]].
+
+> [!lesson-nav] pandas Interview · 1 of 1
+> [[_pandas Interview|← Previous]] · [[_pandas Interview|Interview map]] · [[_Pydantic|Next → Pydantic]]

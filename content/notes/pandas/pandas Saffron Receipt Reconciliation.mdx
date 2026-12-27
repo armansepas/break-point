@@ -1,0 +1,98 @@
+---
+id: pandas/saffron-receipt-reconciliation
+title: "pandas Saffron Receipt Reconciliation"
+description: "Count one receipt once even when delivery events arrive more than once."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron report reconciliation]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [pandas, saffron-study, enriched]
+---
+
+# pandas Saffron Receipt Reconciliation
+
+A report says four deliveries. Support can find only two customers who received food. Before changing the formula, point at a row and finish the sentence “One row represents …”.
+
+## Start with two different kinds of rows
+
+In [report.py](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/report.py), a receipt row is one order. An event row is one message about an order. This is the table’s **grain**, the unit described by one row.[^study]
+
+| Order | Cents | Placed in UTC |
+|---|---|---|
+| 42 | 2,000 | 18:00 |
+| 43 | 1,100 | 18:10 |
+| 44 | 900 | 18:20 |
+
+| Event ID | Order | Kind | Time in UTC |
+|---|---|---|---|
+| a | 42 | accepted | 18:03 |
+| b | 42 | delivered | 18:20 |
+| b | 42 | delivered | 18:20 |
+| c | 43 | delivered | 18:50 |
+
+Predict the total after joining raw events to receipts by order ID and summing the matched prices. A **join** pairs matching rows. Order 42 appears three times. You would count 6,000 cents for it, then 1,100 for 43. Even filtering to delivered events first would still count b twice.
+
+## Decide which repeats are safe to remove
+
+From `labs/saffron-study` after following [the setup](https://github.com/armansepas/break-point/tree/main/labs/saffron-study), open Python.
+
+```python
+from report import example, report
+orders, events = example()
+print(events.groupby("order_id").size().to_dict())
+print(report(orders, events))
+```
+
+You should see three messages for 42 and one for 43. There is no message for 44. That absence does not make the receipt disappear.
+
+```python
+distinct = events.drop_duplicates().reset_index(drop=True)
+if distinct["event_id"].duplicated().any():
+    raise ValueError("same event ID, different contents")
+```
+
+With no subset specified, `drop_duplicates` compares all fields. One exact copy of b disappears. Resetting the index gives the remaining rows fresh consecutive labels. Now a repeated identifier would imply conflicting contents. Keeping whichever version appeared first could conceal a correction or data fault.
+
+## Rebuild one row per order #level/mid
+
+```python
+done = distinct.loc[distinct["kind"].eq("delivered"), ["order_id", "at"]]
+view = orders.merge(done, on="order_id", how="left", validate="one_to_one")
+print(view[["order_id", "at"]])
+```
+
+A left join keeps every row from `orders`. The missing end time for 44 is useful information. Validation checks uniqueness on both sides. If event d says 42 was delivered again, this report stops and asks which completion should count. A service supporting split deliveries needs a separate trip-level rule.
+
+Check for missing IDs before joining. In pandas two missing join keys can match each other. Check that each event points to an actual receipt too. A left join by itself silently leaves out an event for unknown order 99.[^study]
+
+## Break it deliberately #level/senior
+
+```python
+o, e = example()
+e.loc[2, "at"] = "2026-12-20T18:21Z"
+report(o, e)
+```
+
+This deliberately fails. Two rows now call themselves b but disagree by one minute. Save both for investigation. A pipeline should identify the rejected batch and preserve its last good output instead of publishing a convenient guess.
+
+> [!ai] Verified
+> Running the unchanged example on pandas 3.1.2 returned three orders, two delivered, 3,100 delivered cents and p90 of 38 minutes. The conflicting message raised ValueError. [[pandas Saffron Delivery Times]] works out the 38.
+
+## Check yourself
+
+> [!question]- Does removing duplicate order IDs from the messages solve the problem?
+> No. It could keep the accepted message and throw away the legitimate delivery.
+
+> [!question]- Why does the receipt total of 4,000 cents differ from delivered value?
+> Order 44 contributes 900 to booked value and zero to confirmed delivery. Neither measure tells you whether a refund happened.
+
+[^study]: [[src 2026-12-27 saffron report reconciliation]]
+
+> [!lesson-nav] pandas · 14 of 16
+> [[pandas Analytics Workflow|← Previous]] · [[_pandas|Topic map]] · [[pandas Saffron Delivery Times|Next → Saffron Delivery Times]]

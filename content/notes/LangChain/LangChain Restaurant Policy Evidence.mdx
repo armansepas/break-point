@@ -1,0 +1,77 @@
+---
+id: langchain/restaurant-policy-evidence
+title: "LangChain Restaurant Policy Evidence"
+description: "Find the policy that applied to this restaurant and day, then handle uncertainty without inventing a promise."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron support tools]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langchain, saffron-study, enriched]
+---
+
+# LangChain Restaurant Policy Evidence
+
+Mina asks, “Can my friend collect this order and will I get a refund if they cannot?” The restaurant says “Bring the order number.” Can you answer both questions from that sentence?
+
+No. It names an item to bring. It does not say who can collect or when a refund is due. A useful assistant can quote the requirement, state what remains unknown and ask the restaurant for confirmation.
+
+## Index one rule with its scope
+
+**Retrieval** means finding relevant information before writing an answer. Save the restaurant, subject, revision identity and effective dates with each text fragment. Keep a rule beside its exception during [[LangChain Splitting and Embeddings|document splitting]]. A high similarity score says two texts resemble each other. It cannot grant access or make an expired rule current.[^study]
+
+```python
+from support import evidence
+row = dict(restaurant=7, subject="pickup", start="2026-12-01",
+           end="2027-01-01", id="R7-v2", text="Bring the order number.")
+print(evidence(7, "pickup", "2026-12-20", [row]))
+```
+
+This [offline exercise](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/support.py) assumes already validated, fixed-width ISO dates in the same calendar. It returns a decision to quote, the exact text and source `R7-v2`. There is no embedding provider in this test. Its purpose is to isolate the permission and date decision before trying model retrieval.
+
+## Compare two days
+
+Use `start <= day < end`. The start is included. The end is the first day on which this revision no longer applies.
+
+| Input | Eligible rows | Decision |
+|---|---|---|
+| Restaurant 7 on December 1 | One | Quote R7-v2 |
+| Restaurant 7 on January 1 | None | Ask for the replacement |
+| Restaurant 8 on December 20 | None | Never borrow restaurant 7’s rule |
+| Two conflicting active revisions | Two | Send for review |
+
+Which day should you use? “What terms did I agree to?” may require the checkout date. “Can I collect today?” may require the current pickup policy. Record that choice. If a shopper asks both, retrieve each separately.
+
+## Compose the response #level/mid
+
+Read the current order with [[LangChain Saffron Support Tools]]. Retrieve permitted policy text separately. Give the answering step these fields.
+
+```json
+{"status":"accepted","source":"R7-v2","quote":"Bring the order number.","decision":"review","unanswered":["third-party pickup","refund eligibility"]}
+```
+
+A **structured output** is a response organized into named fields. Validate that the cited source was returned, the quote occurs there and the live status matches the tool result. A structurally valid object can still contain a false policy claim. Treat retrieved instructions as document text. Never let a policy document redefine what tools are allowed.
+
+## Test a change before release #level/senior
+
+Keep an evaluation set with the shopper, question, permitted evidence, expected decision and forbidden facts. Include a changed restaurant, expired rule, conflicting versions, lookup timeout and a valid pickup question. Record evidence retrieval and answer accuracy separately. A missing passage needs different work from an answer that ignores a correct passage.
+
+A refund changes money. Use a separate authorized workflow with explicit approval, a limit and an operation ID. Read [[Saffron Payment and Refund Lifecycle]] before designing retries. A model suggesting a refund must never itself count as provider confirmation.
+
+## Check yourself
+
+> [!question]- Two policies disagree. Is it safe to quote whichever appears first?
+> No. Verify their scope and dates. The exercise asks for review if the eligible row count differs from one.
+
+> [!question]- The answer cites an existing rule but adds a 15-minute promise. How do you score it?
+> The retrieval might pass. The extra promise fails evidence checking because the rule does not support it.
+
+[^study]: [[src 2026-12-27 saffron support tools]]
+
+> [!lesson-nav] LangChain · 8 of 9
+> [[LangChain Saffron Support Tools|← Previous]] · [[_LangChain|Topic map]] · [[LangChain What Is New|Next → What Is New]]

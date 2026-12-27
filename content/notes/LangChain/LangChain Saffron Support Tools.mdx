@@ -1,0 +1,97 @@
+---
+id: langchain/saffron-support-tools
+title: "LangChain Saffron Support Tools"
+description: "Let a support assistant read the signed-in shopper’s order while keeping identity outside the model’s arguments."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron support tools]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langchain, saffron-study, enriched]
+---
+
+# LangChain Saffron Support Tools
+
+Mina asks, “Where is order 42?” A model can write a polite sentence. It cannot know whether the kitchen accepted this particular meal by reading yesterday’s policy. Which program should answer?
+
+A **tool** is a named operation the application makes available to an assistant. The assistant can propose inputs. Your service decides whether to execute the operation and which data may be returned. The [study tool](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/support.py) runs directly without a provider or model.[^study]
+
+## One name the shopper can supply
+
+The tool accepts an order number. It gets the caller identity separately from trusted application code. A **schema** declares permitted fields and their types. This Pydantic model rejects unknown fields, a number written as text, zero and negative numbers.
+
+```python
+from pydantic import BaseModel, ConfigDict, Field
+
+class Lookup(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    order_id: int = Field(gt=0)
+```
+
+`gt` means greater than. If the model sends an extra `customer_id`, reject the call. Even a valid positive integer still needs permission checks. [[Pydantic Models and Constraints]] explains the difference between shape and business rules.
+
+## Bind the caller once
+
+```python
+from langchain.tools import tool
+
+def tools_for(customer_id):
+    receipts = {("mina", 42): "accepted", ("ali", 43): "delivered"}
+
+    @tool(args_schema=Lookup)
+    def delivery_status(order_id: int) -> str:
+        """Read the current customer's delivery status for one positive order ID."""
+        return receipts.get((customer_id, order_id), "unavailable")
+
+    return delivery_status
+```
+
+The decorator `@tool` wraps the function so LangChain can describe and invoke it. The inner function remembers the surrounding `customer_id`. That is a **closure**. The pair in parentheses is a single dictionary key. A lookup for Mina and 43 cannot retrieve Ali’s row.
+
+Run the following from `labs/saffron-study` with the [study dependencies](https://github.com/armansepas/break-point/tree/main/labs/saffron-study).
+
+```python
+from support import tools_for
+read = tools_for("mina")
+for number in (42, 43, 99):
+    print(read.invoke({"order_id": number}))
+```
+
+Predict which two lines match. The output is `accepted`, `unavailable`, `unavailable`. This response gives no confirmation that order 43 exists. The example uses a snapshot before pickup. The analytics exercise observes a later delivery.
+
+## Put it behind a real application #level/mid
+
+Build the tool for the authenticated request or pass trusted runtime context. Never share Mina’s bound tool with another customer. In a database query, constrain both the customer and order. Return only fields the screen needs. A model seeing an address or internal kitchen note can accidentally repeat it.
+
+```mermaid
+flowchart LR
+  S[Signed-in session] --> T[Read tool]
+  M[Model proposes order ID] --> V[Validate argument]
+  V --> T
+  T --> R[Scoped lookup]
+  R --> A[Status or unavailable]
+```
+
+The identity reaches the read operation on a separate path from the proposed arguments. If the service is down, give a distinct “tracking temporarily unavailable” response. Do not ask the model to guess.
+
+## What to test #level/senior
+
+The [unit tests](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/test_study.py) call the tool directly. They reject `"42"`, extra identity fields and zero. Add separate checks for which tool a model selects, whether its final answer matches the result and whether hidden fields appear in logs. Passing one layer says nothing about the others.
+
+## Check yourself
+
+> [!question]- A valid order number points to a different customer. Is validation enough?
+> No. A positive integer describes shape. The scoped lookup decides whether the current shopper may see the receipt.
+
+> [!question]- Should a refund request use this same operation?
+> This tool can only read. [[LangChain Restaurant Policy Evidence]] separates explaining a policy from authorizing an action.
+
+[^study]: [[src 2026-12-27 saffron support tools]]
+
+> [!lesson-nav] LangChain · 7 of 9
+> [[LangChain Model Providers|← Previous]] · [[_LangChain|Topic map]] · [[LangChain Restaurant Policy Evidence|Next → Restaurant Policy Evidence]]

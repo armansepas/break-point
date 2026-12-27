@@ -1,0 +1,75 @@
+---
+id: pandas/saffron-delivery-times
+title: "pandas Saffron Delivery Times"
+description: "Compute delivery duration, a percentile and an honest late-order rate from the same three orders."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron report reconciliation]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [pandas, saffron-study, enriched]
+---
+
+# pandas Saffron Delivery Times
+
+The dashboard says the average delivery takes 30 minutes. Order 44 has been waiting an hour. How can both statements be true?
+
+## Turn clock readings into elapsed time
+
+Use the same rows as [[pandas Saffron Receipt Reconciliation]]. UTC is a shared clock reference. In `2026-12-20T18:00Z` the letter Z marks UTC. The receipt and event clocks must describe instants on the same timeline.[^study]
+
+```python
+import pandas as pd
+from report import example
+
+orders, events = example()
+distinct = events.drop_duplicates()
+ends = distinct.loc[distinct["kind"].eq("delivered"), ["order_id", "at"]]
+view = orders.merge(ends, how="left", on="order_id", validate="one_to_one")
+start = pd.to_datetime(view["placed"], utc=True)
+end = pd.to_datetime(view["at"], utc=True)
+minutes = (end - start).dt.total_seconds() / 60
+print(minutes.tolist())
+```
+
+The first row takes 20 minutes. The second takes 40. The third duration is missing. Typing `view.at` would select pandas’ single-cell accessor, an object for looking up a value by labels. Brackets make it explicit that `"at"` is the column name.
+
+A time with no offset needs a documented interpretation. Setting `utc=True` on a local clock string treats it as UTC. That can introduce a multi-hour error. Find the source time zone before converting. Reject an end before its start and investigate the clocks.
+
+## Read a percentile #level/mid
+
+Sort the completed durations as `20, 40`. The **90th percentile** is a high-end summary of these observations. With pandas’ default linear interpolation, take 90% of the distance between the two values. That gives `20 + 0.9 × (40 - 20) = 38`.[^study]
+
+```python
+print(minutes.mean())         # 30.0
+print(minutes.quantile(.9))   # 38.0
+print(minutes.count())        # 2
+```
+
+No individual trip took 38 minutes. Two observations tell us little about tomorrow. Publish the number of completed trips next to the percentile and show uncompleted orders separately.
+
+## Change the question #level/senior
+
+At 19:20, ask whether orders placed before 18:30 arrived within 30 minutes. All three are old enough to judge. Order 42 succeeded. Order 43 took 40 minutes. Order 44 has no completion even though its deadline passed. That is one success in three, about 33.3%.
+
+If you dropped unfinished orders first, the result would be one in two. If an order were only five minutes old, it would be too early to call it late. Define the eligible population and the observation time before dividing.
+
+For a daily local report, convert the instants to the restaurant’s time zone before choosing the calendar day. A receipt placed at 23:50 and delivered at 00:10 takes 20 minutes, even though its two timestamps belong to different local dates.
+
+## Check yourself
+
+> [!question]- No orders have finished. What duration does the exercise return?
+> None for the percentile. Zero would describe an instant delivery and could make an outage look excellent.
+
+> [!question]- The promise changes to 45 minutes at the same observation time. What fraction met it?
+> Two in three. The 40-minute order now qualifies, while the unfinished one has already waited 60 minutes.
+
+[^study]: [[src 2026-12-27 saffron report reconciliation]]
+
+> [!lesson-nav] pandas · 15 of 16
+> [[pandas Saffron Receipt Reconciliation|← Previous]] · [[_pandas|Topic map]] · [[pandas What Is New|Next → What Is New]]
