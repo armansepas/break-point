@@ -1,0 +1,202 @@
+---
+id: kafka/interview/order-streams
+title: "Kafka Interview - Order Streams"
+description: "Explain and diagnose order streams with twelve independent Saffron cases."
+type: interview
+status: draft
+sources: ["[[src 2026-12-27 kafka saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, saffron, enriched, interview]
+questions: 12
+---
+
+# Kafka Interview - Order Streams
+
+Try to explain what the next person will observe. Open the hint if you need a starting point, then compare your reasoning with the answer.
+
+## Easy
+
+### Q1 · easy · A new empty partition receives three events. The first has offset zero. What offset does the third get in this uninterrupted example?
+
+> [!tip]- Hint
+> Write one position beside each event.
+
+> [!success]- Answer
+> **Short answer:** Offset 2.
+>
+> **Why:** The first three positions are 0, 1 and 2. The following position is 3.
+>
+> **Common wrong answer:** Counting the events gives three, but that count is one larger than the final position here.
+>
+> **Learn it:** [[Kafka First Order Stream#Read the result]]
+
+### Q2 · easy · The producer splits `42:ready` at the colon with key parsing enabled. Which part names the order and which part describes the change?
+
+> [!tip]- Hint
+> Read the text on either side separately.
+
+> [!success]- Answer
+> **Short answer:** The key is 42 and the value is ready.
+>
+> **Why:** Another event can reuse 42 while describing a different change to the same meal.
+>
+> **Common wrong answer:** Treating ready as the order identity groups unrelated meals by their current state.
+>
+> **Learn it:** [[Kafka First Order Stream#Separate the key from the value]]
+
+### Q3 · easy · A kitchen consumes a Kafka record. Can an independent reporting reader still read that same retained event?
+
+> [!tip]- Hint
+> Does a read remove a record from the stored history?
+
+> [!success]- Answer
+> **Short answer:** Yes, if the event is still available and the reader starts at a suitable position.
+>
+> **Why:** Consumption advances a reader’s position. A separate reader can revisit retained history.
+>
+> **Common wrong answer:** Assuming the first reader removes the event confuses this log with a completed queue job.
+>
+> **Learn it:** [[Kafka First Order Stream#Keep the record]]
+
+## Medium
+
+### Q4 · medium · An order’s placed and ready events must land together on a fixed set of partitions. Which key should both producers use under the same keyed routing rule? #level/mid
+
+> [!tip]- Hint
+> Identify what stays constant through the two changes.
+
+> [!success]- Answer
+> **Short answer:** Use the same order ID encoded into identical key bytes.
+>
+> **Why:** Both events then follow the same keyed route. Keep their separate event IDs to distinguish legitimate updates.
+>
+> **Common wrong answer:** A fresh random event ID as the routing key can split one order’s history.
+>
+> **Learn it:** [[Kafka Keys and Partitions#Decide which events must travel together]]
+
+### Q5 · medium · Three ordinary kitchen consumers share one group reading a two-partition topic. How many can own partitions simultaneously? #level/mid
+
+> [!tip]- Hint
+> How many independent assignments exist in this group?
+
+> [!success]- Answer
+> **Short answer:** At most two consumers.
+>
+> **Why:** Each partition is assigned to one member in the group at a time. A third member may wait for reassignment.
+>
+> **Common wrong answer:** A third consumer cannot automatically split one partition between two owners.
+>
+> **Learn it:** [[Kafka Consumer Groups and Offsets#Give each job its own group]]
+
+### Q6 · medium · A consumer finished offsets 0, 1 and 2 and wants to resume after all three. What position should the group save? #level/mid
+
+> [!tip]- Hint
+> Write down the first position the replacement still needs.
+
+> [!success]- Answer
+> **Short answer:** Commit offset 3.
+>
+> **Why:** A saved offset represents the next position to consume. After finishing 2 the next position here is 3.
+>
+> **Common wrong answer:** Saving 2 would ask the next worker to revisit a completed record.
+>
+> **Learn it:** [[Kafka Consumer Groups and Offsets#Inspect the next position]]
+
+## Hard
+
+### Q7 · hard · A ready event is at offset 12 in partition A. A placed event is at offset 90 in partition B. Which happened first? #level/senior
+
+> [!tip]- Hint
+> Ask whether both numbers use the same sequence.
+
+> [!success]- Answer
+> **Short answer:** The offsets alone cannot tell us.
+>
+> **Why:** Each partition numbers its own history. Compare reliable order revisions or preserve the required order within a single route.
+>
+> **Common wrong answer:** The smaller offset could belong to a much newer event in a quieter partition.
+>
+> **Learn it:** [[Kafka Keys and Partitions#Test a tempting assumption]]
+
+### Q8 · hard · A group’s current offset is 40 and the log end is 75. What can you conclude about how long it will take to catch up? #level/senior
+
+> [!tip]- Hint
+> Calculate a distance first. Consider incoming events and worker speed separately.
+
+> [!success]- Answer
+> **Short answer:** The gap is 35 offsets. Time is undetermined.
+>
+> **Why:** In a continuous sequence with no arrivals and five completions per second that would be seven seconds. New arrivals and offset gaps change the estimate.
+>
+> **Common wrong answer:** A gap of 35 does not imply a 35-second delay.
+>
+> **Learn it:** [[Kafka Consumer Groups and Offsets#Measure distance carefully]]
+
+### Q9 · hard · A reporter needs every transition from placed to delivered. Why is a compacted stream keyed only by order risky as its sole archive? #level/senior
+
+> [!tip]- Hint
+> Imagine keeping just the latest fact for each meal.
+
+> [!success]- Answer
+> **Short answer:** Older values for an order can be removed.
+>
+> **Why:** The latest record may reconstruct final state while hiding the route to it. Keep suitable event history for the audit window.
+>
+> **Common wrong answer:** Starting at earliest cannot restore facts already removed.
+>
+> **Learn it:** [[Kafka Replay and Delivery Guarantees#Determine what survives]]
+
+## Expert
+
+### Q10 · expert · A worker completes offsets 3 and 5 while 4 remains unfinished. All earlier offsets are complete. What is the furthest safe next position to commit without skipping work? #level/senior
+
+> [!tip]- Hint
+> Find the first gap in completed work.
+
+> [!success]- Answer
+> **Short answer:** Save 4.
+>
+> **Why:** A restart must still process 4 and may repeat 5. Make the repeated effect safe. Advance again after the gap closes.
+>
+> **Common wrong answer:** Saving 6 because 5 finished would strand the incomplete event.
+>
+> **Learn it:** [[Kafka Consumer Groups and Offsets#Protect the unfinished prefix]]
+
+### Q11 · expert · A relay receives Kafka confirmation but crashes before marking a database outbox row published. Why can the same logical event return despite producer idempotence? #level/senior
+
+> [!tip]- Hint
+> Compare a producer retry with a later application reading the pending row again.
+
+> [!success]- Answer
+> **Short answer:** A later relay can issue a new publication for the same outbox event.
+>
+> **Why:** Carry the original event ID into the downstream job table and enforce uniqueness there. The broker and database have different commit boundaries.
+>
+> **Common wrong answer:** A producer setting cannot atomically update an unrelated SQL row.
+>
+> **Learn it:** [[Kafka Replay and Delivery Guarantees#Walk both crash windows]]
+
+### Q12 · expert · One partition handles nearly every order because a dominant restaurant supplies one shared key. Why might adding more consumers in that group fail, and what trade-off comes with changing the key? #level/senior
+
+> [!tip]- Hint
+> Identify the busiest indivisible assignment and the ordering requirement behind it.
+
+> [!success]- Answer
+> **Short answer:** The hot partition still has one owner. Order keys can spread work if only the sequence for each individual order matters.
+>
+> **Why:** First decide whether restaurant-wide sequencing is required. A route change can split old and new events, so plan a handover and verify revisions.
+>
+> **Common wrong answer:** A larger worker pool does not redistribute one key’s history by itself.
+>
+> **Learn it:** [[Kafka Keys and Partitions#Balance ordering and capacity]]
+
+Return to [[_Kafka Interview]].
+
+> [!lesson-nav] Kafka Interview · 1 of 1
+> [[_Kafka Interview|← Previous]] · [[_Kafka Interview|Interview map]]

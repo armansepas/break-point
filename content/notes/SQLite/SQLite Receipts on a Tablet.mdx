@@ -1,0 +1,92 @@
+---
+id: sqlite/receipts-on-a-tablet
+title: "SQLite Receipts on a Tablet"
+description: "Save one receipt and its items, then prove that they belong together."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 sqlite saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, saffron, enriched]
+---
+
+# SQLite Receipts on a Tablet
+
+Mina buys two tofu rice bowls for 2,000 cents. The tablet goes offline. What must be on disk when the cashier opens it again? A total tells us what she paid. The kitchen also needs the quantity.
+
+> [!abstract] Save one receipt and its items, then prove that they belong together.[^lab]
+
+## Start a file
+
+Install the SQLite command-line tools from [SQLite](https://sqlite.org/download.html). In a new empty directory run `sqlite3 tablet.db`. This opens the SQLite shell, a program that accepts [[SQL Overview|SQL instructions]] and prints results. SQLite itself is the library inside it. Save these examples in the same session, one block at a time.
+
+A [[Programming Fundamentals First Words#Table|table]] is a collection of rows with named columns. A receipt occupies one row. Each different dish on it occupies a separate row in `lines`.
+
+```sql
+PRAGMA foreign_keys = ON;
+CREATE TABLE receipts(
+  id INTEGER PRIMARY KEY,
+  cents INTEGER NOT NULL CHECK(cents >= 0),
+  state TEXT NOT NULL DEFAULT 'waiting'
+) STRICT;
+CREATE TABLE lines(
+  receipt INTEGER NOT NULL REFERENCES receipts(id),
+  dish TEXT NOT NULL,
+  qty INTEGER NOT NULL CHECK(qty > 0),
+  PRIMARY KEY(receipt, dish)
+) STRICT;
+```
+
+`PRAGMA` changes a setting here. Enable foreign keys on every connection before starting a transaction. A [[Programming Fundamentals First Words#Foreign key|foreign key]] makes `receipt` point to a real receipt. Try adding a line for 99 before creating receipt 99. The shell should report a foreign key failure.
+
+`PRIMARY KEY` gives a row its identity. The pair `(42, 'tofu rice')` can appear once. This exercise combines identical dishes into a quantity. Two differently customized bowls would need distinct line IDs or another key. [[SQL Tables and Keys]] explores that choice.
+
+## Predict the stored type
+
+```sql
+INSERT INTO receipts(id,cents) VALUES(42,'2000');
+INSERT INTO lines VALUES(42,'tofu rice',2);
+SELECT id,cents,typeof(cents),qty
+FROM receipts JOIN lines ON receipt=id;
+```
+
+`JOIN` pairs rows when the numbers match. `typeof` asks what SQLite actually stored. Will the quotes survive?
+
+> [!example]- Read the result
+> `42|2000|integer|2`. A strict integer column can still [[Programming Fundamentals Conversion and Coercion#Conversion|convert text]] containing a valid integer without losing its value. Try `INSERT INTO receipts(id,cents) VALUES(43,'free');` instead. That text cannot become an integer. The statement fails.
+
+## Three separate rules #level/mid
+
+`STRICT` restricts stored types. `NOT NULL` requires a value. `CHECK` applies the business rule, here allowing zero cents and rejecting negative cents. Test `-1` and `0` with separate fresh IDs. A free meal and an absent price mean different things.
+
+> [!ai] Verified on SQLite 3.55.0
+> The joined row contained integer 2000 and quantity 2. This exercise assumes a single currency and a tablet-local ID. Different tablets could each create number 42.
+
+## Two versions of the same bowl
+
+One customer wants a plain bowl and one with tofu. Can you represent both with two rows called rice?
+
+> [!example]- Reason it through
+> The current key would reject the second row. Increasing the quantity would hide the choice. Give each line a number within the receipt, store its options and make receipt plus line number the key. See [[SQL Relationships]].
+
+## Check yourself
+
+> [!question]- What happens if you insert the very same line twice?
+> The pair of key values repeats. SQLite rejects the second insertion. Update the quantity to combine two identical lines.
+
+> [!question]- Can a valid receipt have no lines under this schema?
+> Yes. Each line must have a parent, but the rule never requires a parent to have children. Group the writes and check the completed receipt in application code.
+
+## Related
+
+Next, open [[SQLite Reservations and Rollback]]. Return to [[_SQLite|the workshop map]].
+
+[^lab]: [[src 2026-12-27 sqlite saffron workshop]]
+
+> [!lesson-nav] SQLite · 1 of 5
+> [[_SQLite|← Previous]] · [[_SQLite|Topic map]] · [[SQLite Reservations and Rollback|Next → Reservations and Rollback]]

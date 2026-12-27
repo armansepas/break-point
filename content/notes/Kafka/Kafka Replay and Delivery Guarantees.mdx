@@ -1,0 +1,81 @@
+---
+id: kafka/replay-and-delivery-guarantees
+title: "Kafka Replay and Delivery Guarantees"
+description: "Plan a safe replay and explain which duplicate a producer setting cannot prevent."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 kafka saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, saffron, enriched]
+---
+
+# Kafka Replay and Delivery Guarantees
+
+Support wants to rebuild yesterday’s report. Replaying the kitchen’s live work could print meals twice. How can you study the same records while leaving real decisions alone?
+
+> [!abstract] Plan a safe replay and explain which duplicate a producer setting cannot prevent.[^lab]
+
+## Preview the new starting point
+
+After the test reader exits, run this inside the [[Kafka First Order Stream#Start an isolated broker|workshop container]]. Use only the disposable topic.
+
+```sh
+./kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group kitchen --topic meals --reset-offsets --to-earliest --dry-run
+```
+
+The predicted position was 0. `--dry-run` previews a change. Run the describe command from [[Kafka Consumer Groups and Offsets#Inspect the next position]] again to verify that the saved position remains 3. For reporting, prefer a separate group with read-only inputs and a separate output table. Test the result before switching reports.
+
+## Determine what survives #level/mid
+
+**Retention** limits what Kafka keeps. With deletion configured, older portions of the log can disappear according to time or size. “Earliest” means the earliest available record. It cannot recover a deleted day.
+
+**Compaction** eventually removes older values for a key while retaining its latest value under the compaction rules. For a key of 42, the surviving value might say `ready`. That is useful for reconstructing current state. It cannot promise a complete audit trail of transitions. Choose the cleanup policy to suit the question.
+
+## Walk both crash windows #level/senior
+
+Open the [actual Saffron relay and consumer](https://github.com/armansepas/break-point/blob/main/labs/saffron/events.py). Its **outbox** is a database table of events waiting to be published. [[Saffron Kafka Events]] explains how it is saved with the order.
+
+1. The relay receives confirmation from Kafka, then crashes before marking the outbox row published. A later relay can send that same logical event again. Producer [[Programming Fundamentals First Words#Idempotency|idempotence]] handles supported producer retries. A new application send can still create a second record.
+2. The dispatch consumer inserts a job, commits its database work and then saves stream progress. If it fails between those commits, the same record can return. The database makes `event_id` unique and the insert ignores an existing identity.
+
+This design assumes that one event ID always has the same meaning. Validate that promise when accepting data. If progress is committed **before** saving the job, a crash can instead skip it entirely. [[RabbitMQ Acknowledgements and Retries#Make a database effect repeatable]] explores the corresponding queue problem.
+
+Kafka transactions can cover consumed offsets and new Kafka output together with appropriate client configuration. A separate kitchen database or physical printer is outside that boundary. Explain what each participant actually commits before promising “exactly once.”
+
+## Clean up the workshop
+
+Exit the container shell. On the host run `docker stop study-log` then `docker network rm study-stream`. These names refer only to the disposable resources you created.
+
+> [!ai] Verified on Kafka 4.1.1
+> The reset preview proposed position 0. The recovery reasoning follows the linked service code. No live consumer group was changed.
+
+## Compare two identifiers
+
+An analyst finds order 42 at two offsets. Is one record definitely a duplicate?
+
+> [!example]- Reason it through
+> Inspect the event IDs and payloads. Two distinct transitions can refer to the same order. One event ID with identical facts suggests a repeated publication. The same event ID with contradictory facts is an integrity problem to investigate before counting.
+
+## Check yourself
+
+> [!question]- A new group starts at earliest after last week was deleted. Does it obtain last week?
+> No. A group position cannot restore removed storage.
+
+> [!question]- An order has both a placed and a delivered event. Should the job table deduplicate by order ID alone?
+> No. Distinct events for one order can both be legitimate. Keep their event IDs separate.
+
+## Related
+
+Next, open [[Kafka What Is New]]. Return to [[_Kafka|the workshop map]].
+
+[^lab]: [[src 2026-12-27 kafka saffron workshop]]
+
+> [!lesson-nav] Kafka · 4 of 5
+> [[Kafka Consumer Groups and Offsets|← Previous]] · [[_Kafka|Topic map]] · [[Kafka What Is New|Next → What Is New]]

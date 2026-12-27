@@ -1,0 +1,101 @@
+---
+id: kafka/first-order-stream
+title: "Kafka First Order Stream"
+description: "Write three events and read them back in order from a disposable Kafka server."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 kafka saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, saffron, enriched]
+---
+
+# Kafka First Order Stream
+
+Mina places order 42. Later the kitchen marks it ready. Another diner places order 43. Tomorrow a colleague wants to reconstruct that sequence. A screen showing only the current state cannot tell them when the second order appeared.
+
+> [!abstract] Write three events and read them back in order from a disposable Kafka server.[^lab]
+
+## Keep the record
+
+An **event** records something that happened. A **log** keeps events in sequence, appending new ones at the end. Kafka calls a named stream a **topic**. A **partition** is one ordered part of the topic. Start with a single partition so we can explain every position.
+
+A broker is a server holding events. A producer writes them. A consumer reads them. Reading does not delete an event. Compare [[RabbitMQ First Kitchen Ticket#Follow the ticket|a queue of work]] where an acknowledgement can retire the job.
+
+## Start an isolated broker
+
+Use [[Saffron Docker Services|Docker]] in a fresh terminal. This workshop uses the same image version as [[Saffron Kafka Events]]. Keep the old version isolated. The private network lets the broker resolve its own name. No public port is needed.
+
+```sh
+docker network create --internal study-stream
+docker run --rm -d --name study-log --network study-stream apache/kafka:4.1.1
+docker exec -it study-log sh
+cd /opt/kafka/bin
+```
+
+The last line runs inside the container. Wait for startup, then create a topic called `meals`. A bootstrap server is the first address the tool asks for directions. Here `localhost` points inside the container. A replication factor of one means only one copy, enough for this disposable exercise.
+
+```sh
+./kafka-topics.sh --bootstrap-server localhost:9092 --create \
+  --topic meals --partitions 1 --replication-factor 1
+```
+
+## Separate the key from the value
+
+```sh
+printf '42:placed\n42:ready\n43:placed\n' | \
+  ./kafka-console-producer.sh --bootstrap-server localhost:9092 \
+  --topic meals --property parse.key=true --property key.separator=:
+```
+
+`printf` emits three lines. The vertical bar sends them into the next program. The producer splits each line at the colon. The **key** names the order. The **value** says what happened. This miniature exercise omits event IDs. See [[Saffron Kafka Events#Read an event]] for a complete message.
+
+## Read the result
+
+```sh
+./kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic meals --from-beginning --max-messages 3 --group kitchen \
+  --property print.key=true --property print.offset=true --timeout-ms 15000
+```
+
+An **offset** is a numbered position in one partition. The fresh topic printed the following. We used `kitchen` as the reader group, the name under which progress is saved.
+
+| Offset | Key | Value |
+| --- | --- | --- |
+| 0 | 42 | placed |
+| 1 | 42 | ready |
+| 2 | 43 | placed |
+
+Keep the shell open until [[Kafka Replay and Delivery Guarantees#Clean up the workshop]]. Sending the same lines again appends three more events. It does not replace the first three.
+
+> [!ai] Verified on Apache Kafka 4.1.1
+> The isolated one-broker test returned these offsets, keys and values in order.
+
+## Where did the earlier three go?
+
+The example ran successfully yesterday. You run the reader again with the same group and it waits. Does that show the server lost the records?
+
+> [!example]- Reason it through
+> The group may already have saved its place at the end. Inspect its progress. A fresh group using the earliest available position can check retained events without changing the original reader. See [[Kafka Consumer Groups and Offsets#Inspect the next position]].
+
+## Check yourself
+
+> [!question]- Why do the first two events share a key but have different offsets?
+> They describe the same order at different points. Both facts were appended to the partition.
+
+> [!question]- Would losing the only broker’s storage leave another copy in this setup?
+> No. A replication factor of one gives no second broker a copy.
+
+## Related
+
+Next, open [[Kafka Keys and Partitions]]. Return to [[_Kafka|the workshop map]].
+
+[^lab]: [[src 2026-12-27 kafka saffron workshop]]
+
+> [!lesson-nav] Kafka · 1 of 5
+> [[_Kafka|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Keys and Partitions|Next → Keys and Partitions]]

@@ -1,0 +1,63 @@
+---
+id: rabbitmq/what-is-new
+title: "RabbitMQ What Is New"
+description: "Review queue defaults and client changes before upgrading an older printer worker."
+type: list
+status: draft
+sources: ["[[src 2026-12-27 rabbitmq saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, saffron, enriched]
+---
+
+# RabbitMQ What Is New
+
+An older tutorial declares a shared temporary queue. The broker rejects the declaration on a new installation. Should you keep restarting the worker?
+
+> [!abstract] Review queue defaults and client changes before upgrading an older printer worker.[^lab]
+
+## Review the declaration
+
+The queue guide describes the default restriction on non-durable, non-exclusive classic queues from 4.3. A non-durable queue disappears across broker restart. An exclusive queue belongs to its declaring connection. These are separate choices.
+
+For a shared kitchen backlog, use a durable queue with appropriate persistent messages and confirms as in [[RabbitMQ First Kitchen Ticket#Make the route]]. For a private temporary response destination consider a server-named exclusive queue. Redeclaring an existing queue with incompatible properties can fail. Use a planned migration with a new name.
+
+## Separate server and client #level/mid
+
+The project lists RabbitMQ 4.4.2, released December 7, 2026, as a maintenance release. The Python package has its own version. Pika 1.5.2 warned that `BlockingConnection` is deprecated in favor of `Connection`. The earlier examples pin the synchronous interface so you can trace one request at a time.
+
+## Test a migration #level/senior
+
+Merely replacing `pika.BlockingConnection` with `pika.Connection` changes the contract. The new channel’s confirm registration expects a [[Programming Fundamentals First Words#Callback|callback]], a function invoked with the later result. Retest both the unroutable case and a successful publish before relying on a new adapter. Then close a channel with unacknowledged work and check for the same ticket ID on redelivery.
+
+> [!ai] Verified
+> On the local test, swapping the connection class alone raised a missing `ack_nack_callback` argument error at `confirm_delivery()`. The complete workshop ran with the pinned blocking adapter.
+
+## Choose the test that could fail
+
+A new worker can connect and declare a queue. Which additional action would uncover the missing argument from the adapter change?
+
+> [!example]- Reason it through
+> Register publisher confirms on that channel. A connection test stops too early. Then exercise a valid and invalid routing key to check how the new code reports each outcome.
+
+## Check yourself
+
+> [!question]- A new broker accepts a published message. Does that prove a new client handles negative confirms?
+> No. Exercise that path independently. A successful publication tests only success.
+
+> [!question]- Should a shared ticket queue vanish when one worker disconnects?
+> No. Use an independent shared queue. An exclusive response queue serves a different purpose.
+
+## Related
+
+Try [[RabbitMQ Interview - Kitchen Work]]. Return to [[_RabbitMQ|the workshop map]].
+
+[^lab]: [[src 2026-12-27 rabbitmq saffron workshop]]
+
+> [!lesson-nav] RabbitMQ · 5 of 5
+> [[RabbitMQ Worker Capacity and Recovery|← Previous]] · [[_RabbitMQ|Topic map]] · [[_RabbitMQ Interview|Next → RabbitMQ Interview]]

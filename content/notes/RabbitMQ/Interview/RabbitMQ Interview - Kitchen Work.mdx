@@ -1,0 +1,202 @@
+---
+id: rabbitmq/interview/kitchen-work
+title: "RabbitMQ Interview - Kitchen Work"
+description: "Explain and diagnose kitchen work with twelve independent Saffron cases."
+type: interview
+status: draft
+sources: ["[[src 2026-12-27 rabbitmq saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, saffron, enriched, interview]
+questions: 12
+---
+
+# RabbitMQ Interview - Kitchen Work
+
+Try to explain what the next person will observe. Open the hint if you need a starting point, then compare your reasoning with the answer.
+
+## Easy
+
+### Q1 · easy · Checkout sends a ticket through an exchange to a queue. The printer worker is offline. Which component holds the waiting ticket?
+
+> [!tip]- Hint
+> Distinguish the sorting desk from its destination.
+
+> [!success]- Answer
+> **Short answer:** The queue holds the routed message.
+>
+> **Why:** The exchange applies the route. A worker can later retrieve the message from its destination, assuming the queue and message still exist.
+>
+> **Common wrong answer:** An exchange is not a waiting room where a late subscriber can collect old mail.
+>
+> **Learn it:** [[RabbitMQ First Kitchen Ticket#Follow the ticket]]
+
+### Q2 · easy · A direct exchange has only one binding, `kitchen.7`. Does publishing with `kitchen.70` reach the queue?
+
+> [!tip]- Hint
+> Compare the whole label one character at a time.
+
+> [!success]- Answer
+> **Short answer:** No.
+>
+> **Why:** Direct routing requires equality. The extra zero creates a different key with no match here.
+>
+> **Common wrong answer:** A common prefix has no special meaning to this direct exchange.
+>
+> **Learn it:** [[RabbitMQ First Kitchen Ticket#Make the route]]
+
+### Q3 · easy · A printer reads ticket 42 with manual acknowledgements. Has the broker learned that printing succeeded?
+
+> [!tip]- Hint
+> Separate the action of receiving from the action of confirming.
+
+> [!success]- Answer
+> **Short answer:** No. The worker has only received bytes.
+>
+> **Why:** The worker must finish its assigned work and acknowledge the delivery. A read alone cannot report a physical print.
+>
+> **Common wrong answer:** Treating delivery as completion hides the interval when the worker can still crash.
+>
+> **Learn it:** [[RabbitMQ First Kitchen Ticket#Send and receive]]
+
+## Medium
+
+### Q4 · medium · Either of two printers can make a single kitchen ticket. How should the queues be arranged to share the work? #level/mid
+
+> [!tip]- Hint
+> Decide how many independent copies are actually required.
+
+> [!success]- Answer
+> **Short answer:** Use two consumers on one shared work queue.
+>
+> **Why:** They compete for deliveries from that queue. Still guard against a redelivery after failure.
+>
+> **Common wrong answer:** Two independently bound queues can each receive the same publication and trigger two prints.
+>
+> **Learn it:** [[RabbitMQ Exchanges and Routes#Follow one copy per matching queue]]
+
+### Q5 · medium · A topic exchange receives `meal.7.ready.hot`. Which matches it, `meal.*.ready` or `meal.#`? #level/mid
+
+> [!tip]- Hint
+> Count words, including the one after ready.
+
+> [!success]- Answer
+> **Short answer:** Only `meal.#`.
+>
+> **Why:** The hash accepts all three remaining words. The star consumes one word and the shorter pattern has no place for hot.
+>
+> **Common wrong answer:** A star does not consume an arbitrary number of dot-separated words.
+>
+> **Learn it:** [[RabbitMQ Exchanges and Routes#Match a family of keys]]
+
+### Q6 · medium · A worker closes its channel after reading a message with manual acknowledgement and before sending that acknowledgement. What should the next worker be prepared to see? #level/mid
+
+> [!tip]- Hint
+> Identify the evidence the broker never got.
+
+> [!success]- Answer
+> **Short answer:** It may receive the same message again.
+>
+> **Why:** The unacknowledged delivery can be requeued. Check the stable job identity before repeating an effect.
+>
+> **Common wrong answer:** Closing a channel cannot substitute for acknowledging completed work.
+>
+> **Learn it:** [[RabbitMQ Acknowledgements and Retries#Close the channel before acknowledging]]
+
+## Hard
+
+### Q7 · hard · A publisher receives a positive confirm. Why might a mandatory publication still report no route? #level/senior
+
+> [!tip]- Hint
+> Ask what the broker can confirm even with no matching destination.
+
+> [!success]- Answer
+> **Short answer:** The broker can handle the publication while finding no matching queue.
+>
+> **Why:** A mandatory return exposes the routing failure. Handle returns separately from confirms and check the binding.
+>
+> **Common wrong answer:** A positive confirm alone cannot show that a kitchen got the ticket.
+>
+> **Learn it:** [[RabbitMQ Exchanges and Routes#Separate routing from completion]]
+
+### Q8 · hard · Three subscribed workers each have manual acknowledgement and a per-consumer prefetch limit of four. The ready count is zero. How many outstanding deliveries might they still hold in total? #level/senior
+
+> [!tip]- Hint
+> Calculate the maximum for each worker before adding them.
+
+> [!success]- Answer
+> **Short answer:** Up to twelve.
+>
+> **Why:** Each can hold four unacknowledged deliveries. Check that count as well as the queue’s ready count.
+>
+> **Common wrong answer:** Zero ready can coexist with all workers still busy.
+>
+> **Learn it:** [[RabbitMQ Worker Capacity and Recovery#Count work in two places]]
+
+### Q9 · hard · A ticket has no order ID and gets requeued immediately on every failure. What would you change before adding workers? #level/senior
+
+> [!tip]- Hint
+> Ask whether waiting or repeating can supply the missing field.
+
+> [!success]- Answer
+> **Short answer:** Send invalid work to a verified review route and record the cause.
+>
+> **Why:** Rejecting without requeue can dead-letter the message when configured. Test the destination first. Reserve bounded, delayed retries for failures that may clear.
+>
+> **Common wrong answer:** More workers can burn capacity processing identical invalid input.
+>
+> **Learn it:** [[RabbitMQ Worker Capacity and Recovery#Separate temporary failure from bad input]]
+
+## Expert
+
+### Q10 · expert · A worker saved ticket 42, crashed before acknowledgement and now receives the same ticket ID. How can it avoid a second database effect without losing work? #level/senior
+
+> [!tip]- Hint
+> Consider both sides of the commit boundary.
+
+> [!success]- Answer
+> **Short answer:** Use a unique stable job identity, verify the existing result and acknowledge after the durable change.
+>
+> **Why:** A crash before commit allows a retry. A crash after commit encounters the saved ticket. Check matching contents before accepting the duplicate.
+>
+> **Common wrong answer:** Acknowledging first makes a crash before commit capable of losing the ticket.
+>
+> **Learn it:** [[RabbitMQ Acknowledgements and Retries#Make a database effect repeatable]]
+
+### Q11 · expert · Audit and kitchen should both receive each message. The kitchen binding disappears while audit remains. Will mandatory publishing alone reveal this fault? #level/senior
+
+> [!tip]- Hint
+> Count how many queues still match the publication.
+
+> [!success]- Answer
+> **Short answer:** No. Audit still supplies a route.
+>
+> **Why:** Mandatory returns detect a publication reaching no queues. Test a known message against the expected kitchen destination separately.
+>
+> **Common wrong answer:** Interpreting any successful route as proof of every intended route misses partial delivery.
+>
+> **Learn it:** [[RabbitMQ Exchanges and Routes#Separate routing from completion]]
+
+### Q12 · expert · A backlog contains 360 jobs. Workers finish 12 distinct tickets per second. Nine new jobs arrive per second. How long to drain it at steady rates? #level/senior
+
+> [!tip]- Hint
+> Subtract incoming work before dividing.
+
+> [!success]- Answer
+> **Short answer:** 120 seconds.
+>
+> **Why:** Only three completions per second reduce the old backlog. Divide 360 by three. Count unique completions because redeliveries alone do not finish new work.
+>
+> **Common wrong answer:** Thirty seconds assumes there are no new arrivals.
+>
+> **Learn it:** [[RabbitMQ Worker Capacity and Recovery#Diagnose a backlog]]
+
+Return to [[_RabbitMQ Interview]].
+
+> [!lesson-nav] RabbitMQ Interview · 1 of 1
+> [[_RabbitMQ Interview|← Previous]] · [[_RabbitMQ Interview|Interview map]] · [[_Kafka|Next → Kafka]]

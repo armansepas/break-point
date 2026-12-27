@@ -1,0 +1,71 @@
+---
+id: rabbitmq/worker-capacity-and-recovery
+title: "RabbitMQ Worker Capacity and Recovery"
+description: "Control how much work each consumer holds and decide which failures deserve another attempt."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 rabbitmq saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, saffron, enriched]
+---
+
+# RabbitMQ Worker Capacity and Recovery
+
+One printer is stuck on a large receipt. Another is idle. The queue reports no ready work. Before buying another printer, check where the outstanding deliveries are.
+
+> [!abstract] Control how much work each consumer holds and decide which failures deserve another attempt.[^lab]
+
+## Count work in two places
+
+A **ready** message is waiting in the queue. An **unacknowledged** message has already been delivered and awaits the worker’s reply. Ten unacknowledged jobs and zero ready jobs can still mean ten unfinished tickets.
+
+**Prefetch** limits outstanding manual-acknowledgement deliveries to a subscribed consumer under the usual per-consumer setting. With two consumers and a limit of three each, up to six deliveries can be in their hands. For slow jobs, starting at one lets the next available worker request more.
+
+```python
+# Configure the channel before registering a subscription.
+ch.basic_qos(prefetch_count=1)
+```
+
+This is a configuration line for an open channel with a push subscription. The [[RabbitMQ First Kitchen Ticket#Send and receive|earlier one-at-a-time pull]] uses `basic_get`, which is outside this prefetch mechanism. Increasing prefetch can hide [[Programming Fundamentals First Words#Latency|network delay]] but lets a slow worker hold more jobs.
+
+## Separate temporary failure from bad input #level/mid
+
+An unavailable database might recover. A message with no order ID will still be missing that ID in ten seconds. Put a limit on retry attempts, delay temporary retries and record the cause. An immediate requeue can keep returning the same impossible job.
+
+A **dead-letter exchange** is a route for messages removed for reasons such as rejection without requeue. Configure it and bind a review queue before relying on that route. A reject with `requeue=False` can discard work if no dead-letter route is available. Confirm where the test message arrived. See [[Saffron Scenario - A Stalled Order]].
+
+## Diagnose a backlog #level/senior
+
+During a two-minute rush 15 tickets arrive per second and workers permanently finish 12 per second. If those rates hold, 360 extra tickets accumulate. Count successful completions, since a repeated delivery can increase delivery traffic without finishing another ticket.
+
+When arrivals return to nine per second, three completions per second are available to reduce that extra backlog. Clearing it takes another two minutes. See [[System Design Dinner Rush Capacity#When the line gets longer]]. Observe ready count, outstanding count, oldest waiting age and completion rate together.
+
+## Pressure test the fix
+
+A team sets prefetch to 20 on each of two subscribers. The ready count drops by 40 immediately. Did the service just finish forty dinners?
+
+> [!example]- Reason it through
+> No. The broker could simply have moved forty jobs into workers’ hands. Compare acknowledgements and durable completions with the ready and outstanding counts before deciding whether the change helped.
+
+## Check yourself
+
+> [!question]- If a subscription is full at prefetch one, what frees a slot after success?
+> Acknowledging the delivery tells the broker that the worker can receive another.
+
+> [!question]- Could more consumers fix an invalid order number?
+> No. More workers can repeat the same failure faster. Send the job for review with its ID and diagnostic details.
+
+## Related
+
+Next, open [[RabbitMQ What Is New]]. Return to [[_RabbitMQ|the workshop map]].
+
+[^lab]: [[src 2026-12-27 rabbitmq saffron workshop]]
+
+> [!lesson-nav] RabbitMQ · 4 of 5
+> [[RabbitMQ Acknowledgements and Retries|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ What Is New|Next → What Is New]]

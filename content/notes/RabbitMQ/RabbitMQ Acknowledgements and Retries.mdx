@@ -1,0 +1,82 @@
+---
+id: rabbitmq/acknowledgements-and-retries
+title: "RabbitMQ Acknowledgements and Retries"
+description: "Reproduce a lost acknowledgement and design a worker that can safely see the same job twice."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 rabbitmq saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, saffron, enriched]
+---
+
+# RabbitMQ Acknowledgements and Retries
+
+A worker receives ticket 42, saves it, then crashes before it can tell RabbitMQ. Would you prefer missing kitchen work or an extra delivery you can recognize?
+
+> [!abstract] Reproduce a lost acknowledgement and design a worker that can safely see the same job twice.[^lab]
+
+## Close the channel before acknowledging
+
+Resume [[RabbitMQ First Kitchen Ticket#Send and receive|the open delivery]]. In this experiment we pretend the worker disappeared by closing its channel. No real kitchen is involved.
+
+```python
+ch.close()
+ch = c.channel()
+method, props, body = ch.basic_get(queue="olive", auto_ack=False)
+print(props.message_id, body, method.redelivered)
+```
+
+You should now see `ticket-42 b'42' True`. A manual **acknowledgement** tells the broker it can remove that delivery. Closing the channel first leaves the broker free to redeliver it. If the queue is briefly empty, wait for redelivery and repeat the get before reading the fields.
+
+## Finish the delivery
+
+```python
+ch.basic_ack(method.delivery_tag)
+print(ch.basic_get(queue="olive"))
+c.close()
+```
+
+The second read prints `(None, None, None)` on this isolated queue. The **delivery tag** identifies this delivery inside its channel. Acknowledge it on that same channel. It is different from the stable message ID that belongs to the job.
+
+## Make a database effect repeatable #level/senior
+
+An [[Programming Fundamentals First Words#Idempotency|idempotent]] operation has the same intended effect when repeated. In this design the worker’s responsibility ends when a kitchen ticket is saved. Use a unique ticket ID and a [[Programming Fundamentals First Words#Transaction|transaction]] for the durable change.
+
+1. Check that the message is valid. Insert a kitchen ticket keyed by `ticket-42`.
+2. If that key already exists, verify that its saved order and contents agree. Investigate conflicting reuse.
+3. Commit before acknowledging the delivery. A crash between these two steps can repeat the message. The existing ticket prevents a second insertion.
+
+See [[SQL Merge and Upserts]] for handling competing inserts. If the effect is printing a physical slip, saving a database row cannot itself prevent a second print. A printer that accepts a job ID or a reconciliation procedure must handle that separate boundary.
+
+> [!ai] Verified
+> Closing the channel without acknowledgement produced a second delivery with the same message ID. After acknowledgement the queue was empty. The printer design is a proposed extension.
+
+## Explain a false duplicate
+
+Two workers each log delivery tag 1 on different channels. Should the second worker discard its ticket?
+
+> [!example]- Reason it through
+> No. Delivery tags have meaning within a channel. The two deliveries could belong to different orders entirely. Look at stable job IDs and the durable record before deciding to skip work.
+
+## Check yourself
+
+> [!question]- What if the worker acknowledges before saving, then crashes?
+> The broker may remove the job while the kitchen still has no ticket. Save the durable effect first.
+
+> [!question]- Can a publisher send a fresh copy with the same job ID and redelivered set to false?
+> Yes. The broker sees a new publication. Check the application identity regardless of the delivery flag.
+
+## Related
+
+Next, open [[RabbitMQ Worker Capacity and Recovery]]. Return to [[_RabbitMQ|the workshop map]].
+
+[^lab]: [[src 2026-12-27 rabbitmq saffron workshop]]
+
+> [!lesson-nav] RabbitMQ · 3 of 5
+> [[RabbitMQ Exchanges and Routes|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ Worker Capacity and Recovery|Next → Worker Capacity and Recovery]]

@@ -1,0 +1,77 @@
+---
+id: mongodb/indexes-for-the-kitchen
+title: "MongoDB Indexes for the Kitchen"
+description: "Build a search key for one restaurant’s waiting orders and inspect the work the database performs."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 mongodb saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, saffron, enriched]
+---
+
+# MongoDB Indexes for the Kitchen
+
+A kitchen screen shows shop 7’s newest unclaimed meals. It should exclude Leila’s accepted meal. With thousands of old receipts, how can we find the right rows without opening every ticket?
+
+> [!abstract] Build a search key for one restaurant’s waiting orders and inspect the work the database performs.[^lab]
+
+## Match the screen
+
+Continue after [[MongoDB Conditional Kitchen Updates#Check what the person saw]]. In this exercise larger IDs represent later purchases. Use an explicit creation time and a stable tie-breaker if that assumption fails.
+
+```js
+db.receipts.find({shop:7, state:"placed"}).sort({_id:-1})
+```
+
+`find` returns a cursor, a way to retrieve matching documents. `sort` requests an order. Minus one means descending, so the larger number appears first. Ticket 43 is the only match after Leila accepts 42.
+
+## Put equality fields before the ordered field #level/mid
+
+```js
+db.receipts.createIndex({shop:1, state:1, _id:-1})
+db.receipts.find({shop:7, state:"placed"})
+  .sort({_id:-1}).explain("executionStats")
+```
+
+Paste the second expression as one line if the shell executes the first line immediately. A **[[SQL Indexes|compound index]]** orders entries by several fields. Imagine cards separated first by shop, then by state, then by descending receipt ID. Once we select one shop and one state the remaining cards already have the order we need.
+
+The first fields form a **prefix**. This structure also groups all of shop 7’s receipts. All waiting orders across every restaurant are scattered among different shops. One structure cannot make every request equally cheap. Compare [[SQLite Query Plans and Indexes#Arrange keys for the question]].
+
+## Measure before adding another index #level/senior
+
+Read `nReturned` as answers, `totalKeysExamined` as index entries inspected and `totalDocsExamined` as documents inspected. If ten answers require opening fifty thousand documents, check whether the filter and ordering fit the chosen index. A very small collection can make a scan reasonable.
+
+Each new index needs space, and changing a state changes the keys. Compare read savings against write cost using representative data. An index alone does not restrict who is allowed to ask about a shop. [[Programming Fundamentals First Words#Authorization|Authorization]] is a separate decision.
+
+> [!ai] Verified on MongoDB 8.0.40
+> The sample returned one ticket and examined one key and one document. The counts describe this pair of receipts only.
+
+## Catch the wrong filter
+
+The kitchen sees an order from restaurant 8. Would a new index on shop alone keep outsiders out?
+
+> [!example]- Reason it through
+> No. An index accelerates a question, even a poorly scoped one. Obtain the permitted shop from trusted application context and restrict the query before returning any records. Test two users from different shops.
+
+## Check yourself
+
+> [!question]- Can a shop-only filter use the leading part of the index?
+> Yes. Entries for one shop are grouped. A state-only search loses that leading restriction.
+
+> [!question]- The screen returns one receipt. Does that prove it inspected only one?
+> No. Inspect execution statistics. Many rejected candidates can produce one answer.
+
+## Related
+
+Next, open [[MongoDB Sales Pipelines]]. Return to [[_MongoDB|the workshop map]].
+
+[^lab]: [[src 2026-12-27 mongodb saffron workshop]]
+
+> [!lesson-nav] MongoDB · 3 of 5
+> [[MongoDB Conditional Kitchen Updates|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Sales Pipelines|Next → Sales Pipelines]]

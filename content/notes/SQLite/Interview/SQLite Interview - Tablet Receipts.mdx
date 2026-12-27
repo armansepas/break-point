@@ -1,0 +1,202 @@
+---
+id: sqlite/interview/tablet-receipts
+title: "SQLite Interview - Tablet Receipts"
+description: "Explain and diagnose tablet receipts with twelve independent Saffron cases."
+type: interview
+status: draft
+sources: ["[[src 2026-12-27 sqlite saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, saffron, enriched, interview]
+questions: 12
+---
+
+# SQLite Interview - Tablet Receipts
+
+Try to explain what the next person will observe. Open the hint if you need a starting point, then compare your reasoning with the answer.
+
+## Easy
+
+### Q1 · easy · A kitchen stores one row per dish per receipt. The same dish can appear on two different receipts. Which two fields together identify a line?
+
+> [!tip]- Hint
+> Try identifying a row by the dish alone, then by receipt alone.
+
+> [!success]- Answer
+> **Short answer:** Use the pair of receipt ID and dish.
+>
+> **Why:** Rice can appear on tickets 42 and 43. Ticket 42 can contain rice and soup. The pair picks one row under this rule.
+>
+> **Common wrong answer:** A dish-only key would stop tomorrow’s customer from ordering rice.
+>
+> **Learn it:** [[SQLite Receipts on a Tablet#Start a file]]
+
+### Q2 · easy · A strict SQLite integer column receives the text `'2000'`. What will `typeof` report after the successful insert?
+
+> [!tip]- Hint
+> Ask whether converting the text to a whole number loses information.
+
+> [!success]- Answer
+> **Short answer:** It reports `integer`.
+>
+> **Why:** The engine can convert these digits to the exact integer 2000 before storing the value. Try the word free as a counterexample.
+>
+> **Common wrong answer:** Assuming all quoted inputs must fail confuses the original input with the stored type.
+>
+> **Learn it:** [[SQLite Receipts on a Tablet#Predict the stored type]]
+
+### Q3 · easy · A tablet accepts a free meal but must reject a missing price and a negative price. What rules should its integer cents column have?
+
+> [!tip]- Hint
+> Compare absent, zero and minus one separately.
+
+> [!success]- Answer
+> **Short answer:** Require `NOT NULL` and `CHECK(cents >= 0)`.
+>
+> **Why:** The first rejects an absent value. The second permits zero while rejecting values below it.
+>
+> **Common wrong answer:** A strictly positive check would also reject legitimate free meals.
+>
+> **Learn it:** [[SQLite Receipts on a Tablet#Three separate rules]]
+
+## Medium
+
+### Q4 · medium · A receipt line references a missing order. Another SQLite connection enabled foreign keys earlier. What should the new connection do before starting its transaction? #level/mid
+
+> [!tip]- Hint
+> Which settings belong to this particular connection?
+
+> [!success]- Answer
+> **Short answer:** Run `PRAGMA foreign_keys = ON` and verify enforcement on the new connection.
+>
+> **Why:** Initialize every connection before beginning work. A failed insertion for a missing order tests the rule end to end.
+>
+> **Common wrong answer:** Assuming the other connection configured this one can let invalid references through.
+>
+> **Learn it:** [[SQLite Receipts on a Tablet#Start a file]]
+
+### Q5 · medium · A conditional stock update returns one row containing zero remaining portions. A second identical attempt returns no row. Which attempt succeeded? #level/mid
+
+> [!tip]- Hint
+> Distinguish the number of returned rows from the value inside one row.
+
+> [!success]- Answer
+> **Short answer:** Only the first attempt reserved portions.
+>
+> **Why:** The first brought available stock to zero. The second failed the minimum-quantity condition, leaving nothing to return.
+>
+> **Common wrong answer:** Treating a numeric zero as failure marks the winning attempt as rejected.
+>
+> **Learn it:** [[SQLite Reservations and Rollback#Make the condition part of the write]]
+
+### Q6 · medium · Connection A has marked a meal ready without committing. Connection B starts a fresh read in WAL mode. The previously committed state was reserved. What does B see? #level/mid
+
+> [!tip]- Hint
+> Identify the last change that became public.
+
+> [!success]- Answer
+> **Short answer:** B sees reserved.
+>
+> **Why:** A’s unfinished update is private. After A commits, a fresh read transaction can see ready.
+>
+> **Common wrong answer:** Seeing the new value on A’s screen does not establish what B can read.
+>
+> **Learn it:** [[SQLite Readers Writers and Backups#Watch the two connections]]
+
+## Hard
+
+### Q7 · hard · A retry decrements stock inside a transaction, then changes zero waiting receipts because the original was already reserved. How should the retry finish? #level/senior
+
+> [!tip]- Hint
+> Write the desired stock before and after a repeated request.
+
+> [!success]- Answer
+> **Short answer:** Roll back the transaction and check the original receipt.
+>
+> **Why:** The second condition detected an old decision. Rolling back restores the stock removed by this retry while leaving the earlier committed reservation intact.
+>
+> **Common wrong answer:** Committing because the first statement succeeded charges the kitchen twice.
+>
+> **Learn it:** [[SQLite Reservations and Rollback#Keep the receipt in step]]
+
+### Q8 · hard · The tablet’s write-ahead log keeps growing during a report. Another process can still write. Which reader behavior should you investigate first? #level/senior
+
+> [!tip]- Hint
+> A reader may need an older view even as new changes arrive.
+
+> [!success]- Answer
+> **Short answer:** Look for a long-lived read transaction holding an old snapshot.
+>
+> **Why:** A checkpoint can only progress as far as active readers permit. Finish an unnecessary read transaction and observe checkpoint progress.
+>
+> **Common wrong answer:** Adding another writer cannot release the reader’s snapshot.
+>
+> **Learn it:** [[SQLite Readers Writers and Backups#Understand the limit]]
+
+### Q9 · hard · A query filters by state, orders by receipt ID and returns only IDs. Why can an index on state then ID be covering? #level/senior
+
+> [!tip]- Hint
+> List every field needed to filter, sort and produce the answer.
+
+> [!success]- Answer
+> **Short answer:** Both requested fields are already in the index.
+>
+> **Why:** Equal states sit together with IDs in order. The engine can retrieve the answer without opening each full receipt.
+>
+> **Common wrong answer:** Adding cents to the output changes this reasoning because cents is absent from that index.
+>
+> **Learn it:** [[SQLite Query Plans and Indexes#Arrange keys for the question]]
+
+## Expert
+
+### Q10 · expert · A file copied from a live WAL database passes the integrity check but lacks tonight’s receipts. What would you change in the recovery drill? #level/senior
+
+> [!tip]- Hint
+> Ask what a structural check cannot tell you about time.
+
+> [!success]- Answer
+> **Short answer:** Use SQLite’s backup mechanism, restore the copy and compare recent business records as well as structural checks.
+>
+> **Why:** The main file alone may omit committed changes still in the log. Confirm known recent IDs and totals on the restored copy.
+>
+> **Common wrong answer:** An intact older snapshot can pass integrity checks while still losing tonight’s work.
+>
+> **Learn it:** [[SQLite Readers Writers and Backups#Rehearse recovery]]
+
+### Q11 · expert · A screen stops filtering by state and wants the ten smallest IDs across all states. Why might an index ordered by state then ID lose its sorting advantage? #level/senior
+
+> [!tip]- Hint
+> Imagine an accepted group containing ID 90 before a waiting group containing ID 1.
+
+> [!success]- Answer
+> **Short answer:** The index orders IDs within each state, with no global ID sequence across groups.
+>
+> **Why:** Removing the equality condition leaves separate ranges. Inspect the plan for a simpler ID-ordered route before adding another index.
+>
+> **Common wrong answer:** Reading the first ten index entries could omit smaller IDs from later groups.
+>
+> **Learn it:** [[SQLite Query Plans and Indexes#Change the question]]
+
+### Q12 · expert · After an upgrade the new tablet app reads strict tables successfully. An older rollback build embeds SQLite 3.35. Why rehearse opening a migrated copy with that build? #level/senior
+
+> [!tip]- Hint
+> Compare the schema feature’s introduction with the fallback engine.
+
+> [!success]- Answer
+> **Short answer:** The older library predates strict tables and can fail to read their schema.
+>
+> **Why:** Strict tables arrived in 3.37. Test an actual restore on both versions and keep a compatible recovery plan before migration.
+>
+> **Common wrong answer:** Replacing the app binary alone cannot guarantee an older engine understands a newer file schema.
+>
+> **Learn it:** [[SQLite What Is New#Test the upgrade]]
+
+Return to [[_SQLite Interview]].
+
+> [!lesson-nav] SQLite Interview · 1 of 1
+> [[_SQLite Interview|← Previous]] · [[_SQLite Interview|Interview map]] · [[_MongoDB|Next → MongoDB]]

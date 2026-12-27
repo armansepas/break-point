@@ -1,0 +1,83 @@
+---
+id: mongodb/sales-pipelines
+title: "MongoDB Sales Pipelines"
+description: "Calculate portions and item revenue without counting an entire receipt once per dish."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 mongodb saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, saffron, enriched]
+---
+
+# MongoDB Sales Pipelines
+
+Ticket 42 contains two rice bowls and one tea. Ticket 43 contains one rice bowl. The restaurant asks “How much rice did we sell?” Counting tickets would give two. Counting rice portions gives three.
+
+> [!abstract] Calculate portions and item revenue without counting an entire receipt once per dish.[^lab]
+
+## Follow the changing unit
+
+A **pipeline** passes results from one step to the next. Each step is a **stage**. Starting with [[MongoDB Documents and Receipts#Read a document from the outside in|the two receipts]], predict the number of rows after opening each list of dishes.
+
+```js
+db.receipts.aggregate([
+  {$match:{shop:7}},
+  {$unwind:"$lines"},
+  {$group:{
+    _id:"$lines.dish",
+    units:{$sum:"$lines.qty"},
+    sales:{$sum:{$multiply:["$lines.qty","$lines.cents"]}}
+  }},
+  {$sort:{units:-1}}
+])
+```
+
+`$match` keeps two receipts. `$unwind` produces one document per array element, giving three lines. One rice line still represents two bowls. `$group` gathers equal dish names into two groups and `$sort` shows the larger unit total first.
+
+## Read the dollar signs
+
+In `$sum` the dollar sign introduces an operation. In the quoted text `"$lines.qty"` it points to a field. The `_id` inside `$group` chooses what makes two inputs belong together. Here that is the dish name. For a real menu use a stable dish ID so renamed dishes stay together.
+
+| Dish | Quantities | Extended prices in cents | Output |
+| --- | --- | --- | --- |
+| rice | 2 and 1 | 2,000 and 1,000 | 3 portions, 3,000 cents |
+| tea | 1 | 300 | 1 portion, 300 cents |
+
+## Define the report before naming it #level/senior
+
+This is ordered item value. One ticket is still waiting. Calling the total settled revenue would require payment evidence and refund adjustments. See [[Saffron Payment and Refund Lifecycle#Reconcile the order]].
+
+If each receipt had its full amount at the top, opening ticket 42 twice would copy 2,300 cents twice. Summing those copies and 1,000 would give 5,600 instead of 3,300. Use individual line amounts for a dish report. For a receipt report, sum before expanding, or restore one row per order. Compare [[pandas Saffron Receipt Reconciliation#Start with two different kinds of rows]].
+
+> [!ai] Verified on MongoDB 8.0.40
+> The pipeline returned rice at 3,000 cents and tea at 300 cents. No external payment was made.
+
+## A second interpretation
+
+The manager now asks how many separate orders contain rice. What must change if one ticket can list plain rice and tofu rice on different lines under the same dish name?
+
+> [!example]- Reason it through
+> Count each distinct pair of receipt and dish once before counting receipts per dish. Summing quantities counts portions. Counting lines counts options. Neither necessarily counts different orders. Compare [[SQL Aggregation]].
+
+## Check yourself
+
+> [!question]- If you replace the quantity sum with a sum of one per line, what happens to rice?
+> You get two rice lines. The first line contains two portions so the actual quantity is three.
+
+> [!question]- A receipt has an empty list. Will the default unwind retain it?
+> No. Count all receipts separately if empty ones should be audited.
+
+## Related
+
+Next, open [[MongoDB What Is New]]. Return to [[_MongoDB|the workshop map]].
+
+[^lab]: [[src 2026-12-27 mongodb saffron workshop]]
+
+> [!lesson-nav] MongoDB · 4 of 5
+> [[MongoDB Indexes for the Kitchen|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB What Is New|Next → What Is New]]

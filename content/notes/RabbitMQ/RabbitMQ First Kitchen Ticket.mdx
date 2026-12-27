@@ -1,0 +1,108 @@
+---
+id: rabbitmq/first-kitchen-ticket
+title: "RabbitMQ First Kitchen Ticket"
+description: "Hand receipt 42 to a broker, route it to one kitchen and read it back with Python."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 rabbitmq saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, saffron, enriched]
+---
+
+# RabbitMQ First Kitchen Ticket
+
+Olive Kitchen’s printer takes five seconds to start. Mina should be able to see her receipt while the kitchen prepares to print. Who keeps the request in the meantime?
+
+> [!abstract] Hand receipt 42 to a broker, route it to one kitchen and read it back with Python.[^lab]
+
+## Follow the ticket
+
+A **publisher** hands a message to a [[Programming Fundamentals First Words#Server|server]] called a broker. An **exchange** acts like a sorting desk. It routes messages to a [[Programming Fundamentals First Words#Queue|queue]], a waiting place. A **consumer** is a program that takes deliveries and does the work.
+
+```mermaid
+flowchart LR
+  P["Checkout"] --> E["work exchange"]
+  E -->|kitchen.7| Q["olive queue"]
+  Q --> C["Printer worker"]
+```
+
+The route depends on a rule called a binding. The next block creates that rule.[^lab]
+
+## Start a local experiment
+
+Use [[Saffron Docker Services|Docker]] and Python 3.13 in a new directory. On Linux or macOS run these commands in a terminal. The port is restricted to this computer. Use only disposable sample records. The actual [[Saffron Queue Workers|service lab]] uses a database job table. This workshop explores an alternative independently.
+
+```sh
+docker run --rm -d --name study-broker -p 127.0.0.1:5672:5672 rabbitmq:4-management
+python3.13 -m venv .venv
+.venv/bin/python -m pip install pika==1.5.2
+docker exec study-broker rabbitmq-diagnostics -q ping
+.venv/bin/python
+```
+
+Wait for the broker to start if the check fails. Pika is the Python library that speaks to RabbitMQ. Use the Python prompt for the following blocks. The example pins a synchronous adapter that Pika 1.5.2 marks deprecated. [[RabbitMQ What Is New]] explains how that affects new work.
+
+## Make the route
+
+```python
+import pika
+c = pika.BlockingConnection(pika.ConnectionParameters("localhost"))
+ch = c.channel()
+ch.exchange_declare(exchange="work", exchange_type="direct", durable=True)
+ch.queue_declare(queue="olive", durable=True)
+ch.queue_bind(queue="olive", exchange="work", routing_key="kitchen.7")
+ch.confirm_delivery()
+```
+
+The connection reaches the server. A **channel** is a conversation inside it. The declaration calls ask the broker to create or check named resources. `durable=True` asks the broker to keep those definitions across a broker restart with its storage intact. The binding says “send exactly this label here.”
+
+## Send and receive
+
+Enter a blank line after the function to finish its definition. `b"42"` contains [[Programming Fundamentals Text and Bytes#Encoding|bytes]], the form in which the message travels. The ID is stable across retries of this ticket.
+
+```python
+def send(key):
+    ch.basic_publish(exchange="work", routing_key=key,
+        body=b"42", mandatory=True,
+        properties=pika.BasicProperties(
+            message_id="ticket-42", delivery_mode=2))
+
+send("kitchen.7")
+method, props, body = ch.basic_get(queue="olive", auto_ack=False)
+print(props.message_id, body, method.redelivered)
+```
+
+Expect `ticket-42 b'42' False`. The broker still awaits acknowledgement. **Leave this delivery open** for the next two lessons. `delivery_mode=2` requests persistence. Removing the disposable container also removes the lab’s storage. After the workshop, exit Python and run `docker stop study-broker`.
+
+> [!ai] Verified on RabbitMQ 4.4.2 with Pika 1.5.2
+> The test used an isolated local broker on an available loopback port. A fresh ticket arrived with its redelivery flag off.
+
+## Move the failure to the right place
+
+The publisher cannot connect at all. Should you edit the routing key first?
+
+> [!example]- Reason it through
+> No. A routing decision happens only after the publisher reaches the broker and sends a message. Check that the server started and the port matches. Once publishing works, use a deliberately wrong key to test routing separately.
+
+## Check yourself
+
+> [!question]- What is the name of the queue in this exercise?
+> It is olive. Work names the exchange. The routing key chooses which binding applies.
+
+> [!question]- Does receiving bytes prove that the printer finished?
+> No. We have only read the request. No print operation has happened.
+
+## Related
+
+Next, open [[RabbitMQ Exchanges and Routes]]. Return to [[_RabbitMQ|the workshop map]].
+
+[^lab]: [[src 2026-12-27 rabbitmq saffron workshop]]
+
+> [!lesson-nav] RabbitMQ · 1 of 5
+> [[_RabbitMQ|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ Exchanges and Routes|Next → Exchanges and Routes]]

@@ -1,0 +1,85 @@
+---
+id: mongodb/conditional-kitchen-updates
+title: "MongoDB Conditional Kitchen Updates"
+description: "Make one cook win a claim and stop stale screens from overwriting newer decisions."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 mongodb saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, saffron, enriched]
+---
+
+# MongoDB Conditional Kitchen Updates
+
+Leila and Nima both open ticket 42 at revision 1. Each taps Accept. Both know the receipt number. How can the database tell whose screen is out of date?
+
+> [!abstract] Make one cook win a claim and stop stale screens from overwriting newer decisions.[^lab]
+
+## Check what the person saw
+
+Continue with [[MongoDB Documents and Receipts#Read a document from the outside in|the two receipts]]. Run this in the same shell. A [[Programming Fundamentals First Words#Function|function]] lets us make two attempts with different cooks.
+
+```js
+function accept(who) {
+  return db.receipts.updateOne(
+    {_id:42, state:"placed", rev:1},
+    {$set:{state:"accepted", cook:who}, $inc:{rev:1}}
+  )
+}
+accept("Leila")
+accept("Nima")
+```
+
+`updateOne` looks for one matching document. `$set` assigns values to fields. `$inc` adds an amount. The `1` inside the filter means “must already equal one.” The `1` inside `$inc` means “add one.”
+
+| Attempt | Before | matchedCount | modifiedCount | After |
+| --- | --- | --- | --- | --- |
+| Leila | placed, 1 | 1 | 1 | accepted, 2 |
+| Nima | accepted, 2 | 0 | 0 | accepted, 2 |
+
+A single-document write is **atomic**. Other writers cannot step between this operation’s successful condition check and its changes. If both people race, either can win. The test above runs in a fixed order.
+
+## Interpret a zero #level/mid
+
+`matchedCount` counts matching records. `modifiedCount` counts actual changes. A match that sets an existing field to its current value can modify nothing. A stale claim here matches nothing.
+
+Try `db.receipts.findOne({_id:42})`. Show the actual owner before proposing another operation. If the connection broke after Leila’s successful write, her own retry could also return zero. A matching cook name alone cannot prove which request won. Save an operation ID if exact replay matters. See [[Saffron Order Journey]].
+
+## Protect the right boundary #level/senior
+
+If we filter only on `_id`, both updates can succeed one after the other. The final name hides the first success. Adding a state check protects us until an order can return to `placed`. A revision distinguishes a reopened ticket from the old offer.
+
+What if a cook can hold only one active order? Two independent receipts can each accept Leila. A different rule must cover both records. For example, reserve a shared cook record and the receipt in one supported multi-document transaction on a replica set, a group of servers that maintain copies of the data. The standalone workshop cannot exercise that transaction. Compare [[System Design Durable Courier Claims#One rider, two orders]].
+
+> [!ai] Verified on MongoDB 8.0.40
+> The two sequential attempts returned one match and then zero. This exercise does not simulate a replicated deployment.
+
+## Undo a stale screen
+
+Nima’s screen already shows “You’re cooking” before his update returns. The server reports zero matches. Should the client keep showing success until a refresh?
+
+> [!example]- Reason it through
+> Show a pending state during the request. On a failed match, reload the saved ticket and identify its current cook. The server protects the assignment. The client explains the outcome. Compare [[React Capstone - Saffron Checkout and Tracking]].
+
+## Check yourself
+
+> [!question]- Both updates use only the same ID in their filter. Does atomicity still apply?
+> Yes, each individual write remains indivisible. The second can still replace the first because its condition continues to match.
+
+> [!question]- A document has no revision field. Will the filter for revision 1 match?
+> No. New and old records need an explicit migration plan before enforcing this check.
+
+## Related
+
+Next, open [[MongoDB Indexes for the Kitchen]]. Return to [[_MongoDB|the workshop map]].
+
+[^lab]: [[src 2026-12-27 mongodb saffron workshop]]
+
+> [!lesson-nav] MongoDB · 2 of 5
+> [[MongoDB Documents and Receipts|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Indexes for the Kitchen|Next → Indexes for the Kitchen]]

@@ -1,0 +1,80 @@
+---
+id: kafka/consumer-groups-and-offsets
+title: "Kafka Consumer Groups and Offsets"
+description: "Read a group’s saved position, calculate lag and avoid losing unfinished work."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 kafka saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, saffron, enriched]
+---
+
+# Kafka Consumer Groups and Offsets
+
+A kitchen wants two workers to share incoming meals. Analytics needs every event as well. If you give all three the same team name, which records will the analyst miss?
+
+> [!abstract] Read a group’s saved position, calculate lag and avoid losing unfinished work.[^lab]
+
+## Give each job its own group
+
+A **consumer group** is a team of readers sharing progress. For ordinary group subscriptions each partition belongs to one member of that group at a time. With two partitions and three kitchen workers, at most two members receive partitions. A separate reporting group can read both independently.
+
+A **rebalance** redistributes assignments, for example after a worker leaves. The new owner needs a saved place to resume. Committing an offset saves that place for the group. See [[Kafka Keys and Partitions#Decide which events must travel together]] for why the place is per partition.
+
+## Inspect the next position
+
+Inside the container shell from [[Kafka First Order Stream#Start an isolated broker]], after the console consumer exits, run the following.
+
+```sh
+./kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --describe --group kitchen
+```
+
+| Partition | Current offset | Log end offset | Lag |
+| --- | --- | --- | --- |
+| 0 | 3 | 3 | 0 |
+
+The three records were numbered 0, 1 and 2. The saved offset is **3**, the next position to read. The end position is also 3. A message that the group has no active members is expected after the command-line reader exits.
+
+## Measure distance carefully #level/mid
+
+If the end reaches 13 and progress is still 3, the gap is ten offsets. In a simple continuous stream that means ten unread records. Deleted records and other gaps can make offset distance differ from a record count. A time estimate needs a processing rate and an arrival rate. See [[System Design Dinner Rush Capacity#When the line gets longer]].
+
+## Protect the unfinished prefix #level/senior
+
+A worker receives offsets 3, 4 and 5. It finishes 3 and 5, but 4 is still pending. Committing 6 would let a replacement skip 4. Commit only through the uninterrupted completed part, here saving 4. If the worker fails now, 5 can be seen again.
+
+Separate the position a client has fetched from the position the group has committed. An automatic commit cannot inspect an unfinished task in another thread. In a worker that does side effects, coordinate progress with durable completion. Preserve safe progress during reassignment and avoid committing work you no longer own.
+
+> [!ai] Verified
+> The kitchen group showed current offset 3, end 3 and lag 0 on the workshop broker. The out-of-order completion case is a separate example.
+
+## The misleading dashboard
+
+The analytics dashboard shows roughly half of the orders after its reader joins the kitchen group. What configuration should change?
+
+> [!example]- Reason it through
+> Give reporting a separate group and decide how far back its first read should start. The original setup split partitions between kitchen and reporting. A new name repairs future sharing. Rebuild missing history separately while the records remain available.
+
+## Check yourself
+
+> [!question]- If kitchen and reports have different group names, does a kitchen commit advance reports?
+> No. Their stored progress is independent even on the same partition.
+
+> [!question]- Does lag zero guarantee that the diner received food?
+> No. It describes stream progress. The kitchen, courier and delivery confirmation are separate outcomes.
+
+## Related
+
+Next, open [[Kafka Replay and Delivery Guarantees]]. Return to [[_Kafka|the workshop map]].
+
+[^lab]: [[src 2026-12-27 kafka saffron workshop]]
+
+> [!lesson-nav] Kafka · 3 of 5
+> [[Kafka Keys and Partitions|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Replay and Delivery Guarantees|Next → Replay and Delivery Guarantees]]

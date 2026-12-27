@@ -1,0 +1,83 @@
+---
+id: sqlite/readers-writers-and-backups
+title: "SQLite Readers Writers and Backups"
+description: "Observe a reader during a write and recover a consistent copy of a busy tablet."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 sqlite saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, saffron, enriched]
+---
+
+# SQLite Readers Writers and Backups
+
+A manager wants to read an order while a cook changes its state. Should she see the new state before the cook confirms it? Try two terminals with the same local file from [[SQLite Reservations and Rollback]].
+
+> [!abstract] Observe a reader during a write and recover a consistent copy of a busy tablet.[^lab]
+
+## Watch the two connections
+
+Open `sqlite3 tablet.db` twice in the same directory. In terminal A run the following, leaving the change uncommitted.
+
+```sql
+PRAGMA journal_mode=WAL;
+BEGIN IMMEDIATE;
+UPDATE receipts SET state='ready' WHERE id=42;
+```
+
+`WAL` stands for write-ahead log. SQLite records changes in a companion file. A **checkpoint** copies committed changes back into the main file. Check that the first command returned `wal` before proceeding.
+
+In terminal B run `SELECT state FROM receipts WHERE id=42;`, then `BEGIN IMMEDIATE;`. A reader sees the previous committed state, `reserved`. The second writer must wait or fail with a busy result. Return to A and issue `COMMIT;`. If B had already failed to start a write transaction, repeat the select in B. It now says `ready`.
+
+## Understand the limit #level/mid
+
+A [[SQL Transactions and Isolation|reader]] holding an open read transaction keeps its earlier view. Finish that transaction to see newer commits. A long reader can delay checkpoint progress and allow the log to grow. Look for forgotten transactions before assuming disk capacity alone is the problem.
+
+Keep the write transaction short. A phone call to confirm the delivery address could take minutes. Make that call first, then recheck the state inside a short transaction. Different machines opening a shared file over a network are outside this WAL exercise.
+
+## Rehearse recovery #level/senior
+
+Copying only `tablet.db` can omit committed changes still in the log. With no open transaction in your shell, make a fresh copy with the shell backup command. Dot commands belong to the shell and end at a newline.
+
+```text
+.backup rehearsal.db
+.open rehearsal.db
+PRAGMA integrity_check;
+PRAGMA foreign_key_check;
+SELECT state FROM receipts WHERE id=42;
+```
+
+Expect `ok`, no foreign-key violations and `ready`. A structurally sound file could still contain yesterday’s data, which is why the last question matters. Reopen `tablet.db` before continuing the workshop.
+
+> [!ai] Verified
+> Two local connections reproduced the old read, a locked second writer and the fresh read after commit. The SQLite 3.55.0 shell backup reopened with the expected status.
+
+## Separate backup from restore
+
+The cook sees ready on the original tablet. The restored copy says reserved. Should the cashier immediately mark it ready by hand?
+
+> [!example]- Reason it through
+> First verify which file the shell opened, when the backup ran and when the cook committed. A manual correction to one visible row could leave dozens of missing updates unnoticed. Compare an independent list of recently changed IDs.
+
+## Check yourself
+
+> [!question]- Does WAL allow two simultaneous writers to the same database?
+> No. A reader can overlap a writer. Only one writer can hold the database at a time.
+
+> [!question]- An integrity check passes. Does that prove a backup includes tonight’s orders?
+> No. Compare known recent receipts and counts against independent evidence, then test a restore.
+
+## Related
+
+Next, open [[SQLite Query Plans and Indexes]]. Return to [[_SQLite|the workshop map]].
+
+[^lab]: [[src 2026-12-27 sqlite saffron workshop]]
+
+> [!lesson-nav] SQLite · 3 of 5
+> [[SQLite Reservations and Rollback|← Previous]] · [[_SQLite|Topic map]] · [[SQLite Query Plans and Indexes|Next → Query Plans and Indexes]]

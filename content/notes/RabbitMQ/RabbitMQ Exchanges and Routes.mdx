@@ -1,0 +1,85 @@
+---
+id: rabbitmq/exchanges-and-routes
+title: "RabbitMQ Exchanges and Routes"
+description: "Predict which queues will receive a message and catch a publication that reached none."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 rabbitmq saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, saffron, enriched]
+---
+
+# RabbitMQ Exchanges and Routes
+
+The exchange exists and the broker is online. One cook reports an empty queue. Could checkout have sent a valid message to the wrong place?
+
+> [!abstract] Predict which queues will receive a message and catch a publication that reached none.[^lab]
+
+## Test an unbound key
+
+Continue at the prompt from [[RabbitMQ First Kitchen Ticket#Send and receive]]. Only `kitchen.7` is bound. Try a different restaurant.
+
+```python
+try:
+    send("kitchen.8")
+except pika.exceptions.UnroutableError:
+    print("no route")
+```
+
+Expect `no route`. With mandatory publishing, an unroutable message is returned to the publisher. The pinned blocking adapter in confirm mode surfaces that return as this [[Programming Fundamentals First Words#Exception|exception]]. Check the spelling and the binding before retrying. A wrong key stays wrong.
+
+## Follow one copy per matching queue
+
+A **direct exchange** compares the entire label. If a second queue named `audit` also binds to `kitchen.7` then one publication reaches both queues. Two consumers of the same `olive` queue instead compete for its deliveries. Which design should two printers use if either one can handle the work?
+
+> [!example]- Decide who needs a copy
+> Use one shared queue for alternative printers. Use separate queues if an independent audit service must also see each ticket. A redelivery can still reach another printer, so give the actual print operation its own duplicate check.
+
+## Match a family of keys #level/mid
+
+A **topic exchange** interprets dot-separated words in a routing key. In a binding, `*` matches one word and `#` matches zero or more. Imagine a new topic exchange with these bindings.
+
+| Binding | `meal.7` | `meal.7.ready` | `meal.7.ready.hot` |
+| --- | --- | --- | --- |
+| `meal.*` | yes | no | no |
+| `meal.*.ready` | no | yes | no |
+| `meal.#` | yes | yes | yes |
+
+The word “topic” here names a routing strategy. A [[Kafka First Order Stream#Keep the record|Kafka topic]] is a stored event stream. An exchange alone does not give late subscribers a history.
+
+## Separate routing from completion #level/senior
+
+A **publisher confirm** reports the broker’s handling of a publication. It does not know whether a consumer finished. An unroutable publication can still receive a positive confirm. That is why the earlier experiment used mandatory returns as well. Even a successful route might have gone only to `audit` when the intended kitchen binding was missing. Test the intended route directly.
+
+> [!ai] Verified
+> The pinned setup reported an unroutable publication for kitchen 8. The extra audit queue and topic patterns illustrate routing rules separately.
+
+## Compare two corrections
+
+A direct exchange receives labels meal.7 and meal.8. Both should reach a summary queue. Do we need a new exchange?
+
+> [!example]- Reason it through
+> For two fixed labels, bind the same queue once per exact label. If all future meal labels should match too, a topic exchange with an appropriate pattern can handle new values. Changing a type in place can conflict with an existing declaration.
+
+## Check yourself
+
+> [!question]- Can a direct exchange match `meal.7` using `meal.*` as a wildcard?
+> No. A direct exchange compares exact keys. A topic exchange gives the star its wildcard meaning.
+
+> [!question]- If only the audit queue receives a copy, will mandatory publishing report no route?
+> No. Some queue matched. Verify the intended kitchen separately.
+
+## Related
+
+Next, open [[RabbitMQ Acknowledgements and Retries]]. Return to [[_RabbitMQ|the workshop map]].
+
+[^lab]: [[src 2026-12-27 rabbitmq saffron workshop]]
+
+> [!lesson-nav] RabbitMQ · 2 of 5
+> [[RabbitMQ First Kitchen Ticket|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ Acknowledgements and Retries|Next → Acknowledgements and Retries]]

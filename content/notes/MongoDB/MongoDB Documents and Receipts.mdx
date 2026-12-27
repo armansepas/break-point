@@ -1,0 +1,95 @@
+---
+id: mongodb/documents-and-receipts
+title: "MongoDB Documents and Receipts"
+description: "Store an entire receipt, read only the fields a cook needs and decide where to stop nesting data."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 mongodb saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, saffron, enriched]
+---
+
+# MongoDB Documents and Receipts
+
+A cook taps ticket 42 and needs both dishes immediately. The menu price changes tomorrow. If the receipt saves only a link to today’s menu, what will the customer see when they open it again?
+
+> [!abstract] Store an entire receipt, read only the fields a cook needs and decide where to stop nesting data.[^lab]
+
+## Open a disposable kitchen
+
+A **document** is a set of named fields. It can contain another document or a list. A **collection** groups documents, much as a folder groups forms. MongoDB stores these records in BSON, a [[Programming Fundamentals Text and Bytes#Encoding|binary format]] that supports richer types than [[Programming Fundamentals First Words#JSON|JSON]].
+
+Use a fresh disposable local database. With [[Saffron Docker Services|Docker]] running, these terminal commands start the exercise without a public port and open the MongoDB shell inside it.
+
+```sh
+docker run --rm -d --name study-menu --network none mongo:8.0
+docker exec -it study-menu mongosh
+```
+
+Wait for startup if the first connection fails. `--rm` means the container is removed on stop. Never use this setup for data you intend to keep. Keep the shell open through the next three lessons. When finished run `docker stop study-menu` in another terminal.
+
+## Read a document from the outside in
+
+Paste this into `mongosh`, the interactive shell. It understands JavaScript syntax. `db` selects the database, `receipts` names the collection and `insertMany` saves several documents.
+
+```js
+db = db.getSiblingDB("saffron_lab")
+db.receipts.insertMany([
+  { _id: 42, shop: 7, state: "placed", rev: 1, lines: [
+    { dish: "rice", qty: 2, cents: 1000 },
+    { dish: "tea", qty: 1, cents: 300 }
+  ] },
+  { _id: 43, shop: 7, state: "placed", rev: 1, lines: [
+    { dish: "rice", qty: 1, cents: 1000 }
+  ] }
+])
+```
+
+Braces surround a document. Square brackets hold an [[Programming Fundamentals First Words#Array|ordered list]]. `_id` uniquely identifies a receipt in this collection. `rev` counts versions. Each line saves quantity and agreed price per unit. For ticket 42, two times 1,000 plus 300 equals 2,300 cents before fees.
+
+## Give the cook a smaller view
+
+```js
+db.receipts.findOne({_id:42}, {shop:1, "lines.dish":1})
+```
+
+The first argument is the **filter**, a condition for choosing a document. The second is a **projection**, a choice of visible fields. Here `1` means include. The dot reaches into each line. The answer includes `_id` automatically, shop 7 and the names rice and tea. It leaves out prices and quantities. Add `"lines.qty":1` inside the projection before using this as a real preparation ticket.
+
+## Draw a boundary #level/mid
+
+Saving details inside the parent is called **embedding**. The agreed lines belong to this purchase. The restaurant’s changing telephone number could instead live in a separate document referenced by `shop`.
+
+A BSON document is limited to 16 MiB, where one MiB is 1,048,576 bytes. An entire restaurant’s history grows without a natural bound. Keep receipts separate. Compare [[SQLite Receipts on a Tablet#Start a file|the relational design]], where even the lines live separately.
+
+> [!ai] Verified on MongoDB 8.0.40
+> The projection returned both dish names. The sample tea is an extra item for this exercise. Prices and quantities are synthetic.
+
+## Two screens, one source
+
+The cook should see quantities and the customer should see prices too. Should we keep two independent copies of ticket 42 solely for these screens?
+
+> [!example]- Reason it through
+> Start with one saved receipt. Have the server check access and choose a projection for each task. A second copy would need another mechanism to keep its contents current. Hiding fields in a screen after sending everything still exposes them to that client.
+
+## Check yourself
+
+> [!question]- A menu bowl becomes 1,200 cents. What price should ticket 42 use?
+> Its stored 1,000 cents. Historical amounts belong to the receipt even when a linked menu changes.
+
+> [!question]- The kitchen needs quantities. Should you change the saved documents?
+> No. They already contain quantities. Include that field in the projection.
+
+## Related
+
+Next, open [[MongoDB Conditional Kitchen Updates]]. Return to [[_MongoDB|the workshop map]].
+
+[^lab]: [[src 2026-12-27 mongodb saffron workshop]]
+
+> [!lesson-nav] MongoDB · 1 of 5
+> [[_MongoDB|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Conditional Kitchen Updates|Next → Conditional Kitchen Updates]]

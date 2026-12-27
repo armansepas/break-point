@@ -1,0 +1,87 @@
+---
+id: sqlite/reservations-and-rollback
+title: "SQLite Reservations and Rollback"
+description: "Reserve the last two portions once and decide when to keep or undo a write."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 sqlite saffron workshop]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, saffron, enriched]
+---
+
+# SQLite Reservations and Rollback
+
+Two cashiers see two portions left. Each wants both. If they both read the old number and both later write zero, the stock display looks correct while the kitchen owes four portions.
+
+> [!abstract] Reserve the last two portions once and decide when to keep or undo a write.[^lab]
+
+## Make the condition part of the write
+
+Continue in [[SQLite Receipts on a Tablet#Start a file|tablet.db]] with receipt 42 waiting. A [[Programming Fundamentals First Words#Transaction|transaction]] groups changes so they can succeed or be undone together. Here `BEGIN IMMEDIATE` tries to claim the writer slot at the start.
+
+```sql
+CREATE TABLE stock(
+  dish TEXT PRIMARY KEY,
+  left_qty INTEGER NOT NULL CHECK(left_qty>=0)
+) STRICT;
+INSERT INTO stock VALUES('tofu rice',2);
+BEGIN IMMEDIATE;
+UPDATE stock SET left_qty=left_qty-2
+WHERE dish='tofu rice' AND left_qty>=2
+RETURNING left_qty;
+```
+
+Read the last line as “show the new quantity for every row changed.” There are two different possible results.
+
+- One row containing `0` means the reservation **succeeded**. Two portions became zero.
+- No result row means no dish satisfied both tests. Run `ROLLBACK;` and stop. A missing dish and a sold-out dish both need investigation.
+
+## Keep the receipt in step
+
+Only after the first result shows a changed row, run the following. This is a guided session with decisions between blocks.
+
+```sql
+UPDATE receipts SET state='reserved'
+WHERE id=42 AND state='waiting' RETURNING id;
+```
+
+If the shell prints `42`, run `COMMIT;` to keep both changes. If it prints nothing, run `ROLLBACK;` instead. Imagine an old retry after more stock arrived. The state check prevents the retry from subtracting portions again **provided you undo the first update when the second fails**.
+
+## Distinguish no match from an error #level/mid
+
+Run the stock update again after the successful commit. It returns no rows. Immediately issue `SELECT changes();`. The result is zero. The statement was legal. No row matched.
+
+A [[SQL Constraints|constraint]] failure can instead cancel just one statement while the transaction stays open. Explicitly roll back the whole operation on error if the two steps must stay together. See [[Python SQLite Transactions#Run it|how Python handles the exceptional path]].
+
+> [!ai] Verified on SQLite 3.55.0
+> Starting at two portions, the conditional decrement returned one zero and the second decrement changed zero rows. A real checkout also needs a durable request identity across retries, as in [[Saffron PostgreSQL Orders]].
+
+## Find the missing decision
+
+A checkout shows “sold out” after a successful purchase. The UI checks whether the returned quantity is greater than zero. For a final portion, which test belongs here?
+
+> [!example]- Reason it through
+> Check whether a row was returned, then display the remaining amount. A numeric zero is valid stock. A missing row means the condition failed. [[Programming Fundamentals Missing Values and Defaults#Missing values]] explains this distinction.
+
+## Check yourself
+
+> [!question]- The requested dish is missing. Is a returned zero guaranteed?
+> No. The update matched no row, so there is no returned quantity at all.
+
+> [!question]- A second tablet has its own disconnected copy of the file. Does this protect both tablets?
+> No. Each file has its own stock. Give tablets separate allocations or use one shared reservation authority.
+
+## Related
+
+Next, open [[SQLite Readers Writers and Backups]]. Return to [[_SQLite|the workshop map]].
+
+[^lab]: [[src 2026-12-27 sqlite saffron workshop]]
+
+> [!lesson-nav] SQLite · 2 of 5
+> [[SQLite Receipts on a Tablet|← Previous]] · [[_SQLite|Topic map]] · [[SQLite Readers Writers and Backups|Next → Readers Writers and Backups]]
