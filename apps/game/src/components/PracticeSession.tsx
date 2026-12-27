@@ -1,4 +1,5 @@
 "use client";
+import { saveGrade } from "@/lib/mistakes";
 import { displayChoices } from "@/lib/choices";
 import { RecallAnswer } from "./RecallAnswer";
 
@@ -24,6 +25,8 @@ const DOCS_URL = (
 
 interface GradeResponse {
   persisted: boolean;
+  guest?: boolean;
+  saveFailed?: boolean;
   isCorrect: boolean;
   xpAwarded: number;
   newlyUnlocked: string[];
@@ -47,10 +50,12 @@ export function PracticeSession({
   title,
   subtitle,
   challenges,
+  expectedOwner,
 }: {
   title: string;
   subtitle?: string;
   challenges: PublicChallenge[];
+  expectedOwner?: string | null;
 }) {
   const [index, setIndex] = useState(0);
   const [sessionXp, setSessionXp] = useState(0);
@@ -161,15 +166,17 @@ export function PracticeSession({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expectedOwner,
           challengeId: current.id,
           action: "grade",
           selectedOptionIndex: optIdx,
           responseMs: Date.now() - startedAt,
         }),
       });
+      if (res.status === 409) return window.location.reload();
       if (res.ok) {
         const data = (await res.json()) as GradeResponse;
-        setGrade(data);
+        setGrade({ ...data, saveFailed: !saveGrade(current.id, data) });
         if (data.isCorrect) {
           setCorrectCount((c) => c + 1);
           setCombo((c) => c + 1);
@@ -191,10 +198,12 @@ export function PracticeSession({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expectedOwner,
           challengeId: current.id,
           action: "reveal",
         }),
       });
+      if (res.status === 409) return window.location.reload();
       if (res.ok) {
         const data = (await res.json()) as { answerMarkdown?: string };
         setRevealedAnswer(data.answerMarkdown ?? "No model answer recorded.");
@@ -212,15 +221,17 @@ export function PracticeSession({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expectedOwner,
           challengeId: current.id,
           action: "grade",
           selfRating: rating,
           responseMs: Date.now() - startedAt,
         }),
       });
+      if (res.status === 409) return window.location.reload();
       if (res.ok) {
         const data = (await res.json()) as GradeResponse;
-        setGrade(data);
+        setGrade({ ...data, saveFailed: !saveGrade(current.id, data) });
         if (data.isCorrect) {
           setCorrectCount((c) => c + 1);
           setCombo((c) => c + 1);
@@ -444,6 +455,7 @@ export function PracticeSession({
           </div>
         ) : null}
 
+        {grade?.saveFailed && <p role="alert">This attempt could not be saved to your notebook.</p>}
         {/* Result feedback & lesson links */}
         {grade ? (
           <div

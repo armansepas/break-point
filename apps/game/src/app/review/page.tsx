@@ -28,6 +28,7 @@ export default function ReviewPage() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+      <a className="mb-5 block text-sm text-amber-200" href="/mistakes">Book of Mistakes →</a>
       <PracticeSession
         title="Daily review"
         subtitle="Questions due today come first, followed by fresh material."

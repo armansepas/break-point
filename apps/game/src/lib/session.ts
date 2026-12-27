@@ -14,18 +14,18 @@ export function isDatabaseConfigured(): boolean {
   return true;
 }
 
-export async function getOptionalSessionUser(headers: Headers): Promise<SessionUser | null> {
+export async function readSessionUser(headers: Headers): Promise<SessionUser | null> {
   if (!isDatabaseConfigured()) return null;
-  try {
-    const auth = await createAuth();
-    const session = await auth.api.getSession({ headers });
-    if (!session?.user) return null;
-    return {
-      id: session.user.id,
-      name: session.user.name,
-      email: session.user.email,
-    };
-  } catch {
-    return null;
-  }
+  const auth = await createAuth();
+  const session = await auth.api.getSession({ headers });
+  if (!session?.user) return null;
+  return {
+    id: session.user.id,
+    name: session.user.name,
+    email: session.user.email,
+  };
+}
+
+export async function getOptionalSessionUser(headers: Headers): Promise<SessionUser | null> {
+  return readSessionUser(headers).catch(() => null);
 }
