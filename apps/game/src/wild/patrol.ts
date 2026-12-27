@@ -127,10 +127,10 @@ const stages: Record<string, Drill[]> = {
   dawn: [
     [
       "spread",
-      "const a=[{n:2}]; const b=[...a];\nb[0].n++; console.log(a[0].n)",
+      "const crates=[{n:1},{n:2}]; const copy=[...crates];\ncopy.pop(); copy[0].n++; console.log(crates[0].n + crates[1].n - copy.length)",
       "3",
       "Copy the list, then draw arrows to its contents.",
-      "The lists share one object. Changing its n from 2 to 3 is visible through both lists.",
+      "Popping shortens only copy. Its first object is shared, so the two original counts now read 2 and 2. Subtract the copy length of 1 to get 3.",
     ],
     [
       "schedule",

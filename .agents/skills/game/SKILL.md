@@ -77,7 +77,7 @@ Start from `content/templates/Game.mdx`. List the cartridge in `_<Topic>.mdx`'s 
 
 ## Saffron City and second patrols
 
-- Keep the original three required marks for every language stage. Optional patrols have separate permanent IDs. Road drills can reuse their exercises but must never unlock the original stage or count as a district guard.
+- Keep the original three required marks for every language stage. Optional patrols have separate permanent IDs. Road drills need their own examples, prompts, clues and explanations. Check for repeated code across routes with the city tests. Road drills must never unlock the original stage or count as a district guard.
 - Each city district in `apps/game/src/city/districts.ts` needs a lesson with Adventure practice, a guide experiment, three unique guard puzzles and a matching entry in the road exercise table. Use stable IDs when changing the atlas or route order.
 - Keep the city continuous. Generate only nearby blocks and maintain the bounded terrain cache. Verify that street crossings, spawn positions, camera edges, touch movement while striking, journal restore, failed loads and fast travel work. Compare atlas positions with the minimap at narrow widths.
 - Distinguish the city’s simulated order from the real services in `labs/saffron`. Test service changes with a disposable Compose project and keep the lab local. Check duplicate requests, insufficient stock, stale transitions and recovery before describing results in the lessons.

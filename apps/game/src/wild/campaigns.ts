@@ -1,3 +1,4 @@
+import { roadExercise } from "../city/roads.ts";
 import { cityMarks } from "../city/districts.ts";
 import { patrol } from "./patrol.ts";
 export type Language = "javascript" | "sql" | "python";
@@ -1207,7 +1208,7 @@ export function roadTrials(id: string) {
     ).map((task) => ({
       language: q.language,
       mark: "road/" + q.language + "/" + task.id,
-      task: { ...task, lesson: q.language + "/" + task.lesson },
+      task: roadExercise(task,q.language),
     }));
   });
 }

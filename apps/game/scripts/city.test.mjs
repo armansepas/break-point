@@ -10,7 +10,7 @@ import {
   height,
 } from "../src/city/engine.ts";
 import { cityMarks, districts } from "../src/city/districts.ts";
-import { marks } from "../src/wild/campaigns.ts";
+import { marks, quests, extra, roadTrials } from "../src/wild/campaigns.ts";
 import { merge } from "../src/wild/checkpoints.ts";
 import fs from "node:fs";
 test("all city stations and their exercises have persistent marks and local guides", () => {
@@ -110,4 +110,23 @@ test("road drills stay separate from station seals and the original six-stage sa
   }
   assert.equal(loaded.seals, 36);
   assert.equal(loaded.target(), undefined);
+});
+test("each encounter has its own exercise across stages, patrols and city roads", () => {
+  const seen = new Map();
+  function check(task) {
+    const key = (task.snippet || task.prompt).replace(/\s+/g, "");
+    assert.ok(!seen.has(key), task.id + " repeats " + seen.get(key));
+    seen.set(key, task.id);
+  }
+  for (const q of quests)
+    q.chapters.forEach((stage, i) =>
+      [...stage.tasks, ...extra(q, i)].forEach(check),
+    );
+  for (const d of districts) {
+    d.tasks.forEach(check);
+    const roads = roadTrials(d.id);
+    assert.equal(roads.length, 6);
+    roads.forEach(({ task }) => check(task));
+  }
+  assert.equal(seen.size, marks.length);
 });
