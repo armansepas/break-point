@@ -1,8 +1,7 @@
 import { marks } from "./campaigns.ts";
 export type Save = { owner: string | null; marks: string[] };
-export function keyOf(owner: string | null) {
-  return "bp:adventure:v1:" + (owner ? "account:" + owner : "guest");
-}
+import { keyOf } from "./storage.ts";
+export { keyOf };
 export function merge(save: Save, local: string[]) {
   return {
     ...save,

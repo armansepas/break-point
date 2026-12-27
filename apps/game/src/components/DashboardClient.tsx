@@ -78,17 +78,16 @@ export function DashboardClient({
         <div className="wrap">
           <div key={index} className="story">
             <div className="eyebrow">
-              <Compass size={16} /> Region 0{index + 1} &nbsp; / &nbsp; The
+              <Compass size={16} /> Region {index + 1} &nbsp; / &nbsp; The
               Starfall Road
             </div>
             <h1>{region.name}</h1>
             <p>{region.story}</p>
             <div className="actions">
-              <ReturnLink/>
+
               <Link className="gold" prefetch={false} href="/play">All games <Compass size={17}/></Link>
               <Link prefetch={false} href={"/games/region-"+index}>Play this region</Link>
-              <a href="#journeys">Browse journeys</a>
-              <a href={docs + "/interviews"}>Interviews by subject</a>
+
             </div>
           </div>
           <div className="switches">
@@ -105,6 +104,8 @@ export function DashboardClient({
         </div>
       </section>
       <div className="wrap">
+        <div className="quick-links"><ReturnLink/><a href="#journeys">Browse journeys ↓</a></div>
+        <a className="line" href="/progress"><span><small>Your progress</small>{clears} trials cleared · {relics} relics earned</span><ArrowRight size={18}/></a>
         <Link prefetch={false} href="/world" className="line">
           <span><small>Start here · Guided story</small>Saffron City / Follow order 42</span>
           <ArrowRight size={18} />
@@ -134,6 +135,7 @@ export function DashboardClient({
           <section>
             <div className="eyebrow">Field guides</div>
             <h2>Learning journeys</h2>
+            <a className="textlink" href={docs+"/interviews"}>Interviews by subject ↗</a>
             <div className="filters">
               {["All", "In progress", "With drills"].map((f) => (
                 <button

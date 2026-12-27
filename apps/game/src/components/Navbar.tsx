@@ -9,7 +9,10 @@ import type { UserDashboardState } from "@/lib/progress-service";
 import { createContext, useContext } from "react";
 import { modeFor } from "./Modes";
 export const Player = createContext<string | undefined>(undefined);
-export function ReturnLink() {
+export const Profile = createContext<UserDashboardState | null | undefined>(
+  undefined,
+);
+export function ReturnLink({ except }: { except?: string } = {}) {
   const owner = useContext(Player);
   const [last, setLast] = useState("");
   useEffect(() => {
@@ -18,7 +21,8 @@ export function ReturnLink() {
     } catch {}
   }, [owner]);
   const mode = modeFor(last.split("?")[0]);
-  if (!mode || !/^\/[a-z0-9_/-]+(\?.*)?$/i.test(last)) return null;
+  if (last === except || !mode || !/^\/[a-z0-9_/-]+(\?.*)?$/i.test(last))
+    return null;
   return (
     <a className="gold return-link" href={last}>
       Return to {mode.name} →
@@ -27,7 +31,7 @@ export function ReturnLink() {
 }
 export function Navbar({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const [failed,fail]=useState(false);
+  const [failed, fail] = useState(false);
   const [me, setMe] = useState<UserDashboardState>();
   useEffect(() => {
     let active = true;
@@ -38,9 +42,14 @@ export function Navbar({ children }: { children: React.ReactNode }) {
           return r.json();
         })
         .then((d) => {
-          if (active){setMe(d);fail(false)}
+          if (active) {
+            setMe(d);
+            fail(false);
+          }
         })
-        .catch(() => {if(active)fail(true)});
+        .catch(() => {
+          if (active) fail(true);
+        });
     }
     refresh();
     window.addEventListener("bp:refresh", refresh);
@@ -49,8 +58,9 @@ export function Navbar({ children }: { children: React.ReactNode }) {
       window.removeEventListener("bp:refresh", refresh);
     };
   }, [path]);
-  const owner =
-    failed?undefined:me?.mode === "guest"
+  const owner = failed
+    ? undefined
+    : me?.mode === "guest"
       ? "bp:play:guest"
       : me?.user
         ? "bp:play:user:" + me.user.id
@@ -63,65 +73,70 @@ export function Navbar({ children }: { children: React.ReactNode }) {
       } catch {}
   }, [path, mode, owner]);
   return (
-    <Player.Provider value={owner}>
-      <header className="mast">
-        <div>
-          <Link prefetch={false} href="/" className="brand">
-            <Feather size={23} /> Break Point
-          </Link>
-          <nav>
-            {[
-              ["/play", "All games"],
-              ["/", "Home"],
-              ...(mode ? [[mode.path, mode.name]] : []),
+    <Profile.Provider value={failed ? null : me}>
+      <Player.Provider value={owner}>
+        <header className="mast">
+          <div>
+            <Link prefetch={false} href="/" className="brand">
+              <Feather size={23} /> Break Point
+            </Link>
+            <nav>
+              {[
+                ["/play", "All games"],
+                ["/", "Home"],
+                ...(mode ? [[mode.path, mode.name]] : []),
 
-              ["/quests", "Journal"],
-            ].map(([url, label]) => (
-              <Link
-                prefetch={false}
-                key={url}
-                aria-current={
-                  (
-                    url === "/"
-                      ? path === "/" || path.startsWith("/journeys")
-                      : path.startsWith(url)
-                  )
-                    ? "page"
-                    : undefined
-                }
-                href={url}
-              >
-                {label}
-              </Link>
-            ))}
-            <a href={docs}>
-              <BookOpen size={15} /> Library <ArrowUpRight size={13} />
-            </a>
-          </nav>
-          <div className="account">
-            {failed?<a href="">Retry load</a>:me?.mode === "authenticated" ? (
-              <>
-                <Flame size={16} />
-                {me.profile.currentStreak}d · Lv {me.profile.level}
-                <button
-                  title="Sign out"
-                  onClick={async () => {
-                    await signOut();
-                    window.location.assign("/");
-                  }}
+                ["/progress", "Progress"],
+                ["/quests", "Journal"],
+              ].map(([url, label]) => (
+                <Link
+                  prefetch={false}
+                  key={url}
+                  aria-current={
+                    (
+                      url === "/"
+                        ? path === "/" || path.startsWith("/journeys")
+                        : path.startsWith(url)
+                    )
+                      ? "page"
+                      : undefined
+                  }
+                  href={url}
                 >
-                  <LogOut size={16} />
-                </button>
-              </>
-            ) : (
-              <Link prefetch={false} href="/auth">
-                Sign in ↗
-              </Link>
-            )}
+                  {label}
+                </Link>
+              ))}
+              <a href={docs}>
+                <BookOpen size={15} /> Library <ArrowUpRight size={13} />
+              </a>
+            </nav>
+            <div className="account">
+              {failed ? (
+                <a href="">Retry load</a>
+              ) : me?.mode === "authenticated" ? (
+                <>
+                  <Flame size={16} />
+                  {me.profile.currentStreak}d · Lv {me.profile.level}
+                  <button
+                    title="Sign out"
+                    onClick={async () => {
+                      await signOut();
+                      window.location.assign("/");
+                    }}
+                  >
+                    <LogOut size={16} />
+                  </button>
+                </>
+              ) : (
+                <Link prefetch={false} href="/auth">
+                  Sign in ↗
+                </Link>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
-      {children}
-    </Player.Provider>
+        </header>
+        {children}
+      </Player.Provider>
+    </Profile.Provider>
   );
 }

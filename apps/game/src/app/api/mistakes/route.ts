@@ -28,7 +28,8 @@ export async function GET(request: Request) {
     .where(eq(attempts.userId, user.id))
     .groupBy(attempts.challengeId)
     .having(sql`min(${attempts.isCorrect}) = 0`);
-  return Response.json({ owner: user.id, entries: cards(rows) }, { headers });
+  const summary = new URL(request.url).searchParams.get("summary")==="1";
+  return Response.json({ owner: user.id, entries: summary ? rows.filter(row=>getChallengeById(row.id)) : cards(rows) }, { headers });
 }
 
 // Guest counts and timestamps stay on the device.

@@ -1,5 +1,5 @@
 import {
-  ArrowUpRight,
+  ChevronRight,
   Compass,
   Swords,
   Castle,
@@ -38,14 +38,14 @@ export const modes = [
     name: "Beacon keeper",
     icon: Lightbulb,
     action: "Light the towers to send a number in binary.",
-    tag: "New · Puzzle",
+    tag: "Puzzle",
   },
   {
     path: "/arcade/dispatch",
     name: "Night dispatch",
     icon: ListOrdered,
     action: "Route parcels through a queue and a stack.",
-    tag: "New · Strategy",
+    tag: "Strategy",
   },
   {
     path: "/incidents",
@@ -87,13 +87,10 @@ export function ModeGrid() {
     <div className="mode-grid">
       {modes.map(({ path, name, icon: Icon, action, tag }) => (
         <a key={path} href={path}>
-          <small>
-            <Icon size={18} />
-            {tag}
-            <ArrowUpRight size={17} />
-          </small>
-          <h2>{name}</h2>
-          <p>{action}</p>
+          <Icon size={18} />
+          <div><h2>{name}</h2><p>{action}</p></div>
+          <small>{tag}</small>
+          <ChevronRight size={18} />
         </a>
       ))}
     </div>
