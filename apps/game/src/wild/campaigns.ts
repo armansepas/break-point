@@ -128,9 +128,9 @@ export const quests: Quest[] = [
           "operators-and-destructuring",
           "const charges = 0;\nconsole.log(charges ___ 5); // should print 0\nconsole.log(null ___ 5);    // should print 5",
           "??",
-          "Imagine charges is 0, then imagine it is missing. The OR operator (||) treats both as false and would refill an empty lantern. Look for two identical punctuation marks.",
-          "A new lantern starts with 5 charges. A used one can have 0. Which two symbols go in both blanks? Keep 0, but use 5 when the value is missing (null or undefined). Enter the symbols once.",
-          "Use charges ?? 5. The left value wins unless it is null or undefined. Those two values are called nullish. So 0 ?? 5 gives 0, while null ?? 5 gives 5.",
+          "Read the blank as “unless the left side is missing, keep it.” JavaScript spells that check with two question marks. Try them in both lines.",
+          "An empty lantern has 0 charges left. If the game has no saved reading, start with 5. Which single operator can you put in both blanks so the first line prints 0 and the second prints 5?",
+          "Read ?? as “use the spare value only if the first value is missing.” First replace charges with its value. In 0 ?? 5, zero is a real reading, so JavaScript keeps 0 and skips the 5. In null ?? 5, null means no reading, so JavaScript takes 5. The only two values that trigger ?? are null and undefined. Together they are called nullish. Try 3 ?? 5 next. It keeps 3.",
         ),
         pick(
           "empty",

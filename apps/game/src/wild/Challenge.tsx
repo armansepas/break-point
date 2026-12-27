@@ -1,5 +1,6 @@
 "use client";
 import { useState, useRef, useEffect } from "react";
+import { repairFeedback } from "./repair";
 import dynamic from "next/dynamic";
 import {
   ArrowRight,
@@ -38,7 +39,13 @@ export function Challenge({
     if (indices.every((n, i) => n === i)) indices.reverse();
     return indices;
   });
-  const [draft, edit] = useState(task.kind === "code" ? task.starter : "");
+  const starter =
+    task.kind === "code"
+      ? task.starter
+      : task.kind === "repair"
+        ? task.snippet
+        : "";
+  const [draft, edit] = useState(starter);
   const [lines, arrange] = useState<number[]>([]),
     [showHint, hint] = useState(false);
   const [notice, say] = useState(""),
@@ -47,7 +54,7 @@ export function Challenge({
   const [results, setResults] = useState<Result[]>([]);
   const cancel = useRef(() => {});
   useEffect(() => () => cancel.current(), []);
-  function grade(ok: boolean) {
+  function grade(ok: boolean, reason = "") {
     pass(ok);
     if (!ok) hint(true);
     say(
@@ -57,9 +64,8 @@ export function Challenge({
           : "Seal broken. Recover one heart."
         : task.kind === "code"
           ? "Compare the first failing test with the expected result."
-          : task.kind === "repair" && draft.trim() === "||" && task.id === "zero"
-            ? "0 || 5 gives 5. That refills a used lantern. Choose an operator that keeps zero."
-            : "Try again using the clue below. You can also open the worked answer.",
+          : reason ||
+            "Try again using the clue below. You can also open the worked answer.",
     );
   }
   function run() {
@@ -124,7 +130,10 @@ export function Challenge({
       grade(
         lines.length === task.lines.length && lines.every((n, i) => n === i),
       );
-    else if (task.kind === "trace" || task.kind === "repair")
+    else if (task.kind === "repair") {
+      const reason = repairFeedback(task, language, draft);
+      grade(!reason, reason);
+    } else if (task.kind === "trace")
       grade(
         language === "sql"
           ? draft.trim().toLowerCase() === task.answer.toLowerCase()
@@ -133,13 +142,15 @@ export function Challenge({
   };
   const [goal, example] = task.prompt.split("\n");
   const instructions = {
-    repair: "Type only what replaces ___ in the code. Leave out the rest of the line.",
+    repair:
+      "Replace each ___ in the editor. You can also clear the editor and type just the missing part.",
     trace: "Enter just the result, without quotes or extra words.",
     choose: "Pick one answer. You can try another if you miss.",
     order: "Tap the pieces in order. Tap a placed piece to remove it.",
-    code: language === "sql"
-      ? "Write one SQLite SELECT or WITH query. Each test starts with a fresh table. Match the columns and row order shown below."
-      : "Complete solve(values). Return the result instead of printing it. Run the tests below to compare your result with each example.",
+    code:
+      language === "sql"
+        ? "Write one SQLite SELECT or WITH query. Each test starts with a fresh table. Match the columns and row order shown below."
+        : "Complete solve(values). Return the result instead of printing it. Run the tests below to compare your result with each example.",
   };
   return (
     <section
@@ -159,12 +170,14 @@ export function Challenge({
       <h2>{goal}</h2>
       {example && <pre>{example}</pre>}
       <p>{instructions[task.kind]}</p>
-      {"snippet" in task && <pre>{task.snippet}</pre>}
-      {task.kind === "code" ? (
+      {task.kind === "trace" && <pre>{task.snippet}</pre>}
+      {task.id === "zero" && <Lantern />}
+      {(task.kind === "repair" || task.kind === "code") && (
         <>
           <Editor
             language={language}
             value={draft}
+            locked={busy || passed}
             change={(s) => {
               if (!busy && !passed) {
                 edit(s);
@@ -174,14 +187,22 @@ export function Challenge({
             }}
           />
           <div className="wildrow">
-            <button className="gold" disabled={busy || passed} onClick={run}>
+            <button
+              className="gold"
+              disabled={busy || passed || !draft.trim()}
+              onClick={task.kind === "code" ? run : check}
+            >
               <Play size={15} />
-              {busy ? "Running…" : "Run tests"}
+              {task.kind === "repair"
+                ? "Check answer"
+                : busy
+                  ? "Running…"
+                  : "Run tests"}
             </button>
             <button
               disabled={busy || passed}
               onClick={() => {
-                edit(task.starter);
+                edit(starter);
                 setResults([]);
                 say("");
               }}
@@ -189,6 +210,10 @@ export function Challenge({
               <RotateCcw size={15} /> Reset
             </button>
           </div>
+        </>
+      )}
+      {task.kind === "code" ? (
+        <>
           <div className="testcases">
             {task.cases.map(([input, expected], i) => {
               const result = results[i];
@@ -263,28 +288,34 @@ export function Challenge({
           )}
         </>
       ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            check();
-          }}
-        >
-          <input
-            aria-label="Your answer"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            placeholder={task.kind === "repair" ? "Missing word or symbols" : "Result"}
-            value={draft}
-            disabled={passed}
-            onChange={(e) => { edit(e.target.value); say(""); }}
-          />
-          {!passed && (
-            <button className="gold" disabled={!draft.trim()}>
-              Check answer
-            </button>
-          )}
-        </form>
+        task.kind === "trace" && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              check();
+            }}
+          >
+            <textarea
+              rows={2}
+              aria-label="Your answer"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder="Result"
+              value={draft}
+              disabled={passed}
+              onChange={(e) => {
+                edit(e.target.value);
+                say("");
+              }}
+            />
+            {!passed && (
+              <button className="gold" disabled={!draft.trim()}>
+                Check answer
+              </button>
+            )}
+          </form>
+        )
       )}
       <p role="status" className={passed ? "success" : ""}>
         {notice}
@@ -306,22 +337,73 @@ export function Challenge({
           </a>
         </div>
       )}
-      {showHint && !passed && <p><strong>Hint</strong> · {task.hint}</p>}
+      {showHint && !passed && (
+        <p>
+          <strong>Hint</strong> · {task.hint}
+        </p>
+      )}
       {passed ? (
         <div>
           <strong>Why it works</strong>
           <p>{task.explanation}</p>
-          <a href={lesson} target="_blank" rel="noreferrer">See a worked example ↗</a>
+          <a href={lesson} target="_blank" rel="noreferrer">
+            See a worked example ↗
+          </a>
         </div>
       ) : (
         <details>
           <summary>Show worked answer</summary>
           {task.kind === "order" && <pre>{task.lines.join("\n")}</pre>}
-          {"answer" in task && <pre>{task.kind === "repair"
-            ? task.snippet.replaceAll("___", task.answer) : task.answer}</pre>}
+          {"answer" in task && (
+            <pre>
+              {task.kind === "repair"
+                ? task.snippet.replaceAll("___", task.answer)
+                : task.answer}
+            </pre>
+          )}
           <p>{task.explanation}</p>
         </details>
       )}
     </section>
+  );
+}
+
+function Lantern() {
+  const inputs = [0, null, undefined, 3];
+  const [index, select] = useState(0);
+  const value = inputs[index];
+  return (
+    <div className="lantern">
+      <p>
+        <code>const charges = 0</code> gives the name <b>charges</b> to the
+        number zero. <code>console.log(…)</code> prints the result inside the
+        parentheses. The words after <code>//</code> are notes for you. They
+        don’t run.
+      </p>
+      <b>Try a reading</b>
+      <div className="pick">
+        {inputs.map((v, i) => (
+          <button key={i} aria-pressed={index === i} onClick={() => select(i)}>
+            {String(v)}
+          </button>
+        ))}
+      </div>
+      <div aria-live="polite">
+        <p>
+          <code>{String(value)} || 5</code> prints <b>{value || 5}</b>.{" "}
+          {value === 0
+            ? "The two bars ask whether the left side counts as true. Zero counts as false, so the bars take 5. That gives an empty lantern five free charges."
+            : value === 3
+              ? "Three counts as true, so the bars keep it."
+              : "There’s no reading, so the bars take 5."}
+        </p>
+        <p>
+          We want <b>{value ?? 5}</b>.{" "}
+          {value == null
+            ? "Both null and undefined mean we have no number here. Only then should we take the spare value, 5."
+            : "We have a number. Keep it, even when it’s zero."}
+        </p>
+      </div>
+    </div>
   );
 }
