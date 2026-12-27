@@ -15,3 +15,7 @@ Assume this vault is the reader’s only textbook. Read the actual page in order
 Use [[_Saffron]] as the shared project. Open the project guide and read the delivery lab in `apps/docs/src/app/saffron` before writing a connected example. Start with a decision the learner can try, like changing a topping, removing a bowl at the free-delivery threshold, retrying checkout or tracking a late courier. Show the receipt, screen or record before and after. Define units, who controls each change and which assumptions are local to a toy example. A one-per-customer special needs an explicit reason. Keep the ordinary basket repeatable.
 
 Choose a familiar everyday example when it makes the idea easier. A technical term like a background job keeps its technical meaning. Check the story, sample data, code, diagrams, answer, hints and test results together. Never carry an old test result over as verification of a changed example.
+
+## Links that teach
+
+Follow the prerequisite and preview rules in AGENTS.md for every lesson and assessment. A section’s opening paragraph also teaches on hover, so name the thing, give its meaning and show a small example before introducing more terms. Use [[Note#Heading|the words the reader sees]]. Check the rendered preview and the destination in context. Avoid placing the solution to a question in its prompt or preview.

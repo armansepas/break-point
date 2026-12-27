@@ -139,3 +139,10 @@ Load skills automatically from `.agents/skills/<name>/SKILL.md` whenever a task 
 | `organize` | structural changes: new topic, merge, split, move, rename, promote (preserving stable IDs) |
 | `maintain` | vault health check: stale notes, drafts, conflicts, broken links, MDX validation, raw cleanup |
 | `ask` | answering a question from `content/notes/` with citations and freshness warnings |
+
+## Teach every prerequisite where the reader meets it
+
+- Assume this is the reader’s only textbook. At the first meaningful use of an unfamiliar term, symbol or abbreviation, show a concrete input and result, explain it in ordinary language, and add a native Obsidian link to the exact teaching section. Repeat the link in independently opened exercises and interview explanations. Never rely on a glossary at the end to explain an earlier step.
+- Put reusable ideas in Programming Fundamentals. Link language-specific behavior to the relevant language lesson. For example, explain conversion before JavaScript coercion, and explain range and overflow before choosing BigInt. If a destination is missing or shallow, write or deepen it in the same change. Follow prerequisites down to everyday words and avoid circular explanations.
+- Write the first paragraph after each linked heading as a short, standalone preview with a tiny example. Follow it with a worked trace, a changed input that exposes a mistake, and an answered self-check. Use meaningful labels in the sentence. Keep code fences, identifiers, headings, question IDs and accepted answers intact. Avoid linking ambiguous words by spelling alone.
+- Verify links in the vault and exported docs, including section anchors. Check hover, keyboard focus, Escape, click and phone access to the preview and full explanation. Keep ordinary links usable before JavaScript loads. Review actual teaching separately from counts of links or mechanically updated pages.
