@@ -105,6 +105,11 @@ export function DashboardClient({
         </div>
       </section>
       <div className="wrap">
+        <Link href="/incidents" className="line">
+          <span><small>Production is down · On-call simulation</small>
+            Saffron City / One dinner, two charges</span>
+          <ArrowRight size={18} />
+        </Link>
         <section className="regions" aria-label="Travel to a region">
           {regions.map((r, i) => (
             <button
