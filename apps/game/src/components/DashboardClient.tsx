@@ -236,6 +236,9 @@ export function DashboardClient({
                 <ChevronRight size={15} />
               </Link>
             ))}
+            <Link href="/mistakes" className="line">
+              <BookOpen size={17} /> Book of Mistakes <ChevronRight size={15} />
+            </Link>
             <Link href="/review" className="textlink">
               Daily review {me?.dueReviewsCount || ""} →
             </Link>

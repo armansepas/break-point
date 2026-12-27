@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { RecallRating } from "@break-point/db";
 import { getChallengeById } from "@/lib/manifest";
-import { getOptionalSessionUser, isDatabaseConfigured } from "@/lib/session";
+import { readSessionUser, isDatabaseConfigured } from "@/lib/session";
 import { recordAuthenticatedSubmission } from "@/lib/progress-service";
 
 const SubmitSchema = z.object({
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   let xpAwarded = isCorrect ? challenge.xpReward : 0;
   let newlyUnlocked: string[] = [];
 
-  const user = await getOptionalSessionUser(request.headers);
+  const user = await readSessionUser(request.headers).catch(() => undefined);
   if (user && isDatabaseConfigured()) {
     try {
       const saved = await recordAuthenticatedSubmission({
@@ -71,6 +71,7 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({
+    guest: user === null,
     persisted,
     isCorrect,
     xpAwarded,

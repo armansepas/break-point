@@ -1,4 +1,5 @@
 "use client";
+import { saveGrade } from "@/lib/mistakes";
 import { displayChoices } from "@/lib/choices";
 import { RecallAnswer } from "./RecallAnswer";
 
@@ -24,6 +25,8 @@ const DOCS_URL = (
 
 interface GradeResponse {
   persisted: boolean;
+  guest?: boolean;
+  saveFailed?: boolean;
   isCorrect: boolean;
   xpAwarded: number;
   newlyUnlocked: string[];
@@ -169,7 +172,7 @@ export function PracticeSession({
       });
       if (res.ok) {
         const data = (await res.json()) as GradeResponse;
-        setGrade(data);
+        setGrade({ ...data, saveFailed: !saveGrade(current.id, data) });
         if (data.isCorrect) {
           setCorrectCount((c) => c + 1);
           setCombo((c) => c + 1);
@@ -220,7 +223,7 @@ export function PracticeSession({
       });
       if (res.ok) {
         const data = (await res.json()) as GradeResponse;
-        setGrade(data);
+        setGrade({ ...data, saveFailed: !saveGrade(current.id, data) });
         if (data.isCorrect) {
           setCorrectCount((c) => c + 1);
           setCombo((c) => c + 1);
@@ -444,6 +447,7 @@ export function PracticeSession({
           </div>
         ) : null}
 
+        {grade?.saveFailed && <p role="alert">This attempt could not be saved to your notebook.</p>}
         {/* Result feedback & lesson links */}
         {grade ? (
           <div

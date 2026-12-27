@@ -1,4 +1,5 @@
 "use client";
+import { saveGrade } from "@/lib/mistakes";
 import { displayChoices } from "@/lib/choices";
 import { RecallAnswer } from "./RecallAnswer";
 import { useEffect, useState } from "react";
@@ -244,6 +245,7 @@ export function BattleArena({
         reveal(result.answerMarkdown);
         return;
       }
+      if (!saveGrade(card.id, result)) report("This attempt could not be saved to your notebook.");
       pick(value);
       setGrade(result);
       setFight(strike(fight, result.isCorrect, role, result.xpAwarded));
