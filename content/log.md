@@ -24,3 +24,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-27] game | Added four trial regions, seven hero loadouts, nine late stages, independent city roads and duplicate challenge checks.
 - [2026-12-27] game | Expanded Saffron landscapes and added a source reader with 36 workshops, pipeline travel and an order trace.
 - [2026-12-27] game | Illustrated 36 adventure stages with 72 formations, 16 additional creature sprites, interactive terrain and 12 boss attacks.
+- [2026-12-27] enrich | Follow a Saffron order through React, project architecture, Go dispatch, system design, pandas reports and LangChain support. Added 21 teaching pages, five interview maps, seven banks with 88 recall cases and four runnable study exercises.

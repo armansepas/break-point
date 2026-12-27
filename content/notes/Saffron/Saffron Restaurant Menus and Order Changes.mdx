@@ -1,0 +1,71 @@
+---
+id: saffron/restaurant-menus-and-order-changes
+title: "Saffron Restaurant Menus and Order Changes"
+description: "Model extras, different kitchens, expiring prices and partial cancellations without rewriting old receipts."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron marketplace workflow]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, saffron-study, enriched]
+---
+
+# Saffron Restaurant Menus and Order Changes
+
+A shopper wants one plain bowl and one with tofu. The restaurant sees “rice × 2”. Which bowl gets the topping? The application lost a decision before the kitchen even started cooking.
+
+## Decide what one line means
+
+A **modifier** is a choice attached to a dish. “Plain” and “tofu” are mutually exclusive choices in this example. A **basket line** groups identical configurations. Count identical lines together only if restaurant, item and selected options agree.
+
+```text
+restaurant  dish   options   quantity   quoted unit cents
+7           7      plain     1          800
+7           7      tofu      1         1000
+```
+
+What total should checkout show with the lab pricing rule? The food costs 1,800 cents. A 300-cent fee applies below 2,000, so the total is 2,100. Now add tofu to the first line. Two identical bowls reach 2,000, delivery becomes free, and the total drops by 100.
+
+> [!ai] Design exercise
+> The browser demonstrates a multi-line basket. The local API accepts one configuration at a time. This page proposes how to extend it.[^study]
+
+## The menu changes while the basket is open
+
+Store stable IDs for the chosen options. The server looks up their restaurant, price and availability. It rejects a topping that belongs to another dish. Keep prices in whole cents in this single-currency example.
+
+A **revision** is a label that changes when the published menu changes. Mina’s screen remembers revision 5. Revision 6 now charges 250 cents for tofu. Show the changed line, the old and new totals and a button to accept the new quote. Do not silently change the receipt.
+
+Try the two-tofu order. At revision 5 it costs 2,000 cents. At revision 6 the same quantity costs 2,100 cents. If Mina accepts the new terms, start a fresh checkout attempt. Reuse a key only when retrying the same agreed input.
+
+## Reserve all lines together #level/mid
+
+For one restaurant, total the demand for each scarce item before committing. The two lines above share the same base dish. One plain plus one tofu requires two portions of rice and one serving of tofu. Checking each line against one remaining bowl separately can accept both.
+
+1. Expand each line into ingredients. Group by ingredient ID and sum required counts.
+2. Process rows in a consistent order to reduce the chance that concurrent requests wait on each other in a cycle. See [[Saffron PostgreSQL Orders]].
+3. If any conditional subtraction fails, roll back every subtraction. Return the unavailable choice and leave the basket editable.
+4. Save agreed prices, kitchen instructions and the incoming checkout key with the receipt. Queue the accepted change through the outbox.
+
+## When there are two restaurants #level/senior
+
+A single-restaurant basket is an honest first version. Explain the rule before replacing a shopper’s current meal. A multi-restaurant design needs a parent checkout plus a child order per kitchen, separate acceptance states, delivery charges and a policy for partial failure.
+
+If kitchen A accepts and B rejects, the product must decide whether to keep A. Ask the shopper for that choice in advance. An individual database rollback cannot unmake A’s prepared food. [[Project Architectures Extracting Dispatch]] shows how follow-up actions work.
+
+## Check yourself
+
+> [!question]- A menu lists two toppings in different display order. Must that create a new basket line?
+> When the option order has no meaning, compare sorted option IDs. Keep two choices distinct when they change preparation.
+
+> [!question]- One topping sells out. Should you automatically switch to plain?
+> No. That changes the requested meal and possibly the delivery fee. Offer a revised quote and wait for confirmation.
+
+[^study]: [[src 2026-12-27 saffron marketplace workflow]]
+
+> [!lesson-nav] Saffron · 3 of 16
+> [[Saffron From One Kitchen to a Marketplace|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Payment and Refund Lifecycle|Next → Payment and Refund Lifecycle]]

@@ -1,0 +1,77 @@
+---
+id: saffron/payment-and-refund-lifecycle
+title: "Saffron Payment and Refund Lifecycle"
+description: "Separate a card hold, a charge, a reversal and a refund when a restaurant cancels."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron marketplace workflow]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, saffron-study, enriched]
+---
+
+# Saffron Payment and Refund Lifecycle
+
+Mina sees a pending 2,000-cent entry. The kitchen has run out of rice. She asks, “When will I get my money back?” Before promising a refund, find out whether the payment was captured.
+
+## Read the payment record
+
+A **payment provider** is the service that processes the payment. In this proposed exercise the provider supports separate authorization and capture. Other methods can behave differently. These are examples based on Stripe’s documented lifecycle, with invented IDs and no real transfers.[^study]
+
+| Local observation | What it means | Next action in this exercise |
+|---|---|---|
+| No provider response | The outcome is unknown | Look up the attempt before retrying |
+| Authorized, awaiting capture | Funds are held | Cancel the authorization if the kitchen refuses |
+| Captured | The charge succeeded | Request a refund if the restaurant cancels |
+| Refund pending | The provider has yet to confirm completion | Show pending, keep checking |
+| Refund succeeded | The provider reports success | Record the result without promising a bank posting time |
+
+A **refund** is a separate operation that sends back all or part of a captured amount. A **reversal** can release a hold. If the kitchen rejects before capture, our policy cancels the authorization. Counting both a release and a full refund would overstate money returned.
+
+## Give each operation a name
+
+Keep order 42 as the parent. Give the attempt `pay-42-a`, the capture `capture-42-a` and the first refund `refund-42-1` different identities. An **idempotency key** tells a service which repeated submissions describe the same action.
+
+```text
+Order 42            agreed       2000
+Capture C1          confirmed    2000
+Refund R1           confirmed     500
+Refund R2           pending       300
+```
+
+How much can support still request without exceeding the charge? Reserve the pending 300 too. In this policy, `2000 - 500 - 300 = 1200`. The confirmed net amount is still `2000 - 500 = 1500`. Those two figures answer different questions.
+
+> [!warning] Two agents opening the same screen
+> Both may read 1,200 remaining. Serialize the reservation in one database transaction, a group of changes that succeeds or fails together. Recheck the available amount while writing. Call the provider after durable recording, then reconcile the outcome. [[System Design Durable Courier Claims]] works through the same race for one rider.
+
+## A reply gets lost #level/mid
+
+1. Record R2 with the original amount and key before sending it. Save an outgoing request beside the change as in [[Saffron Kafka Events]].
+2. If the connection closes, mark the outcome unknown and keep the reservation. A timeout only says that the caller stopped waiting.
+3. For an identical retry use the provider’s documented key rules. Stripe API v1 can return a saved failure as well as a success.[^study] Repeating a cached error forever cannot tell you what happened. Reconcile against the provider’s records before considering another operation.
+4. A **webhook** is a request the provider sends back to announce a change. Verify its authenticity with the provider’s official library before acting. Record the event identity and apply its effect atomically. A second copy of that message must leave the balance unchanged.
+5. If two event IDs describe one refund, also check the refund ID and its saved state. A second “succeeded” message is evidence about R2, not another 300-cent refund.
+
+## Reconcile the order #level/senior
+
+**Reconciliation** means comparing two independently recorded views and investigating differences. Compare the provider’s captured and refunded amounts per currency and operation with your own. Keep disputed rows for review. A total of zero can hide one missing 300-cent refund and one duplicate 300-cent refund.
+
+Support should see the order number, attempt reference, amount, last confirmed state and time checked. Keep payment credentials out of the study data. [[LangChain Saffron Support Tools]] uses a read-only tool for this reason.
+
+## Check yourself
+
+> [!question]- Two identical notifications confirm R2. What is the confirmed net now?
+> 1,200 cents. Subtract 500 and 300 once each. The second notification changes no amount.
+
+> [!question]- R2 definitely failed and no money moved. How much could now be requested?
+> Release its 300-cent reservation. The 500-cent confirmed refund leaves 1,500 available. Keep the failed attempt in history.
+
+[^study]: [[src 2026-12-27 saffron marketplace workflow]]
+
+> [!lesson-nav] Saffron · 4 of 16
+> [[Saffron Restaurant Menus and Order Changes|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Linux Servers|Next → Linux Servers]]
