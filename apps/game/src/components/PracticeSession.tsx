@@ -50,10 +50,12 @@ export function PracticeSession({
   title,
   subtitle,
   challenges,
+  expectedOwner,
 }: {
   title: string;
   subtitle?: string;
   challenges: PublicChallenge[];
+  expectedOwner?: string | null;
 }) {
   const [index, setIndex] = useState(0);
   const [sessionXp, setSessionXp] = useState(0);
@@ -164,12 +166,14 @@ export function PracticeSession({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expectedOwner,
           challengeId: current.id,
           action: "grade",
           selectedOptionIndex: optIdx,
           responseMs: Date.now() - startedAt,
         }),
       });
+      if (res.status === 409) return window.location.reload();
       if (res.ok) {
         const data = (await res.json()) as GradeResponse;
         setGrade({ ...data, saveFailed: !saveGrade(current.id, data) });
@@ -194,10 +198,12 @@ export function PracticeSession({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expectedOwner,
           challengeId: current.id,
           action: "reveal",
         }),
       });
+      if (res.status === 409) return window.location.reload();
       if (res.ok) {
         const data = (await res.json()) as { answerMarkdown?: string };
         setRevealedAnswer(data.answerMarkdown ?? "No model answer recorded.");
@@ -215,12 +221,14 @@ export function PracticeSession({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expectedOwner,
           challengeId: current.id,
           action: "grade",
           selfRating: rating,
           responseMs: Date.now() - startedAt,
         }),
       });
+      if (res.status === 409) return window.location.reload();
       if (res.ok) {
         const data = (await res.json()) as GradeResponse;
         setGrade({ ...data, saveFailed: !saveGrade(current.id, data) });

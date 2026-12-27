@@ -6,6 +6,7 @@ import { readSessionUser, isDatabaseConfigured } from "@/lib/session";
 import { recordAuthenticatedSubmission } from "@/lib/progress-service";
 
 const SubmitSchema = z.object({
+  expectedOwner: z.string().nullable().optional(),
   challengeId: z.string().min(1),
   action: z.enum(["reveal", "grade"]).default("grade"),
   selectedOptionIndex: z.number().int().nonnegative().optional(),
@@ -22,6 +23,12 @@ export async function POST(request: Request) {
   const challenge = getChallengeById(parsed.data.challengeId);
   if (!challenge) {
     return NextResponse.json({ error: "Challenge not found" }, { status: 404 });
+  }
+
+  const user = await readSessionUser(request.headers).catch(() => undefined);
+  if (parsed.data.expectedOwner !== undefined &&
+      (user === undefined || (user?.id ?? null) !== parsed.data.expectedOwner)) {
+    return NextResponse.json({ error: "Notebook session changed" }, { status: 409 });
   }
 
   // Interview recall supports a 2-step flow: first reveal the model answer, then submit selfRating (1-4)
@@ -51,7 +58,6 @@ export async function POST(request: Request) {
   let xpAwarded = isCorrect ? challenge.xpReward : 0;
   let newlyUnlocked: string[] = [];
 
-  const user = await readSessionUser(request.headers).catch(() => undefined);
   if (user && isDatabaseConfigured()) {
     try {
       const saved = await recordAuthenticatedSubmission({

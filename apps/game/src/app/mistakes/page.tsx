@@ -42,7 +42,10 @@ function noteKey(owner: string | null, id: string) {
 function exportBook(entries: Page[], notes: Record<string, string>) {
   const markdown = entries.map(({ id, card, misses, lastMiss, lastPass }) => [
     "## " + (card.lessonTitle || card.topicId),
+    card.setup,
+    card.code && "~~~\n" + card.code + "\n~~~",
     card.prompt,
+    card.options?.map(option => "- " + option).join("\n"),
     misses + " missed · " + new Date(lastMiss).toISOString().slice(0, 10) +
       (lastPass > lastMiss ? " · Recovered" : " · Needs practice"),
     card.docsUrl && "[Read lesson](" + docs + card.docsUrl + ")",
@@ -58,6 +61,7 @@ function exportBook(entries: Page[], notes: Record<string, string>) {
 export default function Mistakes() {
   const [book, setBook] = useState<Book>();
   const [failed, setFailed] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [unsaved, setUnsaved] = useState(false);
   const [filter, setFilter] = useState<typeof filters[number]>("All");
@@ -80,13 +84,48 @@ export default function Mistakes() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!book) return;
+    let check = 0;
+    function hide() {
+      check++;
+      setChecking(true);
+    }
+    const verify = async () => {
+      hide();
+      if (document.hidden) return;
+      const current = check;
+      try {
+        const response = await fetch("/api/me", { cache: "no-store" });
+        if (!response.ok) throw Error();
+        const session = await response.json();
+        if (check !== current) return;
+        if ((session.user?.id ?? null) !== book.owner) return window.location.reload();
+        setChecking(false);
+      } catch {
+        if (current === check) setFailed(true);
+      }
+    };
+    window.addEventListener("focus", verify);
+    window.addEventListener("pageshow", verify);
+    window.addEventListener("pagehide", hide);
+    document.addEventListener("visibilitychange", verify);
+    return () => {
+      check++;
+      window.removeEventListener("focus", verify);
+      window.removeEventListener("pageshow", verify);
+      window.removeEventListener("pagehide", hide);
+      document.removeEventListener("visibilitychange", verify);
+    };
+  }, [book]);
+
   if (failed) return <main className="wrap py-16" role="alert">
     Your notebook could not be loaded. <a href="/mistakes" className="underline">Try again</a>
   </main>;
   if (!book) return <main className="wrap py-16" role="status">Opening your notebook…</main>;
-  if (retry) return <main className="mx-auto max-w-5xl px-5 py-10">
+  if (retry) return <main hidden={checking} className="mx-auto max-w-5xl px-5 py-10">
     <a className="mb-6 block text-amber-200" href="/mistakes">← Return to your notebook</a>
-    <PracticeSession title="Second chances" challenges={retry}/>
+    <PracticeSession title="Second chances" expectedOwner={book.owner} challenges={retry}/>
   </main>;
 
   const pending = book.entries.filter(entry => !recovered(entry));
@@ -98,7 +137,7 @@ export default function Mistakes() {
   });
   const button = "inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 text-sm hover:border-amber-200";
   return (
-    <main className="mx-auto max-w-4xl px-5 py-12">
+    <main hidden={checking} className="mx-auto max-w-4xl px-5 py-12">
       <div className="eyebrow"><Feather size={16}/> Personal journal</div>
       <h1 className="mt-4 text-5xl tracking-tight text-amber-50 sm:text-6xl" style={{fontFamily:"var(--serif)"}}>Book of Mistakes</h1>
       <p className="mt-3 text-sm leading-6 text-slate-400">
@@ -141,6 +180,8 @@ export default function Mistakes() {
               <span>Last miss · {new Date(lastMiss).toLocaleDateString()}</span>
               <span>{card.lessonTitle || card.topicId}</span>
             </div>
+            {card.setup && <p className="mt-4 whitespace-pre-wrap text-slate-300">{card.setup}</p>}
+            {card.code && <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-4 text-sm"><code>{card.code}</code></pre>}
             <h2 className="my-4 whitespace-pre-wrap text-lg leading-relaxed wrap-anywhere">{card.prompt}</h2>
             <details className="mb-4 text-sm text-slate-300">
               <summary className="cursor-pointer">Reflection {notes[id] ? "· View note" : "· Add note"}</summary>
