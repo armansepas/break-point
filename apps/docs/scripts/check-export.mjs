@@ -51,3 +51,19 @@ assert.match(read("../out/fixture_site.py"), /class Menu/);
 assert.match(page("/saffron"), /\/world/);
 assert.match(page("/interviews/job-board"), /One Order Across Services/);
 assert.match(page("/docs/Saffron/Saffron%20Order%20Journey#adventure-practice"), /lunch-42/);
+
+// A working anchor alone is insufficient if the inline explanation disappeared.
+const values = page("/docs/JavaScript/JavaScript%20Values%20and%20Types");
+for (const [anchor, explanation] of [
+  ["coercion", "Coercion is a conversion"],
+  ["bigint", "BigInt is JavaScript"],
+]) {
+  const link = Array.from(values.matchAll(/<a\s[^>]*>/g), ([tag]) => tag)
+    .find(tag => tag.includes("#" + anchor + '"') && tag.includes("Programming%20Fundamentals"));
+  assert.ok(link?.includes('data-preview="' + explanation), "Missing term preview for " + anchor);
+}
+const home = read("../out/index.html");
+for (const topic of new Set(lessons.map(l => l.topicId))) {
+  const map = lessons.find(l => l.topicId === topic && l.type === "map" && !l.docsUrl.includes("/Interview/"));
+  if (map) assert.ok(home.includes('href="' + map.docsUrl + '"'), "Missing homepage subject " + topic);
+}

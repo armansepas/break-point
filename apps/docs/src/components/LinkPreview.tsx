@@ -57,7 +57,8 @@ export function LinkPreview() {
     }
     function click(e: MouseEvent) {
       const a = link(e.target);
-      if (a && a === touch && current !== a && e.detail > 0) {
+      if (a && a === touch && current !== a && e.detail > 0 &&
+          !a.closest('[data-callout="lesson-nav"], sup, .footnotes')) {
         e.preventDefault();
         show(a, true);
       } else close();

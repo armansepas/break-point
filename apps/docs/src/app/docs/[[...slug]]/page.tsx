@@ -28,19 +28,31 @@ const challengeCounts = getLessonChallengeCounts();
 
 const registry = loadContentRegistry();
 const previews = new Map<string, string>();
-for (const note of registry.notes) {
+function previewText(markdown: string) {
+  const text = markdown
+    .replace(/\[\[([^\]]+)\]\]/g, (_, target: string) => target.split("|").pop()!)
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\[\^[^\]]+\]|`|\*\*|#level\/\w+/g, "")
+    .replace(/\s+/g, " ").trim();
+  return text.length > 265 ? text.slice(0, 260).replace(/\s+\S*$/, "") + "…" : text;
+}
+for (const note of [...registry.notes, ...registry.sources]) {
   const description = note.frontmatter.description;
-  if (typeof description === "string") previews.set(note.docsUrl, description);
-  for (const section of note.body.split(/^#{2,6} /m).slice(1)) {
+  const prose = note.body.replace(/^```[^\n]*\n[\s\S]*?^```/gm, "");
+  const abstract = prose.match(/^> \[!abstract\]\s+(.+)$/m)?.[1];
+  const intro = prose.split(/\n\s*\n/).find(p => /^[\p{L}]/u.test(p.trim()) && p.length > 40);
+  const fallback = note.type === "interview"
+    ? "Practice " + note.title + " with hints and worked answers."
+    : note.title;
+  previews.set(note.docsUrl, previewText(
+    typeof description === "string" && description ? description : abstract || intro || fallback,
+  ));
+  for (const section of prose.split(/^#{2,6} /m).slice(1)) {
     const [heading, ...lines] = section.split("\n");
     const first = lines.join("\n").trim().split(/\n\s*\n/)[0];
-    if (!first || /^[|#<>~-]|^```/.test(first)) continue;
-    const plain = first.replace(/\[\[([^\]]+)\]\]/g, (_, target: string) => target.split("|").pop()!)
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\[\^[^\]]+\]|[`*]|#level\/\w+/g, "")
-      .replace(/\s+/g, " ").trim();
-    if (plain.length < 15) continue;
-    previews.set(note.docsUrl + "#" + headingToSlug(heading), plain.length > 265
-      ? plain.slice(0, 260).replace(/\s+\S*$/, "") + "…" : plain);
+    if (!first || /^[|#<>~-]/.test(first)) continue;
+    const plain = previewText(first);
+    if (plain.length >= 15) previews.set(note.docsUrl + "#" + headingToSlug(heading), plain);
   }
 }
 function LessonLink(props: React.ComponentProps<"a">) {
