@@ -1,0 +1,64 @@
+---
+id: machine-learning/inspecting-and-monitoring-models
+title: "Machine Learning Inspecting and Monitoring Models"
+description: "Measure what a predictor relies on and recognize when live inputs stop resembling training examples."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 scikit learn workflows]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [machine-learning, enriched, saffron]
+---
+
+# Machine Learning Inspecting and Monitoring Models
+
+> [!abstract] Measure what a predictor relies on and recognize when live inputs stop resembling training examples.
+> A kitchen suspects its estimate depends on a meaningless alternating flag. You can ask a narrow question first. How much worse do predictions get if that column no longer matches the right trip?[^guide]
+
+## Shuffle one measurement
+
+**Permutation importance** compares the original score with the score after randomly rearranging one input column across rows. Keep the learned model fixed. The outcomes remain in their original order.
+
+```python
+from sklearn.linear_model import Ridge
+from sklearn.inspection import permutation_importance
+X = [[n, n % 2] for n in range(1, 11)]
+y = [10 + 2*n for n in range(1, 11)]
+model = Ridge(alpha=1).fit(X[:6], y[:6])
+result = permutation_importance(model, X[6:], y[6:], n_repeats=20,
+                                random_state=7, scoring="neg_mean_absolute_error")
+print(result.importances_mean.round(2))  # [2.27 0.  ]
+```
+
+`n % 2` is the remainder after dividing by two. It alternates between one and zero. `[:6]` selects the first six examples. `[6:]` holds the rest for inspection. Scrambling distance adds about 2.27 minutes of absolute error on average. Scrambling the flag changes almost nothing here.
+
+## Know what the test misses #level/senior
+
+A second copy of distance could substitute for the first. Low importance for one column need not mean the information is useless. This experiment probes the fitted model on four examples. It cannot establish that changing a feature in the real world would cause a change in time. Compare [[Data Science Correlation and Causation]].
+
+## Watch the deployed forecast
+
+Before true times arrive, count missing distances, new zones and predictions outside expected ranges. A shift in the distribution of inputs is called **drift**. Later, join each saved prediction to the completed trip and measure error by zone and time. Distinguish missing measurements from actual changes using [[Data Analysis Rates and Missing Data]].
+
+If every distance suddenly becomes zero, compare the records before and after unit conversion. Route requests to a tested baseline while investigating. Retraining immediately on a broken feed could teach the wrong pattern.
+
+> [!ai] Verified with synthetic data
+> Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.
+
+## Check yourself
+
+> [!question]- Can stable average error hide a failing zone?
+> Yes. Check [[Data Analysis Segment Mix and Retention|group sizes and rates]] as well as the overall number.
+
+> [!question]- What should you save alongside each forecast?
+> Keep an appropriate trip reference, prediction time, input version, model version and result so you can replay the decision once the outcome arrives.
+
+[^guide]: [[src 2026-12-27 scikit learn workflows]]
+
+> [!lesson-nav] Machine Learning · 8 of 9
+> [[Machine Learning Risk Scores and Calibration|← Previous]] · [[_Machine Learning|Topic map]] · [[Machine Learning What Is New|Next → What Is New]]

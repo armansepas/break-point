@@ -1,0 +1,61 @@
+---
+id: data-science/permutation-tests
+title: "Data Science Permutation Tests"
+description: "Count how surprising a five-minute difference would be under a specified random assignment."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 delivery experiments]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [data-science, enriched, saffron]
+---
+
+# Data Science Permutation Tests
+
+> [!abstract] Count how surprising a five-minute difference would be under a specified random assignment.
+> Six independent shifts were randomly split into two groups of three. Sticker shifts averaged 9, 10 and 11 minutes respectively. Paper shifts averaged 14, 15 and 16. Is the observed gap surprising if labels change nothing?[^guide]
+
+## Recreate the draw
+
+The **null hypothesis** here is that switching the label method would leave every shift’s result unchanged. Under that assumption, keep the six times fixed. Reassign three shifts to stickers in every way allowed by the experiment. There are 20 ways to choose three of six.
+
+Our **test statistic** is the sticker average minus the paper average. The observed value is 10 minus 15, or minus five. A **two-sided** test counts differences at least this extreme in either direction. Only the arrangement with the three smallest values together and its reverse reach a gap of five.
+
+```python
+from scipy.stats import permutation_test
+def gap(a, b):
+    return float(a.mean() - b.mean())
+
+result = permutation_test(([9, 10, 11], [14, 15, 16]), gap,
+                          n_resamples=float("inf"), alternative="two-sided")
+print(result.statistic, result.pvalue)  # -5.0 and 0.1
+```
+
+`a.mean()` averages the first group. Subtract the second. The infinite resampling request asks SciPy to enumerate all distinct assignments in this small independent-samples example. For these symmetric groups the two extreme assignments give two divided by twenty.
+
+## Interpret the result #level/mid
+
+That 0.10 is a **p-value**. Under the stated null and random assignment, a difference this extreme or more occurs one time in ten. It gives no probability that the null itself is true. At a prespecified 0.05 cutoff the result falls short. The measured five-minute gap still matters when planning a larger trial.
+
+#level/senior These six shifts used unrestricted assignment. If you used [[Data Science Randomized Kitchen Trials|morning and evening blocks]], reshuffling freely would answer the wrong question.
+
+> [!ai] Verified with synthetic data
+> Ran the Python blocks in order with Python 3.13.3 in the [[_Data Science#Run the examples|study environment]]. The records illustrate the method.
+
+## Check yourself
+
+> [!question]- Could an even wider separation between the same two triples produce a smaller two-sided value in this balanced experiment?
+> No. The most extreme split and its reverse still occupy two of the twenty equally likely allocations.
+
+> [!question]- Would failing to cross 0.05 establish that the two methods are equally fast?
+> No. Many effects remain plausible with few shifts. Specify a meaningful tolerance and gather evidence precise enough to address it.
+
+[^guide]: [[src 2026-12-27 delivery experiments]]
+
+> [!lesson-nav] Data Science · 5 of 7
+> [[Data Science Randomized Kitchen Trials|← Previous]] · [[_Data Science|Topic map]] · [[Data Science Bootstrap and Decision Risk|Next → Bootstrap and Decision Risk]]

@@ -1,0 +1,69 @@
+---
+id: machine-learning/preprocessing-pipelines
+title: "Machine Learning Preprocessing Pipelines"
+description: "Turn missing distances and named zones into input a model can use at checkout."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 scikit learn workflows]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [machine-learning, enriched, saffron]
+---
+
+# Machine Learning Preprocessing Pipelines
+
+> [!abstract] Turn missing distances and named zones into input a model can use at checkout.
+> Saffron learns from delivery zones A and B. Mina opens the app in new zone C while the routing service is down. Can the model still produce a number, and should the app trust it?[^guide]
+
+## Prepare one row by hand
+
+A **pipeline** is an ordered set of steps that first prepares data, then makes a prediction. Training distances are 1, 3, missing and 5 kilometres. **Imputation** fills a missing measurement with a chosen substitute. Here the median of 1, 3 and 5 is 3.
+
+A zone is a **category**, a name with no built-in ranking. **One-hot encoding** makes a column per known category. A becomes 1, 0 and B becomes 0, 1. With the ignore policy below, an unknown category becomes 0, 0. Predict the three resulting numbers for Mina.
+
+```python
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import make_pipeline
+from sklearn.linear_model import Ridge
+
+X = pd.DataFrame({"km": [1, 3, None, 5], "zone": ["A", "A", "B", "B"]})
+new = pd.DataFrame({"km": [None], "zone": ["C"]})
+prepare = ColumnTransformer([
+    ("distance", SimpleImputer(strategy="median"), ["km"]),
+    ("area", OneHotEncoder(handle_unknown="ignore"), ["zone"])
+])
+model = make_pipeline(prepare, Ridge(alpha=1))
+model.fit(X, [12, 16, 18, 22])
+print(prepare.transform(new))  # [[3. 0. 0.]]
+print(model.predict(new))      # [17.]
+```
+
+Each parenthesized triple gives a step name, a transformation and its input columns. `fit` learns the median, the known categories and the [[Machine Learning Lines and Regularization|Ridge]] coefficients. `transform` reuses the preparation choices on a fresh row.
+
+## Separate a number from evidence #level/senior
+
+Seventeen is a computational result. No C trip appeared in training and the actual distance could be 20. Record unknown zones and missing measurements before filling them. A cautious product might display a wider estimate or switch to a verified fallback until enough trips exist. Learn the processing steps **inside** each training split to avoid [[AI Generalization and Overfitting#Prevent leakage|leakage]].
+
+> [!ai] Verified with synthetic data
+> Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.
+
+## Check yourself
+
+> [!question]- Why avoid representing A, B and C as 1, 2 and 3 in this linear model?
+> One coefficient would imply equally spaced changes in a fixed order. Names alone supply no such ranking.
+
+> [!question]- If the new batch contains distances 50 and 70, should they change today’s saved median?
+> No. Use the training median until the next deliberate fit. Otherwise the same customer could see a different estimate depending on nearby requests.
+
+[^guide]: [[src 2026-12-27 scikit learn workflows]]
+
+> [!lesson-nav] Machine Learning · 4 of 9
+> [[Machine Learning Neighbors and Scale|← Previous]] · [[_Machine Learning|Topic map]] · [[Machine Learning Trees and Forests|Next → Trees and Forests]]

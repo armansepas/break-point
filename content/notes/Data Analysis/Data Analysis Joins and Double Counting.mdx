@@ -1,0 +1,64 @@
+---
+id: data-analysis/joins-and-double-counting
+title: "Data Analysis Joins and Double Counting"
+description: "Predict how many rows a join creates before trusting its totals."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 receipt analytics]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [data-analysis, enriched, saffron]
+---
+
+# Data Analysis Joins and Double Counting
+
+> [!abstract] Predict how many rows a join creates before trusting its totals.
+> Receipt 42 is worth 2,000 cents. Its two item lines are rice and tofu. It has three status messages. A report pairs every item with every message for the same order. Predict its size.[^guide]
+
+## Count matches by hand
+
+A [[pandas Merge Join and Concat|join]] matches rows using shared values called keys. Here the key is the order number. Rice matches accepted, ready and delivered. Tofu matches the same three. Two times three gives six output rows. Each side repeats the key, a **many-to-many** match.
+
+```python
+import pandas as pd
+items = pd.DataFrame({"order": [42, 42], "cents": [1600, 400]})
+events = pd.DataFrame({"order": [42, 42, 42], "step": ["accepted", "ready", "delivered"]})
+bad = items.merge(events, on="order")
+print(len(bad), bad.cents.sum())  # 6 rows, 6000 cents
+```
+
+A [[pandas Series and DataFrame|DataFrame]] holds columns named by the quoted words. Each price appears three times. The database has recorded one meal correctly. The question asked of it introduced the error.
+
+## Restore one row per order #level/mid
+
+Continue in the same file. **Aggregation** replaces a group of rows with a summary. First total item prices by order. Separately count events per order. Merge the summaries and ask pandas to check key uniqueness.
+
+```python
+totals = items.groupby("order", as_index=False).cents.sum()
+counts = events.groupby("order", as_index=False).size()
+report = totals.merge(counts, on="order", how="left", validate="one_to_one")
+print(report.iloc[0].to_dict())  # order 42, cents 2000, size 3
+```
+
+`as_index=False` keeps the order number as a column. `left` keeps even receipts with no events. `iloc[0]` selects the first row by position. See [[pandas Saffron Receipt Reconciliation]] for checks on unmatched events.
+
+> [!ai] Verified with synthetic data
+> Ran the Python blocks in order with Python 3.13.3 in the [[_Data Analysis#Run the examples|study environment]]. The records illustrate the method.
+
+## Check yourself
+
+> [!question]- Would summing only distinct prices repair every receipt?
+> No. Two real 800-cent rice bowls cost 1,600. Distinct prices would count one.
+
+> [!question]- Can a one-to-one check catch a missing event key?
+> It checks uniqueness. Separately compare which order numbers occur on each side.
+
+[^guide]: [[src 2026-12-27 receipt analytics]]
+
+> [!lesson-nav] Data Analysis · 4 of 7
+> [[Data Analysis Distributions and Typical Trips|← Previous]] · [[_Data Analysis|Topic map]] · [[Data Analysis Segment Mix and Retention|Next → Segment Mix and Retention]]

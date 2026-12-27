@@ -1,0 +1,67 @@
+---
+id: machine-learning/neighbors-and-scale
+title: "Machine Learning Neighbors and Scale"
+description: "See why a model can call a distant rider the closest match."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 scikit learn workflows]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [machine-learning, enriched, saffron]
+---
+
+# Machine Learning Neighbors and Scale
+
+> [!abstract] See why a model can call a distant rider the closest match.
+> At checkout, a kitchen has zero seconds of queued work and the diner lives one kilometre away. Instead of fitting a line, find an earlier order with similar conditions and borrow its time.[^guide]
+
+## Measure a gap
+
+| Earlier trip | Kilometres | Queue seconds | Total minutes |
+|---|---:|---:|---:|
+| A | 1 | 100 | 15 |
+| B | 11 | 0 | 35 |
+| C | 1 | 1000 | 45 |
+
+A **nearest neighbor** model with one neighbor returns the target from the closest stored example. The default straight-line distance here squares each coordinate difference, adds them and takes a square root. A differs by 100 on one axis. B differs by 10 on the other. Which wins when using the raw numbers?
+
+```python
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
+X = [[1, 100], [11, 0], [1, 1000]]
+y = [15, 35, 45]
+plain = KNeighborsRegressor(n_neighbors=1)
+scaled = make_pipeline(StandardScaler(), KNeighborsRegressor(n_neighbors=1))
+for model in [plain, scaled]:
+    print(model.fit(X, y).predict([[1, 0]]))  # 35 then 15
+```
+
+## Compare in shared units #level/mid
+
+A **standard deviation** measures typical spread around a mean by taking the square root of the average squared distance from it here. `StandardScaler` subtracts each training column’s mean and divides by its standard deviation when nonzero. A gap of one standard deviation now counts equally on each axis.
+
+The distance spread is about 4.71 kilometres and the queue spread about 450 seconds. B’s gap becomes about 2.12. A’s becomes about 0.22. A now wins. [[Machine Learning Preprocessing Pipelines]] keeps those training measurements available for new orders.
+
+#level/senior Equal spread is a choice. Check whether the chosen distance and number of neighbors actually reduce future errors.
+
+> [!ai] Verified with synthetic data
+> Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.
+
+## Check yourself
+
+> [!question]- What happens if you simply change seconds to minutes in the raw model?
+> A differs by about 1.67 minutes. B differs by 10 kilometres. A wins even though no journey changed.
+
+> [!question]- What if we use all three neighbors with equal weights?
+> Every input gets the same mean, 95 divided by 3 or about 31.67 minutes. Local differences disappear.
+
+[^guide]: [[src 2026-12-27 scikit learn workflows]]
+
+> [!lesson-nav] Machine Learning · 3 of 9
+> [[Machine Learning Lines and Regularization|← Previous]] · [[_Machine Learning|Topic map]] · [[Machine Learning Preprocessing Pipelines|Next → Preprocessing Pipelines]]

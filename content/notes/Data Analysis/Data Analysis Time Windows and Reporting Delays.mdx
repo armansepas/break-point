@@ -1,0 +1,57 @@
+---
+id: data-analysis/time-windows-and-reporting-delays
+title: "Data Analysis Time Windows and Reporting Delays"
+description: "Build a time series with explicit cutoffs, late arrivals and rolling comparisons."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 receipt analytics]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [data-analysis, enriched, saffron]
+---
+
+# Data Analysis Time Windows and Reporting Delays
+
+> [!abstract] Build a time series with explicit cutoffs, late arrivals and rolling comparisons.
+> A kitchen accepts an order at 23:58. The reporting server learns about it at 00:04. Which day owns it?[^guide]
+
+## Pick the clock
+
+**Event time** records when the action happened. **Arrival time** records when your report learned about it. A kitchen workload report can count the acceptance on the first day. A monitor of incoming messages counts it on the next.
+
+A [[pandas Time Series Basics|time series]] records measurements in time order. Choose one kitchen time zone and use intervals that include their start and exclude their end. Exactly midnight belongs to the new day once. Record both the business date and the time the report was built.
+
+## Smooth a sequence #level/mid
+
+For four consecutive days the kitchen receives 4, 8, 6 and 16 orders. A trailing three-day average takes the latest day and two before it. What appears on days three and four?
+
+```python
+import pandas as pd
+counts = pd.Series([4, 8, 6, 16])
+print(counts.rolling(3).mean().tolist())  # [nan, nan, 6.0, 10.0]
+```
+
+`rolling(3)` moves a three-row window one row at a time. The first two rows lack three observations. Next, 18 divided by three gives 6. Drop 4, add 16 and divide 30 by three. `nan` marks missing results here.
+
+#level/senior A missing calendar date changes what three rows mean. Build a complete date list, verify whether an absent count is zero or a broken feed, then compute the window. Store revisions so a later correction remains visible. For forecasts, [[Machine Learning Validation Through Time|recreate what was actually known]] at each prediction.
+
+> [!ai] Verified with synthetic data
+> Ran the Python blocks in order with Python 3.13.3 in the [[_Data Analysis#Run the examples|study environment]]. The records illustrate the method.
+
+## Check yourself
+
+> [!question]- If a late message raises the first count to 7, which averages change?
+> Day three becomes 7. Day four excludes day one so it stays 10.
+
+> [!question]- Can a centered window predict today’s count at breakfast?
+> A centered three-day calculation includes tomorrow. That would leak the future into today’s prediction.
+
+[^guide]: [[src 2026-12-27 receipt analytics]]
+
+> [!lesson-nav] Data Analysis · 6 of 7
+> [[Data Analysis Segment Mix and Retention|← Previous]] · [[_Data Analysis|Topic map]] · [[Data Analysis What Is New|Next → What Is New]]

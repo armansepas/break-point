@@ -1,0 +1,74 @@
+---
+id: machine-learning/validation-through-time
+title: "Machine Learning Validation Through Time"
+description: "Test tomorrow’s model using only information that would have existed today."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 scikit learn workflows]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [machine-learning, enriched, saffron]
+---
+
+# Machine Learning Validation Through Time
+
+> [!abstract] Test tomorrow’s model using only information that would have existed today.
+> A team claims its delivery model is nearly perfect. You discover it learned from the final pickup time. Mina wants the forecast at checkout, before pickup exists. How do you reconstruct a fair test?[^guide]
+
+## Freeze one decision
+
+**Leakage** lets the model use information unavailable when it must act. A proper historical replay needs both the time a fact happened and the time the application learned it. See [[Data Analysis Time Windows and Reporting Delays]].
+
+Training rows teach the rule. **Validation** rows help choose between candidate rules. An untouched **test** period checks the final choice. If those periods overlap in information, the simulated result may be optimistic.
+
+## Move the cutoff forward #level/mid
+
+Use ten equal daily periods numbered 0 through 9 for development. Suppose day three’s outcomes are incomplete when day four starts. Skip one day before each validation window.
+
+```python
+from sklearn.model_selection import TimeSeriesSplit
+days = list(range(10))
+folds = TimeSeriesSplit(n_splits=3, test_size=2, gap=1)
+for train, check in folds.split(days):
+    print(train, check)
+```
+
+A **fold** is one training and checking arrangement. The first trains on 0 through 2, skips 3 and checks 4 and 5. The second trains through 4, skips 5 and checks 6 and 7. The third trains through 6, skips 7 and checks 8 and 9.
+
+## Tune without touching the final period #level/senior
+
+A **hyperparameter** is a setting chosen outside fitting. Continue in the same file to compare three [[Machine Learning Lines and Regularization|Ridge penalties]]. Distances here increase by one kilometre each day.
+
+```python
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import GridSearchCV
+X = [[n] for n in range(1, 11)]
+y = [12, 14, 16, 22, 24, 26, 28, 30, 32, 34]
+search = GridSearchCV(Ridge(), {"alpha": [0.1, 1, 10]},
+                      cv=folds, scoring="neg_mean_absolute_error")
+search.fit(X, y)
+print(search.best_params_)  # alpha 0.1
+```
+
+The search fits each setting on each fold. It maximizes negative error, so minus 3.38 beats minus 5.06. After selection it fits the winner on all ten development rows. A later untouched period is still needed to evaluate the final choice.
+
+> [!ai] Verified with synthetic data
+> Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.
+
+## Check yourself
+
+> [!question]- Does a gap of one always mean one day?
+> No. It counts rows. With many irregular orders per day, build the split using actual timestamps and known outcome times.
+
+> [!question]- Could an entire future-data median enter the first fold?
+> Yes, if computed before splitting. Fit [[Machine Learning Preprocessing Pipelines|preparation steps]] inside the search rather than once on all rows.
+
+[^guide]: [[src 2026-12-27 scikit learn workflows]]
+
+> [!lesson-nav] Machine Learning · 6 of 9
+> [[Machine Learning Trees and Forests|← Previous]] · [[_Machine Learning|Topic map]] · [[Machine Learning Risk Scores and Calibration|Next → Risk Scores and Calibration]]
