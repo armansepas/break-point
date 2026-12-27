@@ -111,6 +111,7 @@ export default async function Page(props: {
             Mermaid,
           }}
         />
+        {(lessonId?.startsWith("saffron/") || lessonId==="job-board/index") && <a href={play+"/world"}>Explore Saffron City ↗</a>}
         {adventure && (
           <p>
             <a href={play + "/adventure?quest=" + adventure}>

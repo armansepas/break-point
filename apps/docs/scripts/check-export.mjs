@@ -48,3 +48,6 @@ assert.match(page("/saffron"), /Dinner for two/);
 assert.match(page("/docs/Saffron/_Saffron#when-the-confirmation-goes-missing"), /href="\/saffron"/);
 assert.match(page("/docs/Job%20Board/_Job%20Board"), /Dinner|Olive Kitchen/);
 assert.match(read("../out/fixture_site.py"), /class Menu/);
+assert.match(page("/saffron"), /\/world/);
+assert.match(page("/interviews/job-board"), /One Order Across Services/);
+assert.match(page("/docs/Saffron/Saffron%20Order%20Journey#adventure-practice"), /lunch-42/);

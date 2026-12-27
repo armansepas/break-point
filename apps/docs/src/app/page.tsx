@@ -27,7 +27,7 @@ export default function HomePage() {
           {manifest.stats.lessons} notes across {manifest.stats.topics} topics.
           Start with{" "}
           <a href={manifest.journeys[0].nodes[0].docsUrl!}>your first three instructions</a>,{" "}
-          try <a href="/saffron">ordering dinner in Saffron</a>, or <a href="/interviews">browse interviews by subject</a>.
+          try <a href="/saffron">ordering dinner in Saffron</a>, <a href={(process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001")+"/world"}>explore Saffron City</a>, or <a href="/interviews">browse interviews by subject</a>.
         </p>
       </header>
       <div className="collections">
