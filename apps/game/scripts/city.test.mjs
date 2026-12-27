@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  City,
+  index,
+  center,
+  passable,
+  span,
+  width,
+  height,
+} from "../src/city/engine.ts";
+import { cityMarks, districts } from "../src/city/districts.ts";
+import { marks } from "../src/wild/campaigns.ts";
+import { merge } from "../src/wild/checkpoints.ts";
+import fs from "node:fs";
+test("all city stations and their exercises have persistent marks and local guides", () => {
+  assert.equal(cityMarks.length, 36);
+  assert.equal(new Set(marks).size, marks.length);
+  for (const [i, d] of districts.entries()) {
+    const p = center(i);
+    assert.equal(index(p.x, p.y), i);
+    assert.ok(passable(p.x, p.y));
+    for (const task of d.tasks) {
+      const file = new URL(
+        "../../../apps/docs/public/content-api/" + task.lesson + ".json",
+        import.meta.url,
+      );
+      const note = JSON.parse(fs.readFileSync(file));
+      assert.match(note.markdown, /^## Adventure practice$/m);
+      assert.ok(task.hint && task.explanation && task.answer);
+      if (task.kind === "choose") assert.ok(task.choices.includes(task.answer));
+    }
+  }
+});
+test("city boundaries, healing, deferring a puzzle, solving and restoring a save", () => {
+  const f = new City([], { x: NaN, y: 3 });
+  assert.deepEqual(f.hero, center(0));
+  assert.ok(!passable(width, height));
+  f.keys.add("KeyD");
+  f.keys.add("Space");
+  for (let i = 0; i < 300 && !f.fight; i++) {
+    if (i === 30) f.keys.delete("KeyD");
+    f.tick(0.016);
+  }
+  assert.equal(f.fight?.mark, cityMarks[0]);
+  f.resolve(false);
+  assert.equal(f.marks.size, 0);
+  f.fight = f.actors[0];
+  f.resolve(true);
+  assert.equal(f.charge, 3);
+  const save = merge({ owner: null, marks: [marks[0]] }, [
+    ...f.marks,
+    cityMarks[0],
+  ]);
+  assert.deepEqual(save.marks, [marks[0], cityMarks[0]]);
+  const later = new City(save.marks);
+  assert.notEqual(later.target().mark, cityMarks[0]);
+  later.travel(4);
+  assert.equal(later.zone, 4);
+  later.hp = 1;
+  later.hit = 0;
+  later.hurt();
+  assert.ok(later.fallen);
+  later.travel(4);
+  assert.equal(later.hp, later.max);
+  assert.equal(later.marks.size, 1);
+});
+test("every district border can be walked and every monster is reachable", () => {
+  const f = new City(marks);
+  assert.equal(f.actors.length, 108);
+  assert.equal(f.seals, 36);
+  for (const a of f.actors) assert.ok(passable(a.x, a.y));
+  f.keys.add("ArrowRight");
+  for (let n = 0; n < 1400; n++) f.tick(0.03);
+  assert.equal(f.zone, 3);
+  assert.ok(f.hero.x < width && f.hero.x > 3 * span);
+  f.keys.clear();
+  f.stick.y = 1;
+  for (let n = 0; n < 1100; n++) f.tick(0.03);
+  assert.equal(f.zone, 11);
+  assert.ok(f.hero.y < height);
+});
+test("road drills stay separate from station seals and the original six-stage save", () => {
+  const f = new City([]);
+  for (const m of f.actors) {
+    const note = JSON.parse(
+      fs.readFileSync(
+        new URL(
+          "../../../apps/docs/public/content-api/" + m.task.lesson + ".json",
+          import.meta.url,
+        ),
+      ),
+    );
+    assert.match(note.markdown, /^## Adventure practice$/m);
+    assert.ok(marks.includes(m.mark));
+    if (m.road < 0) continue;
+    f.fight = m;
+    f.resolve(true);
+  }
+  assert.equal(f.seals, 0);
+  assert.equal(f.marks.size, 72);
+  const old = marks.filter((m) => m.startsWith("javascript/")).slice(0, 3);
+  const save = merge({ owner: "returning", marks: old }, [...f.marks]);
+  assert.deepEqual(save.marks.slice(0, 3), old);
+  const loaded = new City(save.marks);
+  assert.equal(loaded.target().mark, cityMarks[0]);
+  for (const m of loaded.actors.filter((a) => a.road < 0)) {
+    loaded.fight = m;
+    loaded.resolve(true);
+  }
+  assert.equal(loaded.seals, 36);
+  assert.equal(loaded.target(), undefined);
+});

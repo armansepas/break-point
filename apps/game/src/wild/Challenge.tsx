@@ -18,12 +18,14 @@ const Editor = dynamic(() => import("./Editor"), {
 });
 type Result = { actual?: unknown; error?: string };
 export function Challenge({
+  context,
   task,
   language,
   lesson,
   win,
   leave,
 }: {
+  context?: string;
   task: Puzzle;
   language: Language;
   lesson: string;
@@ -62,7 +64,9 @@ export function Challenge({
       ok
         ? task.kind === "code"
           ? "All tests passed. Charge your blade for double damage and restore two hearts."
-          : "Seal broken. Recover one heart."
+          : context
+            ? "Station secured. Recover one heart and charge three double strikes."
+            : "Seal broken. Recover one heart."
         : task.kind === "code"
           ? "Compare the first failing test with the expected result."
           : reason ||
@@ -162,7 +166,8 @@ export function Challenge({
     >
       <div className="wildrow">
         <small>
-          {language} · {task.kind === "code" ? "Coding trial" : task.kind}
+          {context || language} ·{" "}
+          {task.kind === "code" ? "Coding trial" : task.kind}
         </small>
         <button onClick={leave} disabled={passed}>
           Retreat

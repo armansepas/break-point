@@ -15,7 +15,8 @@ import {
 import { Field, abilities } from "./field";
 import { draw } from "./render";
 import { extra, quests, type Quest } from "./campaigns";
-import { saveLocal, sync, type Save } from "./checkpoints";
+import type { Save } from "./checkpoints";
+import { useJournal } from "./useJournal";
 import { Challenge } from "./Challenge";
 import { docs, roles } from "@/lib/world";
 
@@ -37,69 +38,18 @@ export function Adventure({
   initial: number;
   lessons: Record<string, string>;
 }) {
-  const [save, setSave] = useState<Save | null>(null),
-    [status, setStatus] = useState("Opening journal…");
   const [second, setSecond] = useState(false);
   const [stage, setStage] = useState(0),
     [role, setRole] = useState(0),
     [attempt, restart] = useState(0);
   const q = quests[initial];
-  const request = useRef(0);
-  function persist(value: Save) {
-    const seq = ++request.current;
-    let next = value,
-      stored = true;
-    try {
-      next = saveLocal(value);
-    } catch {
-      stored = false;
-    }
-    setSave(next);
-    if (!value.owner) {
-      setStatus(
-        stored ? "Guest · saved on device" : "Guest · storage unavailable",
-      );
-      return;
-    }
-    setStatus("Saving…");
-    sync(next)
-      .then(() => {
-        if (request.current === seq) setStatus("Account · synced");
-      })
-      .catch(() => {
-        if (request.current === seq)
-          setStatus(
-            stored ? "Saved locally · retry sync" : "Save failed · retry sync",
-          );
-      });
-  }
-  useEffect(() => {
-    let active = true;
+  const { save, status, persist } = useJournal(q.language, (value) => {
+    setStage(firstUnfinished(q, value));
     try {
       const savedRole = Number(localStorage.getItem("bp:role"));
       if (roles[savedRole]) setRole(savedRole);
-    } catch {
-      /* Storage may be disabled. */
-    }
-    fetch("/api/adventure", { cache: "no-store" })
-      .then(async (r) => {
-        if (!r.ok) throw Error();
-        const data: Save = await r.json();
-        if (!active) return;
-        let value = data;
-        try {
-          value = saveLocal(data);
-        } catch {}
-        setStage(firstUnfinished(quests[initial], value));
-        persist(value);
-      })
-      .catch(() => {
-        if (active) setStatus("Journal unavailable. Reload to retry.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [initial]);
+    } catch {}
+  });
   if (!save)
     return (
       <main className="wrap trial">

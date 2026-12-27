@@ -1,3 +1,4 @@
+import { cityMarks } from "../city/districts.ts";
 import { patrol } from "./patrol.ts";
 export type Language = "javascript" | "sql" | "python";
 type Case = [unknown, unknown];
@@ -1182,8 +1183,42 @@ export function extra(q: Quest, stage: number) {
   const c = q.chapters[stage];
   return patrol(c.id, c.tasks, q.language === "sql");
 }
-export const marks = quests.flatMap((q) =>
-  q.chapters.flatMap((s, i) =>
-    [...s.tasks, ...extra(q, i)].map((t) => q.language + "/" + t.id),
-  ),
-);
+// The outer roads revisit language skills. Solving one here never clears its adventure stage.
+const roads: Record<string, string[]> = {
+  market: ["lanterns", "scouts"],
+  node: ["clock", "echoes"],
+  python: ["coal", "bellows"],
+  postgres: ["gate", "stairs"],
+  kafka: ["ledger", "relay"],
+  queues: ["keys", "seal"],
+  linux: ["hoard", "cart"],
+  docker: ["smelt", "kiln"],
+  analytics: ["toll", "aqueduct"],
+  ai: ["sorting", "smoke"],
+  recovery: ["audit", "balance"],
+  door: ["wick", "beacon"],
+};
+export function roadTrials(id: string) {
+  return roads[id].flatMap((stage) => {
+    const q = quests.find((q) => q.chapters.some((c) => c.id === stage))!;
+    return extra(
+      q,
+      q.chapters.findIndex((c) => c.id === stage),
+    ).map((task) => ({
+      language: q.language,
+      mark: "road/" + q.language + "/" + task.id,
+      task: { ...task, lesson: q.language + "/" + task.lesson },
+    }));
+  });
+}
+
+export const marks = quests
+  .flatMap((q) =>
+    q.chapters.flatMap((s, i) =>
+      [...s.tasks, ...extra(q, i)].map((t) => q.language + "/" + t.id),
+    ),
+  )
+  .concat(
+    cityMarks,
+    Object.keys(roads).flatMap((id) => roadTrials(id).map((t) => t.mark)),
+  );
