@@ -1,0 +1,73 @@
+---
+id: nextjs/route-handlers
+title: "Next.js Route Handlers"
+description: "Give a phone a public menu record, return a real missing response and test both paths."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 nextjs app router]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nextjs, saffron, enriched, howto]
+---
+
+# Next.js Route Handlers
+
+> [!abstract] A phone app wants the price as a number. The web page includes a heading, button and layout. Let each client ask for the representation it can use.
+
+## One address for data
+
+A **Route Handler** is a server function selected by an [[Web Platform HTTP Methods|HTTP method]] and a path. A page supplies a screen. A handler can return [[Programming Fundamentals First Words#JSON|JSON]], a text format that represents data. A `page.tsx` and `route.ts` cannot claim the same segment.[^guide]
+
+Create `app/api/shops/[id]/route.ts`. Its `api` folder keeps the new address distinct from [[Next.js Routes and Links|the shop page]].
+
+```ts
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params
+  if (id !== '7') {
+    return Response.json({ error: 'Unknown restaurant' }, { status: 404 })
+  }
+  return Response.json({ id, name: 'Olive Kitchen', cents: 1000 })
+}
+```
+
+`GET` names a read. `_request` is the incoming request we leave unused. `context` carries the path parameters. `Response.json` turns the record into a response for transport.
+
+## Check the envelope and the contents
+
+With the practice server running, open `/api/shops/7` directly. Expect a record containing `"cents":1000`. In the browser’s network panel compare the [[Web Platform HTTP Status Codes|status codes]] for 7 and 8. Success is 200. The missing shop has status 404 and a readable message.
+
+Try this in the browser console on that same origin.
+
+```js
+const result = await fetch('/api/shops/8')
+console.log(result.ok, result.status)
+```
+
+It prints `false 404`. The browser received an HTTP answer. A missing restaurant differs from losing the network connection. [[Web Platform Fetch API]] traces the distinction.
+
+## Share the read without an extra trip #level/mid
+
+A server page already runs beside the server’s data access code. Extract a function like `readPublicShop(id)` into a plain server module and call it from both the page and handler. Each caller chooses its own missing result. Fetching your own local URL would add another network dependency and can fail during a build with no listener.
+
+Public menu data and private receipt data need different access rules. A private read must check the signed-in shopper against the order before returning anything. [[LangChain Saffron Support Tools#Bind the caller once]] applies this to support.
+
+## Check yourself
+
+> [!question]- What happens if you return only `{ error: 'missing' }` through `Response.json` without a status?
+> The ordinary success status remains. A client checking `ok` could treat that error message as a valid menu.
+
+> [!question]- Does putting a phone endpoint under `/api` make it private?
+> No. The folder is an address convention. The server must enforce access.
+
+[^guide]: [[src 2026-12-27 nextjs app router]]
+
+> [!lesson-nav] Next.js · 5 of 11
+> [[Next.js Streaming a Menu|← Previous]] · [[_Next.js|Topic map]] · [[Next.js Forms and Server Actions|Next → Forms and Server Actions]]

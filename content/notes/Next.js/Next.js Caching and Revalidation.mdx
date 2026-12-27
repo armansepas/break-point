@@ -1,0 +1,78 @@
+---
+id: nextjs/caching-and-revalidation
+title: "Next.js Caching and Revalidation"
+description: "Choose what to reuse, who can share a menu and how to refresh changed prices."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 nextjs app router]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nextjs, saffron, enriched, concept]
+---
+
+# Next.js Caching and Revalidation
+
+> [!abstract] The kitchen changes a bowl from 1,000 to 1,100 cents. A shopper still sees 1,000. Find the copy that needs attention.
+
+## Give a copy an identity
+
+A [[Programming Fundamentals First Words#Cache|cache]] stores a result so another read can reuse it. A **key** distinguishes one stored result from another. A **tag** groups results for refreshing. A new price can affect a menu, a featured dish and a search result.
+
+In an optional branch of the practice app, enable **Cache Components** in `next.config.ts` and restart the server. This is a different configuration from the baseline exercises.[^guide]
+
+```ts
+import type { NextConfig } from 'next'
+const config: NextConfig = { cacheComponents: true }
+export default config
+```
+
+Try this server helper in `app/catalog.ts`. Change the lookup in a real application to read a database. Here the record is a fixed teaching input.
+
+```ts
+import { cacheTag } from 'next/cache'
+
+export async function publicMenu(shop: string) {
+  'use cache'
+  cacheTag('menu-' + shop)
+  return shop === '7' ? { cents: 1000 } : null
+}
+```
+
+Calling with `'7'` and `'8'` supplies different arguments and therefore different keys. Both use the same code. The function and build identity matter too. If prices vary by currency, include that choice in the inputs. A tag identifies what to refresh. It cannot fix a missing distinction in the key.
+
+## Pick a freshness promise #level/mid
+
+**Revalidation** asks the system to refresh a stored result. After a confirmed write, choose a tool that matches what the next person needs to see.[^guide]
+
+| Situation | Server operation | Effect |
+| --- | --- | --- |
+| Editor must see their change after saving | `updateTag('menu-7')` inside a Server Action | Expire tagged data immediately so the next read waits for fresh data |
+| Public listings may lag briefly | `revalidateTag('menu-7', 'max')` | A stale result can be served while a new one is fetched |
+| One route needs attention | `revalidatePath('/shops/7')` | Target that path. From a Route Handler this marks it for the next visit |
+
+> [!ai] Verified
+> A separate Next.js 16.5.3 build with Cache Components enabled called `publicMenu('7')` and `publicMenu('8')` from a server page. The generated result contained the 1,000-cent record and `null`. This checks the two inputs only. The exercise has no live price writer.
+
+Calling a refresh function does nothing to the fixed number in our helper. You need an underlying change first. Open [[Caching CDNs and Shared Caches]] to see why another copy may still exist.
+
+## Separate browsing from commitment #level/senior
+
+Mina sees 1,000 cents in a listing. The current quote for two bowls at 1,100 each is 2,200. Display the change and ask for agreement before saving. The cache cannot guarantee stock. [[Saffron Restaurant Menus and Order Changes]] covers the final check.
+
+## Check yourself
+
+> [!question]- A Route Handler receives a menu update. Can it call `updateTag`?
+> No. That tool is limited to Server Actions. Use a supported path or tag revalidation strategy that meets the freshness requirement.
+
+> [!question]- Can we put every shopper’s receipt in a shared entry keyed only by restaurant?
+> No. The shoppers differ. Keep private reads scoped and authorized separately from a public menu.
+
+[^guide]: [[src 2026-12-27 nextjs app router]]
+
+> [!lesson-nav] Next.js · 7 of 11
+> [[Next.js Forms and Server Actions|← Previous]] · [[_Next.js|Topic map]] · [[Next.js Failure Recovery|Next → Failure Recovery]]

@@ -1,0 +1,71 @@
+---
+id: nextjs/streaming-a-menu
+title: "Next.js Streaming a Menu"
+description: "Keep a slow delivery estimate from holding back a readable restaurant page."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 nextjs app router]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nextjs, saffron, enriched, howto]
+---
+
+# Next.js Streaming a Menu
+
+> [!abstract] The menu is ready now. A rider estimate needs another request. Show the food first, then fill the gap.
+
+## Put the wait in the right place
+
+**Streaming** sends ready parts of a response while slower parts are still being prepared. [[React Suspense and Error Boundaries#Waiting for one panel|Suspense]] reserves space with a temporary replacement called a fallback. A fallback says work is pending. It cannot promise a successful result.[^guide]
+
+Create `app/estimate/page.tsx` as a separate timing experiment. The timer represents a slow service.
+
+```tsx
+import { Suspense } from 'react'
+import { connection } from 'next/server'
+
+async function Estimate() {
+  await new Promise(resolve => setTimeout(resolve, 1200))
+  return <p>Estimated arrival in 25 minutes</p>
+}
+
+export default async function Page() {
+  await connection()
+  return <main>
+    <h1>Olive Kitchen</h1>
+    <Suspense fallback={<p>Checking riders…</p>}><Estimate /></Suspense>
+  </main>
+}
+```
+
+`connection()` waits for a real request so our timer runs when someone visits. `1200` is milliseconds, or 1.2 seconds. The 25-minute estimate is fictional. Open `/estimate` and reload. Network buffering can hide the transition on very small pages even when the server streams.
+
+## Find the accidental wait #level/mid
+
+Suppose the parent waits for an estimate **before** returning the heading and boundary. For the entire wait React has no heading from this function to send. Moving the delay down into Estimate lets the rest of the page proceed.
+
+If every part of a shop page has to wait, a sibling `loading.tsx` supplies a route-level fallback. Keep separate boundaries when customers can use one section independently.
+
+## Count the dependencies #level/senior
+
+Suppose a menu read needs 400 ms and a rider read needs 900 ms. The numbers are for arithmetic, with no other work. Starting one after the other takes 1,300 ms. Starting them together takes about 900 ms. Streaming helps with what appears early. Parallel starts help with when the final result is ready.
+
+If rider lookup needs coordinates from the first call, it must wait. If both need only the shop ID, start both reads first. See [[JavaScript Promises and Async Await]] and [[Programming Fundamentals Concurrency and Parallelism]].
+
+## Check yourself
+
+> [!question]- A rider request fails. Is “Checking riders…” an accurate final result?
+> No. Give the failure a useful message and recovery option. See [[Next.js Failure Recovery]].
+
+> [!question]- Which change makes a 900 ms database query finish faster, a spinner or a boundary?
+> Neither. They change what a waiting customer sees. Investigate the query independently.
+
+[^guide]: [[src 2026-12-27 nextjs app router]]
+
+> [!lesson-nav] Next.js · 4 of 11
+> [[Next.js Server and Client Components|← Previous]] · [[_Next.js|Topic map]] · [[Next.js Route Handlers|Next → Route Handlers]]

@@ -1,0 +1,70 @@
+---
+id: nextjs/failure-recovery
+title: "Next.js Failure Recovery"
+description: "Distinguish missing restaurants, invalid input, service failures and an uncertain purchase."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 nextjs app router]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nextjs, saffron, enriched, howto]
+---
+
+# Next.js Failure Recovery
+
+> [!abstract] A broken menu and a restaurant that never existed should lead Mina to different next steps.
+
+## Name the missing thing
+
+Create `app/shops/[id]/not-found.tsx`. [[Next.js Routes and Links|The page]] already calls `notFound()` for unknown IDs.[^guide]
+
+```tsx
+import Link from 'next/link'
+
+export default function MissingShop() {
+  return <p>No such kitchen. <Link href="/">Browse restaurants</Link></p>
+}
+```
+
+Visit `/shops/9`. That number has no match. Asking the user to retry the same number forever would accomplish nothing. An invalid bowl count belongs beside its field, as in [[Next.js Forms and Server Actions]].
+
+## Recover a broken read
+
+Now suppose a known kitchen's menu unexpectedly throws an [[Programming Fundamentals First Words#Exception|exception]]. Put `error.tsx` next to the page. This **error boundary** replaces the broken part and offers a recovery control. This example uses the `retry` prop in Next.js 16.5.3.[^guide]
+
+```tsx
+'use client'
+
+export default function ShopError({ retry }: { retry: () => void }) {
+  return <section>
+    <p>Menu unavailable. Your basket has not been submitted.</p>
+    <button onClick={retry}>Reload menu</button>
+  </section>
+}
+```
+
+`() => void` means the function takes no input and we do not use its result. For a deliberate failure, temporarily add `throw new Error('practice')` before the return in Shop. In development the error overlay can appear as well. Remove the throw to recover.
+
+## Put recovery above the failing part #level/mid
+
+A segment is one piece of the route. Its error boundary surrounds the page and child segments. A layout in that same segment sits above the boundary. To recover from a failure in that layout, use a boundary in the parent. The root layout needs special global handling.
+
+Keep this message scoped to loading a menu. If a purchase request timed out, it would be unsafe to announce that nothing was submitted. Look up the original receipt before another charge. See [[Saffron Payment and Refund Lifecycle#A reply gets lost]].
+
+## Check yourself
+
+> [!question]- The restaurant exists but a database connection failed. Should the page say it does not exist?
+> No. A failed lookup provides no evidence of absence. Offer recovery for the temporary failure.
+
+> [!question]- A private service error includes customer data. Should we print the full exception on screen?
+> No. Show a safe message. Keep appropriate diagnostic information in access-controlled server logs.
+
+[^guide]: [[src 2026-12-27 nextjs app router]]
+
+> [!lesson-nav] Next.js · 8 of 11
+> [[Next.js Caching and Revalidation|← Previous]] · [[_Next.js|Topic map]] · [[Next.js Static and Live Deployments|Next → Static and Live Deployments]]

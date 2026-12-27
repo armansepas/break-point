@@ -1,0 +1,80 @@
+---
+id: nextjs/server-and-client-components
+title: "Next.js Server and Client Components"
+description: "Send just enough data to an interactive basket without shipping the kitchen’s private records."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 nextjs app router]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nextjs, saffron, enriched, concept]
+---
+
+# Next.js Server and Client Components
+
+> [!abstract] The restaurant name rarely changes. A customer may tap Add five times. Which work can we finish before the browser receives the page?
+
+A **Server Component** runs on the server side, possibly while generating files ahead of time. Pages and layouts start in that category. A **Client Component** can use browser interactions and [[React State and Rendering|state]]. On the first visit it can also supply a server-rendered HTML preview. [[React Hydration|Hydration]] connects the preview to working controls.[^guide]
+
+## Build the interactive leaf
+
+Put this file at `app/shops/[id]/Basket.tsx`. The first line marks an entry point for client code. Its imports join that client-side dependency tree.
+
+```tsx
+'use client'
+import { useState } from 'react'
+
+export default function Basket({ cents }: { cents: number }) {
+  const [count, setCount] = useState(0)
+  const subtotal = count * cents
+  const fee = subtotal > 0 && subtotal < 2000 ? 300 : 0
+  return <section>
+    <button onClick={() => setCount(n => n + 1)}>Add tofu bowl</button>
+    <p aria-live="polite">{count} bowls · {subtotal + fee} cents</p>
+  </section>
+}
+```
+
+`n => n + 1` takes the most recent queued count and adds one. `&&` requires both tests to succeed. The question mark chooses 300 when they do and 0 otherwise. `aria-live="polite"` asks assistive technology to announce changes when convenient.
+
+## Draw the boundary
+
+In [[Next.js Routes and Links|the shop page]], add `import Basket from './Basket'` at the top and replace the return line with:
+
+```tsx
+return <main><h1>Olive Kitchen</h1><Basket cents={1000} /></main>
+```
+
+Predict the displayed totals after zero, one and two taps. Zero has no delivery fee. One costs 1,300 cents. Two cost 2,000. The second tap adds 700 because it also removes the fee.
+
+```mermaid
+flowchart LR
+  S["Server reads menu"] --> P["Pass cents = 1000"]
+  P --> C["Browser updates count"]
+  C --> T["Recompute total"]
+```
+The server passes a small [[Programming Fundamentals First Words#Props|prop]], the client owns the temporary count.[^guide]
+
+## What crosses the boundary #level/mid
+
+React needs to [[Programming Fundamentals First Words#Serialization|encode values]] for transport. An ordinary local closure that reads a database connection cannot travel like the number 1000. Keep it on the server. [[Next.js Forms and Server Actions|Server Functions]] have special framework support.
+
+A field reaching the browser is visible even when no label displays it. Pick public fields on the server. A private supplier price must stay there. At checkout, recalculate from trusted records because the browser can send any amount.
+
+## Check yourself
+
+> [!question]- Should the entire root layout become a Client Component because this button needs state?
+> No. The page can render a small interactive child. This keeps unrelated code out of the client import tree.
+
+> [!question]- Mina reloads with two portions. What quantity appears?
+> Zero. The example stores the count only in this mounted component. For persistence choices see [[Web Platform Web Storage]].
+
+[^guide]: [[src 2026-12-27 nextjs app router]]
+
+> [!lesson-nav] Next.js · 3 of 11
+> [[Next.js Routes and Links|← Previous]] · [[_Next.js|Topic map]] · [[Next.js Streaming a Menu|Next → Streaming a Menu]]

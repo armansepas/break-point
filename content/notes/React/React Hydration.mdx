@@ -1,0 +1,81 @@
+---
+id: react/hydration
+title: "React Hydration"
+description: "Explain why a visible page can still be waiting for interaction and fix a mismatched first render."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 react interaction lab]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [react, saffron, enriched, concept]
+---
+
+# React Hydration
+
+> [!abstract] Mina sees a basket count of zero. The browser finds two saved bowls. Which number should the very first browser render use?
+
+## Keep the first description consistent
+
+A server can prepare [[Programming Fundamentals First Words#HTML|HTML]] so the browser has something to show while the JavaScript loads. **Hydration** connects React to that existing document so interactions can update it. React expects the first browser result to match the supplied HTML.[^guide]
+
+```mermaid
+sequenceDiagram
+  participant S as Server
+  participant B as Browser
+  participant R as React
+  S->>B: HTML with count zero
+  B->>R: Start client code
+  R->>B: Reuse matching count zero
+  R->>B: Read saved preference after mounting
+```
+The stored preference is browser information. The shared starting value comes first.[^guide]
+
+## Reproduce a mismatch
+
+Imagine returning a label using `typeof window === 'undefined' ? 0 : 2`. On the server, there is no browser window. It chooses zero. The browser immediately chooses two. Checking for the window prevented an access error, but the rendered numbers disagree.
+
+This teaching component assumes a saved draft count from zero to nine. Try it in a [[Next.js Server and Client Components|Next.js page]] with browser storage enabled.
+
+```tsx
+'use client'
+import { useEffect, useState } from 'react'
+
+export default function SavedCount() {
+  const [count, setCount] = useState<number | null>(null)
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('saffron-demo-count')
+      setCount(raw !== null && /^[0-9]$/.test(raw) ? Number(raw) : 0)
+    } catch {
+      setCount(0)
+    }
+  }, [])
+  return <p>{count === null ? 'Checking saved basket' : 'Bowls: ' + count}</p>
+}
+```
+
+Both initial descriptions show the same waiting phrase. `null` means we have not read the preference yet. [[React Effects|The Effect]] runs in the browser after mounting. If storage returns `'2'` the new result is `Bowls: 2`. If access fails, this demo shows zero. In a real checkout show that recovery failed before offering to overwrite a saved draft.
+
+## Choose the right source #level/senior
+
+Set `localStorage.setItem('saffron-demo-count', '2')` in the console on the exercise origin, then reload. Remove the test key afterward with `localStorage.removeItem('saffron-demo-count')`. A [[Web Platform Web Storage|local draft]] cannot tell you whether a restaurant already charged you.
+
+A waiting label avoids flashing a false zero. If the server knows the saved count, pass it through as the same initial input to both renders. In a framework like Next.js the framework starts hydration. Calling `hydrateRoot` again on the same content is unnecessary.
+
+## Check yourself
+
+> [!question]- Is a saved count of zero evidence that the read is unfinished?
+> No. Zero is a valid completed result. A distinct starting value keeps those meanings separate.
+
+> [!question]- Could a timestamp cause this problem too?
+> Yes. Reading the current time twice may produce two labels. Pass a fixed instant and use matching formatting for the initial display.
+
+[^guide]: [[src 2026-12-27 react interaction lab]]
+
+> [!lesson-nav] React · 16 of 19
+> [[React Suspense and Error Boundaries|← Previous]] · [[_React|Topic map]] · [[React Compiler|Next → Compiler]]

@@ -1,0 +1,104 @@
+---
+id: react/strict-mode-and-cleanup-tests
+title: "React Strict Mode and Cleanup Tests"
+description: "Find a leaking order subscription by testing what remains after setup, replacement and removal."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 react interaction lab]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [react, saffron, enriched, howto]
+---
+
+# React Strict Mode and Cleanup Tests
+
+> [!abstract] Mina opens order 42, switches to 43 and leaves. Afterward she still receives alerts for 42. Count the subscriptions that survived.
+
+## Make a failure observable
+
+A **subscription** is a request to keep receiving updates until someone stops it. This experiment uses an array as a visible paper register. Every entry stands for one active subscription. No real network connection is involved.
+
+```tsx
+'use client'
+import { useEffect } from 'react'
+
+export const active: number[] = []
+export function Watch({ id }: { id: number }) {
+  useEffect(() => {
+    active.push(id)
+    return () => {
+      const position = active.indexOf(id)
+      if (position >= 0) active.splice(position, 1)
+    }
+  }, [id])
+  return <p>Watching {id}</p>
+}
+```
+
+`[id]` names the input that affects the connection. When it changes, React runs the previous cleanup before the replacement setup. `splice(position, 1)` removes one matching entry. A real service should return a specific unsubscribe function for each subscription.[^guide]
+
+## Trace the rehearsal
+
+With `<StrictMode>` around the **root** in development, React tries an additional setup and cleanup cycle on initial mount. A check inside only one nested subtree has different initial behavior. This rehearsal helps reveal missing cleanup.[^guide]
+
+| Step | With cleanup | If cleanup is missing |
+| --- | --- | --- |
+| Open 42 after the extra cycle | 42 | 42, 42 |
+| Switch to 43 | 43 | 42, 42, 43 |
+| Leave | Empty | 42, 42, 43 |
+
+Even without extra development checks, switching orders without cleanup leaks the first subscription. Disabling the check would only change the first row.
+
+## Turn the trace into a test #level/mid
+
+Put Watch in `Watch.tsx`. Save the following helper as `Test.tsx`. Run it in a browser test environment configured for React’s `act` with a fresh empty host element and a development build. `act` finishes pending React work for the operation before we inspect the result.
+
+```tsx
+import { act, StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { active, Watch } from './Watch'
+
+export async function check(host: HTMLElement) {
+  const root = createRoot(host)
+  const show = (id: number) => <StrictMode><Watch id={id} /></StrictMode>
+  await act(async () => { root.render(show(42)) })
+  if (active.join() !== '42') throw Error('duplicate')
+  await act(async () => { root.render(show(43)) })
+  if (active.join() !== '43') throw Error('old order')
+  await act(async () => root.unmount())
+  if (active.length) throw Error('leak')
+}
+```
+
+In a disposable browser test entry file, import `check` from the file above and run it once. Setting the flag tells React that this environment expects its test helper. Only use it for tests.
+
+```tsx
+import { check } from './Test'
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+const host = document.createElement('div')
+document.body.append(host)
+check(host).then(() => console.log('cleanup passed')).finally(() => host.remove())
+```
+
+A passing run prints `cleanup passed`. Temporarily remove the cleanup function from Watch to see the duplicate check fail. Restore it and start with a fresh page before running again.
+
+The test checks the result after each step instead of counting lifecycle calls. [[Programming Fundamentals Testing Basics]] explains the role of an assertion. [[React Effects#Prevent an old receipt replacing a new one]] addresses late responses from one-off requests.
+
+## Check yourself
+
+> [!question]- A flag prevents a second setup. Why might tracking now go silent?
+> The rehearsal can disconnect the first subscription and the flag can block its replacement. Make setup and cleanup complement each other.
+
+> [!question]- Does a stable subscription prove the server sent only one notification?
+> No. The connection count and the incoming event count are separate observations.
+
+[^guide]: [[src 2026-12-27 react interaction lab]]
+
+> [!lesson-nav] React · 8 of 19
+> [[React Effects|← Previous]] · [[_React|Topic map]] · [[React Refs and the DOM|Next → Refs and the DOM]]

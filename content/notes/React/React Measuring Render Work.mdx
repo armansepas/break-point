@@ -1,0 +1,66 @@
+---
+id: react/measuring-render-work
+title: "React Measuring Render Work"
+description: "Measure a basket update, distinguish render cost from network time and design a fair comparison."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 react interaction lab]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [react, saffron, enriched, howto]
+---
+
+# React Measuring Render Work
+
+> [!abstract] Search feels slow. The menu team wants to add memoization. First decide whether drawing the menu is where the time goes.
+
+## Watch one part of a screen
+
+A **render** calculates a screen description. A **commit** applies a chosen result. React’s `Profiler` reports measurements when the wrapped part commits an update. Run this in development. Ordinary production builds disable profiling by default.[^guide]
+
+```tsx
+'use client'
+import { Profiler, useState } from 'react'
+
+export default function Counter() {
+  const [count, setCount] = useState(0)
+  return <Profiler id="basket" onRender={(id, phase, actual, base) => {
+    console.log(id, phase, actual, base)
+  }}>
+    <button onClick={() => setCount(n => n + 1)}>Bowls: {count}</button>
+  </Profiler>
+}
+```
+
+Read the first two values before the times. `basket` identifies the region. `mount` marks its first appearance. Clicking should produce an update. The function receives additional arguments that this example ignores.
+
+## Interpret the two durations #level/mid
+
+`actualDuration` gives milliseconds spent rendering this region for the update. `baseDuration` estimates how much the subtree would cost without optimizations using recent component timings. It is an estimate. Subtracting it from a network trace would mix different measurements.
+
+Imagine a request finishes after 800 ms and a later menu render takes 6 ms. Those numbers are fictional. Eliminating all six milliseconds still leaves the slow request. Open [[Next.js Streaming a Menu#Count the dependencies]] to trace waits.
+
+## Compare like with like #level/senior
+
+Capture the same menu, device and search input several times. Change one thing, for example moving an expensive child behind [[React Memoization|memo]]. Keep the inputs stable for the repeated case. Then change the menu and make sure its new price still appears. A fast stale answer fails the exercise.
+
+> [!ai] Verified
+> React and React DOM 19.3.1 in Chromium produced mount and update measurements. The companion [[React Strict Mode and Cleanup Tests]] exercised order replacement and unmounting. No timing threshold is implied.
+
+## Check yourself
+
+> [!question]- The results list is slow but the counter is fast. What did we measure?
+> Only the wrapped button subtree. Wrap the results region before blaming or clearing it.
+
+> [!question]- Why repeat the same interaction after warming the app?
+> Initial loading and repeated updates are different workloads. Report both separately if both matter.
+
+[^guide]: [[src 2026-12-27 react interaction lab]]
+
+> [!lesson-nav] React · 12 of 19
+> [[React Memoization|← Previous]] · [[_React|Topic map]] · [[React Transitions and Deferred Values|Next → Transitions and Deferred Values]]

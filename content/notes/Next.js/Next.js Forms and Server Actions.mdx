@@ -1,0 +1,81 @@
+---
+id: nextjs/forms-and-server-actions
+title: "Next.js Forms and Server Actions"
+description: "Validate a shopper’s quantity on the server, calculate a quote and separate that quote from an actual purchase."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 nextjs app router]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nextjs, saffron, enriched, howto]
+---
+
+# Next.js Forms and Server Actions
+
+> [!abstract] Mina enters two bowls, then someone sends the word “ten” directly. Both requests reach the same server. What can the server safely calculate?
+
+## Follow a form submission
+
+A **Server Function** is a callable function that executes on the server. When used for a change through React’s action mechanism, it is called a **Server Action**. A form passes named fields in a `FormData` object. A name identifies a field, and a text input sends text.[^guide]
+
+In `app/quote/actions.ts` create a server-side quotation exercise. No order is recorded. The first parameter exists because [[React Actions and Forms|useActionState]] passes the previous result before the form data.
+
+```ts
+'use server'
+
+export async function quote(_previous: string, fields: FormData) {
+  const value = fields.get('count')
+  if (typeof value !== 'string' || !/^[1-9]$/.test(value)) {
+    return 'Enter one digit from 1 to 9'
+  }
+  const food = Number(value) * 1000
+  return String(food + (food < 2000 ? 300 : 0)) + ' cents'
+}
+```
+
+`typeof` checks the kind of value. `||` lets either failure reject the input. The [[Programming Fundamentals First Words#String|text]] pattern means start, exactly one digit from 1 through 9, then end. The exclamation mark reverses the test. Only then do we convert to a number. That conversion is explicit. The nine-bowl maximum is our exercise policy.
+
+## Display an expected refusal
+
+Create `app/quote/page.tsx`. Open `/quote` in your browser.
+
+```tsx
+'use client'
+import { useActionState } from 'react'
+import { quote } from './actions'
+
+export default function QuotePage() {
+  const [message, submit, pending] = useActionState(quote, '')
+  return <form action={submit}>
+    <label>Bowls <input name="count" /></label>
+    <button disabled={pending}>Get quote</button>
+    <p aria-live="polite">{message}</p>
+  </form>
+}
+```
+
+The Hook returns the most recent message, a function for the form and a waiting flag. Try `2`, `1` and `02`. Expect `2000 cents`, `1300 cents` and the correction message. A correctable input error is useful information for the shopper, so return it.
+
+## Before changing a real order #level/senior
+
+A caller can send a direct request without your button. For a private change, establish [[Programming Fundamentals First Words#Authentication|who is signed in]], check [[Programming Fundamentals First Words#Authorization|permission]] for this exact order, validate the input and recheck stock and prices where the order is saved. A hidden price field is still client input.
+
+A disabled button stops another click during one wait. It cannot undo a saved purchase after a response is lost. See [[React Capstone - Saffron Checkout and Tracking#Decide what survives a lost response]].
+
+## Check yourself
+
+> [!question]- An attacker adds a field called `cents` with value `1`. What happens to our two-bowl quote?
+> It stays 2,000 cents. The function reads only count and supplies the unit price itself.
+
+> [!question]- Why reject `2.5` even though JavaScript can turn it into a number?
+> The shop sells whole bowls. Conversion alone cannot express the business rule.
+
+[^guide]: [[src 2026-12-27 nextjs app router]]
+
+> [!lesson-nav] Next.js · 6 of 11
+> [[Next.js Route Handlers|← Previous]] · [[_Next.js|Topic map]] · [[Next.js Caching and Revalidation|Next → Caching and Revalidation]]
