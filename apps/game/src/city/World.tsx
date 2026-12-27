@@ -369,7 +369,7 @@ function Game({
         />
         <div className="c-hud">
           <small>
-            {String(hud.zone + 1).padStart(2, "0")} / 12　·　{d.place}
+            {hud.zone + 1} / 12　·　{d.place}
           </small>
           <h1>{lands[hud.zone][hud.section + 1]}</h1>
           <div>
@@ -520,7 +520,7 @@ function Game({
             }}
           >
             <div className="c-row">
-              <small>SAFFRON CITY　/　ORDER 42</small>
+              <small>Saffron City · Order 42</small>
               {panel !== "fallen" && (
                 <button aria-label="Close" onClick={() => panelTo(null)}>
                   <X size={19} />
