@@ -30,3 +30,67 @@ test("failing and retreating cannot clear a stage", () => {
   f.hurt();
   assert.equal(f.mode, "fallen");
 });
+test("analog input, braking, clamped camera target and dash immunity", () => {
+  const slow = new Field(0, [], 0),
+    fast = new Field(0, [], 0);
+  slow.stick.x = 0.35;
+  fast.keys.add("KeyD");
+  for (let i = 0; i < 20; i++) {
+    slow.tick(0.016);
+    fast.tick(0.016);
+  }
+  assert.ok(slow.hero.x > 300 && slow.hero.x < fast.hero.x);
+  const x = fast.hero.x;
+  fast.keys.clear();
+  fast.tick(0.02);
+  assert.ok(fast.hero.x > x);
+  fast.keys.add("ShiftLeft");
+  fast.tick(0.02);
+  fast.hurt();
+  assert.equal(fast.hp, fast.max);
+  fast.hero.x = 1433;
+  fast.tick(0.02);
+  assert.equal(fast.hero.x, 1434);
+});
+test("ward unlock, projectile parry, stun, cooldown and single revival", () => {
+  const f = new Field(8, [false, false, false], 0, 2);
+  f.queued.add("KeyE");
+  f.tick(0.02);
+  assert.ok(f.ward <= 0);
+  f.seals = 24;
+  f.orbs.push({ x: 100, y: 100, dx: 0, dy: 0, life: 1 });
+  f.hero = { ...f.actors[0].base };
+  f.queued.add("KeyE");
+  f.tick(0.02);
+  assert.equal(f.orbs.length, 0);
+  assert.equal(f.power, 2);
+  assert.equal(f.wardWait, 4);
+  assert.ok(f.actors[0].stun > 0);
+  f.hurt();
+  assert.equal(f.hp, f.max);
+  f.ward = 0;
+  f.queued.add("KeyE");
+  f.tick(0.02);
+  assert.ok(f.ward <= 0);
+  f.hp = 1;
+  f.hurt();
+  assert.equal(f.hp, 2);
+  f.shield = 0;
+  f.hp = 1;
+  f.hurt();
+  assert.equal(f.mode, "fallen");
+});
+test("late bosses warn before a ground strike and allow escape", () => {
+  for (const dodge of [true, false]) {
+    const f = new Field(8, [true, true, false], 0, 24);
+    assert.ok(f.actors[2].boss);
+    f.hazardWait = 0;
+    f.started = true;
+    f.tick(0.02);
+    assert.equal(f.hp, f.max);
+    assert.equal(f.hazards.length, 1);
+    if (dodge) f.keys.add("KeyD");
+    for (let i = 0; i < 55; i++) f.tick(0.02);
+    assert.equal(f.hp, f.max - Number(!dodge));
+  }
+});

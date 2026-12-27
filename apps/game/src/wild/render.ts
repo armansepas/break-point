@@ -26,8 +26,8 @@ export function draw(
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
   const hero = field.hero,
     t = field.clock;
-  const ox = clamp(hero.x - w / 2, 0, bounds.w - w),
-    oy = clamp(hero.y - h / 2, 0, bounds.h - h);
+  const ox = clamp(field.camera.x - w / 2, 0, bounds.w - w),
+    oy = clamp(field.camera.y - h / 2, 0, bounds.h - h);
   ctx.translate(-ox, -oy);
   ctx.drawImage(land, 0, 0, bounds.w, bounds.h);
   function circle(x: number, y: number, r: number, color: string) {
@@ -80,6 +80,15 @@ export function draw(
       y = (i * 139 + Math.cos(t / 2 + i) * 16) % 1024;
     circle(x, y, 1.7 + Math.sin(i + t), "#fff6b89d");
   }
+  for (const p of field.hazards) {
+    circle(p.x, p.y, 86, "#fb574755");
+    circle(p.x, p.y, 86 * (1 - p.time), "#fc764999");
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 86, 0, Math.PI * 2);
+    ctx.strokeStyle = "#ffcc77";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
   for (const p of field.fruit) {
     const y = p.y + 4 * Math.sin(t * 3);
     circle(p.x, p.y + 8, 11, "#17162645");
@@ -102,7 +111,7 @@ export function draw(
         m.y,
         radius,
         -Math.PI / 2,
-        -Math.PI / 2 + Math.PI * 2 * (1 - m.wind / 0.62),
+        -Math.PI / 2 + Math.PI * 2 * (1 - m.wind / field.windup),
       );
       ctx.stroke();
     }
@@ -115,7 +124,16 @@ export function draw(
       Math.sin(t * 5 + m.index) * 4,
       m.flash > 0,
     );
+    if (m.stun > 0) circle(m.x, m.y - size, 7, "#82efff");
     bar(m.x, m.y - size - 13, size * 0.74, m.hp / m.max);
+  }
+  if (field.ward > 0) {
+    circle(hero.x, hero.y - 37, 62, "#28bfc660");
+    ctx.beginPath();
+    ctx.arc(hero.x, hero.y - 37, 62, 0, Math.PI * 2);
+    ctx.strokeStyle = "#9ffff1";
+    ctx.lineWidth = 4;
+    ctx.stroke();
   }
   if (field.shield > 0 || field.dash > 0) {
     circle(hero.x, hero.y - 37, 49, "#caf8ff55");
@@ -126,13 +144,14 @@ export function draw(
     field.face,
     88,
     field.flip,
-    field.walking ? -Math.abs(Math.sin(t * 12)) * 8 : Math.sin(t * 3) * 2,
+    field.walking ? -Math.abs(Math.sin(field.stride)) * 5 : Math.sin(t * 3) * 2,
     false,
   );
   if (field.swing > 0) {
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.arc(hero.x, hero.y - 33, 78, field.angle - 1.3, field.angle + 1.3);
+    const tip = field.angle + 1.35 - (2.7 * field.swing) / 0.22;
+    ctx.arc(hero.x, hero.y - 33, field.reach - 28, tip - 1.1, tip + 0.35);
     ctx.strokeStyle = field.power ? "#68eaff" : "#ffe198";
     ctx.lineWidth = 11;
     ctx.stroke();

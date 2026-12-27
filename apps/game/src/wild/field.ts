@@ -6,7 +6,62 @@ export const clamp = (x: number, a: number, b: number) =>
 export const bounds = { w: 1536, h: 1024 };
 export const isBoss = (stage: number, index: number) =>
   index === 2 && (stage + 1) % 3 === 0;
+export const abilities = [
+  { at: 1, name: "Long blade", effect: "Reach enemies 16 steps farther away." },
+  {
+    at: 3,
+    name: "Ward",
+    effect:
+      "Press E or tap the shield to block hits for one second and clear incoming shots.",
+  },
+  { at: 6, name: "Gale", effect: "Dashes recharge 25% faster." },
+  {
+    at: 9,
+    name: "Riposte",
+    effect: "Block a hit with Ward to charge two double strikes.",
+  },
+  { at: 12, name: "Harvest", effect: "Apples restore two hearts." },
+  {
+    at: 15,
+    name: "Shockwave",
+    effect: "Ward also stuns nearby enemies and interrupts their attacks.",
+  },
+  { at: 18, name: "Flurry", effect: "Strike 20% faster." },
+  {
+    at: 21,
+    name: "Second wind",
+    effect: "Survive a lethal hit once per stage attempt.",
+  },
+  {
+    at: 24,
+    name: "Radiance",
+    effect: "Ward recharges in four seconds instead of six.",
+  },
+  {
+    at: 27,
+    name: "Champion",
+    effect: "Begin each replay with six double strikes.",
+  },
+] as const;
 export class Field {
+  camera = { x: 300, y: 525 };
+  motion = { x: 0, y: 0 };
+  stride = 0;
+  ward = 0;
+  wardWait = 0;
+  reviveUsed = false;
+  hazards: (Point & { time: number })[] = [];
+  hazardWait = 3;
+  seals: number;
+  get reach() {
+    return this.seals >= 1 ? 128 : 112;
+  }
+  get windup() {
+    return 0.64 - this.stage * 0.022;
+  }
+  block() {
+    if (this.seals >= 9 && this.ward > 0) this.power = Math.max(this.power, 2);
+  }
   hero = { x: 300, y: 525 };
   max: number;
   hp: number;
@@ -43,7 +98,8 @@ export class Field {
     { x: 690, y: 660 },
     { x: 1100, y: 515 },
   ];
-  constructor(stage: number, cleared: boolean[], role: number) {
+  constructor(stage: number, cleared: boolean[], role: number, seals = 0) {
+    this.seals = seals;
     this.stage = stage;
     this.max = role === 0 ? 6 : 5;
     this.hp = this.max;
@@ -65,11 +121,42 @@ export class Field {
         [895, 295],
         [1180, 630],
       ],
-    ][stage % 3];
+      [
+        [560, 345],
+        [675, 765],
+        [1240, 580],
+      ],
+      [
+        [550, 730],
+        [1070, 610],
+        [805, 255],
+      ],
+      [
+        [620, 510],
+        [1010, 780],
+        [1240, 315],
+      ],
+      [
+        [630, 300],
+        [685, 700],
+        [1210, 485],
+      ],
+      [
+        [535, 640],
+        [930, 330],
+        [1160, 690],
+      ],
+      [
+        [600, 690],
+        [610, 295],
+        [1120, 510],
+      ],
+    ][stage % 9];
     this.actors = layout.map(([x, y], i) => spawn(x, y, i, stage, cleared[i]));
   }
   dashDuration: number;
   resetInput() {
+    this.motion = { x: 0, y: 0 };
     this.keys.clear();
     this.queued.clear();
     this.stick = { x: 0, y: 0 };
@@ -88,10 +175,20 @@ export class Field {
     }
   }
   hurt() {
+    if (this.ward > 0) {
+      this.block();
+      return;
+    }
     if (this.shield > 0 || this.dash > 0) return;
     this.hp--;
     this.shield = 1.2;
     this.burst(this.hero, "#ff604d");
+    if (!this.hp && this.seals >= 21 && !this.reviveUsed) {
+      this.reviveUsed = true;
+      this.hp = 2;
+      this.shield = 2;
+      this.burst(this.hero, "#81f3b2");
+    }
     if (!this.hp) {
       this.mode = "fallen";
       this.resetInput();
@@ -111,9 +208,13 @@ export class Field {
       actor.x = actor.base.x;
       actor.y = actor.base.y;
       this.hero = { x: 300, y: 525 };
+      this.camera = { ...this.hero };
+      this.dash = 0;
     }
     this.shield = 1.5;
     this.orbs = [];
+    this.hazards = [];
+    this.hazardWait = 3;
     this.mode = this.actors.every((a) => a.dead) ? "clear" : "roam";
     this.current = -1;
   }
@@ -135,6 +236,34 @@ export class Field {
     this.shield -= dt;
     this.dash -= dt;
     this.dashWait -= dt;
+    this.ward -= dt;
+    this.wardWait -= dt;
+    if (this.seals >= 3 && this.queued.has("KeyE") && this.wardWait <= 0) {
+      this.ward = 1;
+      this.wardWait = this.seals >= 24 ? 4 : 6;
+      if (this.orbs.length) this.block();
+      this.orbs = [];
+      this.burst(h, "#74ecff");
+      if (this.seals >= 15)
+        for (const m of this.actors)
+          if (!m.dead && distance(m, h) < 210) {
+            m.wind = 0;
+            m.stun = 1.2;
+            this.burst(m, "#68c9ff");
+          }
+    }
+    if (this.stage >= 2 && (this.hazardWait -= dt) <= 0) {
+      this.hazards.push({ ...h, time: 1 });
+      this.hazardWait = 5.2 - this.stage * 0.36;
+    }
+    this.hazards = this.hazards.filter((p) => {
+      p.time -= dt;
+      if (p.time > 0) return true;
+      this.burst(p, "#ff915a");
+      if (distance(h, p) < 86) this.hurt();
+      return false;
+    });
+    if (!this.hp) return;
     const down = (a: string, b: string) =>
       Number(
         this.keys.has(a) ||
@@ -156,16 +285,41 @@ export class Field {
     }
     if (down("ShiftLeft", "ShiftRight") && this.dashWait <= 0) {
       this.dash = 0.15;
-      this.dashWait = this.dashDuration;
+      this.dashWait = this.dashDuration * (this.seals >= 6 ? 0.75 : 1);
       this.burst(h, "#adf1ff");
     }
-    const speed = this.dash > 0 ? 730 : this.walking ? 220 : 0;
-    h.x = clamp(h.x + dt * this.velocity.x * speed, 102, 1434);
-    h.y = clamp(h.y + dt * this.velocity.y * speed, 157, 904);
+    // Match stick pressure, ease into turns, and brake a little faster than we accelerate.
+    const speed = this.walking ? 235 * Math.min(1, magnitude) : 0;
+    const blend = 1 - Math.exp(-dt * (this.walking ? 14 : 23));
+    const before = { ...h };
+    for (const axis of ["x", "y"] as const) {
+      this.motion[axis] +=
+        (this.velocity[axis] * speed - this.motion[axis]) * blend;
+      const v = this.dash > 0 ? this.velocity[axis] * 730 : this.motion[axis];
+      const horizontal = axis === "x";
+      h[axis] = clamp(
+        h[axis] + v * dt,
+        horizontal ? 102 : 157,
+        horizontal ? 1434 : 904,
+      );
+      this.camera[axis] +=
+        (h[axis] + this.motion[axis] * 0.16 - this.camera[axis]) *
+        (1 - Math.exp(-dt * 9));
+    }
+    this.stride += distance(before, h) / 19;
+    if (this.dash > 0)
+      this.sparks.push({
+        ...before,
+        y: before.y - 18,
+        dx: 0,
+        dy: 0,
+        color: "#92e0ff",
+        life: 0.18,
+      });
     if (this.hp < this.max)
       this.fruit = this.fruit.filter((p) => {
         if (distance(p, h) > 40 || this.hp === this.max) return true;
-        this.hp++;
+        this.hp = Math.min(this.max, this.hp + (this.seals >= 12 ? 2 : 1));
         this.burst(h, "#4fffbb");
         return false;
       });
@@ -174,9 +328,9 @@ export class Field {
       .sort((a, b) => distance(a, h) - distance(b, h));
     const a = alive[0];
     if (a && down("Space", "KeyJ") && this.cool <= 0) {
-      this.cool = 0.37;
+      this.cool = this.seals >= 18 ? 0.3 : 0.37;
       this.swing = 0.22;
-      if (distance(h, a) <= 112 + (a.boss ? 25 : 0)) {
+      if (distance(h, a) <= this.reach + (a.boss ? 25 : 0)) {
         this.angle = Math.atan2(a.y - h.y, a.x - h.x);
         this.face = 1;
         this.flip = a.x < h.x;
@@ -197,24 +351,29 @@ export class Field {
       const d = distance(h, m);
       m.flash -= dt;
       m.cool -= dt;
+      if ((m.stun -= dt) > 0) continue;
       if (m.wind > 0) {
         m.wind -= dt;
         if (m.wind <= 0) {
           if (m.ranged) {
             const angle = Math.atan2(h.y - m.y, h.x - m.x);
-            for (const delta of m.boss ? [-0.34, 0, 0.34] : [0])
+            for (const delta of m.boss && m.hp <= m.max / 2
+              ? [-0.6, -0.3, 0, 0.3, 0.6]
+              : m.boss
+                ? [-0.34, 0, 0.34]
+                : [0])
               this.orbs.push({
                 x: m.x,
                 y: m.y,
-                dx: 220 * Math.cos(angle + delta),
-                dy: 220 * Math.sin(angle + delta),
+                dx: (220 + this.stage * 10) * Math.cos(angle + delta),
+                dy: (220 + this.stage * 10) * Math.sin(angle + delta),
                 life: 2.4,
               });
           } else if (d < 95) this.hurt();
           m.cool = m.boss ? 1.05 : 1.45;
         }
       } else if (d < (m.ranged ? 265 : 78) && m.cool <= 0) {
-        m.wind = 0.62;
+        m.wind = this.windup;
       } else if (d < 340 && d > 55) {
         const speed = dt * (m.boss ? 103 : 75 + this.stage * 5);
         m.x += ((h.x - m.x) / d) * speed;
@@ -251,7 +410,9 @@ function spawn(
   dead: boolean,
 ) {
   const boss = isBoss(stage, index);
-  const max = boss ? 7 : 2 + index + Math.floor(stage / 3);
+  const max = boss
+    ? 7 + stage
+    : 2 + index + Math.floor(stage / 2) + (index === 0 && stage > 0 ? 1 : 0);
   return {
     x,
     y,
@@ -260,10 +421,11 @@ function spawn(
     hp: max,
     max,
     dead,
+    stun: 0,
     flash: 0,
     wind: 0,
     cool: 0,
     boss,
-    ranged: index === 2,
+    ranged: index === 2 || (stage >= 4 && index === 1),
   };
 }

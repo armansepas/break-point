@@ -7,11 +7,12 @@ import {
   Check,
   Lock,
   Swords,
+  Shield,
   Wind,
   ArrowRight,
   ChevronRight,
 } from "lucide-react";
-import { Field } from "./field";
+import { Field, abilities } from "./field";
 import { draw } from "./render";
 import { quests, type Quest } from "./campaigns";
 import { saveLocal, sync, type Save } from "./checkpoints";
@@ -116,6 +117,9 @@ export function Adventure({
   }
   const chapter = q.chapters[stage];
   const done = completed(q, stage, save);
+  const seals = save.marks.filter((m) => m.startsWith(q.language + "/")).length;
+  const upcoming = abilities.find((a) => a.at > seals);
+  const [last] = abilities.filter((a) => a.at <= seals).slice(-1);
   return (
     <main className="wild wrap">
       <div className="wildrow quest-tabs">
@@ -153,6 +157,7 @@ export function Adventure({
         quest={q}
         stage={stage}
         cleared={done}
+        seals={seals}
         role={role}
         boost={q.chapters
           .slice(0, stage)
@@ -171,6 +176,26 @@ export function Adventure({
           persist({ ...save, marks: [...new Set([...save.marks, mark])] })
         }
       />
+      <details className="ability-list">
+        <summary>
+          {seals} seals · {last ? last.name + " unlocked" : "Learn abilities"}{" "}
+          {upcoming && " · Next at " + upcoming.at + " — " + upcoming.name}
+        </summary>
+        <p>
+          Defeat a monster and solve its challenge to earn a seal. Each victory
+          counts once in this quest. Abilities stay with you on retries.
+        </p>
+        <ul>
+          {abilities.map((a) => (
+            <li key={a.name}>
+              <b>
+                {seals >= a.at ? "✓" : a.at} {a.name}
+              </b>{" "}
+              {a.effect}
+            </li>
+          ))}
+        </ul>
+      </details>
       <div className="trailhead">
         <h2>Quest route</h2>
         <span>
@@ -202,10 +227,10 @@ export function Adventure({
                   <ChevronRight size={15} />
                 )}{" "}
                 {i + 1} ·{" "}
-                {s.tasks.some((t) => t.kind === "code")
-                  ? "Code"
-                  : (i + 1) % 3 === 0
-                    ? "Boss"
+                {(i + 1) % 3 === 0
+                  ? "Boss"
+                  : s.tasks.some((t) => t.kind === "code")
+                    ? "Code"
                     : "Hunt"}
               </span>
               {s.title}
@@ -223,6 +248,7 @@ export function Adventure({
   );
 }
 type Props = {
+  seals: number;
   boost: boolean;
   quest: Quest;
   stage: number;
@@ -244,6 +270,7 @@ function Scene({
   retry,
   next,
   earn,
+  seals,
   boost,
 }: Props) {
   const [f] = useState(() => {
@@ -251,10 +278,21 @@ function Scene({
       stage,
       replay ? [false, false, false] : cleared,
       role,
+      seals,
     );
-    field.power = boost ? 3 : 0;
+    field.power = seals >= 27 ? 6 : boost ? 3 : 0;
     return field;
   });
+  const [ward, setWard] = useState(0);
+  const [unlock, setUnlock] = useState("");
+  useEffect(() => {
+    f.seals = seals;
+  }, [f, seals]);
+  useEffect(() => {
+    if (!unlock) return;
+    const id = setTimeout(() => setUnlock(""), 4500);
+    return () => clearTimeout(id);
+  }, [unlock]);
   const [mode, setMode] = useState(f.mode),
     [hp, setHp] = useState(f.hp),
     [power, setPower] = useState(0),
@@ -282,6 +320,7 @@ function Scene({
       "ArrowDown",
       "Space",
       "KeyJ",
+      "KeyE",
       "ShiftLeft",
       "ShiftRight",
     ];
@@ -296,7 +335,7 @@ function Scene({
         return;
       e.preventDefault();
       f.keys.add(e.code);
-      f.queued.add(e.code);
+      if (!e.repeat) f.queued.add(e.code);
     }
     function release(e: KeyboardEvent) {
       f.keys.delete(e.code);
@@ -314,6 +353,7 @@ function Scene({
       setMode(f.mode);
       setHp(f.hp);
       setPower(f.power);
+      setWard(Math.max(0, Math.ceil(f.wardWait)));
       if (f.mode === "roam" && !paused) id = requestAnimationFrame(frame);
     }
     if (f.actors.every((a) => a.dead)) f.mode = "clear";
@@ -345,9 +385,12 @@ function Scene({
     if (!pad.hasPointerCapture(e.pointerId)) return;
     const b = pad.getBoundingClientRect();
     f.stick = {
-      x: (e.clientX - b.left) / b.width - 0.5,
-      y: (e.clientY - b.top) / b.height - 0.5,
+      x: 2 * ((e.clientX - b.left) / b.width - 0.5),
+      y: 2 * ((e.clientY - b.top) / b.height - 0.5),
     };
+    const travel = 28 / Math.max(1, Math.hypot(f.stick.x, f.stick.y));
+    pad.style.setProperty("--dx", f.stick.x * travel + "px");
+    pad.style.setProperty("--dy", f.stick.y * travel + "px");
   }
   function action(key: string) {
     return {
@@ -378,8 +421,14 @@ function Scene({
               size={17}
             />
           ))}
+          {seals >= 3 && <span>Ward {ward ? ward + "s" : "ready"}</span>}
           {power > 0 && <span>2× · {power}</span>}
         </div>
+        {unlock && mode === "roam" && (
+          <div role="status" className="earned">
+            {unlock}
+          </div>
+        )}
         {ready && <div className="centered">{ready}</div>}
         {mode === "roam" && !paused && !ready && (
           <div className="touchdeck">
@@ -387,12 +436,19 @@ function Scene({
               className="stick"
               onPointerDown={stick}
               onPointerMove={stick}
-              onLostPointerCapture={() => {
+              onLostPointerCapture={(e) => {
+                e.currentTarget.style.removeProperty("--dx");
+                e.currentTarget.style.removeProperty("--dy");
                 f.stick = { x: 0, y: 0 };
               }}
             >
               <span>✥</span>
             </div>
+            {seals >= 3 && (
+              <button aria-label="Ward" {...action("KeyE")}>
+                {ward || <Shield />}
+              </button>
+            )}
             <button aria-label="Dash" {...action("ShiftLeft")}>
               <Wind />
             </button>
@@ -415,6 +471,7 @@ function Scene({
                     ? "Quest complete"
                     : "Stage cleared"}
             </h2>
+            {mode === "clear" && unlock && <p>{unlock}</p>}
             {paused ? (
               <button className="gold" onClick={() => pause(false)}>
                 Resume
@@ -444,7 +501,13 @@ function Scene({
       <div className="wildrow helpbar">
         <span>
           <kbd>WASD</kbd> or arrows to move　 <kbd>Space</kbd> Strike　{" "}
-          <kbd>Shift</kbd> Dash
+          <kbd>Shift</kbd> Dash{" "}
+          {seals >= 3 && (
+            <>
+              {" "}
+              · <kbd>E</kbd> Ward
+            </>
+          )}
         </span>
         <span className="mobilehelp">Drag to move · Hold swords to attack</span>
         <button
@@ -458,6 +521,14 @@ function Scene({
           {paused ? "Resume" : "Pause"}
         </button>
       </div>
+      {stage >= 2 && (
+        <p className="danger-guide">
+          Move out of orange circles before they fill.{" "}
+          {stage % 3 === 2 &&
+            "Below half health the boss fires five shots at once."}{" "}
+          {seals >= 3 && "Ward blocks hits for one second."}
+        </p>
+      )}
       {mode === "puzzle" && task && (
         <div className="encounter">
           <div className="encounter-body" key={task.id}>
@@ -471,6 +542,9 @@ function Scene({
                 setMode(f.mode);
               }}
               win={() => {
+                const gained = abilities.find((a) => a.at === seals + 1);
+                if (gained && !cleared[f.current])
+                  setUnlock(gained.name + " unlocked · " + gained.effect);
                 earn(quest.language + "/" + task.id);
                 f.resolve(true, task.kind === "code");
                 setMode(f.mode);
