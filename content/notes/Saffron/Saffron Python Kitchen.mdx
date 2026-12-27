@@ -1,0 +1,179 @@
+---
+id: saffron/python
+title: "Saffron Python Kitchen"
+description: "Follow a checkout request into FastAPI, reject invalid baskets and decide when an order is durable."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron checkout]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, python]
+---
+
+# Saffron Python Kitchen
+
+> [!abstract] Did the kitchen receive two bowls or two orders?
+> Mina taps once to order two tofu bowls. Her phone sends a second request after a slow reply. We need a way to count food separately from attempts.
+
+## Read what arrives
+
+Start at [[_Saffron#Start with one bowl|the dish card]]. Today Olive Kitchen has at least two portions. The phone tells the kitchen what Mina picked. The kitchen decides what it costs and whether it can still make it.
+
+A **request** is a message asking another program to do something. In Saffron, [[Saffron Node Gateway|the Node gateway]] receives it first and passes the order to a Python program. A **gateway** is the front door shared by clients. The kitchen is the program that can change order records.
+
+```http
+POST /orders HTTP/1.1
+Content-Type: application/json
+Idempotency-Key: lunch-42
+
+{"dish_id": 7, "quantity": 2, "topping": "tofu"}
+```
+
+Read the first line as “send a new order to the orders address.” The next two lines are **headers**, labels attached to the message. One names the format. The other gives this checkout attempt a name that stays the same if the phone tries again.
+
+After the empty line comes the **body**, the actual food selection. The braces group three named values in [[Programming Fundamentals First Words#JSON|JSON]]. Read `"quantity": 2` as “the quantity is the number two”. The field `dish_id` identifies a menu item. It is separate from the order number the kitchen will assign.[^api]
+
+| Name | Example | Question it answers |
+| --- | --- | --- |
+| Dish ID | 7 | Which food? |
+| Quantity | 2 | How many portions in this order? |
+| Request key | lunch-42 | Is this a retry of the same checkout? |
+| Order ID | 42 | Which saved receipt should we show? |
+
+> [!question]- Mina deliberately orders the same meal tomorrow. Should the key stay the same?
+> No. A new purchase gets a new key. The number 42 in the example key is just a teaching aid. The phone does not pick the database’s next order number.
+
+## Run the price check
+
+What if a broken screen sends a quantity of zero? A negative or zero count should fail before the kitchen touches stock. **Validation** checks whether the input fits the rules. FastAPI connects a request to a Python function. Pydantic checks the shape of the incoming data.[^api]
+
+Use [[Python Setup with uv#Install once|the Python setup guide]] if this is your first script. Save both Python blocks below in order in one file called `kitchen.py`. The first defines a small test kitchen. Its reply is a price check only. No real order is saved.
+
+```python
+from typing import Annotated, Literal
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.testclient import TestClient
+from pydantic import BaseModel, ConfigDict, Field
+
+app = FastAPI()
+
+class Basket(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    dish_id: int
+    quantity: int = Field(ge=1, le=8)
+    topping: Literal["plain", "tofu"]
+
+@app.post("/orders")
+def check_order(
+    basket: Basket,
+    key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=100)],
+):
+    if basket.dish_id != 7:
+        raise HTTPException(status_code=404, detail="Unknown dish")
+    unit = 800 + (200 if basket.topping == "tofu" else 0)
+    food = unit * basket.quantity
+    delivery = 0 if food >= 2000 else 300
+    return {"request_key": key, "total_cents": food + delivery}
+```
+
+- `class Basket` describes one permitted body. `int` means a whole number. Read `ge=1` as “greater than or equal to one” and `le=8` as “at most eight”. Eight is our practice limit.
+- `strict=True` keeps the text `"2"` from silently turning into a number here. `extra="forbid"` rejects surprise fields, including a price someone added. `Literal` lists the only two topping choices.[^api]
+- `@app.post` connects the address above to the function below. `Annotated` adds instructions for finding the key in a header. `!=` means “differs from”. A missing dish stops this function with a 404 response.[^api]
+- `basket.quantity` reads one value from the checked basket. Two portions cost `(800 + 200) × 2 = 2000` cents. Delivery adds nothing because the threshold includes exactly 2000.
+
+## Make the computer check your prediction
+
+`TestClient` acts like a caller inside this file.[^api] Each `assert` asks Python to stop if an expectation is wrong. The double star in `{**meal, "quantity": 1}` copies the fields and replaces the quantity for that example.
+
+```python
+client = TestClient(app)
+meal = {"dish_id": 7, "quantity": 2, "topping": "tofu"}
+
+def send(body, key="lunch-42"):
+    return client.post("/orders", json=body, headers={"Idempotency-Key": key})
+
+print(send(meal).json())
+assert send(meal).json()["total_cents"] == 2000
+assert send({**meal, "quantity": 1}, "another").json()["total_cents"] == 1300
+assert send({**meal, "quantity": 0}).status_code == 422
+assert send({**meal, "quantity": "2"}).status_code == 422
+assert send({**meal, "total_cents": 1}).status_code == 422
+assert send({**meal, "dish_id": 8}).status_code == 404
+assert client.post("/orders", json=meal).status_code == 422
+```
+
+Run this in the folder containing the file. The extra packages live in the temporary environment that `uv` prepares for this command.
+
+```bash
+uv run --no-project --with fastapi==0.168.5 --with httpx2==2.18.2 --with pydantic==2.14.4 kitchen.py
+```
+
+Expect `{'request_key': 'lunch-42', 'total_cents': 2000}`. If a test fails, print the response’s `.json()` result. A 422 means the request broke an input rule in this lab. A 404 means the request passed those checks but named a dish outside our menu.
+
+## Turn a checked basket into a receipt
+
+#level/mid
+
+The price function would gladly calculate the same total twice. Reserving two portions twice would be a serious mistake. **Idempotency** means repeating the same intended operation leaves one business result.
+
+```mermaid
+flowchart TD
+  A["Check input and identify customer"] --> B{"Request key already saved?"}
+  B -->|Yes| C{"Same basket?"}
+  C -->|Yes| D["Return receipt 42"]
+  C -->|No| E["Explain the conflict"]
+  B -->|No| F["Reserve stock and save receipt and event together"]
+  F --> G["Commit then return receipt 42"]
+```
+*This is the order of decisions for our design. The database also needs to settle races between two simultaneous requests.*[^db]
+
+> [!ai] Production boundary
+> Derive the customer from a trusted login. Scope the key to that customer and compare the original purchase fields on replay. A key reused for a changed basket deserves a conflict response. Read the current price from the kitchen’s data when making a new purchase. Preserve the old price on a replay.
+
+#level/senior
+
+Two processes can both see an unused key. A database uniqueness rule must decide which one wins. Keep the stock reservation, saved order and outgoing event in a single [[Programming Fundamentals First Words#Transaction|transaction]]. If the losing attempt fails halfway, undo **all** of its work before looking up the winner.[^db]
+
+If Mina saw a timeout, inspect the saved order by its key before asking for another purchase. A reply can be lost after the database has already made a committed order visible. [[Saffron Kafka Events#Two ways to lose lunch|The event can also be delayed]] while the receipt is safe.
+
+## Find this in the full kitchen
+
+Open `labs/saffron/kitchen.py`. The function `place` uses the same basket rules and looks up the dish in PostgreSQL. It makes requests with the same key wait their turn. Once the first order commits, an identical retry gets that receipt. Try changing the quantity without changing the key. The service returns 409, meaning the request conflicts with an existing order.
+
+The local price check above uses 404 to single out an unknown dish. In the full kitchen an unknown dish and insufficient stock both fail the guarded stock update and give 409. The shared demonstration has no customer accounts. The customer-scoped key is a design for adding them.
+
+> [!ai] Verified on 2026-12-27
+> CPython 3.14.10, FastAPI 0.168.5, Pydantic 2.14.4 and httpx2 2.18.2 returned the 2000-cent total and passed all seven assertions. The local price check has no database side effects.
+
+## Adventure practice
+
+A customer pays for one plain bowl. Later the same phone sends the same key and same basket a second time. The first call committed. Predict the saved quantity, subtotal and final charge in cents.
+
+> [!tip]- Hint
+> Work out one purchase before considering the number of messages. Delivery costs 300 cents below 2000 cents of food.
+
+> [!question]- Work through the receipt
+> One plain bowl costs 800 cents. Add 300 for delivery to get 1100. The second request finds the same order, so there is one saved portion, an 800-cent subtotal and one 1100-cent receipt. Adding another bowl would require a new purchase.
+
+## Check yourself
+
+> [!question]- The client supplies a total of one cent. Which line stops it?
+> The extra-field rule rejects the unexpected field. Even without that rule, our arithmetic must use the kitchen price.
+
+> [!question]- Mina tries to buy the last bowl in two browser tabs. Will an integer check protect stock?
+> No. An integer only describes the requested quantity. Check available stock while making the database change and verify that a row was actually updated.
+
+## Related
+
+[[FastAPI First Route#The pattern|How a route works]] · [[FastAPI Order Workflow#In Saffron|A larger checkout service]] · [[Saffron PostgreSQL Orders|Protect the last bowl]]
+
+[^api]: [[src 2026-12-27 saffron checkout]]
+[^db]: [[Saffron PostgreSQL Orders]] · [[SQL Transactions and Isolation#How it works]] · [[src 2026-12-27 saffron jobs and reports#Job claims]]
+
+> [!lesson-nav] Saffron · 5 of 13
+> [[Saffron Node Gateway|← Previous]] · [[_Saffron|Topic map]] · [[Saffron PostgreSQL Orders|Next → PostgreSQL Orders]]

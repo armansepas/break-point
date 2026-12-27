@@ -1,0 +1,86 @@
+---
+id: saffron/recovery
+title: "Saffron Scenario - A Stalled Order"
+description: "Use the receipt, outbox and job to find one stopped service and verify recovery."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-27 saffron service lab]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched]
+---
+
+# Saffron Scenario - A Stalled Order
+
+> [!abstract] Dinner has a receipt but the cook sees nothing
+> Mina’s receipt has said “placed” for a minute. Sending her through checkout again risks a second order. Find the last step that worked.
+
+## Reproduce the delay
+
+Start [[Saffron Capstone - Run the City|the local shop]]. Stop only your lab worker, then use **New key** to place a fresh order. Write down its receipt number. These examples use 42.[^lab]
+
+```sh
+docker compose stop worker
+docker compose ps -a
+docker compose exec db psql -U saffron -c 'TABLE outbox'
+docker compose exec db psql -U saffron -c 'TABLE jobs'
+```
+
+A **handoff** is the point where responsibility changes. A written receipt proves the checkout saved something. A published time means the relay recorded a broker acknowledgement. A pending job proves the consumer reached the database. An attempt count of zero means no worker has claimed this job yet.
+
+## Pick the first missing result
+
+| Evidence for the same event | Next check |
+| --- | --- |
+| Receipt exists, published time blank | Look at the relay and broker. A crash after sending can leave this blank too. |
+| Published time present, no job yet | Check consumer logs and its reading position. |
+| Job pending, zero attempts | Check whether a worker is running and whether the job is available yet. |
+| Running with an expired lease | Check for a stopped worker and a new claim. An old worker must not finish a newer attempt. |
+
+## Restore one thing
+
+#level/mid
+
+```sh
+docker compose start worker
+docker compose logs --tail 15 worker
+```
+
+Track the same receipt. Look for a completed job, a nonzero attempt count and an accepted order. The stock count should match the value just after checkout. Restarting every service could obscure which change fixed the problem.
+
+## How long can the kitchen take to catch up?
+
+#level/senior
+
+> [!ai] A capacity exercise
+> Imagine 60 waiting jobs, 4 new jobs per second and a worker that finishes 6 per second. After one second, 58 remain. Only 2 jobs per second disappear from the backlog, so it takes 30 seconds to clear. At 6 arrivals per second the line stays the same length. These are invented rates for arithmetic practice.
+
+## Adventure practice
+
+> [!ai] Read another receipt
+> Order 55 has a published event and no job. The worker can only claim existing jobs. Inspect the consumer first. A second checkout will not restore the missing handoff.
+
+> [!question]- A pending job appears while you look. Where next?
+> Follow that job to the worker. Check its availability time and whether anyone claimed it.
+
+## Check yourself
+
+> [!question]- Does the absence of a published timestamp prove the message never reached Kafka?
+> No. The relay can fail after sending but before saving the acknowledgement. A repeated event must be safe.
+
+> [!question]- How would you summarize this incident to a teammate?
+> The receipt and job existed, but the worker had stopped. We restarted it, checked the original job and confirmed the order advanced once.
+
+## Related
+
+[[Saffron Kafka Events]] · [[Saffron Queue Workers]] · [[Saffron Linux Servers]]
+
+[^lab]: [[src 2026-12-27 saffron service lab]]
+
+> [!lesson-nav] Saffron · 12 of 13
+> [[Saffron Capstone - Run the City|← Previous]] · [[_Saffron|Topic map]] · [[Saffron What Is New|Next → What Is New]]

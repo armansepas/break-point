@@ -1,0 +1,191 @@
+---
+id: saffron/node
+title: "Saffron Node Gateway"
+description: "Follow one checkout from the browser through Node, predict the event loop and recover from a missing reply."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron node and postgres]]", "[[src 2026-12-27 saffron linux and containers]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, platform]
+---
+
+# Saffron Node Gateway
+
+> [!abstract] Who answers the checkout button?
+> Mina taps **Place order** for two tofu bowls. A small program receives the request and passes it to the kitchen. Follow the handoff, then make the reply arrive too late.
+
+## Read the envelope
+
+A **runtime** is the program that runs your code and supplies tools it can use. Node.js runs JavaScript outside the browser. Saffron uses its HTTP tools to build a **gateway**, the front door that decides which messages can enter and where they go.[^runtime]
+
+Open `labs/saffron/gateway.mjs` in the project. The browser gets the order form from `GET /`. When Mina taps the button, the browser sends a second message. Read this shortened version from the top down.
+
+```http
+POST /orders HTTP/1.1
+Content-Type: application/json
+Idempotency-Key: lunch-42
+
+{"dish_id":7,"quantity":2,"topping":"tofu"}
+```
+
+| Part | Read it aloud |
+| --- | --- |
+| `POST /orders` | Ask the program handling orders to process a new submission. |
+| `Content-Type` | The body is JSON, text that labels each piece of data. |
+| `Idempotency-Key` | Treat another copy carrying this key and identical basket as a retry. |
+| Blank line | The labels, called headers, end here. The body follows. |
+| Body | Dish 7, twice, with tofu. The kitchen will calculate the amount. |
+
+> [!question]- Why leave the price out?
+> Mina's browser may have an old menu. The kitchen reads 800 cents per bowl from the database and adds 200 for tofu. Two cost 2,000 cents. At that amount Saffron waives delivery. The phone supplies choices. The kitchen decides the price.
+
+## Pass the request along
+
+```mermaid
+sequenceDiagram
+  participant Phone
+  participant Node as Node gateway
+  participant Python as Python kitchen
+  Phone->>Node: POST /orders with lunch-42
+  Node->>Python: Forward key and basket
+  Note over Node: Other requests can progress while waiting
+  Python-->>Node: Receipt 42 or reason for refusal
+  Node-->>Phone: Same status and response body
+```
+*The gateway waits for the kitchen's answer before replying to this phone. Other work can continue during that wait.*[^loop]
+
+Here is the handoff from the project, simplified to just this route. `req` is the incoming request. `res` is the reply we will write. A large body can arrive in pieces, so we read it in a loop. Setting the encoding asks Node to give us text.[^runtime]
+
+```js
+req.setEncoding("utf8");
+let body = "";
+for await (const part of req) {
+  body += part;
+  if (body.length > 4096) return reply(413, "Order too large");
+}
+```
+
+The first piece might be `{"dish_id":`. That alone cannot be parsed as JSON. `+=` appends each piece to the text already received. This route applies its small order limit as it goes. JavaScript's string length counts UTF-16 units, so this particular check is not a byte limit.
+
+```js
+const result = await fetch("http://kitchen:8000/orders", {
+  method: "POST",
+  signal: AbortSignal.timeout(4500),
+  headers: {
+    "Content-Type": "application/json",
+    "Idempotency-Key": req.headers["idempotency-key"] || "",
+  },
+  body,
+});
+const text = await result.text();
+res.writeHead(result.status, { "content-type": "application/json" });
+res.end(text);
+```
+
+`fetch` sends the request. `kitchen` is the [[Saffron Docker Services#Solve the address from inside|service name]] on the private network. Node gives us incoming header names in lower case. `body,` inside the object is shorthand for `body: body`. The kitchen checks the resulting basket and rejects an empty key.[^runtime]
+
+The first `await` pauses this handler until the response begins or the request fails. The second waits for its text. An HTTP error such as `409` is still a reply. Copy its status back to the phone. Otherwise a rejected basket could look successful.[^fetch]
+
+## See what the event loop does
+
+An **event loop** lets Node return to waiting work when something happens, such as a reply arriving. A **callback** is a function registered to run later. While a handler waits for a network response it can give other callbacks a turn. A long calculation in the same JavaScript thread keeps them waiting.[^loop]
+
+Save this experiment as `turns.mjs` in a scratch directory. You need Node 24 and a terminal. It uses a timer in place of a kitchen. Predict whether the menu message appears before or after the receipt. Run `node turns.mjs`.[^timer]
+
+```js
+import { setTimeout as wait } from "node:timers/promises";
+
+async function place() {
+  console.log("Sending lunch-42");
+  await wait(30);
+  console.log("Receipt arrived");
+}
+
+const pending = place();
+console.log("Read the menu");
+await pending;
+```
+
+Calling `place()` runs the first line immediately. At `await`, the function returns a **promise**, a handle for its eventual completion. The outer code keeps that handle in `pending` and prints “Read the menu”. Only then does the waiting function resume and print “Receipt arrived”. The exact delay can vary.
+
+#level/mid
+
+Try replacing `await wait(30)` with `const end = Date.now() + 30; while (Date.now() < end) {}` in this throwaway file. This loop repeatedly checks the clock instead of yielding. Now the receipt prints before the menu. Declaring a function `async` alone cannot move that loop off the main thread.[^loop]
+
+## Place one order three times
+
+Use a new disposable copy of the complete lab. From the project root run `cd labs/saffron`, then `docker compose up --build -d`. This starts real local services and may pull images. Wait until `curl http://127.0.0.1:3000/menu` returns the dishes. Use the port you chose if you changed the default.
+
+In a Bash terminal, make a helper for the three requests. `$1` stands for the first argument you give the helper. Each backslash continues the same command on the next line. `curl -i` shows the response status and body.
+
+```bash
+saffron_gateway_order() {
+  curl -i http://127.0.0.1:3000/orders \
+    -H 'Content-Type: application/json' \
+    -H 'Idempotency-Key: lunch-42' \
+    --data "$1"
+}
+basket='{"dish_id":7,"quantity":2,"topping":"tofu"}'
+saffron_gateway_order "$basket"
+saffron_gateway_order "$basket"
+saffron_gateway_order '{"dish_id":7,"quantity":1,"topping":"tofu"}'
+```
+
+| Send | Look for | Reason |
+| --- | --- | --- |
+| Two bowls on a fresh database | `200`, ID 42 and `total_cents` 2000 | The kitchen created one receipt. |
+| Same key and body | `200`, same ID and total | This is a retry. The status of the order may have advanced. |
+| One bowl with the old key | `409` | The key already describes another basket. |
+
+A fresh purchase needs a new key. Check `docker compose logs --tail 20 kitchen` if the kitchen did not receive what you expected. Stop the disposable lab with `docker compose down` when finished.
+
+## When the clock runs out
+
+#level/senior
+
+The argument `4500` to `AbortSignal.timeout` means 4,500 milliseconds, or 4.5 seconds. If the kitchen takes too long, the gateway stops waiting. The complete lab handles fetch failures with `503` and asks for a retry with the same key. Here is why the last part matters.[^fetch]
+
+> [!ai] Follow two possible timelines
+> In one, the kitchen never receives the request. In the other, it saves order 42 after four seconds but the reply takes another second. At 4.5 seconds both can look identical to Node. Stopping a wait cannot undo a committed purchase.
+
+A service with more detailed error handling could distinguish a gateway timeout (`504`) from other unavailable-service failures. Keep the same retry rule. Before treating this as a public checkout, add account identity, per-customer key ownership, rate limits, bounded response reading and logs connecting attempts without printing sensitive order details.[^http]
+
+## Adventure practice
+
+A kitchen immediately replies `409` to a changed basket. Another request gets no reply for five seconds. Which one should reach the gateway's failure handler in the lab?
+
+> [!tip]- Hint
+> Separate receiving an unwelcome answer from failing to receive any answer before the timer expires.
+
+> [!question]- Trace both paths
+> The first sends back `409` through the normal response path. The second exceeds the 4.5-second deadline. Its failed wait takes the error path and the lab sends `503`. The customer should retry the original basket with its original key.
+
+## Check yourself
+
+> [!question]- Why can a menu request progress while checkout waits?
+> Waiting on the network yields control. The event loop can run the menu callback. A long synchronous calculation holds that thread instead.
+
+> [!question]- Can the phone infer that nothing was charged from a timeout?
+> No. A timeout identifies a missing answer. A separate lookup or safe retry must establish the outcome. The local teaching lab never charges real money.
+
+> [!ai] Verified in the practice lab
+> Both callback orders were reproduced with Node 24.22.3. In an isolated Compose project with Node 24.24.0 on a different host port, two identical requests returned receipt 42 for 2,000 cents, the changed basket gave 409 and a paused kitchen gave 503.
+
+## Related
+
+[[Node Backend HTTP Server#How it works|Read the server]] · [[Node Backend Event Loop#How it works|Scheduling]] · [[Saffron Python Kitchen#Read what arrives|Validate the basket]] · [[Saffron PostgreSQL Orders#Read the receipt twice|Resolve duplicate submissions]]
+
+[^runtime]: [[src 2026-12-27 saffron node and postgres#Gateway runtime]]
+[^loop]: [[src 2026-12-27 saffron node and postgres#Event loop]]
+[^timer]: [[src 2026-12-27 saffron node and postgres#Waiting]]
+[^fetch]: [[src 2026-12-27 saffron node and postgres#Waiting]] · [[Node Backend Fetch#How it works]]
+[^http]: [[src 2026-12-27 saffron linux and containers#Transfer and reply]]
+
+> [!lesson-nav] Saffron · 4 of 13
+> [[Saffron Docker Services|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Python Kitchen|Next → Python Kitchen]]

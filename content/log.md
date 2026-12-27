@@ -19,3 +19,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-26] organize | Replaced the shared project with Saffron, a delivery lab and practice menu. Preserved existing note IDs, progress and 16 previous page paths.
 - [2026-12-26] lesson | Added 31 worked starting tasks, tested the revised capstones and preserved two more JavaScript bookmarks.
 - [2026-12-27] game | Expanded three adventures to 81 challenges across 27 stages. Added seal abilities, movement and combat changes, multiline repair editing, tested solutions and a lantern walkthrough.
+- [2026-12-27] enrich | Saffron → 15 new notes, 12 interview questions and seven service references. Ran the Compose checkout, delivery and recovery labs.

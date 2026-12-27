@@ -1,0 +1,155 @@
+---
+id: saffron/linux
+title: "Saffron Linux Servers"
+description: "Start a local server, find its Linux process and distinguish a missing route from an unreachable service."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron linux and containers]]", "[[src 2026-12-27 saffron node and postgres]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, platform]
+---
+
+# Saffron Linux Servers
+
+> [!abstract] Can the machine hear us?
+> Mina taps **Place order**. Her phone says it cannot connect. Start by asking a smaller question. Is there even a program waiting for messages at the address on her screen?
+
+## Find the running program
+
+A server can mean a computer or the program answering messages on it. Linux is the operating system that keeps track of running programs, their memory, files and network connections. One running instance of a program is a **process**. Its temporary number is its **process ID**, or PID.[^linux]
+
+You can run a tiny server on your own Linux machine. A **terminal** is a window where you type commands. **Bash** is a program inside it that reads the commands. Open two terminals, A and B, on the same machine. Use a clean folder in A. Check that `node --version`, `ss -V`, `ps --version` and `curl --version` each print a version.
+
+> [!ai] A practice window
+> Use this small server to rehearse troubleshooting without sending anyone an order. The larger project uses port 3000 for its gateway. Our spare window uses 4317 to avoid disturbing it.
+
+Save the following as `window.mjs` in A's folder. The ending tells Node to read it as a JavaScript module. The first line brings in a tool for handling HTTP, the request and reply format used by the web.[^node]
+
+```js
+import { createServer } from "node:http";
+
+const server = createServer((request, response) => {
+  console.log(process.pid, request.method, request.url);
+  if (request.url === "/live") {
+    response.end("awake\n");
+    return;
+  }
+  response.writeHead(404);
+  response.end("unknown path\n");
+});
+server.listen(4317, "127.0.0.1", () => console.log("ready", process.pid));
+```
+
+The part inside `createServer` runs once per incoming request. It writes a **log**, a record of what happened, to terminal A. `response.end` finishes the reply. The final line asks Linux to let this process receive messages. In A, type the following and leave it running.
+
+```bash
+node window.mjs
+```
+
+Look for `ready` followed by a number. Yours will vary. If you see `EADDRINUSE`, another process may already own this address. Choose an unused port in the file and use the same number in the remaining steps. Leave other people's programs running.
+
+## Read the listening address
+
+In B, ask Linux which program is waiting at port 4317. A **port** is a number that helps a computer direct messages to the right program. A **socket** is a communication endpoint that the operating system manages. A listening socket is waiting for a new connection.[^linux]
+
+```bash
+ss -ltnp 'sport = :4317'
+```
+
+Read the four switches one letter at a time. `l` means listening, `t` selects TCP connections, `n` displays numbers and `p` asks for the process. The quoted filter limits the output to that local port. Linux may hide process details from a different user.[^linux]
+
+> [!example]- Read one possible result
+> `LISTEN  0  511  127.0.0.1:4317  0.0.0.0:*  users:(("node",pid=3210,fd=18))`
+>
+> Start at the **local** address, `127.0.0.1:4317`. Then read the process name, `node`, and number, `3210`. The later `0.0.0.0:*` is in the peer column. It does not say that the server accepts connections from other machines.
+
+`127.0.0.1` points back to the caller's own machine, called **loopback**. On Mina's phone it points to the phone. In an isolated container it points inside that container. Running the same command from a different place can test a different server.[^linux]
+
+```mermaid
+flowchart LR
+  B["Terminal B"] --> L["This computer · port 4317"]
+  L --> P["Node process"]
+  P --> R["HTTP reply"]
+  M["Mina's phone"] --> F["Phone's own loopback"]
+```
+*Follow the local address from the computer that makes the request.*[^linux]
+
+In B, replace `3210` with the actual PID. `ps` takes a snapshot. Ask for the process number, owner, elapsed time, memory resident in RAM in KiB and command name. One KiB is 1,024 bytes.[^linux]
+
+```bash
+ps -p 3210 -o pid,user,etime,rss,comm
+```
+
+## Test one boundary at a time
+
+Predict which of these two commands will make the process disappear from `ss`. Then try both in B.
+
+```bash
+curl -i --max-time 2 http://127.0.0.1:4317/live
+curl -i --max-time 2 http://127.0.0.1:4317/orders
+```
+
+`curl` sends a request. `-i` shows the response's introductory lines, including its status number. `--max-time 2` bounds this attempt to two seconds. Check A for `GET /live` and `GET /orders`.[^http]
+
+| Observation in B | What you know | Investigate next |
+| --- | --- | --- |
+| `200` and `awake` | This program can answer this path. | Test the actual order route and its dependencies separately. |
+| `404` and `unknown path` | A program answered. Our tiny server only knows `/live`. | Compare path and method. The complete gateway accepts `POST /orders`. |
+| Connection refused | This attempt failed before an HTTP reply. | Check the listening address, port and where the caller ran. |
+| Time limit reached | The reply did not finish within two seconds. | Inspect both logs before assuming whether an order was saved. |
+
+Neither request stopped Node. Now press **Ctrl+C** in A to interrupt your practice server. Repeat the first request and the `ss` check in B. The listener should be gone. Start the server again and compare its new PID with your old one.[^linux]
+
+## Investigate a slow lunch rush
+
+#level/mid
+
+> [!ai] Compare two snapshots
+> At 12:00 the process uses 60,000 KiB of resident memory. At 12:01 it uses 90,000 KiB while handling more orders. You have measured an increase of 30,000 KiB. What evidence would make you suspect a leak, where memory stays occupied after its work is over?
+
+Repeat the same traffic pattern, let work settle, then sample again. Record the PID with each observation so a restart does not look like a sudden improvement in the same process. Resident memory can include shared pages. A single large value gives you a lead. It cannot tell you the cause.[^linux]
+
+#level/senior
+
+A kitchen accepting new work must be able to reserve stock. Separate **liveness** (“can the process answer?”) from **readiness** (“should we send new orders here?”). A database outage can leave the first check green while the second fails. Restarting every gateway during that outage can throw away useful work.
+
+> [!ai] Pattern for replacing a busy instance
+> Stop directing fresh orders to it. Let ongoing requests finish within a deadline. Close owned connections and exit. If a customer missed a reply, look up the original checkout key. Follow [[Node Backend Graceful Shutdown#How it works|the shutdown sequence]] and [[Saffron PostgreSQL Orders#Read the receipt twice|the retry]].
+
+## Adventure practice
+
+A kitchen server listens on `127.0.0.1:8000`. A gateway in another container asks its own `127.0.0.1:8000` for an order. Before checking the database, name the machine or container that received the attempt.
+
+> [!tip]- Hint
+> Put your finger on the caller. Read loopback as “here”.
+
+> [!question]- Which address should change?
+> The attempt stayed inside the gateway. On a shared Compose network, call `kitchen:8000` and make sure the kitchen listens on its container network interface. Changing only the caller cannot fix a kitchen listening exclusively on loopback.
+
+## Check yourself
+
+> [!question]- Can an HTTP 404 prove the program crashed?
+> A program produced an HTTP reply. Check the method, address and path against its logs. A different program could also have answered.
+
+> [!question]- Why might the same PID be a poor permanent identifier?
+> A process can exit and Linux can reuse its number. Record the host, time, process start and service name when comparing incidents.
+
+> [!ai] Verified in the practice lab
+> On Linux 7.3.8, Node 24.22.3, iproute2 7.3.0, procps-ng 4.0.8 and curl 8.24.0, the listener and PID matched. The two routes returned 200 and 404. After interruption the connection was refused. The process name displayed as `MainThread` on this host. Use the PID to compare.
+
+## Related
+
+[[Networking IP Addresses and Ports#How it works|Addresses and ports]] · [[Saffron Docker Services#Solve the address from inside|Container addresses]] · [[Saffron Node Gateway#When the clock runs out|Lost responses]]
+
+[^linux]: [[src 2026-12-27 saffron linux and containers#Process and listener]]
+[^http]: [[src 2026-12-27 saffron linux and containers#Transfer and reply]]
+[^node]: [[src 2026-12-27 saffron node and postgres#Gateway runtime]]
+
+> [!lesson-nav] Saffron · 2 of 13
+> [[Saffron Order Journey|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Docker Services|Next → Docker Services]]

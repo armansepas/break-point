@@ -1,0 +1,178 @@
+---
+id: saffron/analytics
+title: "Saffron Data Analytics"
+description: "Build a lunch report from order records, catch duplicate totals and explain whose waiting time is missing."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron jobs and reports]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, analytics]
+---
+
+# Saffron Data Analytics
+
+> [!abstract] Did Mina spend twenty dollars or sixty?
+> The kitchen accepted one order, a courier picked it up and Mina received it. A report links those three updates to the same receipt. Why does the sales total triple?
+
+## Choose what one row means
+
+**Analytics** means using observations to answer a question. Begin by writing down the question in ordinary words. “How many deliveries?” counts orders. “How many bowls?” counts quantities. “How busy was our tracking system?” might count messages.
+
+One record in an orders table describes **one purchase**. One record in an updates table describes **one change**. Analysts call the thing that one row represents the **grain**. You can count either kind of row. Mixing them without noticing changes the question.
+
+Here is our invented lunch at 12:40 UTC, a common clock for all the services. All amounts are in US cents. The first two customers each bought two tofu bowls. The third ordered one and owes a delivery fee.
+
+| Order | Placed | Delivered | Receipt | Current state |
+| --- | --- | --- | --- | --- |
+| 42 | 12:00 | 12:20 | 2000 | delivered |
+| 43 | 12:05 | 12:35 | 2000 | delivered |
+| 44 | 12:10 | unknown | 1300 | in_transit |
+
+Predict the number of placed orders, the sum of delivered receipts and the average time for finished deliveries. Decide where to put order 44 before touching SQL.
+
+## Rebuild the lunch
+
+Paste the following into one PostgreSQL session. Each block uses temporary tables from the same connection. Use [[Saffron Docker Services#Run a small stack|the small Compose setup]]. In that exercise’s folder run `docker compose exec db psql -U postgres -d practice`. If you are new to SQL, start with [[SQL Tables and Keys|how a table stores rows]].
+
+```sql
+CREATE TEMP TABLE lunch (
+  id integer PRIMARY KEY,
+  total_cents integer NOT NULL,
+  status text NOT NULL,
+  created_at timestamptz NOT NULL,
+  delivered_at timestamptz
+);
+
+INSERT INTO lunch VALUES
+  (42, 2000, 'delivered', '2026-12-01 12:00+00', '2026-12-01 12:20+00'),
+  (43, 2000, 'delivered', '2026-12-01 12:05+00', '2026-12-01 12:35+00'),
+  (44, 1300, 'in_transit', '2026-12-01 12:10+00', NULL);
+
+CREATE TEMP TABLE updates (order_id integer, state text);
+INSERT INTO updates VALUES
+  (42, 'accepted'), (42, 'in_transit'), (42, 'delivered');
+```
+
+`+00` puts each clock reading in UTC. `NULL` means no delivery time is recorded for 44. A missing timestamp does not mean that the courier arrived in zero minutes.
+
+## Count the completed trips
+
+```sql
+SELECT
+  count(*) AS placed,
+  count(*) FILTER (WHERE status = 'delivered') AS delivered,
+  sum(total_cents) FILTER (WHERE status = 'delivered') AS delivered_cents,
+  avg(extract(epoch FROM delivered_at - created_at) / 60)
+    FILTER (WHERE status = 'delivered') AS average_minutes
+FROM lunch;
+```
+
+Read `AS` as “call this result …”. `FILTER` limits just the calculation beside it. A `WHERE` after `FROM lunch` would limit **all** the calculations, including the placed count.[^reports]
+
+| Result | Work it out |
+| --- | --- |
+| 3 placed | All three records describe purchases. |
+| 2 delivered | Only 42 and 43 have reached Mina or another customer. |
+| 4000 cents | Add 2000 and 2000. This is the face value of delivered receipts, before any refund adjustments. |
+| 25 minutes | Subtract each start from its finish. The intervals are 1200 and 1800 seconds. Divide each by 60. Average 20 and 30. |
+
+`extract(epoch FROM ...)` converts the elapsed interval into seconds.[^reports] If the delivered count is zero, report “no completed trips yet” for the average. Claiming zero minutes would suggest instant delivery.
+
+## Make the total wrong on purpose
+
+#level/mid
+
+A **join** puts related facts side by side. Try this one. Before you add anything, count the rows on the screen.
+
+```sql
+SELECT l.id, l.total_cents, u.state
+FROM lunch AS l
+JOIN updates AS u ON u.order_id = l.id
+ORDER BY u.state;
+```
+
+Order 42 matches three rows. Each has a copy of 2000. Adding the copies would give 6000 cents. Orders 43 and 44 vanish because the practice update list has no matches for them. Both errors come from the same choice of rows.[^join]
+
+> [!question]- Could we take only distinct amounts?
+> That would also merge the two real 2000-cent receipts for orders 42 and 43. Equal prices do not identify equal purchases.
+
+If you only need the delivered amount, use the orders table alone. When you also need update counts, group updates by order **before** joining. `GROUP BY` collects matching keys. `LEFT JOIN` keeps every purchase. `coalesce` supplies a zero count for orders without a matching summary.[^join]
+
+```sql
+WITH per_order AS (
+  SELECT order_id, count(*) AS messages
+  FROM updates
+  GROUP BY order_id
+)
+SELECT l.id, l.total_cents, coalesce(p.messages, 0) AS messages
+FROM lunch AS l
+LEFT JOIN per_order AS p ON p.order_id = l.id
+ORDER BY l.id;
+```
+
+Expect `42 | 2000 | 3`, `43 | 2000 | 0` and `44 | 1300 | 0`. The zeros say the exercise has no update rows for those purchases. They say nothing about whether the courier moved.
+
+## Read the number before announcing it
+
+#level/senior
+
+Order 44 has already been travelling through the system for 30 minutes at 12:40. Leaving it out of completed trips is correct for that question. Saying “all customers wait 25 minutes” would hide the customers still waiting. Show the open count and oldest open age alongside the average.
+
+> [!ai] Write a report contract
+> Decide whether “Tuesday’s orders” means placed on Tuesday or delivered on Tuesday. Choose a restaurant time zone and use a range including Tuesday midnight and excluding Wednesday midnight. Record when the data was last refreshed. A late delivery can change an earlier placement report.
+
+A dashboard can also mislead when a record says delivered but lacks a finish time. The status count would include it while the average silently ignores the missing value. Count inconsistent rows separately. The following check should return 44 as the open order and zero missing finish times for delivered orders.
+
+```sql
+SELECT
+  min(id) FILTER (WHERE status = 'in_transit') AS first_transit_id,
+  count(*) FILTER (
+    WHERE status = 'delivered' AND delivered_at IS NULL
+  ) AS missing_finish
+FROM lunch;
+```
+
+Do not use the smallest ID as a measure of age. Use the earliest start time among open orders for that. Before fitting a prediction model, also flag finishes earlier than starts and investigate duplicate order IDs.
+
+## Find this in the full kitchen
+
+In `labs/saffron/kitchen.py`, `report` counts deliveries using a recorded finish time. The practice query counts by status. They agree if and only if each delivered order has a finish time and every other order lacks one, assuming no offsetting errors. A stronger check compares the two rules row by row.
+
+Before marking Mina’s first purchase delivered in a fresh app, expect one order and zero delivered cents. After delivery, the order count stays at one and delivered cents rises to 2000. The temporary lunch table is a separate three-order experiment.
+
+> [!ai] Verified on 2026-12-27
+> PostgreSQL 17.11 in a disposable container returned three placements, two deliveries, 4000 cents and a 25-minute average. The raw join returned three copies of order 42. The grouped join returned one row for each order.
+
+## Adventure practice
+
+At 12:55, order 44 is delivered. Nobody else orders. What are the updated delivered receipt total in cents and mean delivery time in minutes? Round to two decimal places.
+
+> [!tip]- Hint
+> Subtract 12:10 from 12:55 first. Average the three individual trip lengths rather than averaging the old mean with the new trip.
+
+> [!question]- Update the lunch board
+> Add 1300 to 4000 to get 5300 cents. The last trip took 45 minutes. Divide the total of 20, 30 and 45 by three to get 31.67 minutes. Averaging 25 and 45 would give the final trip half the weight.
+
+## Check yourself
+
+> [!question]- Three courier updates and one order arrive. How many observations belong in a model predicting one delivery time per order?
+> One. Keep each trip once, otherwise orders with more updates influence the model more heavily.
+
+> [!question]- The mean falls while the open count rises. Did the kitchen speed up?
+> You cannot tell yet. Short trips may be finishing first while long trips remain outside the average. Check open ages and compare completed groups after enough follow-up.
+
+## Related
+
+[[Saffron AI Predictions#Decide what the model can see|Turn past deliveries into predictions]] · [[SQL Aggregation#How it works|Grouping and averages]] · [[Saffron Kafka Events#Find your place in the log|Why updates can repeat]]
+
+[^reports]: [[src 2026-12-27 saffron jobs and reports#Counts and duration]]
+[^join]: [[SQL Joins]] · [[SQL Aggregation#How it works]] · [[src 2026-12-27 saffron jobs and reports#Counts and duration]]
+
+> [!lesson-nav] Saffron · 9 of 13
+> [[Saffron Queue Workers|← Previous]] · [[_Saffron|Topic map]] · [[Saffron AI Predictions|Next → AI Predictions]]

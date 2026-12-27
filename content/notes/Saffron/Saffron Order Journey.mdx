@@ -1,0 +1,100 @@
+---
+id: saffron/journey
+title: "Saffron Order Journey"
+description: "Follow Mina’s order from the first tap through a late pickup message."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron service lab]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched]
+---
+
+# Saffron Order Journey
+
+> [!abstract] Why do we need a receipt number?
+> Mina taps Order. The spinner disappears, but no receipt arrives. Should she tap again? You can decide once you know what the phone sent, which work finished, and which part might have failed.
+
+## Draw the basket
+
+Take a piece of paper. Write **dish 7**, **two portions**, **tofu**. Those are Mina’s choices. The kitchen’s price card says 800 cents for a bowl and 200 for tofu. Each portion costs 1000 cents. Two reach the free delivery limit of 2000 cents.
+
+The phone needs to send those choices somewhere. A **request** is one message asking another program to do something. Here is the request you can follow through [the city](https://break-point-play-lac.vercel.app/world).[^lab]
+
+```http
+POST /orders HTTP/1.1
+Host: 127.0.0.1:3000
+Content-Type: application/json
+Idempotency-Key: lunch-42
+
+{"dish_id":7,"quantity":2,"topping":"tofu"}
+```
+
+Read the first line as “send these details to the order desk”. The lines above the blank line carry instructions. The last line is the **body**, the actual choices. The braces hold pairs. Each quoted name labels the value after it.
+
+The phone names this attempt `lunch-42` **before** sending. The database assigns the receipt number **after** accepting it. On a fresh lab the first receipt is 42. The matching digits are a teaching convenience. A key like `olive-tuesday` works too.
+
+## Follow the handoffs
+
+```mermaid
+flowchart LR
+  P[Phone] --> G[Node gateway] --> K[Python kitchen]
+  K --> D[(PostgreSQL)]
+  D --> R[Relay] --> L[Kafka]
+  L --> C[Consumer] --> J[(Jobs)]
+  J --> W[Worker] --> D
+```
+
+The arrows follow the work. The relay reads a saved message and the worker writes a state change back into the same database.[^lab]
+
+1. The [[Saffron Node Gateway|gateway]] forwards the request. Imagine a receptionist who knows which desk handles orders.
+2. The [[Saffron Python Kitchen|kitchen]] rejects a negative quantity. For a valid order it calculates the price, so changing a number on the screen cannot buy lunch for one cent.
+3. [[Saffron PostgreSQL Orders|PostgreSQL]] stores the receipt, takes two portions off the shelf and records a message to be sent. Either all three changes survive or none do.
+4. The response can go back to Mina now. The relay copies the saved message into [[Saffron Kafka Events|Kafka]], where other programs can read it later.
+5. A reader creates [[Saffron Queue Workers|one job]]. A worker claims it and changes the receipt from `placed` to `accepted`. The courier can pick it up.
+
+The physical servers are another way to look at the same path. [[Saffron Linux Servers|Linux]] runs the programs. [[Saffron Docker Services|Compose]] starts them with names and addresses they can use to find each other.
+
+## The second tap
+
+#level/mid
+
+Cover the response arrow with your finger. PostgreSQL recorded order 42 but the phone never received the answer. Which piece of information does the phone still have?
+
+It has `lunch-42`. A repeat with the same choices retrieves receipt 42. Changing the quantity while keeping that key would give the same label two meanings. The lab rejects the change. A deliberate second purchase needs its own key.
+
+## A late courier
+
+#level/senior
+
+Pickup asks the kitchen to move a receipt **from** `accepted` **to** `in_transit`. The expected old state is part of the request. A late copy arrives after delivery. Its expectation fails, so the receipt stays delivered. A generic “advance one step” button without that check could turn a double pickup into a fictional delivery.
+
+## Adventure practice
+
+> [!ai] Try a smaller dinner
+> One plain bowl costs 800 cents. Below 2000 cents, add 300 for delivery. The customer sees 1100. Send the same request twice with the same key and one portion leaves stock. Buy another bowl tomorrow with a new key and a second portion leaves.
+
+> [!question]- What changes if you add tofu to that first bowl?
+> The food rises to 1000 cents. It still costs less than 2000, so the final total is 1300. After checkout, use a new key for a new order.
+
+## Check yourself
+
+> [!question]- Does an accepted HTTP request prove the courier arrived?
+> No. The receipt can exist while the worker is still waiting. Look for a delivery time on that receipt.
+
+> [!question]- Could a second tap create another order?
+> Yes, if the phone invents another key. Retain the first key until you know the outcome.
+
+## Related
+
+[[Saffron Capstone - Run the City]] · [[Saffron Scenario - A Stalled Order]]
+
+[^lab]: [[src 2026-12-27 saffron service lab]]
+
+> [!lesson-nav] Saffron · 1 of 13
+> [[_Saffron|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Linux Servers|Next → Linux Servers]]

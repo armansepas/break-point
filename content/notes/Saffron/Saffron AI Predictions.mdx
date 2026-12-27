@@ -1,0 +1,173 @@
+---
+id: saffron/ai
+title: "Saffron AI Predictions"
+description: "Fit a delivery-time model, compare it with a simple guess and decide when Saffron should hide the estimate."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron predictions]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, ai]
+---
+
+# Saffron AI Predictions
+
+> [!abstract] What can we tell Mina before lunch arrives?
+> The kitchen has confirmed two tofu bowls. Her home is 2.5 kilometres away. A little model suggests 20 minutes. We can work out where that number came from and decide whether to trust it.
+
+## Decide what the model can see
+
+An **ETA** is an estimated time of arrival. We will first predict a **duration**. A 20-minute trip starting at noon gives a 12:20 arrival. At 12:10, that same original estimate would leave ten minutes. Adding twenty minutes again each time the page refreshes would keep moving the promise.
+
+[[Saffron Data Analytics#Count the completed trips|The lunch report]] asked what already happened. Here the kitchen asks for a guess about a trip whose finish we have yet to see.
+
+Use a separate practice history of four earlier deliveries. For each one, record the route distance known at checkout and the actual time from placement to delivery. These numbers were chosen to make the arithmetic visible.
+
+| Past delivery | Route in km | Minutes from checkout |
+| --- | --- | --- |
+| A | 1 | 14 |
+| B | 2 | 18 |
+| C | 3 | 22 |
+| D | 4 | 26 |
+
+The distance is our **feature**, a fact the model can use when asked for a prediction. Minutes are the **target**, the answer supplied by old completed trips. The process of learning from examples with known answers is **supervised learning**.
+
+> [!question]- Could we add the delivered timestamp as another feature?
+> You would know when the meal arrived only after delivery. The model could appear brilliant on historical records and be impossible to use at checkout. Using information from the future like this is called [[AI Generalization and Overfitting#Prevent leakage|leakage]].
+
+## Beat a simple guess
+
+First try a **baseline**, a deliberately simple rule. Add 14, 18, 22 and 26 to get 80. Divide by four to get 20. Tell everyone 20 minutes. This baseline ignores distance. A more complicated method needs to earn its place.
+
+Look down the table. Every extra kilometre adds four minutes. Work backward from the first row. If one kilometre takes 14 minutes, subtract four to get 10 at distance zero.
+
+```text
+predicted minutes = 10 + 4 × distance in kilometres
+```
+
+The four is the **slope**, the change in predicted minutes per kilometre. The ten is the **intercept**, the number the line gives at zero. It could reflect preparation and waiting. The numbers alone do not prove what causes a delay.
+
+For Mina, `4 × 2.5 = 10`. Add ten to get twenty minutes. Both methods agree here. Ask about four kilometres instead. The line predicts 26 and the baseline stays at 20. Which should the application use?
+
+## Fit the line in Python
+
+**Fitting** means finding numbers such as the intercept and slope from examples. **Linear regression** picks a straight-line prediction. The method here tries to make the sum of squared misses as small as possible. A miss of three minutes contributes nine units to that sum. A miss of one contributes one.[^model]
+
+Create `eta.py` and place the next two Python blocks in it in order. For help running Python, open [[Python Setup with uv#Install once|the setup lesson]].
+
+```python
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error
+
+routes = [[1], [2], [3], [4]]
+minutes = [14, 18, 22, 26]
+baseline = sum(minutes) / len(minutes)
+model = LinearRegression().fit(routes, minutes)
+
+print(round(model.intercept_, 2), round(model.coef_[0], 2))
+mina = model.predict([[2.5]])[0]
+print(round(mina, 2))
+```
+
+`routes` is a table. Each inner pair of brackets is one row with one feature. `[[2.5]]` means “one delivery with a distance of 2.5”. The method returns a collection of predictions, so `[0]` takes the first one. The underscore in `coef_` is part of the name of the stored coefficients, the weights learned from the examples.[^model]
+
+## Give the model a fair test
+
+#level/mid
+
+Set aside two **later** deliveries. This is the **test set**, examples the model did not see while fitting. Both approaches get the same information. Freeze their guesses before looking at the answers.[^model]
+
+| Distance | Actual | Always 20 | Miss | Line | Miss |
+| --- | --- | --- | --- | --- | --- |
+| 2 km | 20 | 20 | 0 | 18 | 2 |
+| 4 km | 27 | 20 | 7 | 26 | 1 |
+
+We care about the size of a miss in minutes. **Mean absolute error**, shortened to **MAE**, ignores the sign of each error and then averages the sizes. Predicting 18 when the meal took 20 misses by two. Predicting 22 also misses by two.
+
+```python
+later_routes = [[2], [4]]
+actual = [20, 27]
+guesses = model.predict(later_routes)
+constant = [baseline] * len(actual)
+
+print(mean_absolute_error(actual, constant))
+print(mean_absolute_error(actual, guesses))
+assert round(mina) == 20
+assert round(mean_absolute_error(actual, guesses), 2) == 1.5
+```
+
+Run the file from its folder. This command asks `uv` to supply the library for the script.
+
+```bash
+uv run --no-project --with scikit-learn==1.10.0 eta.py
+```
+
+Expect four lines, `10.0 4.0`, `20.0`, `3.5` and `1.5`. The baseline missed by zero and seven, averaging 3.5. The line missed by two and one, averaging 1.5. The line won on average and lost on the shorter trip.
+
+> [!warning] Two test trips are a demonstration
+> The line fits the four training trips exactly because we invented perfectly spaced numbers. Two later trips cannot establish how well it works at dinner, on rainy days or at other kitchens. A mean error of 1.5 is neither a maximum error nor a promised arrival window.
+
+## Put a prediction on the receipt
+
+#level/senior
+
+```mermaid
+flowchart LR
+  A["Completed orders"] --> B["Earlier trips for fitting"]
+  A --> C["Later trips for testing"]
+  B --> D["Candidate model"]
+  D --> E["Compare with baseline on later trips"]
+  C --> E
+  E --> F["Decide whether to offer estimates"]
+  F --> G["Watch actual misses after delivery"]
+```
+*This teaching workflow keeps later answers away from fitting. The final release decision belongs to the Saffron team.*[^model]
+
+> [!ai] What we would ship around a model
+> Save which model made each prediction, the order ID, the time of prediction and the distance available then. When order 42 finishes, attach its actual duration to that prediction. One checkout prediction per order keeps frequent screen refreshes from dominating the evaluation.
+
+- **Missing distance.** Show “Waiting for route” or use a tested fallback. Giving a missing route the number zero would invent a nearby customer.
+- **A 30 km request.** The formula returns 130 minutes. The practice data covers only 1 to 4 km. Guessing outside this range is **extrapolation**. Check coverage before publishing that number.
+- **The bridge closes.** Old routes now take longer. Compare recent misses by area and time of day. A rise may reflect a changed world, a broken input or a delayed feed. Inspect each before retraining.
+- **Prediction service unavailable.** Keep the real order and tracking state visible. A failed guess must never roll back a saved purchase.
+
+For a serious evaluation, keep separate examples for choosing between candidate formulas and reserve a final untouched time period for testing. If you keep tuning a model after seeing its test score, the score stops representing an independent check.[^model]
+
+## Find this in the full kitchen
+
+The lab’s `labs/saffron/eta.py` uses Python’s built-in `linear_regression` for the same four trips. Compare `predict(2.5)` with this lesson’s result. Both give 20. The full kitchen’s report shows the two test scores from `score()`. They describe the invented test trips, even if you have placed a hundred local orders. The demonstration does not automatically retrain on your clicks.
+
+> [!ai] Verified on 2026-12-27
+> CPython 3.14.10 and scikit-learn 1.10.0 produced a 20-minute prediction and mean absolute errors of 3.5 and 1.5 minutes. Both assertions passed on the invented trips.
+
+## Adventure practice
+
+An order is 3 km away and arrives in 19 minutes. Predict the minutes using the fitted line. Then calculate the absolute miss for both the line and the constant baseline.
+
+> [!tip]- Hint
+> Multiply distance by four before adding the ten. A miss measures the gap from the actual time, regardless of direction.
+
+> [!question]- Which guess came closer?
+> The line gives 22, which is three minutes too long. The baseline says 20 and misses by one. The baseline wins this trip. A lower average can still hide cases where another method is better.
+
+## Check yourself
+
+> [!question]- Can the number of bowls be a feature at checkout?
+> Yes, if the quantity is already known then and the historical rows contain it in the same form. Test whether adding it improves later predictions before adopting it.
+
+> [!question]- Why does a flawless training score worry us?
+> The model might memorize examples or accidentally see future information. Check the inputs and measure performance on later trips that played no part in fitting.
+
+## Related
+
+[[AI Linear Regression#Find the line from scratch|Derive the line yourself]] · [[AI Generalization and Overfitting#Prevent leakage|Spot an unfair test]] · [[Saffron Data Analytics#Make the total wrong on purpose|Avoid overweighting repeated records]]
+
+[^model]: [[src 2026-12-27 saffron predictions#Fitting and testing]] · [[AI Linear Regression#Read a line in units]] · [[AI Generalization and Overfitting#Prevent leakage]]
+
+> [!lesson-nav] Saffron · 10 of 13
+> [[Saffron Data Analytics|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Capstone - Run the City|Next → Capstone - Run the City]]

@@ -1,0 +1,104 @@
+---
+id: saffron/capstone
+title: "Saffron Capstone - Run the City"
+description: "Launch seven services, submit an order and prove a retry leaves stock unchanged."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-27 saffron service lab]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched]
+---
+
+# Saffron Capstone - Run the City
+
+> [!abstract] Run the same order you played
+> You will make a shop on your computer. Your browser is the customer and the courier. Seven services handle everything in between. Use sample orders only. The lab takes no payments.
+
+## Open the workshop
+
+Start with [[Saffron Order Journey]]. A **terminal** is a window where you type a command and read the reply. You need Docker with Compose to run the services. If you are on a phone, use [the city simulation](https://break-point-play-lac.vercel.app/world) and follow the expected results below.
+
+Get [the project files](https://github.com/armansepas/break-point/tree/main/labs/saffron). From the root of the downloaded repository, run these commands one line at a time.[^lab]
+
+```sh
+cd labs/saffron
+docker compose up --build -d
+docker compose ps
+```
+
+`cd` enters the folder. Compose reads `compose.yaml`, the list of services. The build step creates an image, a packaged starting point for the Python programs. The final flag leaves the services running while you use the terminal for other work.
+
+Wait for the database to report healthy and check that all seven services are running. Open [your local shop](http://127.0.0.1:3000). If port 3000 belongs to another program, use `export SAFFRON_PORT=32181` in the same shell before starting and open port 32181 instead.
+
+## Match the files to the work
+
+| Where to look | Change to observe |
+| --- | --- |
+| `index.html` and `gateway.mjs` | The form sends quantities and a key. The gateway forwards them to kitchen port 8000. |
+| `Dockerfile` and `requirements.txt` | The kitchen, relay, consumer and worker run the same packaged code with different start commands. |
+| `kitchen.py` and `schema.sql` | Price, reserve and save the order. The schema creates the tables on a fresh database volume. |
+| `events.py` | Publish the event, turn it into a job, claim the job and accept the order. |
+| `eta.py` | Learn a straight line from four past trips. [[Saffron AI Predictions|Test it on two later trips]]. |
+| `check.py` | Send concurrent requests against a separate empty project and check the results. |
+
+## Count the bowls
+
+Submit the default basket. On fresh storage the number is 42. The trace should pass through `placed` and reach `accepted`. Fast machines can finish before the first refresh. Open a terminal in the same folder.
+
+```sh
+docker compose exec db psql -U saffron -c 'SELECT id,stock FROM dishes ORDER BY id'
+docker compose exec db psql -U saffron -c 'SELECT id,request_key,total_cents,status FROM orders'
+```
+
+Read the first command as “inside the database container, run the database client as saffron and ask for dish numbers and stock”. Dish 7 started at 12 and now has 10. The receipt should show 2000 cents.
+
+Submit the unchanged basket again. Read both tables. Still ten portions? Now change the quantity but keep the key. The error is deliberate. Restore the original quantity and use **Track receipt** to get back to the first delivery.
+
+## Follow a sale into the report
+
+#level/mid
+
+Choose **Courier picks up**, then **Mark delivered**. Before delivery, the receipt existed but completed revenue was zero. After delivery the report gains 2000 cents. [[Saffron Data Analytics|Count receipts before joining other records]] to avoid multiplying that amount.
+
+## Test simultaneous requests
+
+#level/senior
+
+Use a new project name for an empty lab. This command sequence uses a second host port so the first shop can keep running. Wait for its menu to load before running the check. You need Python 3 on the host for this step.
+
+```sh
+export SAFFRON_PORT=32181
+docker compose -p saffroncheck up --build -d
+python3 check.py
+docker compose -p saffroncheck down
+```
+
+Four simultaneous copies of one basket should cost only two portions. Then two different customers each want eight of the ten remaining bowls. Exactly one succeeds. The final stock is two. The test refuses to start with existing orders. Choose a new empty project name and port for another run.
+
+Stop the original project with `docker compose down` in its original terminal. Named storage survives ordinary shutdown. This is a single-machine teaching deployment. The local passwords, one broker and shared database are unsuitable for public traffic. A public service needs access controls, protected connections, backups and tested recovery.
+
+> [!ai] Verified on 2026-12-27
+> The local run used Node 24.24.0, Python 3.13.18, FastAPI 0.121.3, PostgreSQL 17.11 and Kafka 4.1.1. The checkout race, paused worker, late pickup, delivered revenue and prediction checks passed. The sample data cannot establish production capacity.
+
+## Check yourself
+
+> [!question]- Why keep the event in PostgreSQL before sending it?
+> The order can commit while Kafka is offline. The relay needs a durable list of what still needs sending.
+
+> [!question]- Why did changing the schema file leave an old table unchanged?
+> The database image runs that starting script when storage is first initialized. Plan a migration for an existing database.
+
+## Related
+
+[[Saffron Scenario - A Stalled Order]] · [[Saffron Docker Services]]
+
+[^lab]: [[src 2026-12-27 saffron service lab]]
+
+> [!lesson-nav] Saffron · 11 of 13
+> [[Saffron AI Predictions|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Scenario - A Stalled Order|Next → Scenario - A Stalled Order]]

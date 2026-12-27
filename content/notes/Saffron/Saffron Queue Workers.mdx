@@ -1,0 +1,174 @@
+---
+id: saffron/queues
+title: "Saffron Queue Workers"
+description: "Claim a dispatch job in PostgreSQL, recover an abandoned attempt and guard against a late worker."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron jobs and reports]]", "[[src 2026-12-27 saffron kafka]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, queues]
+---
+
+# Saffron Queue Workers
+
+> [!abstract] Two dispatchers reach for the same ticket
+> Mina’s order is ready for dispatch. One worker starts a courier search, then disappears. When can a second worker take over? What if the first comes back?
+
+## Turn an event into a job
+
+[[Saffron Kafka Events#Read an event|An event]] says something happened. A **job** is a piece of work still to do. In this lab, hearing that an order was placed creates one job to prepare its dispatch ticket. Separate kitchen confirmation still controls when food can leave.
+
+A **queue** is a collection of waiting work. A **worker** is a program that takes one item, performs it and records the result. Customers can close their phones while this continues. A row stays in PostgreSQL even if the worker stops.
+
+Run the SQL blocks below in order in **one** PostgreSQL session using a scratch database. In the `psql` text console, paste a block and finish it with the semicolon. A temporary table belongs to this session and disappears when you disconnect. Use [[Saffron Docker Services#Run a small stack|the small Compose setup]] if you need a server. In that exercise’s folder run `docker compose exec db psql -U postgres -d practice`.
+
+```sql
+CREATE TEMP TABLE practice_jobs (
+  event_id text PRIMARY KEY,
+  status text NOT NULL DEFAULT 'pending',
+  attempts integer NOT NULL DEFAULT 0,
+  available_at timestamptz NOT NULL DEFAULT now(),
+  lease_until timestamptz
+);
+
+INSERT INTO practice_jobs (event_id)
+VALUES ('order-42-placed'), ('order-42-placed')
+ON CONFLICT (event_id) DO NOTHING;
+
+SELECT event_id, status, attempts FROM practice_jobs;
+```
+
+The two inputs stand for a duplicate message. A [[Programming Fundamentals First Words#Primary key|primary key]] lets only one row keep that name. The second attempt meets the same key and the conflict rule skips it. Expect one row, `order-42-placed | pending | 0`.[^claim]
+
+The worker has tried zero times. `available_at` gives the earliest time work may start. `timestamptz` stores an instant in time. A **lease** grants temporary responsibility. `lease_until` starts empty because nobody owns this job yet.
+
+## Claim before calling anyone
+
+Imagine both workers first reading a list of ready tickets, going away to search for couriers and only then changing the ticket. Each could have seen the same ready job. We need to select a ticket and mark it taken in one database operation.
+
+```sql
+WITH candidate AS (
+  SELECT event_id
+  FROM practice_jobs
+  WHERE (status = 'pending' AND available_at <= now())
+     OR (status = 'running' AND lease_until <= now())
+  ORDER BY available_at, event_id
+  FOR UPDATE SKIP LOCKED
+  LIMIT 1
+)
+UPDATE practice_jobs AS j
+SET status = 'running',
+    attempts = j.attempts + 1,
+    lease_until = now() + interval '30 seconds'
+FROM candidate AS c
+WHERE j.event_id = c.event_id
+RETURNING j.event_id, j.status, j.attempts;
+```
+
+Read the middle before the edges.[^claim]
+
+1. Look for a ready job whose time has come, or a running job whose lease expired. Read `<=` as “at or before”.
+2. Prefer the earlier scheduled job. Equal times use the event ID as a tie breaker.
+3. `FOR UPDATE` asks to lock the chosen row against competing changes. `SKIP LOCKED` lets another worker pass a busy row instead of waiting. `LIMIT 1` chooses at most one.
+4. `WITH` gives the selection a temporary name, `candidate`. The update matches its ID, increases the attempt count and records a 30-second lease. `RETURNING` shows exactly which row changed.
+
+Expect `order-42-placed | running | 1`. Run the same claim immediately. No rows should return before those 30 seconds pass. That is a normal “nothing ready” result.
+
+## Recover a lost worker
+
+#level/mid
+
+A row lock lasts for the transaction. A lease is a saved value that survives that transaction. Finish the short claim transaction **before** asking another service for work. Use the lease during the slower part. Thirty seconds is a lab choice.
+
+```mermaid
+flowchart LR
+  A["Ready"] --> B["Running attempt 1"]
+  B -->|Success| C["Done"]
+  B -->|Lease expires| D["Running attempt 2"]
+  D -->|Success| C
+  D -->|Temporary failure| E["Ready at a later time"]
+  E --> F["Next attempt"]
+```
+*The project stores each transition on the same job row. The transaction lock only covers the database change.*[^claim]
+
+Stand in for a stopped worker by moving its deadline into the past. Only do this in the temporary lab table.
+
+```sql
+UPDATE practice_jobs
+SET lease_until = now() - interval '1 second'
+WHERE event_id = 'order-42-placed';
+```
+
+Now **run the claim block again**. You should see attempt 2. The old worker wakes up and reports success for attempt 1. Should it be allowed to finish the new worker’s job?
+
+```sql
+UPDATE practice_jobs
+SET status = 'done', lease_until = NULL
+WHERE event_id = 'order-42-placed'
+  AND status = 'running'
+  AND attempts = 1
+  AND lease_until > now()
+RETURNING event_id;
+```
+
+Zero rows means the old worker no longer owns the result. Change `attempts = 1` to `attempts = 2` and run it while the second lease is live. One row should return. If the timer expired while you read, claim again and use the newly returned attempt number.
+
+## When a courier has already been contacted
+
+#level/senior
+
+> [!ai] Separate the two effects
+> A worker might successfully contact dispatch and then die before recording success. The attempt number protects the job row. It cannot pull back a request already sent. Pass a stable operation key such as `dispatch-order-42-placed` to a receiver that remembers completed requests. Keep that key unchanged across attempts.
+
+If the receiver cannot deduplicate, give operators a way to check its records for the original dispatch before repeating an uncertain action. Never assume a lost reply proves failure.
+
+| Observation | Saffron recovery policy |
+| --- | --- |
+| Receiver says it is temporarily busy | Put the current job back in ready state with a later available time. Keep the same ownership check. |
+| Receiver rejects a permanently invalid address | Stop automatic retries. Save a reason for an operator to fix. |
+| Attempts keep failing | After a chosen limit, move the row into a failed state for inspection. Alert on the oldest waiting job. |
+| Many workers skip the same row | Check for a long transaction. Skipping locks can change processing order. |
+
+This teaching query allows unlimited attempts so you can repeat the experiment. A production policy must also limit retries after crashes and let a live worker renew a lease only while it still owns it.
+
+## Find this in the full kitchen
+
+In `labs/saffron/events.py`, `worker` uses a 15-second lease. This manual exercise doubles that time so you can paste the commands. The worker finishes the job and moves the order from placed to accepted together. It simulates preparation for dispatch. No courier is contacted.
+
+In the lab directory run `docker compose stop worker` before a new checkout. The receipt can still appear while the job waits. Run `docker compose start worker` and watch for acceptance. Leave the relay and consumer running so the job reaches the queue.
+
+> [!ai] Verified on 2026-12-27
+> PostgreSQL 17.11 in a disposable container inserted one row for two messages. The first claim succeeded and the immediate repeat returned no rows. Reclaiming the expired job produced attempt 2. The late update changed zero rows and the current update changed one.
+
+## Adventure practice
+
+Worker A starts attempt 4 at 12:00:00 with a 30-second lease. Worker B claims the expired ticket at 12:00:31. A reports success at 12:00:32. Predict the number of rows A updates and B’s attempt number.
+
+> [!tip]- Hint
+> Look at the current row, then compare it with the number A remembers.
+
+> [!question]- Follow the values
+> B changed 4 to 5. A’s update still asks for 4 and changes zero rows. B holds attempt 5. A fresh deadline alone would have fooled A because B extended it.
+
+## Check yourself
+
+> [!question]- Why not delete every completed row immediately?
+> If an old event returns after deletion, its ID looks new. Keep deduplication records for the replay period or arrange an equivalent durable check.
+
+> [!question]- If a claim returns nothing, is the queue definitely empty?
+> A row may be locked, deferred or leased. Inspect those categories separately before declaring everything finished.
+
+## Related
+
+[[PostgreSQL Locks and Deadlocks#Claim one queue item|Try two real sessions]] · [[Saffron Kafka Events#Decide what survives a crash|Checkpoint order]] · [[Saffron Data Analytics|Measure the outcome]]
+
+[^claim]: [[src 2026-12-27 saffron jobs and reports#Job claims]] · [[PostgreSQL Locks and Deadlocks#Claim one queue item]]
+
+> [!lesson-nav] Saffron · 8 of 13
+> [[Saffron Kafka Events|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Data Analytics|Next → Data Analytics]]

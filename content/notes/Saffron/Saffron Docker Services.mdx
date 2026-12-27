@@ -1,0 +1,168 @@
+---
+id: saffron/docker
+title: "Saffron Docker Services"
+description: "Connect two local containers, reproduce a wrong address and watch a database row survive container replacement."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron linux and containers]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, platform]
+---
+
+# Saffron Docker Services
+
+> [!abstract] The checkout works on one laptop
+> Your teammate starts Saffron and sees “database unavailable”. You both have the same source files. What else needs to travel with them?
+
+## Identify the pieces
+
+A **service** has a named responsibility. The gateway receives web requests. The kitchen decides which orders to accept. The database remembers the decision. If only the gateway starts, Mina can reach the restaurant's front door but cannot place an order.
+
+A Docker **image** packages a program and the files it needs. A **container** is an instance created from that image with its own processes and writable files. Two instances of the same image can hold different data. **Compose** reads a file describing the services to start together.[^compose]
+
+```mermaid
+flowchart LR
+  A["Browser on laptop"] -->|"127.0.0.1 port 4318"| B["gateway port 3000"]
+  B -->|"kitchen port 8000"| C["kitchen"]
+  C -->|"db port 5432"| D["PostgreSQL"]
+  D --> E["Data volume"]
+```
+*Only the first hop in this example uses a published host port. The other services find each other by name.*[^net]
+
+## Solve the address from inside
+
+The **host** is the computer running Docker. A **published port** connects an address on the host to a port inside a container. Read `127.0.0.1:4318:3000` from left to right as “on this laptop's loopback address, receive on 4318 and pass it to 3000 inside”.[^net]
+
+| Caller | Destination | Why |
+| --- | --- | --- |
+| Browser on the host | `http://127.0.0.1:4318` | The host accepts connections here. |
+| Gateway container | `http://kitchen:8000` | Compose makes the service name discoverable on the shared network. |
+| Kitchen container | `db:5432` | PostgreSQL speaks its own protocol. A browser cannot read it like a web page. |
+
+> [!question]- If the laptop port changes to 4320, which other address changes?
+> Only the browser's destination changes. The gateway still listens on 3000 in its container. The kitchen continues using `db:5432`.
+
+## Run a small stack
+
+> [!ai] Diagnostic lab
+> Create a new directory outside `labs/saffron`. This exercise makes two containers. A Node probe stands in for the kitchen and checks the database's network port. It cannot accept orders. Use a local Docker installation with Compose and a Bash terminal. Run `docker compose version` first.
+
+In this new directory, put the following in `compose.yaml`. YAML uses indentation to indicate what belongs together. Under `services`, `db` and `probe` line up because they are separate services. `image` names the package to start. The text after its colon selects a version family.[^compose]
+
+```yaml
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: local-lab-only
+      POSTGRES_DB: practice
+    volumes:
+      - pantry:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "practice"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  probe:
+    image: node:24-bookworm-slim
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["node", "-e", "setInterval(() => {}, 60000)"]
+volumes:
+  pantry:
+```
+
+`environment` supplies settings to the process. The official PostgreSQL image uses the two settings here when initializing an **empty** data directory. The password is a disposable example. Never reuse it on a real service. This exercise exposes no host ports.[^store]
+
+`command` keeps the probe available for experiments. `depends_on` tells Compose that it needs the database. `service_healthy` makes Compose wait for the database's health check before starting the probe. `pg_isready` asks whether PostgreSQL is accepting connections. It does not prove that a particular table exists.[^health]
+
+Run each command in the folder containing the file. The first checks the configuration. The second creates and starts the services, waiting for them to be running or healthy. The third lists their status.[^compose]
+
+```bash
+docker compose config --quiet
+docker compose up --wait
+docker compose ps
+```
+
+## Follow a failed connection
+
+`exec` runs an extra command in an existing container. `-T` skips creating an interactive terminal for that command. `node -e` runs the JavaScript in quotes. The little program asks for a TCP connection, prints either a success message or the error code, then closes the connection.[^compose]
+
+```bash
+docker compose exec -T probe node -e '
+  const socket = require("node:net").connect(5432, "db");
+  socket.on("connect", () => { console.log("reachable"); socket.end() });
+  socket.on("error", error => console.log(error.code));
+'
+```
+
+Predict what happens if you replace `"db"` with `"127.0.0.1"` and run the command again. Then try it. The probe asks itself for PostgreSQL. No database listens there, so expect `ECONNREFUSED`. Both containers can be healthy and still have a broken connection setting.
+
+#level/mid
+
+Now run `docker compose exec -T db psql -U postgres -d practice -c 'SELECT 1'`. Here `psql` is a database client, `-U` chooses a user, `-d` selects a database and `-c` supplies one SQL statement. The result should contain `1`.[^health]
+
+The first experiment tested the network path from the probe. The second tested a query from inside the database container. Neither tests a real kitchen login from the probe. When debugging, write down the caller, credentials, destination and operation that each test actually used.
+
+## Replace a container without losing dinner
+
+#level/senior
+
+A **named volume** is storage with a life independent of a container. In `pantry:/var/lib/postgresql/data`, the name before the colon identifies the storage. The path after it tells PostgreSQL 17 where that storage appears. Newer official images starting with PostgreSQL 18 use a different directory layout. Review the image notes before a major upgrade.[^store]
+
+In this disposable lab only, write a row, remove the containers, then start fresh ones using the same project directory. Run this sequence once.
+
+```bash
+docker compose exec -T db psql -U postgres -d practice \
+  -c "CREATE TABLE marker (id integer); INSERT INTO marker VALUES (42);"
+docker compose down
+docker compose up --wait
+docker compose exec -T db psql -U postgres -d practice -c 'TABLE marker'
+```
+
+The replacement process should find `42`. Ordinary `down` preserves the named volume. Adding `--volumes` would remove the project's named volumes. Keep that flag out of routine troubleshooting.[^store]
+
+> [!warning] Persistence has limits
+> If the application accidentally deletes order 42, the volume remembers that deletion too. Keep separate backups and rehearse [[PostgreSQL WAL and Point in Time Recovery|restoring a database]]. A second container reading the same files is not a backup.
+
+Keep the database running for [[Saffron PostgreSQL Orders#Open the practice database|the next lab]]. When you finish, use `docker compose down` in this practice directory.
+
+## Adventure practice
+
+A gateway listens on port 3000 in its container. Docker maps `127.0.0.1:9000:3000`. A worker on the same Compose network needs to call the gateway. Give the service name and port it should use.
+
+> [!tip]- Hint
+> Which side of the mapping can another container already reach?
+
+> [!question]- Reveal the route
+> Use `gateway:3000`. The laptop uses 9000. Inside the worker, `127.0.0.1` means the worker itself.
+
+## Check yourself
+
+> [!question]- Why might a green database still give “relation orders does not exist”?
+> The server can accept connections before the application creates its tables. Check which database was selected and which schema changes have run.
+
+> [!question]- What if the same password change works for a teammate with a new volume but fails on yours?
+> Initialization settings were applied to their empty directory. A password in an existing database needs an explicit account change. Preserve the data while investigating.
+
+> [!ai] Verified in the practice lab
+> With Engine 29.10.1, Compose 5.8.1, Node 24.24.0 and PostgreSQL 17.11, the probe reached `db` and failed on its own loopback. The replacement database container returned marker 42.
+
+## Related
+
+[[Saffron Linux Servers#Read the listening address|Listening sockets]] · [[Saffron Node Gateway#Pass the request along|Gateway]] · [[Saffron PostgreSQL Orders#Open the practice database|Run the order transaction]]
+
+[^compose]: [[src 2026-12-27 saffron linux and containers#Compose operations]]
+[^net]: [[src 2026-12-27 saffron linux and containers#Network boundaries]]
+[^store]: [[src 2026-12-27 saffron linux and containers#Storage]]
+[^health]: [[src 2026-12-27 saffron linux and containers#Startup checks]]
+
+> [!lesson-nav] Saffron · 3 of 13
+> [[Saffron Linux Servers|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Node Gateway|Next → Node Gateway]]

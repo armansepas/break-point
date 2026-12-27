@@ -1,0 +1,205 @@
+---
+id: saffron/postgres
+title: "Saffron PostgreSQL Orders"
+description: "Race two transactions for the last portions, keep a receipt and event together and recognize a duplicate checkout."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron node and postgres]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, platform]
+---
+
+# Saffron PostgreSQL Orders
+
+> [!abstract] Whose bowls are these?
+> Only two bowls remain. Mina orders both, and a second customer checks out at the same instant. Which line of code decides who eats? What if Mina's phone sends the same order twice?
+
+## Open the practice database
+
+A **database** remembers facts after the app exits. PostgreSQL stores related facts in tables. One row in `dishes` describes a menu item. One row in `orders` is a receipt. We need a third table because someone must tell the kitchen that the order exists.
+
+> [!ai] Practice boundary
+> Use only the disposable database from [[Saffron Docker Services#Run a small stack|the small Compose lab]]. The complete application in `labs/saffron` starts with 12 bowls. This separate exercise starts with two so you can reproduce a race. Use a fresh practice database for the first run.
+
+In the folder with the small `compose.yaml`, run the following in terminal A. When you see the `practice` prompt, paste SQL blocks there. The semicolon ends a command. Open terminal B in the same folder and run the same command to create a second connection.
+
+```bash
+docker compose exec db psql -U postgres -d practice
+```
+
+In A, create the three tables once. `integer` holds whole numbers. `text` holds words. A **primary key** uniquely identifies a row. A **foreign key**, written with `REFERENCES`, prevents an order from pointing at a dish that doesn't exist. `NOT NULL` requires a value. `CHECK` rejects a row if its rule is false.[^rules]
+
+```sql
+CREATE TABLE dishes (
+  id integer PRIMARY KEY,
+  stock integer NOT NULL CHECK (stock >= 0),
+  price_cents integer NOT NULL
+);
+INSERT INTO dishes VALUES (7, 2, 800);
+
+CREATE TABLE orders (
+  id integer GENERATED ALWAYS AS IDENTITY (START WITH 42) PRIMARY KEY,
+  request_key text UNIQUE NOT NULL,
+  dish_id integer NOT NULL REFERENCES dishes,
+  quantity integer NOT NULL CHECK (quantity > 0),
+  topping text NOT NULL,
+  total_cents integer NOT NULL,
+  status text NOT NULL DEFAULT 'placed'
+);
+
+CREATE TABLE outbox (
+  event_id text PRIMARY KEY,
+  payload jsonb NOT NULL,
+  published_at timestamptz
+);
+```
+
+`IDENTITY` lets PostgreSQL issue receipt numbers. We start at 42 to match the story. `UNIQUE` ensures two receipts cannot share the same checkout key. A key like `lunch-42` labels one attempt. Its spelling does not determine the database ID.
+
+An **outbox** is a table of messages we intend to send. `jsonb` stores structured data such as an order number and its total. `published_at` holds a time with time-zone support. We leave it empty until a sending process records publication.[^outbox]
+
+## Race for the last two bowls
+
+Imagine both shoppers read stock 2. Both subtract 2 on their phones. Both send “set stock to 0”. The database ends with a legal number, yet two receipts promise four bowls. A constraint on the final number cannot detect this mistake.
+
+Instead ask PostgreSQL to subtract two **only if there are still two**. In A run this and leave the transaction open. A **transaction** collects work that will become visible together when you commit, or be cancelled together when you roll back.[^tx]
+
+```sql
+BEGIN;
+UPDATE dishes SET stock = stock - 2
+WHERE id = 7 AND stock >= 2
+RETURNING stock, price_cents;
+```
+
+A sees `0` and `800`. The line beginning with `WHERE` chooses the row and sets the condition for changing it. `RETURNING` shows facts from the changed row. Now run this in **B**.
+
+```sql
+BEGIN;
+UPDATE dishes SET stock = stock - 2
+WHERE id = 7 AND stock >= 2
+RETURNING stock;
+```
+
+B waits. Leave it alone. A holds a **row lock**, which makes a competing writer wait for the outcome. A can still finish checkout. If you have only one terminal, read the result below and continue in A.[^race]
+
+## Save a receipt and a message
+
+In A, first confirm that the update returned one row. **If no row changed, run `ROLLBACK;` and stop.** Otherwise use the returned base price, 800 cents. Tofu adds 200 per bowl. Twice 1,000 reaches the free-delivery threshold, so the receipt is 2,000 US cents. One tofu bowl would cost 1,000 plus 300 delivery.
+
+```sql
+INSERT INTO orders (request_key, dish_id, quantity, topping, total_cents)
+VALUES ('lunch-42', 7, 2, 'tofu', (800 + 200) * 2)
+RETURNING id, total_cents;
+
+INSERT INTO outbox (event_id, payload)
+SELECT 'order-' || id || '-placed',
+       jsonb_build_object('event_id', 'order-' || id || '-placed',
+                          'order_id', id, 'total_cents', total_cents)
+FROM orders WHERE request_key = 'lunch-42';
+
+COMMIT;
+```
+
+Read `||` here as “join text”. The number from the saved row becomes part of `order-42-placed`. `jsonb_build_object` pairs each field name with the value immediately after it. The SQL reads the saved receipt instead of guessing which number PostgreSQL chose.
+
+Look at B. At PostgreSQL's default **Read Committed** setting, B tests the updated row again. Is 0 at least 2? No. B gets `UPDATE 0`, meaning zero rows changed. Run `ROLLBACK;` in B. The kitchen should report insufficient stock.[^race]
+
+```mermaid
+sequenceDiagram
+  participant A as Mina
+  participant D as PostgreSQL
+  participant B as Other buyer
+  A->>D: Reserve two if available
+  B->>D: Try to reserve two
+  Note over D,B: Second writer waits
+  A->>D: Save receipt and outbox, commit
+  D-->>B: Recheck stock, zero rows changed
+```
+*The row lock delays the second writer. The condition prevents the second sale.*[^race]
+
+> [!question]- Suppose A cancelled instead of committing. Would B still fail?
+> No. Rolling back the first change leaves stock at 2. B can reserve both. It must then finish its own transaction or roll back.
+
+## Read the receipt twice
+
+#level/mid
+
+Mina's connection disappears just after `COMMIT`. The phone cannot see a reply. Run this query twice in A to simulate looking for a previous success.
+
+```sql
+SELECT id, dish_id, quantity, topping, total_cents
+FROM orders WHERE request_key = 'lunch-42';
+```
+
+Both reads give `42, 7, 2, tofu, 2000` on the fresh lab. Return that receipt for the same basket. If the phone now asks for **three** bowls under the old key, report a conflict. A deliberate new purchase needs a new key. See [[System Design Idempotency and Rate Limiting#How it works|idempotency]], the property that a repeat preserves the intended effect.
+
+There is still a race. Two copies could both look up the key before either has written the receipt. In `labs/saffron/kitchen.py`, every checkout starts a transaction and takes this extra lock **before** looking for an old receipt.[^lock]
+
+```sql
+BEGIN;
+SELECT pg_advisory_xact_lock(hashtext('lunch-42'));
+SELECT id FROM orders WHERE request_key = 'lunch-42';
+COMMIT;
+```
+
+An **advisory lock** is a turn-taking rule the application agrees to use. `hashtext` turns the key into a number. Calls using that number wait their turn until the holder's transaction ends. Different keys can map to the same number, causing extra waiting. Always look up the complete key to identify the receipt.
+
+#level/senior
+
+The two locks solve different problems. A key lock coordinates duplicate attempts. A stock update coordinates different customers buying the same item. The unique constraint still protects the stored key if another writer forgets the agreement. In a multi-account service, scope the key and lookup to the authenticated account.
+
+## Check the failure between systems
+
+Inspect the pending message and check the stock in A.
+
+```sql
+SELECT event_id, payload, published_at FROM outbox;
+SELECT stock FROM dishes WHERE id = 7;
+```
+
+Expect one message with no publication time and stock 0. If the process died before commit, neither the new receipt nor the new message would be visible. After commit, a **relay** can read the pending row and forward it to the `orders.v1` event stream. It can retry even after the original web request ends.[^outbox]
+
+> [!warning] A message can arrive twice
+> If the relay sends the message and crashes before recording the time, it may send the same event again. The receiver needs to recognize `order-42-placed`. The checkout key protects a different operation.
+
+Use `\q` at each database prompt to leave. Run `docker compose down` from the practice directory when finished.
+
+## Adventure practice
+
+A different dish has 3 portions. One customer reserves 2 and commits. A second customer's waiting update requests another 2. What are the remaining stock and the number of rows changed by the second update?
+
+> [!tip]- Hint
+> Subtract once and run the second customer's condition against the new value.
+
+> [!question]- Reveal both numbers
+> Stock stays at 1. The second update changes 0 rows because 1 cannot satisfy a request for 2. A second request for just 1 would succeed.
+
+## Check yourself
+
+> [!question]- Why keep the receipt and the outbox insert inside the same transaction?
+> If saving the message fails, the stock and receipt must also roll back. Otherwise the customer might have a receipt for a meal the kitchen never hears about.
+
+> [!question]- Does a gap in receipt numbers prove a receipt was deleted?
+> No. An identity sequence can allocate a number to a transaction that later rolls back. Check the stored records and logs before drawing that conclusion.[^rules]
+
+> [!ai] Verified in the practice lab
+> Two live connections to disposable PostgreSQL 17.11 reproduced the wait. A saved order 42 for 2,000 cents and one outbox row. B reported `UPDATE 0`. The final stock was zero.
+
+## Related
+
+[[PostgreSQL Locks and Deadlocks#Trace a blocked writer|Blocked writers]] · [[SQL Transactions and Isolation#Distinguish stale decisions from lost writes|Stale decisions]] · [[Saffron Node Gateway#When the clock runs out|Retry from the gateway]]
+
+[^rules]: [[src 2026-12-27 saffron node and postgres#Guard the row]]
+[^tx]: [[src 2026-12-27 saffron node and postgres#Transaction boundaries]]
+[^race]: [[src 2026-12-27 saffron node and postgres#Competing updates]]
+[^lock]: [[src 2026-12-27 saffron node and postgres#Transaction locks]]
+[^outbox]: [[System Design Queues and Events#How it works]] · [[src 2026-12-27 saffron node and postgres#Transaction boundaries]]
+
+> [!lesson-nav] Saffron · 6 of 13
+> [[Saffron Python Kitchen|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Kafka Events|Next → Kafka Events]]

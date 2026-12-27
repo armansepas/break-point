@@ -1,0 +1,204 @@
+---
+id: saffron/kafka
+title: "Saffron Kafka Events"
+description: "Trace one saved receipt through a Kafka partition and reproduce a crash between processing and recording progress."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 saffron kafka]]", "[[src 2026-12-27 saffron jobs and reports]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched, kafka]
+---
+
+# Saffron Kafka Events
+
+> [!abstract] Mina has a receipt but the courier screen is blank
+> The order exists. How can the kitchen tell several other programs about it, even if one of them was offline at lunchtime?
+
+## Two ways to lose lunch
+
+In [[Saffron Python Kitchen#Turn a checked basket into a receipt|the kitchen]], two tofu bowls became order 42. The kitchen also wants to notify dispatch and update the daily report. Making Mina wait for both services makes checkout depend on two more systems.
+
+What if the kitchen saves the order first and sends a message second? Stop the program between those actions. A kitchen ticket exists, yet dispatch never hears about it.
+
+Reverse the steps. Send the message first, then fail to save the order. This time a courier arrives for a meal that was never accepted.
+
+> [!ai] Keep a written promise
+> Put the receipt and an **outbox** row in the same database transaction. An outbox is a table of messages we still need to send. Saving both together lets a separate program, the **relay**, find unfinished work after a restart. See [[FastAPI Outbox Worker#The pattern|a database relay]].
+
+## Read an event
+
+A **command** asks for work, such as “place this order”. An **event** states what already happened, such as “order 42 was placed”. Here is the message body saved in our outbox.
+
+```json
+{"event_id":"order-42-placed","order_id":42,"total_cents":2000}
+```
+
+- `order_id` follows the purchase through its life. The accepted and delivered events refer to this same order.
+- `event_id` follows this one fact. A retry must repeat that identifier. Delivery will be a different fact with a different event ID.
+- `total_cents` is the recorded receipt amount. A later price change should leave the old receipt alone.
+
+**Kafka** keeps streams of events that other programs can read. A **broker** is a server that stores and serves them. A **producer** writes events. A **consumer** reads them. A **topic** is a named stream. We call ours `orders.v1` so readers know which format to expect.[^routing]
+
+```mermaid
+flowchart LR
+  A["Receipt and outbox saved together"] --> B["Relay"]
+  B --> C["Kafka orders.v1"]
+  C --> D["Dispatch readers"]
+  C --> E["Reporting readers"]
+  D --> F["One dispatch job per placed event"]
+```
+*The two reading teams track their progress independently. Reporting can catch up later while dispatch continues.*[^delivery]
+
+## Find your place in the log
+
+A **log** here means a list that grows at the end. Kafka divides a topic into smaller ordered lists called **partitions**. A record’s position in its partition is its **offset**. Think of page numbers in separate notebooks. Page 8 of book A and page 8 of book B are different pages.
+
+For our example, the producer sends the order number as its **key**, the value used to pick a partition. With the same key encoding, default keyed routing and unchanged partition count, events for order 42 go to the same partition. Kafka preserves their written order there. It cannot repair a producer that sent delivery before placement.[^routing]
+
+| Partition | Offset | Event ID | Why is it here? |
+| --- | --- | --- | --- |
+| 0 | 8 | order-42-placed | Original send |
+| 0 | 9 | order-42-placed | Relay restarted after sending but before marking the outbox |
+| 0 | 10 | order-42-accepted | Kitchen accepted this order |
+| 1 | 8 | order-43-placed | A different order in a different partition |
+
+Notice the two kinds of identity. The first two rows have different log positions and the same business meaning. Removing duplicate offsets would miss this duplicate event.
+
+## Send a real message
+
+Once you understand the paper example, try the command-line tools in a disposable local Kafka server. You need Docker, described in [[Saffron Docker Services]]. Use one Bash terminal for all blocks so the variable `lab` keeps naming your practice container. This exercise does not connect to Saffron’s running broker.
+
+Start a single broker, with no external network connection. Its tools will run **inside** the container. The image may download on first use.[^tools]
+
+```bash
+lab=$(docker run --rm -d --network none --hostname localhost apache/kafka:4.1.1)
+docker logs "$lab" 2>&1 | grep 'Kafka Server started'
+```
+
+If you see no startup line yet, repeat only the second command after a few seconds. Then create a topic with one partition and one copy of the data. That makes offsets easy to see but offers no second copy if the server fails.
+
+```bash
+docker exec "$lab" /opt/kafka/bin/kafka-topics.sh --create \
+  --bootstrap-server localhost:9092 --topic orders.v1 \
+  --partitions 1 --replication-factor 1
+```
+
+Send one record. `printf` writes a line. The vertical bar passes the line to the producer. The first colon separates the key `42` from the JSON body. The other colons belong to JSON fields.
+
+```bash
+printf '%s\n' '42:{"event_id":"order-42-placed","order_id":42,"total_cents":2000}' | \
+  docker exec -i "$lab" /opt/kafka/bin/kafka-console-producer.sh \
+  --bootstrap-server localhost:9092 --topic orders.v1 --property parse.key=true --property key.separator=:
+```
+
+Read the first stored record. `--max-messages 1` tells the reader when to finish. The timeout prevents a reader waiting forever if nothing arrived.
+
+```bash
+docker exec "$lab" /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic orders.v1 --from-beginning \
+  --max-messages 1 --timeout-ms 15000 --property print.key=true --property print.offset=true
+```
+
+Look for offset 0, key 42 and the unchanged JSON. Run just the reader again. You can still read the first event. Reading alone does not delete it. If the producer reports “No key separator found”, check the last option of the send command. Without that option this tool expects a tab.
+
+To finish, run `docker stop "$lab"`. The `--rm` flag on this isolated practice container removes it after it stops. The separate Python exercise below starts at offset 8 so you can distinguish it from this fresh log.
+
+## Reproduce a crash without a broker
+
+#level/mid
+
+A **consumer group** is a team of readers sharing the work. For ordinary group consumption, the team assigns each partition to one member at a time. Another group can read the same records for another purpose. A saved **checkpoint** tells a group where to resume in each partition.[^delivery]
+
+Imagine dispatch has saved `8` as its next offset for partition 0. It writes a job, then crashes before recording progress. Predict which event comes back when it restarts.
+
+Save this Python model as `replay.py`. Run `python replay.py` after [[Python Setup with uv#Install once|setting up Python]]. The list represents records from partition 0. A dictionary pairs each event ID with one job. Pretend only the job store and the number called `checkpoint` survive a reader restart.
+
+```python
+records = [(8, "order-42-placed"), (9, "order-42-placed"),
+           (10, "order-42-accepted")]
+jobs = {}
+checkpoint = 8
+
+def consume(start, crash=False):
+    for offset, event in records:
+        if offset < start:
+            continue
+        if event.endswith("-placed"):
+            jobs.setdefault(event, "pending")
+        if crash:
+            return start
+        start = offset + 1
+    return start
+
+checkpoint = consume(checkpoint, crash=True)
+print(checkpoint, jobs)
+checkpoint = consume(checkpoint)
+print(checkpoint, jobs)
+assert checkpoint == 11 and len(jobs) == 1
+```
+
+`setdefault` means “put this value here only if the key is missing”. The first print shows 8 and one pending job. The restart reads 8 again and then 9. Neither creates a second job. Offset 10 describes acceptance, so dispatch advances past it without creating another job.
+
+The final checkpoint is 11, the next position to request. Real readers should use the positions supplied by their client. Offsets can have gaps. In this example all three positions are consecutive.[^delivery]
+
+## Decide what survives a crash
+
+#level/senior
+
+A database and Kafka keep separate records. Saving a Kafka checkpoint alone cannot guarantee that an outside database write happened. In our consumer, turn off periodic automatic commits and deliberately record progress after a successful database write.[^delivery]
+
+| Crash point | What survives | Recovery |
+| --- | --- | --- |
+| Before the job commits | Old checkpoint | Try again |
+| After the job commits, before the checkpoint | One job and old checkpoint | Replay and ignore the duplicate job ID |
+| After both commit | Job and advanced checkpoint | Read the next record |
+| Checkpoint saved first, job lost | Advanced checkpoint alone | Investigate and replay the skipped record |
+
+> [!warning] A quiet queue can mean trouble
+> Check for unpublished outbox entries, then compare dispatch’s next offset with the partition’s end position, then inspect the job. A growing distance between those positions is **lag**. An empty job table alone cannot tell you which step failed.
+
+If readers process several records in parallel, a fast later record must not move the checkpoint past unfinished earlier work in the same partition. Keep a boundary up to which every earlier effect is safe. Ensure the topic retains records long enough for recovery and plan a database rebuild path if old records expire.
+
+## Find this in the full kitchen
+
+Open `labs/saffron/events.py`. In `relay`, look for the call to `producer.produce`. Follow the order ID into the message key. The relay waits for acknowledgement before marking the outbox row published. In `consume`, find the database insert and the following reader commit.
+
+The working lab publishes placement events only. The acceptance event and separate reporting group above show possible extensions. The lab’s actual report reads the orders table. If adding more event types, filter on the event type before creating a job.
+
+> [!ai] Verified on 2026-12-27
+> Apache Kafka 4.1.1 in a disposable Docker container produced and consumed the order at offset 0 with key 42. The separate CPython 3.14.10 replay model kept one job through the crash and resumed to position 11.
+
+## Adventure practice
+
+Partition 2 contains two records with the same event ID at offsets 14 and 15. Dispatch starts at 14, saves the job and dies before updating its checkpoint. It then restarts and finishes both records. Give the final job count and next offset.
+
+> [!tip]- Hint
+> Use the event ID to count work. Use the offset to count how far the reader moved.
+
+> [!question]- Trace the restart
+> One job survives. The replay of 14 and the retry at 15 both find its ID. After processing 15, the next requested offset is 16. A reader starting at 15 after the crash would incorrectly assume it already recorded progress.
+
+## Check yourself
+
+> [!question]- Should reporting share dispatch’s group if both need every order?
+> No. Members of one group divide the partitions. Give each business purpose its own group.
+
+> [!question]- Would a unique rule on order number work for a history of every event?
+> It would erase later changes to the same order. Deduplicate event IDs and keep the order number for linking related changes.
+
+## Related
+
+[[Saffron Queue Workers#Turn an event into a job|Accept a delivery twice safely]] · [[Saffron Data Analytics|Count purchases rather than messages]] · [[Python Dictionaries and Missing Values#Run it|Practice key lookup]]
+
+[^routing]: [[src 2026-12-27 saffron kafka#Routing]]
+[^delivery]: [[src 2026-12-27 saffron kafka#Delivery]] · [[src 2026-12-27 saffron jobs and reports#Job claims]]
+[^tools]: [[src 2026-12-27 saffron kafka#Local tools]]
+
+> [!lesson-nav] Saffron · 7 of 13
+> [[Saffron PostgreSQL Orders|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Queue Workers|Next → Queue Workers]]
