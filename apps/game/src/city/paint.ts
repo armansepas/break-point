@@ -1,7 +1,7 @@
 import { clamp, distance } from "../wild/field";
 import { type City, tile, width, height } from "./engine";
-import { block,landscape,person } from "./scenery";
-import {lands} from "./atlas";
+import { block, landscape, person } from "./scenery";
+import { lands } from "./atlas";
 type C = CanvasRenderingContext2D;
 function rect(c: C, x: number, y: number, w: number, h: number, color: string) {
   c.fillStyle = color;
@@ -42,7 +42,7 @@ export function painter(canvas: HTMLCanvasElement) {
     const dpr = Math.min(devicePixelRatio, 1.75);
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
-    scale = Math.max(W / 1450, H / 1050, Math.min(.92, W / 560));
+    scale = Math.max(W / 1450, H / 1050, Math.min(0.92, W / 560));
     w = W / scale;
     h = H / scale;
     pixels = scale * dpr;
@@ -70,9 +70,15 @@ export function painter(canvas: HTMLCanvasElement) {
         cache.set(key, part);
         c.drawImage(part, i * tile, j * tile);
       }
-    landscape(c,f,left,top,w,h);
-    label(c,lands[f.zone][0]+" · "+(f.near?"E":"Guide"),f.mentor.x,f.mentor.y-94,"#b8ffdf");
-    for (let i = 0; i < 55; i++) {
+    landscape(c, f, left, top, w, h);
+    label(
+      c,
+      lands[f.zone][0] + " · " + (f.near ? "E" : "Guide"),
+      f.mentor.x,
+      f.mentor.y - 94,
+      "#b8ffdf",
+    );
+    for (let i = 0; i < 28; i++) {
       const x = left + ((i * 751 + t * 11 + left * 0.1) % w),
         y = top + ((i * 319 + t * 4 + top * 0.1) % h);
       rect(c, x, y, 3, 3, "#fffdb577");
@@ -112,20 +118,56 @@ export function painter(canvas: HTMLCanvasElement) {
               ? "#69d5bc"
               : ["#ed685c", "#b48aff", "#fb537b"][m.slot];
       const ink = "#22152f";
+      c.lineCap = "round";
+      const stroke = (
+        color: string,
+        size: number,
+        x: number,
+        y: number,
+        u: number,
+        v: number,
+      ) => {
+        c.strokeStyle = color;
+        c.lineWidth = size;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(u, v);
+        c.stroke();
+      };
       for (const sign of [-1, 1]) {
-        rect(c, sign * 18 - 4, -44, 9, 20, ink);
-        rect(c, sign * 19 - 2, -45, 5, 13, "#ffdc97");
-        if (m.slot)
-          rect(c, sign * 26 - 8, -23 + Math.sin(9 * t) * 6, 15, 9, tint);
+        const flap = Math.sin(9 * t + m.x) * 8;
+        if (m.slot === 1) {
+          stroke(ink, 12, sign * 11, -21, sign * 39, -31 + flap);
+          stroke(tint, 7, sign * 11, -21, sign * 39, -31 + flap);
+          stroke("#ffe097", 4, sign * 16, -16, sign * 32, -16 + flap);
+        } else if (m.slot === 2) {
+          stroke(ink, 10, sign * 12, -25, sign * 22, -44);
+          stroke("#ffda85", 5, sign * 12, -25, sign * 22, -44);
+          oval(c, sign * 26, -12 + flap, 9, 12, ink);
+          oval(c, sign * 26, -14 + flap, 7, 9, tint);
+        } else {
+          stroke(ink, 5, sign * 7, -30, sign * 16, -43);
+          oval(c, sign * 16, -43, 4, 4, "#ffefa2");
+        }
       }
-      rect(c, -24, -31, 48, 28, ink);
-      rect(c, -17, -39, 34, 38, ink);
-      rect(c, -20, -28, 40, 20, tint);
-      rect(c, -14, -35, 28, 27, tint);
-      rect(c, -16, -24, 32, 13, ink);
-      for (const a of [-10, 6]) rect(c, a, -22, 5, 7, "#fff0b9");
-      if (m.slot === 2)
-        for (let z = -1; z <= 1; z++) rect(c, z * 9 - 3, -48, 6, 11, "#ffce52");
+      oval(c, 0, -18, 23, 21, ink);
+      oval(c, 0, -19, 20, 18, tint);
+      oval(c, -6, -31, 8, 3, "#ffffff63");
+      oval(c, 0, -18, 17, 10, ink);
+      for (const sign of [-1, 1])
+        stroke(
+          m.wind > 0 ? "#ff7047" : "#fff0b9",
+          4,
+          sign * 6,
+          -19,
+          sign * 10,
+          -21,
+        );
+      if (m.slot === 2) {
+        for (let j = -1; j <= 1; j++)
+          stroke("#ffd367", 6, 10 * j, -36, 12 * j, -43 + Math.abs(j) * 4);
+        oval(c, 0, -37, 3, 4, "#bc406c");
+      }
       c.restore();
       rect(c, x - 30, y - 53 * s, 60, 6, "#29182c");
       rect(

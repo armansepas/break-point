@@ -22,7 +22,8 @@ import { useJournal } from "../wild/useJournal";
 import { keyOf } from "../wild/checkpoints";
 import { docs } from "../lib/world";
 import { Challenge } from "../wild/Challenge";
-import { City, center, width, height, restorePoint } from "./engine";
+import { Radar } from "./Radar";
+import { City, restorePoint } from "./engine";
 import { districts } from "./districts";
 import { painter } from "./paint";
 import { distance } from "../wild/field";
@@ -174,12 +175,12 @@ function Game({
     }
     frame = requestAnimationFrame(loop);
     function press(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === "KeyE" && !e.repeat && !state.current && f.near) {
         e.preventDefault();
         panelTo("workshop");
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (
         ["Escape", "KeyM", "KeyG"].includes(e.code) &&
         !e.repeat &&
@@ -342,43 +343,7 @@ function Game({
           aria-label="Open city atlas"
           onClick={() => panelTo("map")}
         >
-          <svg viewBox="0 0 160 120" aria-hidden>
-            {districts.map((a, i) => {
-              const p = center(i);
-              return (
-                <rect
-                  key={a.id}
-                  x={(p.x / width) * 160 - 19}
-                  y={(p.y / height) * 120 - 19}
-                  rx="4"
-                  width="38"
-                  height="38"
-                  fill={
-                    "hsl(" + a.hue + " 42% " + (hud.zone === i ? 46 : 24) + "%)"
-                  }
-                />
-              );
-            })}
-            {f.actors
-              .filter((a) => !f.marks.has(a.mark))
-              .map((a) => (
-                <circle
-                  key={a.mark}
-                  cx={(a.x / width) * 160}
-                  cy={(a.y / height) * 120}
-                  r={a.road < 0 ? 2.4 : 1.25}
-                  fill={a.road < 0 ? "#ff967b" : "#98ddd8"}
-                />
-              ))}
-            <circle
-              cx={(f.hero.x / width) * 160}
-              cy={(f.hero.y / height) * 120}
-              r="5"
-              fill="#fff8a5"
-              stroke="#10222d"
-              strokeWidth="2"
-            />
-          </svg>
+          <Radar f={f} earned={earned} />
           {total}/36 seals
         </button>
         {!panel && hud.near && (
@@ -505,8 +470,9 @@ function Game({
                 <h3>World travel</h3>
                 <p>
                   Walk across district lines or choose a stop to travel and
-                  heal. Red dots mark three district guards. Mint dots are
-                  optional road fights that revisit the language exercises.
+                  heal. Flags mark workshops. Green flags are solved. Red dots
+                  mark three district guards. Mint dots are optional road fights
+                  that revisit the language exercises.
                 </p>
                 <div className="c-atlas">
                   {[0, 1, 2, 3, 7, 6, 5, 4, 8, 9, 10, 11].map((i) => (

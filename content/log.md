@@ -22,3 +22,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-27] enrich | Saffron → 15 new notes, 12 interview questions and seven service references. Ran the Compose checkout, delivery and recovery labs.
 - [2026-12-27] game | Added 81 optional stage questions and Saffron City with 12 guide experiments, 36 guards and 72 independent road encounters.
 - [2026-12-27] game | Added four trial regions, seven hero loadouts, nine late stages, independent city roads and duplicate challenge checks.
+- [2026-12-27] game | Expanded Saffron landscapes and added a source reader with 36 workshops, pipeline travel and an order trace.

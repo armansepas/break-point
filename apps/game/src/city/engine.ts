@@ -22,24 +22,25 @@ export function hash(x: number, y: number) {
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return (n ^ (n >>> 16)) >>> 0;
 }
-export function area(x:number,y:number){
- const local=x-center(index(x,y)).x;
- return local < -2048 ? 0 : local > 2048 ? 2 : 1;
+export function area(x: number, y: number) {
+  const local = x - center(index(x, y)).x;
+  return local < -2048 ? 0 : local > 2048 ? 2 : 1;
 }
-export function stop(i:number,section=1){
- const p=center(i);
- return {x:p.x+(section-1)*4096,y:p.y};
+export function stop(i: number, section = 1) {
+  const p = center(i);
+  return { x: p.x + (section - 1) * 4096, y: p.y };
 }
 // Migrate the previous eight-block districts while preserving relative positions.
-export function restorePoint(p?:Point & {version?:number}){
- if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
- const scale=p.version===2?1:4;
- if(passable(p.x*scale,p.y*scale))return {x:p.x*scale,y:p.y*scale};
+export function restorePoint(p?: Point & { version?: number }) {
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+  const scale = p.version === 2 ? 1 : 4;
+  if (passable(p.x * scale, p.y * scale))
+    return { x: p.x * scale, y: p.y * scale };
 }
-export function passable(x:number,y:number){
- if(x<30||y<30||x>width-30||y>height-30)return false;
- const p=stop(index(x,y),area(x,y));
- return !(Math.abs(x-p.x)<104 && y<p.y-135 && y>p.y-230);
+export function passable(x: number, y: number) {
+  if (x < 30 || y < 30 || x > width - 30 || y > height - 30) return false;
+  const p = stop(index(x, y), area(x, y));
+  return !(Math.abs(x - p.x) < 104 && y < p.y - 135 && y > p.y - 230);
 }
 const ranks = ["Glitch", "Warden", "Overseer"];
 const roads = districts.map((d) => roadTrials(d.id));
@@ -149,11 +150,18 @@ export class City {
     this.velocity = { x: 0, y: 0 };
     this.dash = 0;
   }
-  get section(){return area(this.hero.x,this.hero.y)}
-  get mentor(){const p=stop(this.zone,this.section);return {x:p.x-105,y:p.y+22}}
-  get near(){return distance(this.hero,this.mentor)<168}
-  travel(i: number,section=1) {
-    this.hero = stop(i,section);
+  get section() {
+    return area(this.hero.x, this.hero.y);
+  }
+  get mentor() {
+    const p = stop(this.zone, this.section);
+    return { x: p.x - 105, y: p.y + 22 };
+  }
+  get near() {
+    return distance(this.hero, this.mentor) < 168;
+  }
+  travel(i: number, section = 1) {
+    this.hero = stop(i, section);
     this.camera = { ...this.hero };
     this.shots = [];
     this.sparks = [];
@@ -252,8 +260,16 @@ export class City {
       this.dash = 0.18;
       this.dashWait = this.seals >= 6 ? 0.65 : 1.15;
     }
-    const cruise = this.actors.every(m=>m.idx!==this.zone||this.marks.has(m.mark)||distance(h,m)>430);
-    const speed = len > 0.1 ? Math.min(1,len)*(this.seals>=18?388:310)*(cruise?2.35:1):0;
+    const cruise = this.actors.every(
+      (m) =>
+        m.idx !== this.zone || this.marks.has(m.mark) || distance(h, m) > 430,
+    );
+    const speed =
+      len > 0.1
+        ? Math.min(1, len) *
+          (this.seals >= 18 ? 388 : 310) *
+          (cruise ? 2.35 : 1)
+        : 0;
     const before = { ...h };
     for (const a of ["x", "y"] as const) {
       const dir = a === "x" ? Math.cos(this.face) : Math.sin(this.face);
