@@ -7,13 +7,14 @@ import {
   Check,
   Lock,
   Swords,
-  Shield,Sparkles,
+  Shield,
+  Sparkles,
   Wind,
   ArrowRight,
   ChevronRight,
 } from "lucide-react";
-import {HeroRoster} from "../components/HeroRoster";
-import {loadRole} from "../lib/heroes";
+import { HeroRoster } from "../components/HeroRoster";
+import { loadRole } from "../lib/heroes";
 import { Field, abilities } from "./field";
 import { draw } from "./render";
 import { extra, quests, type Quest } from "./campaigns";
@@ -102,7 +103,14 @@ export function Adventure({
       <div className="wildrow crest">
         <div>
           <small>
-            {q.title}　 /　 Stage {stage + 1} of {q.chapters.length}
+            {stage >= 9
+              ? {
+                  javascript: "The midnight market",
+                  sql: "The drowned city",
+                  python: "The polar railway",
+                }[q.language]
+              : q.title}
+            　 /　 Stage {stage + 1} of {q.chapters.length}
           </small>
           <h1>{chapter.title}</h1>
         </div>
@@ -112,8 +120,17 @@ export function Adventure({
         </div>
       </div>
       <details className="hero-switch">
-       <summary>Hero · {roles[role].name}　/　{roles[role].move}　·　Change</summary>
-       <HeroRoster role={role} field change={i=>{setRole(i);visit(stage,second)}}/>
+        <summary>
+          Hero · {roles[role].name}　/　{roles[role].move}　·　Change
+        </summary>
+        <HeroRoster
+          role={role}
+          field
+          change={(i) => {
+            setRole(i);
+            visit(stage, second);
+          }}
+        />
       </details>
       <div className="patrol-bar">
         <button
@@ -181,8 +198,7 @@ export function Adventure({
       <div className="trailhead">
         <h2>Quest route</h2>
         <span>
-          {roles[role].name} ·{" "}
-          {roles[role].passive}
+          {roles[role].name} · {roles[role].passive}
         </span>
       </div>
       <div className="route-strip">
@@ -272,10 +288,10 @@ function Scene({
         actor.max += 2;
         actor.hp = actor.max;
       }
-    field.power = seals>=60?12:seals >= 27 ? 6 : boost ? 3 : 0;
+    field.power = seals >= 60 ? 12 : seals >= 27 ? 6 : boost ? 3 : 0;
     return field;
   });
-  const [cooldown,setCooldown]=useState(0);
+  const [cooldown, setCooldown] = useState(0);
   const [ward, setWard] = useState(0);
   const [unlock, setUnlock] = useState("");
   useEffect(() => {
@@ -314,7 +330,8 @@ function Scene({
       "ArrowDown",
       "Space",
       "KeyJ",
-      "KeyE","KeyQ",
+      "KeyE",
+      "KeyQ",
       "ShiftLeft",
       "ShiftRight",
     ];
@@ -347,7 +364,7 @@ function Scene({
       setMode(f.mode);
       setHp(f.hp);
       setPower(f.power);
-      setCooldown(Math.max(0,Math.ceil(f.skillWait)));
+      setCooldown(Math.max(0, Math.ceil(f.skillWait)));
       setWard(Math.max(0, Math.ceil(f.wardWait)));
       if (f.mode === "roam" && !paused) id = requestAnimationFrame(frame);
     }
@@ -419,9 +436,21 @@ function Scene({
           {seals >= 3 && <span>Ward {ward ? ward + "s" : "ready"}</span>}
           {power > 0 && <span>2× · {power}</span>}
         </div>
-        {mode==="roam"&&!paused&& !ready && <button aria-label={roles[role].move} className="cast" style={{color:roles[role].color}} disabled={cooldown>0} onClick={e=>{e.currentTarget.blur();f.queued.add("KeyQ")}}>
-         <Sparkles size={16}/> {roles[role].move} · {cooldown?cooldown+"s":"Q"}
-        </button>}
+        {mode === "roam" && !paused && !ready && (
+          <button
+            aria-label={roles[role].move}
+            className="cast"
+            style={{ color: roles[role].color }}
+            disabled={cooldown > 0}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              f.queued.add("KeyQ");
+            }}
+          >
+            <Sparkles size={16} /> {roles[role].move} ·{" "}
+            {cooldown ? cooldown + "s" : "Q"}
+          </button>
+        )}
         {unlock && mode === "roam" && (
           <div role="status" className="earned">
             {unlock}
@@ -525,9 +554,15 @@ function Scene({
       {stage >= 2 && (
         <p className="danger-guide">
           Move out of orange circles before they fill.{" "}
-          {stage % 3 === 2 &&
-            "Below half health the boss fires five shots at once."}{" "}
-          {seals >= 3 && "Ward blocks hits for one second."}
+          {stage >= 9 &&
+            "Three circles form a line. Dodge across it, then watch for the line to turn. "}
+          {stage === 11
+            ? "At half health the boss fires seven shots in a fan."
+            : stage % 3 === 2 &&
+              "Below half health the boss fires five shots at once."}{" "}
+          {seals >= 66
+            ? "Ward blocks hits for two seconds."
+            : seals >= 3 && "Ward blocks hits for one second."}
         </p>
       )}
       {mode === "puzzle" && task && (

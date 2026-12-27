@@ -1,4 +1,4 @@
-import {drawHero} from "./heroArt";
+import { drawHero } from "./heroArt";
 import { bounds, clamp, distance, type Field } from "./field";
 export function draw(
   canvas: HTMLCanvasElement,
@@ -36,6 +36,26 @@ export function draw(
     ctx.beginPath();
     ctx.arc(x, y, r, 0, 2 * Math.PI);
     ctx.fill();
+  }
+  if (field.stage >= 9) {
+    const sky = ctx.createLinearGradient(ox, oy, ox, oy + h);
+    sky.addColorStop(
+      0,
+      ["#361443ad", "#073361aa", "#084653a6"][field.stage - 9],
+    );
+    sky.addColorStop(1, "#110e312b");
+    ctx.fillStyle = sky;
+    ctx.fillRect(ox, oy, w, h);
+    for (let i = 0; i < 54; i++) {
+      const x = ox + ((i * 191 + 12 * Math.sin(t + i) + w) % w);
+      const y = oy + ((i * 89 + t * (15 + (i % 7) * 3)) % h);
+      if (field.stage === 9)
+        circle(x, oy + h - (y - oy), 2 + (i % 3), "#ffe090ad");
+      else if (field.stage === 10) {
+        ctx.fillStyle = "#8edcfd66";
+        ctx.fillRect(x, y, 1.5, 14);
+      } else circle(x, y, 1.5 + (i % 3), "#dcffffb0");
+    }
   }
   function bar(x: number, y: number, width: number, fill: number) {
     ctx.fillStyle = "#1a111bdd";
@@ -139,16 +159,19 @@ export function draw(
   if (field.shield > 0 || field.dash > 0) {
     circle(hero.x, hero.y - 37, 49, "#caf8ff55");
   }
-  if(field.role<3)actor(
-    hero.x,
-    hero.y,
-    field.face,
-    88,
-    field.flip,
-    field.walking ? -Math.abs(Math.sin(field.stride)) * 5 : Math.sin(t * 3) * 2,
-    false,
-  );
-  drawHero(ctx,field);
+  if (field.role < 3)
+    actor(
+      hero.x,
+      hero.y,
+      field.face,
+      88,
+      field.flip,
+      field.walking
+        ? -Math.abs(Math.sin(field.stride)) * 5
+        : Math.sin(t * 3) * 2,
+      false,
+    );
+  drawHero(ctx, field);
   if (field.swing > 0) {
     ctx.lineCap = "round";
     ctx.beginPath();

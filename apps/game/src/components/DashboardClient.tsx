@@ -82,8 +82,8 @@ export function DashboardClient({
             <p>{region.story}</p>
             <div className="actions">
               <Link className="gold" href="/world">Saffron City <Compass size={17}/></Link>
-              <Link href={index>=3?"/games/region-"+index:"/adventure?quest="+region.topics[0]}>
-                {index>=3?"Fight guardian":"Enter adventure"}
+              <Link href={index>=3?"/games":"/adventure?quest="+region.topics[0]}>
+                {index>=3?"All battles":"Enter adventure"}
                 <ArrowRight size={17} />
               </Link>
               <Link href={"/games/region-"+index}>Classic trials</Link>

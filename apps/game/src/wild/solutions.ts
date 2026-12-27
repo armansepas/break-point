@@ -1,5 +1,35 @@
 // Worked answers are available on request. The same programs run in the runner tests.
 export const solutions: Record<string, string> = {
+  "bazaar-packs": `function solve(values) {
+  const packs = [];
+  for (let i=0; i<values.length; i+=2) packs.push(values.slice(i,i+2));
+  return packs;
+}`,
+  "eclipse-run": `function solve(values) {
+  const seen = new Set();
+  let left=0, best=0;
+  for(const n of values){
+    while(seen.has(n)) seen.delete(values[left++]);
+    seen.add(n);
+    best=Math.max(best,seen.size);
+  }
+  return best;
+}`,
+  "wharf-range":
+    "SELECT hero, MAX(gold)-MIN(gold) FROM loot GROUP BY hero HAVING COUNT(gold)>=2 ORDER BY hero",
+  "abyss-first":
+    "SELECT id, SUM(COALESCE(gold,0)) OVER (PARTITION BY hero ORDER BY id) FROM loot ORDER BY id",
+  "siding-swap": `def solve(values):
+    return values[-2:] + values[:-2]`,
+  "summit-balance": `def solve(values):
+    left = 0
+    right = sum(values)
+    for i, n in enumerate(values):
+        right -= n
+        if left == right:
+            return i
+        left += n
+    return -1`,
   embers: `function solve(values) {
   return values.filter(n => n > 0).map(n => n * 2);
 }`,
