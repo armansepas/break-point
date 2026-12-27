@@ -2,7 +2,7 @@ import { roadTrials } from "../wild/campaigns.ts";
 import { districts } from "./districts.ts";
 import { clamp, distance, type Point } from "../wild/field.ts";
 export const tile = 384,
-  span = tile * 8,
+  span = tile * 32,
   width = span * 4,
   height = span * 3;
 export function index(x: number, y: number) {
@@ -22,16 +22,24 @@ export function hash(x: number, y: number) {
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return (n ^ (n >>> 16)) >>> 0;
 }
-// Streets meet at chunk edges. The central quarter of each block is a building or garden.
-export function passable(x: number, y: number) {
-  return (
-    x >= 30 &&
-    x <= width - 30 &&
-    y >= 30 &&
-    y <= height - 30 &&
-    (Math.abs((x % tile) - tile / 2) > 98 ||
-      Math.abs((y % tile) - tile / 2) > 91)
-  );
+export function area(x:number,y:number){
+ const local=x-center(index(x,y)).x;
+ return local < -2048 ? 0 : local > 2048 ? 2 : 1;
+}
+export function stop(i:number,section=1){
+ const p=center(i);
+ return {x:p.x+(section-1)*4096,y:p.y};
+}
+// Migrate the previous eight-block districts while preserving relative positions.
+export function restorePoint(p?:Point & {version?:number}){
+ if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
+ const scale=p.version===2?1:4;
+ if(passable(p.x*scale,p.y*scale))return {x:p.x*scale,y:p.y*scale};
+}
+export function passable(x:number,y:number){
+ if(x<30||y<30||x>width-30||y>height-30)return false;
+ const p=stop(index(x,y),area(x,y));
+ return !(Math.abs(x-p.x)<104 && y<p.y-135 && y>p.y-230);
 }
 const ranks = ["Glitch", "Warden", "Overseer"];
 const roads = districts.map((d) => roadTrials(d.id));
@@ -40,17 +48,17 @@ function spawn(idx: number, slot: number, road = -1) {
     delta =
       road >= 0
         ? [
-            [1152, 0],
-            [768, -768],
-            [-768, -1152],
-            [-1152, -384],
-            [-384, 1152],
-            [768, 768],
+            [1250, 100],
+            [2660, -170],
+            [-2670, 210],
+            [-5050, -120],
+            [-1040, 220],
+            [5040, 180],
           ][road]
         : [
-            [210, 0],
-            [0, -768],
-            [-1152, 384],
+            [230, 0],
+            [-3860, 0],
+            [4340, 0],
           ][slot];
   const x = base.x + delta[0],
     y = base.y + delta[1],
@@ -141,8 +149,11 @@ export class City {
     this.velocity = { x: 0, y: 0 };
     this.dash = 0;
   }
-  travel(i: number) {
-    this.hero = center(i);
+  get section(){return area(this.hero.x,this.hero.y)}
+  get mentor(){const p=stop(this.zone,this.section);return {x:p.x-105,y:p.y+22}}
+  get near(){return distance(this.hero,this.mentor)<168}
+  travel(i: number,section=1) {
+    this.hero = stop(i,section);
     this.camera = { ...this.hero };
     this.shots = [];
     this.sparks = [];
@@ -167,7 +178,7 @@ export class City {
       if (m.idx !== zone || this.marks.has(m.mark)) continue;
       // Prefer station guards as waypoints. Nearby attackers always take priority.
       const dist = distance(this.hero, m);
-      const priority = dist + (m.road >= 0 && dist > 345 ? 5000 : 0);
+      const priority = dist + (m.road >= 0 && dist > 345 ? span : 0);
       if (priority < best) {
         found = m;
         best = priority;
@@ -241,8 +252,8 @@ export class City {
       this.dash = 0.18;
       this.dashWait = this.seals >= 6 ? 0.65 : 1.15;
     }
-    const speed =
-      len > 0.1 ? Math.min(1, len) * (this.seals >= 18 ? 388 : 310) : 0;
+    const cruise = this.actors.every(m=>m.idx!==this.zone||this.marks.has(m.mark)||distance(h,m)>430);
+    const speed = len > 0.1 ? Math.min(1,len)*(this.seals>=18?388:310)*(cruise?2.35:1):0;
     const before = { ...h };
     for (const a of ["x", "y"] as const) {
       const dir = a === "x" ? Math.cos(this.face) : Math.sin(this.face);

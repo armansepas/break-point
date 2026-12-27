@@ -4,6 +4,7 @@ import {
   City,
   index,
   center,
+  restorePoint, stop, area,
   passable,
   span,
   width,
@@ -71,12 +72,12 @@ test("every district border can be walked and every monster is reachable", () =>
   assert.equal(f.seals, 36);
   for (const a of f.actors) assert.ok(passable(a.x, a.y));
   f.keys.add("ArrowRight");
-  for (let n = 0; n < 1400; n++) f.tick(0.03);
+  for (let n = 0; n < 2800; n++) f.tick(0.03);
   assert.equal(f.zone, 3);
   assert.ok(f.hero.x < width && f.hero.x > 3 * span);
   f.keys.clear();
   f.stick.y = 1;
-  for (let n = 0; n < 1100; n++) f.tick(0.03);
+  for (let n = 0; n < 2300; n++) f.tick(0.03);
   assert.equal(f.zone, 11);
   assert.ok(f.hero.y < height);
 });
@@ -129,4 +130,17 @@ test("each encounter has its own exercise across stages, patrols and city roads"
     roads.forEach(({ task }) => check(task));
   }
   assert.equal(seen.size, marks.length);
+});
+test("the expanded world preserves old districts and all workshop arrivals",()=>{
+ for(let i=0;i<12;i++){
+ const p=center(i);
+ assert.deepEqual(restorePoint({x:p.x/4,y:p.y/4}),p);
+ assert.deepEqual(restorePoint({...p,version:2}),p);
+ for(let s=0;s<3;s++){
+ const a=stop(i,s);
+ assert.equal(index(a.x,a.y),i);
+ assert.equal(area(a.x,a.y),s);
+ assert.ok(passable(a.x,a.y));
+ }
+ }
 });

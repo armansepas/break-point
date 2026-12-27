@@ -20,7 +20,7 @@ import { useJournal } from "../wild/useJournal";
 import { keyOf } from "../wild/checkpoints";
 import { docs } from "../lib/world";
 import { Challenge } from "../wild/Challenge";
-import { City, center, width, height } from "./engine";
+import { City, center, width, height,restorePoint } from "./engine";
 import { districts } from "./districts";
 import { painter } from "./paint";
 import { distance } from "../wild/field";
@@ -37,7 +37,7 @@ function positionKey(owner: string | null) {
 }
 function store(f: City, owner: string | null) {
   try {
-    localStorage.setItem(positionKey(owner), JSON.stringify(f.hero));
+    localStorage.setItem(positionKey(owner), JSON.stringify({...f.hero,version:2}));
   } catch {}
 }
 export function World({ lessons }: { lessons: Record<string, string> }) {
@@ -49,7 +49,7 @@ export function World({ lessons }: { lessons: Record<string, string> }) {
         localStorage.getItem(positionKey(value.owner)) || "null",
       );
     } catch {}
-    open(new City(value.marks, point));
+    open(new City(value.marks, restorePoint(point)));
   });
   if (!save || !field)
     return (
