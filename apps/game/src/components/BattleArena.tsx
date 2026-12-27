@@ -11,9 +11,11 @@ import {
   Gem,
   Swords,
 } from "lucide-react";
-import { beginFight, heal, strike } from "@/lib/combat";
+import {HeroRoster} from "./HeroRoster";
+import {loadRole} from "@/lib/heroes";
+import { beginFight, damage,focusMove, heal, strike } from "@/lib/combat";
 import {
-  regions,
+  relicText,regions,
   roles,
   localSet,
   remember,
@@ -63,6 +65,8 @@ export function BattleArena({
     [fight, setFight] = useState(beginFight(0, 0));
   const [grade, setGrade] = useState<BattleGrade | null>(null),
     [answer, reveal] = useState<string | null>(null);
+  const [draft,write]=useState("");
+  const [ready,setReady]=useState(false);
   const [busy, wait] = useState(false),
     [error, report] = useState(""),
     [lesson, open] = useState<string | null>(null);
@@ -71,12 +75,12 @@ export function BattleArena({
   const location = region === undefined ? null : regions[region];
   const enc = game.encounters[stage];
   useEffect(() => {
-    setRole(Number(localStorage.getItem("bp:role")) || 0);
-    if (region !== undefined) localStorage.setItem("bp:region", String(region));
+    setRole(loadRole());
+    try{if (region !== undefined) localStorage.setItem("bp:region", String(region));}catch{}
     fetch("/api/me")
-      .then((r) => r.json())
+      .then((r) => {if(!r.ok) throw Error();return r.json()})
       .then((me: UserDashboardState) => {
-        setGuest(me.mode === "guest");
+        setReady(true);setGuest(me.mode === "guest");
         setSolved(
           me.mode === "guest" ? localSet("solved") : me.solvedChallengeIds,
         );
@@ -90,6 +94,7 @@ export function BattleArena({
     e.challenges.every((c) => solved.includes(c.id)),
   );
   function reset() {
+    write("");
     setGrade(null);
     reveal(null);
     pick(-1);
@@ -98,8 +103,12 @@ export function BattleArena({
   function start(i: number) {
     select(i);
     reset();
-    setCurrent(0);
-    setFight(beginFight(game.encounters[i].challenges.length, role, relics));
+    const encounter=game.encounters[i];
+    const round=beginFight(encounter.challenges.length,role,relics,encounter.boss);
+    const fresh=round.queue.filter(n=>!solved.includes(encounter.challenges[n].id));
+    if(fresh.length)round.queue=fresh;
+    setCurrent(round.queue[0]);
+    setFight(round);
     window.scrollTo(0, 0);
   }
   if (!enc)
@@ -139,7 +148,7 @@ export function BattleArena({
             {game.encounters.map((e, i) => (
               <button
                 key={e.id}
-                disabled={!cleared.slice(0, i).every(Boolean)}
+                disabled={!ready||!cleared.slice(0, i).every(Boolean)}
                 onClick={() => start(i)}
                 style={{ left: 15 + 35 * i + "%", top: i === 1 ? 34 : 80 }}
               >
@@ -165,7 +174,7 @@ export function BattleArena({
                 <button
                   key={e.id}
                   className="line"
-                  disabled={locked}
+                  disabled={!ready||locked}
                   onClick={() => start(i)}
                 >
                   {locked ? <Lock /> : cleared[i] ? <Check /> : <Swords />}
@@ -176,7 +185,7 @@ export function BattleArena({
                     </small>
                     <b>{e.title}</b>
                   </span>
-                  {e.challenges.length} questions <ArrowRight size={16} />
+                  {cleared[i]?"Replay · "+e.challenges.length:e.challenges.filter(c=>!solved.includes(c.id)).length+" left"} <ArrowRight size={16} />
                 </button>
               );
             })}
@@ -184,21 +193,8 @@ export function BattleArena({
           </section>
           <aside>
             <div className="eyebrow">{roles[role].name}</div>
-            <p>{roles[role].skill}</p>
-            <p>
-              {
-                [
-                  "First relic unlocks an extra potion.",
-                  "Extra potion equipped. Next relic adds a heart.",
-                  "Extra potion and heart equipped. Next relic blocks a miss.",
-                  "One ward, extra potion and heart equipped.",
-                  "All four relics recovered. The Starfall Road is open.",
-                ][relics]
-              }
-            </p>
-            <a className="textlink" href="/#journeys">
-              Change class ↗
-            </a>
+            <HeroRoster role={role} change={setRole}/>
+            <p>{relicText(relics)}</p>
             {location && (
               <>
                 <h3>
@@ -213,7 +209,7 @@ export function BattleArena({
                 {cleared.every(Boolean) && (
                   <a
                     className="textlink"
-                    href={"/games/region-" + ((region! + 1) % 4)}
+                    href={"/games/region-" + ((region! + 1) % regions.length)}
                   >
                     Travel onward →
                   </a>
@@ -253,7 +249,7 @@ export function BattleArena({
       setFight(strike(fight, result.isCorrect, role, result.xpAwarded));
       if (result.isCorrect) {
         setSolved((old) => [...old, card.id]);
-        if (guest) remember("solved", card.id);
+        if (guest) {try{remember("solved", card.id)}catch{report("Saved for this session only. Device storage unavailable.")}}
       }
       if (!guest && !result.persisted)
         report("This turn could not be saved to your account.");
@@ -315,6 +311,13 @@ export function BattleArena({
           <FlaskConical size={16} /> Heal ×{fight.heals}
         </button>
       </div>
+      <div className="tactics">
+       <b>Focus {fight.focus}/3</b>
+       <button disabled={busy||!!grade||fight.focus<2} onClick={()=>setFight(focusMove(fight,"ward"))}>Shield · 2</button>
+       <button disabled={busy||!!grade||fight.focus<2||fight.hp>=fight.max} onClick={()=>setFight(focusMove(fight,"recover"))}>Recover 2 ♥ · 2</button>
+       {!grade&&<strong>{fight.wards?fight.wards+" shields · next miss blocked":damage(fight)===2?"Heavy attack · miss costs 2 ♥":"Miss costs 1 ♥"}</strong>}
+       <small>Each hit earns one focus. A shield absorbs one attack. {enc.boss?"Every third turn is a heavy attack.":""}</small>
+      </div>
       <section className="question">
         <div className="eyebrow">
           Turn {fight.turn - (grade ? 1 : 0)} · {card.difficulty}
@@ -350,17 +353,20 @@ export function BattleArena({
             ))}
           </div>
         ) : answer === null ? (
+          <>
+          <textarea aria-label="Practice answer" rows={3} placeholder="Try explaining it first. This draft stays on your device." value={draft} onChange={e=>write(e.target.value)}/>
           <button disabled={busy} onClick={() => submit()} className="gold">
             Reveal answer
-          </button>
+          </button></>
         ) : (
           <>
+            {draft&&<blockquote className="my-3 whitespace-pre-wrap">Your explanation · {draft}</blockquote>}
             <div className="answer"><RecallAnswer answer={answer} card={card} /></div>
             {!grade && (
               <div className="answers">
                 {["Again", "Hard", "Good", "Easy"].map((l, i) => (
                   <button key={l} disabled={busy} onClick={() => submit(i + 1)}>
-                    {l} · {i < 2 ? "lose a heart" : "strike"}
+                    {l} · {i < 2 ? (fight.wards?"block":"lose "+damage(fight)+" ♥") : "strike"}
                   </button>
                 ))}
               </div>

@@ -70,3 +70,18 @@ test("the second patrol adds three independent seals to every stage", () => {
       assert.deepEqual(merge(before, bonus).marks, [...original, ...bonus]);
     }
 });
+
+test("frontier trials are disjoint, stable and teachable",()=>{
+ const old=Object.values(JSON.parse(file("../src/lib/published-trials.json"))).flat();
+ const ids=Object.values(JSON.parse(file("../src/lib/frontier-trials.json"))).flat();
+ const catalog=JSON.parse(file("../../../packages/content-sdk/generated/manifest.json")).challenges;
+ assert.equal(ids.length,108);
+ assert.equal(new Set([...old,...ids]).size,168);
+ const prompts=new Set(old.map(id=>catalog.find(c=>c.id===id).prompt));
+ for(const id of ids){
+  const c=catalog.find(c=>c.id===id);
+  assert.ok(c.hint&&c.lessonId&&c.answerMarkdown,id);
+  assert.ok(!prompts.has(c.prompt),id);
+  prompts.add(c.prompt);
+ }
+});

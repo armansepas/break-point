@@ -1,0 +1,8 @@
+// These four published seals are shared with the Foundations cartridge.
+// Keep the grading contract and option order, but ask a different application on the road.
+export const roadExamples:Record<string,{prompt:string;code:string;hint:string}>={
+ "jsf-01":{prompt:"The customs officer trims a field containing three spaces. What does the numeric conversion produce?",code:"const weight = '   '.trim();\nconsole.log(Number(weight));",hint:"First remove the spaces. Then consider how a completely empty string converts to a number."},
+ "jsf-03":{prompt:"A missing cache key gives undefined, but a deleted item stores null. Which of the comparisons below models why this check passes?",code:"const deleted = null;\nconst missing = undefined;\nconsole.log(deleted == missing);",hint:"Replace each name with its value and keep the comparison operator unchanged."},
+ "jsf-06":{prompt:"Two scouts each create a counter. After A calls its method twice, B still starts at zero. What lets each method keep separate state?",code:"function makeCounter() {\n  let views = 0;\n  return () => ++views;\n}\nconst a = makeCounter(), b = makeCounter();\na(); a(); console.log(b());",hint:"Track how many times the line declaring views runs. Each function reads the name from the call that created it."},
+ "jsf-09":{prompt:"A map loads tiles in parallel. Which method belongs here if the result must preserve the requested tile order, even when the last tile finishes first, and reject when one fails?",code:"const tiles = await ___([north, east, west]);",hint:"You need a list of all successful values in input order. Racing for one result would discard the rest."}
+}

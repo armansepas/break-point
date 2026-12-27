@@ -25,3 +25,18 @@ test("relic milestones add a potion, heart and single use ward", () => {
   assert.equal(first.wards, 0);
   assert.equal(strike(first, false, 1, 0).hp, 3);
 });
+import {damage,focusMove} from "./combat.ts";
+test("focus, charged attacks and class perks never skip questions",()=>{
+ const two=strike(strike(beginFight(4,0,0,true),true,0,0),true,0,0);
+ assert.equal(damage(two),2);
+ assert.equal(strike(two,false,0,0).hp,2);
+ const shield=focusMove(two,"ward");
+ assert.equal(shield.focus,0);
+ const miss=strike(shield,false,0,0);
+ assert.deepEqual(miss.queue,[3,2]);assert.equal(miss.hp,4);
+ assert.equal(beginFight(3,3).wards,1);
+ assert.equal(beginFight(3,6).focus,2);
+ assert.equal(strike({...two,hp:1,revive:true},false,5,0).hp,1);
+ assert.equal(strike(two,true,4,0).wards,1);
+ assert.equal(focusMove({...two,hp:1},"recover").hp,3);
+});

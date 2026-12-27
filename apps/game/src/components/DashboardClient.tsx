@@ -9,15 +9,14 @@ import {
   Star,
   BookOpen,
   Check,
-  Shield,
   Swords,
-  FlaskConical,
-  Crosshair,
 } from "lucide-react";
 import Link from "next/link";
 import type { ContentManifest } from "@break-point/content-sdk";
 import type { UserDashboardState } from "@/lib/progress-service";
-import { regions, roles, docs, imageFor, localSet } from "@/lib/world";
+import {HeroRoster} from "./HeroRoster";
+import {loadRole} from "@/lib/heroes";
+import { relicText,regions, roles, docs, imageFor, localSet } from "@/lib/world";
 
 export function DashboardClient({
   topics,
@@ -34,8 +33,8 @@ export function DashboardClient({
     [solved, setSolved] = useState<string[]>([]),
     [read, setRead] = useState<string[]>([]);
   useEffect(() => {
-    pick(Number(localStorage.getItem("bp:role")) || 0);
-    choose(Number(localStorage.getItem("bp:region")) || 0);
+    pick(loadRole());
+    const saved=Number(localStorage.getItem("bp:region"));choose(regions[saved]?saved:0);
     fetch("/api/me")
       .then((r) => r.json())
       .then((d: UserDashboardState) => {
@@ -55,7 +54,7 @@ export function DashboardClient({
   const region = regions[index],
     clears = progress.reduce((a, b) => a + b, 0);
   function travel(i: number) {
-    i = (i + 4) % 4;
+    i = (i + regions.length) % regions.length;
     choose(i);
     localStorage.setItem("bp:region", String(i));
   }
@@ -83,8 +82,8 @@ export function DashboardClient({
             <p>{region.story}</p>
             <div className="actions">
               <Link className="gold" href="/world">Saffron City <Compass size={17}/></Link>
-              <Link href={index===3?"/games/region-3":"/adventure?quest="+region.topics[0]}>
-                {index===3?"Visit the Rift":"Enter adventure"}
+              <Link href={index>=3?"/games/region-"+index:"/adventure?quest="+region.topics[0]}>
+                {index>=3?"Fight guardian":"Enter adventure"}
                 <ArrowRight size={17} />
               </Link>
               <Link href={"/games/region-"+index}>Classic trials</Link>
@@ -190,24 +189,9 @@ export function DashboardClient({
               Character · {me?.user?.name || "Guest"}
             </div>
             <h2>{roles[role].name}</h2>
-            <div className="roles">
-              {[Shield, FlaskConical, Crosshair].map((Icon, i) => (
-                <button
-                  key={i}
-                  aria-pressed={i === role}
-                  onClick={() => {
-                    pick(i);
-                    localStorage.setItem("bp:role", String(i));
-                  }}
-                >
-                  <Icon size={22} />
-                  {roles[i].name}
-                </button>
-              ))}
-            </div>
-            <p>{roles[role].skill}</p>
+            <HeroRoster role={role} change={pick}/>
             <p>
-              {clears} trials mastered · {relics} / 4 relics
+              {clears} trials mastered · {relics} / {regions.length} relics
             </p>
             <div className="collection">
               {regions.map((r, i) => (
@@ -224,17 +208,7 @@ export function DashboardClient({
                 </a>
               ))}
             </div>
-            <p>
-              {
-                [
-                  "Earn a relic to carry another potion.",
-                  "Extra potion unlocked.",
-                  "Extra heart and potion unlocked.",
-                  "A ward now absorbs your first miss.",
-                  "All guardians defeated. The road is open.",
-                ][relics]
-              }
-            </p>
+            <p>{relicText(relics)}</p>
             {me?.mode === "authenticated" ? (
               <>
                 <p>

@@ -35,16 +35,17 @@ export const regions = [
     trails: ["Frostline", "Silent Observatory", "Mirror of Night"],
     topics: ["ai-fundamentals", "langchain", "langgraph"],
   },
+  { name:"Sunken Meridian",boss:"Tideglass Manta",relic:"Pearl Compass",trails:["Diver’s Watch","The Salt Mill","Abyssal Lens"],topics:["javascript","typescript","front-end-interview"],story:"A drowned city surfaces for one tide. Relight its signal mirrors before the manta pulls them under."},
+ { name:"Ironwood Spires",boss:"The Iron Hart",relic:"Copper Antler",trails:["Root Cellar","Rust Cathedral","The Last Canopy"],topics:["sql","postgresql","drizzle-orm"],story:"The roots of the forest hold every record in the valley. Track a missing entry through three layers of the archive."},
+ { name:"Violet Caldera",boss:"The Ash Phoenix",relic:"Dawn Feather",trails:["Cinder Run","Glass Bridge","Sun Nest"],topics:["python","pydantic","fastapi"],story:"The phoenix feeds on bad requests. Trace the input, close the broken gate and reach its nest above the lava."},
+ { name:"Midnight Exchange",boss:"The Clockwork Owl",relic:"Twelfth Bell",trails:["Prediction Hall","Courier Vault","Last Delivery"],topics:["ai-fundamentals","sqlalchemy","job-board"],story:"The midnight train carries one order through a maze of signals. Find the missing courier before the twelfth bell."},
 ];
 export const docs = process.env.NEXT_PUBLIC_DOCS_URL || "http://localhost:3000";
 export function imageFor(i: number, boss = false) {
+  if(i>=4)return "url(/art/frontier-"+i+".svg)";
   return "url(/art/" + (boss ? "boss" : "realm") + "-" + (i % 4) + ".webp)";
 }
-export const roles = [
-  { name: "Warden", skill: "Start with an extra heart." },
-  { name: "Alchemist", skill: "Heal twice per fight instead of once." },
-  { name: "Ranger", skill: "Two consecutive hits restore a heart." },
-];
+export {roles} from "./heroes";
 export function localSet(key: string): string[] {
   try {
     return JSON.parse(localStorage.getItem("bp:" + key) || "[]");
@@ -57,4 +58,8 @@ export function remember(key: string, id: string) {
     "bp:" + key,
     JSON.stringify([...new Set([...localSet(key), id])]),
   );
+}
+
+export function relicText(n:number){
+ return ["First relic grants a potion.","Extra potion equipped. Next comes a heart.","Extra potion and heart equipped. Next comes a ward.","A ward now blocks your first miss.","The original road is clear. The fifth relic grants starting focus.","One starting focus. Next comes a second ward.","Two wards equipped. Next comes an extra potion.","Extra potion equipped. One guardian remains.","All eight relics recovered. Begin each fight with full focus."][n];
 }
