@@ -1,0 +1,65 @@
+---
+id: project-architectures/extracting-dispatch
+title: "Project Architectures Extracting Dispatch"
+description: "Move one responsibility out of a shared application without giving two programs authority over one trip."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron module boundaries]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [project-architectures, saffron-study, enriched]
+---
+
+# Project Architectures Extracting Dispatch
+
+The menu works well. Dispatch needs frequent updates because couriers move while checkout barely changes. Does that justify running dispatch separately? First measure which work needs to scale and what an extra network call would cost.[^study]
+
+## Draw the current seam
+
+The [kitchen lab](https://github.com/armansepas/break-point/blob/main/labs/saffron/events.py) saves a job and a worker marks the order accepted. That job simulates kitchen acceptance. Real courier matching is an added responsibility in this design.
+
+Start with a dispatch module in the same application. A function call is easy to test and can share a transaction. A separate service earns its operating cost when independent capacity, releases or failure containment solve a measured problem.
+
+## Change one caller at a time #level/mid
+
+A **strangler migration** gradually replaces old behavior behind a stable entry point. This sequence assumes a working dispatch module exists.
+
+1. Write contract tests for a fresh claim, a retry by its owner, another courier and an unavailable store. Run them against both implementations.
+2. Copy a snapshot to a new read-only store. Apply later changes in order. Track the last copied sequence number so you can tell whether it is caught up.
+3. **Shadow** reads by asking both stores while returning only the original response. Compare at the same version. Never shadow a live assignment by offering it to a second courier.
+4. Pause writes for one test restaurant. Drain pending changes. Check the latest assignment versions, then route all writes for that restaurant to one authority.
+5. Compare conflict rates, missing assignments and response time. Expand only after checking the first restaurant.
+
+## Write the message a consumer needs
+
+```json
+{"event_id":"trip-91-v3","type":"courier_assigned","trip_id":91,"order_id":42,"version":3}
+```
+
+The event ID identifies this notification. The trip ID identifies the thing that changed. Version 3 orders changes to that trip. A consumer with version 2 can apply this change once. One holding version 3 can ignore an identical replay. If it holds version 1, it needs missing history or a current snapshot before applying a partial change.
+
+A **read model** is a saved view shaped for a question. The support screen can combine kitchen and trip states and show “last updated” while it catches up. Confirm a claim using the authoritative writer. A stale dashboard alone cannot reserve a rider.
+
+## Rehearse a failure #level/senior
+
+What if the new writer accepts trip 91 and crashes before telling checkout? Save the assignment and its event in one transaction. A relay retries publication from the [[Saffron Kafka Events|outbox]]. The consumer checks the event ID before applying it again.
+
+If the kitchen later closes, a **compensating action** addresses what already happened. Release the courier if pickup has not happened. Start the refund workflow if a charge succeeded. Once food is on the road, escalate to an operator. A compensation can fail and needs its own identity, retry policy and visible owner.
+
+## Check yourself
+
+> [!question]- Can you roll back by pointing traffic at yesterday’s database?
+> Only after reconciling newer writes. Fence the new writer, copy its final changes, verify versions, then restore one writer. Routing to stale data risks a second assignment.
+
+> [!question]- A shadow read differs by one change. Is the new code wrong?
+> Compare its last applied sequence with the source. Measure lag separately from two different results at the same version.
+
+[^study]: [[src 2026-12-27 saffron module boundaries]]
+
+> [!lesson-nav] Project Architectures · 14 of 15
+> [[Project Architectures Saffron Module Boundaries|← Previous]] · [[_Project Architectures|Topic map]] · [[Project Architectures What Is New|Next → What Is New]]

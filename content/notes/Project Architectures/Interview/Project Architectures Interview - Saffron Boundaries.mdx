@@ -1,0 +1,202 @@
+---
+id: project-architectures/interview/saffron-boundaries
+title: "Project Architectures Interview - Saffron Boundaries"
+description: "Twelve Saffron cases about module ownership, service contracts and rollback."
+type: interview
+status: draft
+sources: ["[[src 2026-12-27 saffron module boundaries]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [project-architectures, saffron-study, enriched]
+questions: 12
+---
+
+# Project Architectures Interview - Saffron Boundaries
+
+Think aloud before opening a hint. After reading the answer, change one fact in the question and decide whether your reasoning still holds.
+
+## Easy
+
+### Q1 · easy · The menu says a bowl costs 900 cents today. Yesterday’s receipt says 800. Which module should answer what the customer agreed to yesterday?
+
+> [!tip]- Hint
+> Which record was created at checkout?
+
+> [!success]- Answer
+> **Short answer:** Read the saved order line from Orders.
+>
+> **Why:** The menu describes a current offer. The receipt records a past agreement that must remain reproducible.
+>
+> **Common wrong answer:** Repricing old receipts from today’s menu changes history.
+>
+> **Learn it:** [[Project Architectures Saffron Module Boundaries#Start with the people who can change a fact]]
+
+### Q2 · easy · A restaurant marks a meal ready. Does that tell the billing module that payment settled?
+
+> [!tip]- Hint
+> Identify who actually observes the money movement.
+
+> [!success]- Answer
+> **Short answer:** No. Billing needs payment evidence.
+>
+> **Why:** The kitchen can report preparation. Only a confirmed payment record supports a settlement claim.
+>
+> **Common wrong answer:** A prepared meal is not evidence that the payment succeeded.
+>
+> **Learn it:** [[Project Architectures Saffron Module Boundaries#Start with the people who can change a fact]]
+
+### Q3 · easy · The web page blocks a basket with zero portions. A phone can call checkout directly. Where must the portion rule also run?
+
+> [!tip]- Hint
+> Trace both entry points until they meet.
+
+> [!success]- Answer
+> **Short answer:** Enforce it in the shared checkout operation on the server.
+>
+> **Why:** Both clients reach the same rule before the order is stored. The page can still give immediate feedback.
+>
+> **Common wrong answer:** A disabled button protects only that screen.
+>
+> **Learn it:** [[Project Architectures Saffron Module Boundaries#Put a rule where it can be checked]]
+
+## Medium
+
+### Q4 · medium · A checkout test should simulate a payment refusal without contacting a provider. Which dependency should it replace? #level/mid
+
+> [!tip]- Hint
+> Find the call that crosses the application boundary.
+
+> [!success]- Answer
+> **Short answer:** Supply a fake payment adapter through the checkout interface.
+>
+> **Why:** Let the fake return a refusal. Run the real checkout decision and inspect the resulting order.
+>
+> **Common wrong answer:** Replacing checkout itself skips the behavior you wanted to test.
+>
+> **Learn it:** [[Project Architectures Saffron Module Boundaries#Follow one dependency]]
+
+### Q5 · medium · A delivery feature has its own folder but writes directly into the menu tables. What dependency does the folder hide? #level/mid
+
+> [!tip]- Hint
+> Imagine renaming a menu column.
+
+> [!success]- Answer
+> **Short answer:** Delivery depends on the menu’s private storage layout.
+>
+> **Why:** Expose a menu operation with the facts delivery needs. Then the menu owner can change storage behind it.
+>
+> **Common wrong answer:** Moving the same query into a differently named folder leaves the dependency intact.
+>
+> **Learn it:** [[Project Architectures Saffron Module Boundaries#Lay out the proposed code]]
+
+### Q6 · medium · Dispatch runs inside checkout. Before moving it to another process, what useful boundary can you introduce today? #level/mid
+
+> [!tip]- Hint
+> Write down what the caller asks for and what it needs back.
+
+> [!success]- Answer
+> **Short answer:** Give dispatch a small explicit operation and result.
+>
+> **Why:** Existing callers can use a local implementation. Tests can describe success and refusal before the network adds uncertainty.
+>
+> **Common wrong answer:** Creating a second deployment first leaves you debugging behavior and transport together.
+>
+> **Learn it:** [[Project Architectures Extracting Dispatch#Draw the current seam]]
+
+## Hard
+
+### Q7 · hard · A new dispatch service is being compared with the old one on real requests. How can both evaluate without reserving two riders? #level/senior
+
+> [!tip]- Hint
+> Separate comparing a proposal from making it real.
+
+> [!success]- Answer
+> **Short answer:** Let only one path commit and run the candidate in read-only comparison mode.
+>
+> **Why:** Record inputs and compare proposals. Suppress reservations and messages on the comparison path.
+>
+> **Common wrong answer:** Sending both live requests can create two assignments before anyone inspects the differences.
+>
+> **Learn it:** [[Project Architectures Extracting Dispatch#Change one caller at a time]]
+
+### Q8 · hard · A kitchen receives the same order event twice. What should the event include to let the kitchen recognize that exact replay? #level/senior
+
+> [!tip]- Hint
+> An order can change more than once.
+
+> [!success]- Answer
+> **Short answer:** Give each event a stable event ID alongside its order ID.
+>
+> **Why:** Record the processed event identity with the kitchen’s update. A redelivery carries the same event ID while a later change has a new one.
+>
+> **Common wrong answer:** Using only order ID suppresses legitimate later changes.
+>
+> **Learn it:** [[Project Architectures Extracting Dispatch#Write the message a consumer needs]]
+
+### Q9 · hard · Old phones require a field named `total_cents`. New phones want a richer price object. How can the server change without immediately breaking old phones? #level/senior
+
+> [!tip]- Hint
+> Think about the interval when both versions are used.
+
+> [!success]- Answer
+> **Short answer:** Serve both shapes during migration or keep a compatible versioned endpoint.
+>
+> **Why:** Test the old reader against the new response and monitor adoption before retiring the old contract.
+>
+> **Common wrong answer:** Renaming the field immediately leaves installed clients unable to read totals.
+>
+> **Learn it:** [[Project Architectures What Is New#Change without breaking callers]]
+
+## Expert
+
+### Q10 · expert · After an outage you switch traffic back to local dispatch. The remote service already confirmed three assignments. What must rollback preserve? #level/senior
+
+> [!tip]- Hint
+> Distinguish routing a new request from undoing a past decision.
+
+> [!success]- Answer
+> **Short answer:** Reconcile existing winners and ensure only one writer takes new claims.
+>
+> **Why:** The old path must see committed assignments before it can offer those meals. Check pending retries too.
+>
+> **Common wrong answer:** Changing a routing flag alone cannot undo or import committed work.
+>
+> **Learn it:** [[Project Architectures Extracting Dispatch#Rehearse a failure]]
+
+### Q11 · expert · The kitchen needs a preparation ticket. Should an order event copy a shopper’s entire account for possible future consumers? #level/senior
+
+> [!tip]- Hint
+> List the facts required to cook the meal.
+
+> [!success]- Answer
+> **Short answer:** Publish a narrow ticket with order identity, agreed items and necessary preparation choices.
+>
+> **Why:** The kitchen can fulfill its purpose without receiving unrelated account data. Version the contract if a later need arises.
+>
+> **Common wrong answer:** Copying a whole private record couples every consumer to its fields and exposes extra information.
+>
+> **Learn it:** [[Project Architectures Extracting Dispatch#Write the message a consumer needs]]
+
+### Q12 · expert · Two teams want separate deploys but every dispatch decision still reads half of checkout’s private tables. Which change would make the split safer first? #level/senior
+
+> [!tip]- Hint
+> Imagine checkout deploying a new table layout alone.
+
+> [!success]- Answer
+> **Short answer:** Replace private reads with an owned contract and test both sides.
+>
+> **Why:** Measure whether dispatch can run against that contract alone. Independent release becomes realistic when internal changes stay local.
+>
+> **Common wrong answer:** Two services sharing private tables may still need simultaneous releases.
+>
+> **Learn it:** [[Project Architectures Extracting Dispatch#Change one caller at a time]]
+
+Return to [[_Project Architectures Interview|the interview sets]].
+
+> [!lesson-nav] Project Architectures Interview · 1 of 1
+> [[_Project Architectures Interview|← Previous]] · [[_Project Architectures Interview|Interview map]] · [[_System Design|Next → System Design]]

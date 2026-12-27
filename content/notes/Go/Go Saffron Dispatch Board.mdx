@@ -1,0 +1,106 @@
+---
+id: go/saffron-dispatch-board
+title: "Go Saffron Dispatch Board"
+description: "Build an in-memory courier board and find the exact line where two requests could win."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron go dispatch]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [go, saffron-study, enriched]
+---
+
+# Go Saffron Dispatch Board
+
+Mina’s lunch is ready. Two riders see the same offer and both tap Accept. What should each phone show? Pick a rule before picking a framework.
+
+Here, an order can have one courier. A courier can hold one active order. A retry by the winner must still succeed. The [complete package](https://github.com/armansepas/break-point/tree/main/labs/saffron-study/dispatch) is a proposed dispatch component. It has no network listener or real riders.[^study]
+
+## Two questions, two maps
+
+A [[Go Slices and Maps|map]] lets you look up a value by a key. Put the order number on one card and the rider’s name on the other. Turn the question around and you need the second card.
+
+| Moment | owner for 42 | active for A | What B sees |
+|---|---|---|---|
+| Board opens | empty string | absent | Offer available |
+| A accepts | A | 42 | Offer taken |
+| A retries | A | 42 | Still taken |
+
+An unknown order and an unclaimed order are different. The first lookup below returns the empty string in both cases. The second result tells you whether the board actually contains that order.
+
+```go
+current, ok := b.owner[order]
+if !ok { return ErrUnknown }
+if current == courier { return nil }
+if current != "" { return ErrTaken }
+if _, busy := b.active[courier]; busy { return ErrBusy }
+b.owner[order] = courier
+b.active[courier] = order
+```
+
+`b` is the board. `:=` declares names and assigns their initial values. The underscore discards an unused value. `nil` here means the operation succeeded without an error. The outer function rejects an empty courier identity before this block.
+
+Predict what happens if you move the busy check above the retry check. A’s first request leaves A busy. The second request would fail even though the order already belongs to A. That is why the order of the decisions matters.
+
+## Protect the whole decision #level/mid
+
+A **goroutine** is a piece of Go work that can make progress alongside another. Imagine both riders reading “empty” before either writes. Even protecting individual map reads and writes separately would leave a gap.
+
+```go
+b.mu.Lock()
+defer b.mu.Unlock()
+if err := ctx.Err(); err != nil { return err }
+// Both lookups and both writes go here.
+```
+
+A **mutex** is a turnstile. While A holds this same mutex, B must wait before entering the protected block. `defer` schedules unlocking when the function returns, including early error returns. The method uses `*Board` so callers share one board and one lock. Read [[Go Sync and Context]] for the cancellation signal.[^study]
+
+The check after locking catches a caller who stopped waiting before entering. Waiting for a mutex itself does not listen to cancellation. If cancellation arrives after the check, a claim can still succeed. Retrying safely is still necessary.
+
+## Connect the request #level/mid
+
+```go
+mux.HandleFunc("POST /orders/{id}/claim", func(w http.ResponseWriter, r *http.Request) {
+    courier := identity(r)
+    if courier == "" {
+        w.WriteHeader(http.StatusUnauthorized)
+        return
+    }
+    err := b.Claim(r.Context(), r.PathValue("id"), courier)
+    // Map the outcome to a response as shown below.
+    _ = err
+})
+```
+
+The braces in the route mark a changing part of the address. For `POST /orders/42/claim` that value is the string `"42"`. The identity function supplies the authenticated rider. The study test injects a fixed identity. It is not a login implementation.
+
+| Outcome | HTTP status in this design | Screen |
+|---|---|---|
+| New win or matching retry | 204 | Show pickup details from the authorized trip view |
+| No identity | 401 | Sign in |
+| Unknown order | 404 | Offer unavailable |
+| Taken or busy | 409 | Refresh offers |
+
+See the complete handler and [[Go Saffron Dispatch Tests]] before editing the example.
+
+## Where the guarantee stops #level/senior
+
+Restart this board and it forgets every claim. Run two copies and each has its own lock. [[System Design Durable Courier Claims]] puts the rules where both copies can see them. Keep the Go board as a fast model of those rules.
+
+## Check yourself
+
+> [!question]- A owns 42. B asks for 42 and A asks for 43. Which errors apply?
+> B receives ErrTaken. A receives ErrBusy. The database needs two different protections too.
+
+> [!question]- A receives no response after accepting. Should the phone immediately accept another order?
+> Query the first assignment or retry that same claim. A missing reply is compatible with a successful write.
+
+[^study]: [[src 2026-12-27 saffron go dispatch]]
+
+> [!lesson-nav] Go · 13 of 15
+> [[Go Testing and Tooling|← Previous]] · [[_Go|Topic map]] · [[Go Saffron Dispatch Tests|Next → Saffron Dispatch Tests]]

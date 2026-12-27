@@ -1,0 +1,79 @@
+---
+id: system-design/nearby-courier-search
+title: "System Design Nearby Courier Search"
+description: "Build a shortlist from location reports and see why the closest marker can lose."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron marketplace reliability]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [system-design, saffron-study, enriched]
+---
+
+# System Design Nearby Courier Search
+
+Mina sees a rider across the river, 300 metres from the restaurant. A rider 700 metres away is already on the same street. Which one can collect the food first?
+
+Start with the question. **Nearby** describes distance. **Available** describes a rider’s state. **Suitable** includes travel time, capacity and the kitchen’s ready time. Do those checks separately so you can explain a surprising result.[^study]
+
+## Make one location report
+
+A phone sends the rider ID, latitude, longitude, the time of the fix and a sequence number. A **fix** is one position estimate. A **sequence number** increases for each report in a device session. Save when the server received it too.
+
+| Rider | Distance | Age of fix | Active trip | Road time |
+|---|---|---|---|---|
+| A | 300 m | 15 s | no | 9 min |
+| B | 700 m | 20 s | no | 4 min |
+| C | 100 m | 240 s | no | unknown |
+| D | 200 m | 10 s | yes | 2 min |
+
+> [!ai] Example policy
+> Use a 1,000-metre radius, a maximum age of 60 seconds and a one-trip limit. These values are teaching inputs. Actual limits depend on local roads, location accuracy, battery use and data quality.
+
+Predict who survives. C fails freshness. D is busy. A and B pass. B has the shorter road time. Drawing a straight line on a map misses the bridge.
+
+## Ask the database for candidates #level/mid
+
+A **spatial index** organizes positions so the database can narrow a search. In this proposed PostGIS query `position` and the first parameter are geography points. The second parameter is the earliest permitted fix time. `$1` and `$2` are values bound by the application. The stock service lab has no PostGIS extension.
+
+```sql
+SELECT courier_id, fixed_at
+FROM courier_locations
+WHERE available
+  AND fixed_at >= $2
+  AND ST_DWithin(position, $1, 1000)
+ORDER BY ST_Distance(position, $1), courier_id
+LIMIT 20;
+```
+
+For geography, the radius is in metres.[^study] Filtering by distance trims the list before the more expensive road estimate. The limit is a cost choice. The fastest route could belong to candidate 21. Measure missed opportunities before tightening it.
+
+## Handle late updates
+
+Suppose report 18 reaches the server before 17. If the new arrival blindly replaces the stored point, the rider jumps backward on the screen. Within one authenticated session accept only a higher sequence. A reconnect that resets numbering needs a new session identity and a rule for retiring the old one.
+
+A fresh server arrival can carry an old phone fix. Record both times, flag suspicious clock differences, and request a fresh sample if uncertainty changes the decision. If nobody qualifies, widen the radius within a chosen bound or show “Still finding a courier”. Never pretend an old point is current.
+
+## Make the final choice #level/senior
+
+For a simple estimate assume the kitchen will be ready in six minutes. B arrives in four and waits two. A arrives in nine and the meal waits three. The earliest pickup is the later of the kitchen time and rider arrival. B wins with six minutes.
+
+With food ready in twelve, both can pick up at minute twelve. Use a documented tie-breaker and check the rider’s availability again in [[System Design Durable Courier Claims]]. A shortlist cannot reserve anyone.
+
+## Check yourself
+
+> [!question]- If B accepts a different trip after the search, what should happen?
+> Reject the stale claim and try an eligible alternative. Do not overwrite B’s new assignment.
+
+> [!question]- Can a distance query alone tell you the fastest road route?
+> No. A bridge closure can change the road time without moving either marker.
+
+[^study]: [[src 2026-12-27 saffron marketplace reliability]]
+
+> [!lesson-nav] System Design · 14 of 18
+> [[System Design Scenario - Daily Menu Emails|← Previous]] · [[_System Design|Topic map]] · [[System Design Durable Courier Claims|Next → Durable Courier Claims]]

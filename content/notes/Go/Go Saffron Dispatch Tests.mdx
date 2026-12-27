@@ -1,0 +1,85 @@
+---
+id: go/saffron-dispatch-tests
+title: "Go Saffron Dispatch Tests"
+description: "Run a two-rider race, interpret HTTP responses and separate race detection from business correctness."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron go dispatch]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [go, saffron-study, enriched]
+---
+
+# Go Saffron Dispatch Tests
+
+A test always picks courier A because it calls A first. What have you learned about two phones tapping together? You have checked one sequence. Now let either rider win and make the test reject the impossible outcome.[^study]
+
+## Run the smallest useful experiment
+
+From the repository root, use Go with a working race detector. The lab package needs no database.
+
+```sh
+cd labs/saffron-study/dispatch
+go test -run TestHTTP -v
+go test -race -count=10 ./...
+```
+
+`-run` selects a test. `-race` instruments the running program to detect conflicting memory access. `-count=10` repeats the tests ten times. `./...` selects packages below the current directory including this one. A passing run prints `ok`. It cannot cover code that never ran.
+
+## Read the fake request
+
+```go
+req := httptest.NewRequest("POST", "/orders/42/claim", nil)
+w := httptest.NewRecorder()
+Handler(b, func(*http.Request) string { return "A" }).ServeHTTP(w, req)
+```
+
+This is the shape used in [dispatch_test.go](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/dispatch/dispatch_test.go). The recorder stands in for a network connection and remembers the response code. The test supplies A as the caller. No secret or real account is involved.
+
+Try one sequence on paper with the same board. No identity gets 401. A requests unknown 99 and gets 404. A wins 42 and gets 204. A retries and gets 204 again. B asks for 42 and gets 409. Starting a new board for every row would lose the first win.
+
+## Release both riders #level/mid
+
+```go
+start := make(chan struct{})
+results := make(chan error, 2)
+for _, name := range []string{"A", "B"} {
+    go func(who string) {
+        <-start
+        results <- b.Claim(context.Background(), "42", who)
+    }(name)
+}
+close(start)
+first, second := <-results, <-results
+```
+
+A [[Go Goroutines and Channels|channel]] carries values between goroutines. The first channel is a gate. It carries no useful data. Closing it lets both waiting receives proceed. The second has room for two results. An arrow toward a channel sends. An arrow before a channel receives.
+
+The gate gives both a chance to compete. It does not guarantee simultaneous execution. The runnable test sends the name with each error so it can retry the actual winner. Expect one success and one `ErrTaken`, in either order.
+
+## Find a bug that a race detector misses #level/senior
+
+Imagine each board method locks while reading, unlocks, then separately locks while writing. No two goroutines touch memory at the same instant without synchronization. But both can read an available order before either writes. The assertion about one winner is what catches the broken rule.
+
+Now run `TestCancellation`. Its first context is already cancelled. A must leave the board untouched. B must then win. Merely checking that A saw an error could miss a write followed by an error.
+
+> [!ai] Verified
+> Go 1.27.5 on Linux passed ten race-enabled runs of the package including the HTTP, contention and cancellation tests. This result applies to a single process.
+
+## Check yourself
+
+> [!question]- If B wins the first race, has the test failed?
+> No. Reject two successes, two failures, the wrong losing error or an inconsistent retry. Let the scheduler choose a winner.
+
+> [!question]- Why does the test try the winner against a second order?
+> Checking only the first order proves nothing about double-booking one courier across two orders.
+
+[^study]: [[src 2026-12-27 saffron go dispatch]]
+
+> [!lesson-nav] Go · 14 of 15
+> [[Go Saffron Dispatch Board|← Previous]] · [[_Go|Topic map]] · [[Go What Is New|Next → What Is New]]

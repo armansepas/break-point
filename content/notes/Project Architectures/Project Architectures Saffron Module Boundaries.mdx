@@ -1,0 +1,88 @@
+---
+id: project-architectures/saffron-module-boundaries
+title: "Project Architectures Saffron Module Boundaries"
+description: "Decide which code owns an order, a menu, a payment and a trip before creating services."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron module boundaries]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [project-architectures, saffron-study, enriched]
+---
+
+# Project Architectures Saffron Module Boundaries
+
+Support asks why the app says “accepted” but no courier is on the way. One team means “the kitchen accepted the food”. Another means “a rider took the job”. A shared field called `status` has hidden a disagreement.
+
+## Start with the people who can change a fact
+
+A **module** is a set of code with a responsibility and a small public surface. A **boundary** says which changes other code must request through that surface. A **bounded context** is the area where a term has one agreed meaning. These are design choices for Saffron.[^study]
+
+| Module | Can decide | Can observe |
+|---|---|---|
+| Catalog | Which dishes are offered now | Current restaurant hours |
+| Checkout | What Mina agreed to pay | Menu revision, stock response |
+| Kitchen | Whether cooking started | Accepted receipt lines |
+| Dispatch | Who owns a trip | Pickup readiness |
+| Payments | What the provider confirmed | Amount authorized by checkout |
+| Support | What explanation to display | A permission-limited view of those facts |
+
+Imagine support writes `delivered` directly to stop a complaint. Dispatch may still show a rider carrying food, and the revenue report changes without evidence. Instead, support requests an investigation. Dispatch records the verified delivery or a correction with a reason.
+
+## Put a rule where it can be checked
+
+An **invariant** is a rule that must stay true after a change. “A courier has at most one active trip” spans multiple orders. Checking just order 42 cannot prove it. The dispatch board indexes both orders and riders in [[Go Saffron Dispatch Board]].
+
+An **aggregate** groups facts changed under one consistency rule. For a receipt, its agreed prices and totals should agree whenever it is saved. A dish’s current photo can change independently. Copy the agreed amounts onto the receipt and keep a link to the dish for navigation.
+
+## Follow one dependency #level/mid
+
+```mermaid
+flowchart LR
+  H[HTTP handler] --> U[Claim trip]
+  U --> P[Assignment store interface]
+  M[Memory adapter] --> P
+  D[Postgres adapter] --> P
+```
+
+Each arrow means “needs this definition”. A **port** says what the rule needs from storage. An **adapter** translates between that request and a concrete system. At runtime the use case calls the supplied adapter. See [[Project Architectures Hexagonal Ports and Adapters]].
+
+```go
+type AssignmentStore interface {
+    Claim(ctx context.Context, order, courier string) error
+}
+```
+
+Why one operation? An interface with separate `IsFree` and `Save` calls invites one request to slip between another request’s read and write. The port must also document retry, conflict and cancellation behavior. The study board has this method. Its runnable HTTP handler takes the concrete board to keep that example small.
+
+## Lay out the proposed code
+
+```text
+dispatch/
+  claim/         request, rules, outcomes, contract tests
+  http/          route, identity lookup, HTTP responses
+  postgres/      conditional update and constraints
+checkout/
+  quote/         priced lines and delivery policy
+  place/         receipt and outgoing event
+```
+
+Give the delivery-fee policy one home. A change from 2,000 to 2,500 cents affects quote calculation and tests. The receipt renderer still prints the stored amount. A database migration belongs with storage. A route rename belongs with the HTTP adapter.
+
+## Check yourself
+
+> [!question]- Do six modules require six servers?
+> No. Keep the modules in one deployable program while local calls and shared operations are useful. [[Project Architectures Extracting Dispatch]] explains the costs of a split.
+
+> [!question]- Can two modules both say “accepted”?
+> Yes, within their own boundaries. Use specific external fields such as kitchen status and trip status so a caller can tell which changed.
+
+[^study]: [[src 2026-12-27 saffron module boundaries]]
+
+> [!lesson-nav] Project Architectures · 13 of 15
+> [[Project Architectures Choosing an Architecture|← Previous]] · [[_Project Architectures|Topic map]] · [[Project Architectures Extracting Dispatch|Next → Extracting Dispatch]]

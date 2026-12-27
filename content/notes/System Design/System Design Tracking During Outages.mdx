@@ -1,0 +1,78 @@
+---
+id: system-design/tracking-during-outages
+title: "System Design Tracking During Outages"
+description: "Design a tracking screen that survives missing updates, duplicate events and reconnects."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron marketplace reliability]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [system-design, saffron-study, enriched]
+---
+
+# System Design Tracking During Outages
+
+Mina’s screen says “Preparing” even though the courier is outside. The kitchen, dispatch server and browser each know something different. Find which link stopped moving before resending the order.
+
+## Separate the record from the notification
+
+The saved trip is the record. A notification says something changed. If the browser receives nothing, you still need a way to read the record. The local lab already supports looking up order 42. This design adds versions and a live update channel.[^study]
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as Read API
+  participant S as Updates
+  B->>A: Read order 42
+  A-->>B: Accepted v3
+  B->>S: Resume after v3
+  S-->>B: Picked up v4
+  S-->>B: Delivered v6
+  B->>A: Missing v5, read again
+  A-->>B: Delivered v6
+```
+
+The browser spots a gap because versions count changes for this order. The example assumes that every relevant change increments the version once. If a stream filters out some changes, define a separate sequence for that stream.
+
+## Choose how news arrives
+
+**Polling** means asking periodically. With 10,000 visible tracking screens and a request every five seconds, expect about 2,000 reads per second under even timing. It is easy to recover by asking again. Spread the starting times to avoid synchronized spikes.
+
+**Push** means keeping a connection open so the server can send an update when something changes. It reduces empty polls but requires connection management and a way to catch up. A courier sending coordinates and a shopper receiving status have different needs. Begin with polling when its delay and cost are acceptable.
+
+## Replay without moving backward #level/mid
+
+For complete snapshots, compare the saved version with each response. Given `3, 4, 4, 2, 6`, display versions 3, 4 and 6. Duplicates add nothing. A late 2 cannot replace 4. A **delta** only describes what changed. Applying delta 6 directly to 4 could skip part of the state. Read a fresh snapshot or request the gap.
+
+If the stream cannot replay updates after the initial read, subscribe first, buffer arriving messages, fetch the snapshot and then discard buffered versions already included. Bound that buffer and restart from a snapshot if it overflows.
+
+## Trace a real complaint #level/senior
+
+Pick one affected order. Compare its saved version, the highest event published, the last version the tracking view applied and the browser’s displayed version.
+
+| Observations | Investigate next |
+|---|---|
+| Saved 6, published 4 | Outgoing messages and relay |
+| Published 6, view 4 | Reader lag or failed processing |
+| View 6, browser 4 | Connection, reconnect cursor or late client response |
+| Everything 4 | Verify that pickup was ever recorded |
+
+Show the time of the last confirmed update and a refresh action during a disconnect. Keep precise rider coordinates restricted to authorized views. [[Saffron Scenario - A Stalled Order]] gives a lab-based investigation.
+
+## Check yourself
+
+> [!question]- Does a quiet connection prove that the courier stopped?
+> No. A lost update and a stationary courier look identical until you check freshness.
+
+> [!question]- A response from an earlier poll arrives after delivery. Should it replace the delivered screen?
+> Only if it carries newer authoritative information for the same order. Completion time of the request alone tells you nothing about record freshness.
+
+[^study]: [[src 2026-12-27 saffron marketplace reliability]]
+
+> [!lesson-nav] System Design · 17 of 18
+> [[System Design Dinner Rush Capacity|← Previous]] · [[_System Design|Topic map]] · [[System Design What Is New|Next → What Is New]]

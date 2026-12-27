@@ -1,0 +1,202 @@
+---
+id: system-design/interview/saffron-at-scale
+title: "System Design Interview - Saffron at Scale"
+description: "Twelve Saffron cases about location, capacity, claims and tracking."
+type: interview
+status: draft
+sources: ["[[src 2026-12-27 saffron marketplace reliability]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [system-design, saffron-study, enriched]
+questions: 12
+---
+
+# System Design Interview - Saffron at Scale
+
+Think aloud before opening a hint. After reading the answer, change one fact in the question and decide whether your reasoning still holds.
+
+## Easy
+
+### Q1 · easy · A courier last reported a location an hour ago. A second courier reported one minute ago. Both are within a kilometre. What information besides distance helps screen the results?
+
+> [!tip]- Hint
+> Consider how far someone could travel after sending a pin.
+
+> [!success]- Answer
+> **Short answer:** Use the observation time to check freshness.
+>
+> **Why:** Compare each observation with a chosen age limit before offering work. An old pin describes where someone was.
+>
+> **Common wrong answer:** The closest stored point may belong to a rider now across town.
+>
+> **Learn it:** [[System Design Nearby Courier Search#Make one location report]]
+
+### Q2 · easy · An order has no assigned rider. A phone displays it in a nearby search. Has the phone reserved the meal?
+
+> [!tip]- Hint
+> Imagine two people opening the same list.
+
+> [!success]- Answer
+> **Short answer:** No. The phone has found a candidate.
+>
+> **Why:** Only the successful assignment changes the shared record. Several people can read an open offer.
+>
+> **Common wrong answer:** Showing an Accept button does not establish ownership.
+>
+> **Learn it:** [[System Design Durable Courier Claims#Start with one empty assignment]]
+
+### Q3 · easy · A kitchen receives 120 orders each minute. How many arrive per second on average?
+
+> [!tip]- Hint
+> A minute contains 60 seconds.
+
+> [!success]- Answer
+> **Short answer:** Two orders per second.
+>
+> **Why:** Divide 120 orders by 60 seconds. Short bursts can still exceed two.
+>
+> **Common wrong answer:** Multiplying by 60 gives an hourly count.
+>
+> **Learn it:** [[System Design Dinner Rush Capacity#Keep the units attached]]
+
+## Medium
+
+### Q4 · medium · A queue starts empty. Each second 12 jobs arrive and 9 finish for 20 seconds. How many remain? #level/mid
+
+> [!tip]- Hint
+> Find the net change in one second first.
+
+> [!success]- Answer
+> **Short answer:** 60 jobs remain.
+>
+> **Why:** Three accumulate per second. Twenty seconds add 60, assuming constant rates.
+>
+> **Common wrong answer:** 240 counts arrivals and forgets completed work.
+>
+> **Learn it:** [[System Design Dinner Rush Capacity#When the line gets longer]]
+
+### Q5 · medium · A rider sends positions numbered 8 and 9. Number 9 arrives first. What should happen when 8 arrives from that same trip? #level/mid
+
+> [!tip]- Hint
+> Separate arrival order from observation order.
+
+> [!success]- Answer
+> **Short answer:** Keep 9 as the current position.
+>
+> **Why:** A lower sequence marks an older observation on this trip. You may retain it for history without moving the live pin.
+>
+> **Common wrong answer:** The last message received may be the older measurement.
+>
+> **Learn it:** [[System Design Nearby Courier Search#Handle late updates]]
+
+### Q6 · medium · A diner misses a delivery notification while offline. What should the tracking screen read when it reconnects? #level/mid
+
+> [!tip]- Hint
+> Find the fact that remains after the message disappears.
+
+> [!success]- Answer
+> **Short answer:** Fetch the latest saved order state.
+>
+> **Why:** A notification announces a change. Reading the record lets the app recover even when no more messages arrive.
+>
+> **Common wrong answer:** Waiting for the next alert may leave a finished delivery stuck forever.
+>
+> **Learn it:** [[System Design Tracking During Outages#Separate the record from the notification]]
+
+## Hard
+
+### Q7 · hard · A rider accepts offer revision 4. The kitchen has already reopened it as revision 6 with no rider. Why check both vacancy and revision? #level/senior
+
+> [!tip]- Hint
+> Ask whether a free meal is necessarily the same offer.
+
+> [!success]- Answer
+> **Short answer:** The revision rejects the outdated offer.
+>
+> **Why:** The empty assignment passes the vacancy check. Requiring revision 4 as well prevents accepting terms that have changed.
+>
+> **Common wrong answer:** Checking only for a free slot accepts the stale tap.
+>
+> **Learn it:** [[System Design Durable Courier Claims#Claim only the offer you saw]]
+
+### Q8 · hard · Two processes assign rider A to two different orders. Each order row is updated once. Which database rule can enforce one active order per rider? #level/senior
+
+> [!tip]- Hint
+> Consider which value repeats across the rows and when repetition is allowed.
+
+> [!success]- Answer
+> **Short answer:** Require a unique rider ID among active assignments.
+>
+> **Why:** A partial unique index can cover only active rows. A completed trip then frees the rider for another meal.
+>
+> **Common wrong answer:** Uniqueness on the order ID alone allows two orders with the same rider.
+>
+> **Learn it:** [[System Design Durable Courier Claims#One rider, two orders]]
+
+### Q9 · hard · A phone has order version 14. It receives version 16 as a change that depends on 15. What should it do before showing the result? #level/senior
+
+> [!tip]- Hint
+> Compare a complete snapshot with one instruction to modify it.
+
+> [!success]- Answer
+> **Short answer:** Retrieve the missing change or fetch a current complete snapshot.
+>
+> **Why:** Applying 16 to 14 can skip information. Resume from the recovered version and ignore old duplicates.
+>
+> **Common wrong answer:** A higher number alone cannot make a partial change self-contained.
+>
+> **Learn it:** [[System Design Tracking During Outages#Replay without moving backward]]
+
+## Expert
+
+### Q10 · expert · Dinner leaves 900 waiting jobs. Workers finish 50 per second while 35 new jobs arrive each second. How long to clear the waiting work at these rates? #level/senior
+
+> [!tip]- Hint
+> Only spare capacity reduces the backlog.
+
+> [!success]- Answer
+> **Short answer:** 60 seconds.
+>
+> **Why:** The queue shrinks by 15 per second. Divide 900 by 15. If arrivals reached 50 it would stop shrinking.
+>
+> **Common wrong answer:** 18 seconds assumes arrivals stopped.
+>
+> **Learn it:** [[System Design Dinner Rush Capacity#When the line gets longer]]
+
+### Q11 · expert · A claim request times out after the database may have committed. How should the service distinguish a retry from a competing claim? #level/senior
+
+> [!tip]- Hint
+> List the outcomes consistent with a lost reply.
+
+> [!success]- Answer
+> **Short answer:** Read the saved assignment and operation identity before deciding.
+>
+> **Why:** A matching committed claim can return its original outcome. Another winner means a conflict. An unresolved result needs reconciliation before promising success.
+>
+> **Common wrong answer:** A timeout tells you when the client stopped waiting, not who won.
+>
+> **Learn it:** [[System Design Durable Courier Claims#Interpret a missing response]]
+
+### Q12 · expert · A river separates a restaurant from the closest rider. A second rider is farther away beside a bridge. How would you choose at scale without routing every rider in town? #level/senior
+
+> [!tip]- Hint
+> Separate a cheap shortlist from a costly comparison.
+
+> [!success]- Answer
+> **Short answer:** Filter nearby fresh available riders, then compare realistic travel times for that shortlist.
+>
+> **Why:** Direct distance narrows the search. Travel time accounts for crossings. Recheck availability when claiming because the shortlist can age.
+>
+> **Common wrong answer:** Sorting solely by straight-line distance ignores the river.
+>
+> **Learn it:** [[System Design Nearby Courier Search#Make the final choice]]
+
+Return to [[_System Design Interview|the interview sets]].
+
+> [!lesson-nav] System Design Interview · 1 of 1
+> [[_System Design Interview|← Previous]] · [[_System Design Interview|Interview map]] · [[_Rust|Next → Rust]]

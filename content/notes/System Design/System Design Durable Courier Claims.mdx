@@ -1,0 +1,79 @@
+---
+id: system-design/durable-courier-claims
+title: "System Design Durable Courier Claims"
+description: "Enforce one winner per order and one active trip per courier with separate database rules."
+type: concept
+status: draft
+sources: ["[[src 2026-12-27 saffron marketplace reliability]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [system-design, saffron-study, enriched]
+---
+
+# System Design Durable Courier Claims
+
+Two dispatch servers receive Accept at nearly the same time. Each has a working Go mutex. Why can both still promise the same lunch? Each lock protects one program’s memory. Both servers need to reach the same decision maker.
+
+## Start with one empty assignment
+
+One row already exists per order. In this example an unclaimed order has a missing courier, written `NULL`. A **version** is a counter showing how many changes that assignment has seen. The rider’s offer records the version they saw.
+
+| order_id | courier_id | version | released_at |
+|---|---|---|---|
+| 42 | NULL | 0 | NULL |
+| 43 | NULL | 0 | NULL |
+
+Read [claims.sql](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/claims.sql) from top to bottom. It uses a temporary table, which keeps these example rows separate, then rolls back.[^study]
+
+## Claim only the offer you saw
+
+```sql
+UPDATE assignments
+SET courier_id = 7, version = version + 1
+WHERE order_id = 42 AND courier_id IS NULL
+  AND version = 0 AND released_at IS NULL
+RETURNING order_id, courier_id, version;
+```
+
+`WHERE` is a checklist applied to the current row. `RETURNING` shows the changed row. Courier 7 sees `42, 7, 1`. Courier 8 sends the same request with their own ID and the old version. Which test fails? The courier is already set and the version has changed.
+
+With PostgreSQL’s Read Committed isolation, a conflicting updater can wait for a writer, then recheck the condition against its committed row.[^study] If the first transaction rolls back instead, the waiting update may still win. Wait for commit before announcing a winner.
+
+## One rider, two orders #level/mid
+
+The first rule protects one order. Two servers could update different orders for courier 7. Add a **partial unique index**, a rule that forbids repeated values among only the rows matching a condition.
+
+```sql
+CREATE UNIQUE INDEX one_active_trip
+ON assignments(courier_id)
+WHERE released_at IS NULL;
+```
+
+Unassigned rows can coexist because this index uses PostgreSQL’s usual treatment of null keys as distinct. While 42 holds courier 7, a claim for 43 by 7 violates uniqueness. After release, the historical row for 42 leaves the active subset. Now 7 can take 43.
+
+## Interpret a missing response #level/senior
+
+Zero changed rows only says the conditions did not all match. Read the current record with the authenticated courier and the original offer identity. An already committed matching claim is a successful retry. A different owner is a conflict. An expired offer needs a fresh version. A uniqueness violation on another order is a separate outcome.
+
+A new offer after cancellation needs a new version even if the courier becomes empty again. Otherwise a delayed tap from an old phone could win a reopened job. If a trip can be assigned many times, keep a history of attempts alongside the active record.
+
+> [!ai] Verified
+> PostgreSQL 17.11 returned one row, then zero for the stale update. The script caught the duplicate active courier and succeeded after release. These were sequential statements. [[Go Saffron Dispatch Tests]] exercises concurrent callers in memory.
+
+## Check yourself
+
+> [!question]- Does a unique order ID alone prevent courier 7 from taking 42 and 43?
+> No. Those are two different keys. The active-courier index protects the second rule.
+
+> [!question]- If holding a trip ends, should the old receipt disappear?
+> No. Record the release and keep the old trip for history. Only active trips participate in this uniqueness check.
+
+[^study]: [[src 2026-12-27 saffron marketplace reliability]]
+
+> [!lesson-nav] System Design · 15 of 18
+> [[System Design Nearby Courier Search|← Previous]] · [[_System Design|Topic map]] · [[System Design Dinner Rush Capacity|Next → Dinner Rush Capacity]]

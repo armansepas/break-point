@@ -1,0 +1,202 @@
+---
+id: go/interview/courier-dispatch
+title: "Go Interview - Courier Dispatch"
+description: "Twelve Saffron cases about courier ownership, retries and Go concurrency."
+type: interview
+status: draft
+sources: ["[[src 2026-12-27 saffron go dispatch]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-06-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [go, saffron-study, enriched]
+questions: 12
+---
+
+# Go Interview - Courier Dispatch
+
+Think aloud before opening a hint. After reading the answer, change one fact in the question and decide whether your reasoning still holds.
+
+## Easy
+
+### Q1 · easy · An offer board stores order 42 with an empty owner. Order 43 is absent. Both lookups give an empty string. What tells you which order exists?
+
+> [!tip]- Hint
+> Read the second result of a Go map lookup.
+
+> [!success]- Answer
+> **Short answer:** Use `owner, ok := board[id]`.
+>
+> **Why:** For 42, `ok` is true and the offer is open. For 43 it is false, so reject the unknown order.
+>
+> **Common wrong answer:** Checking the string alone would let someone claim a made-up order.
+>
+> **Learn it:** [[Go Saffron Dispatch Board#Two questions, two maps]]
+
+### Q2 · easy · You know who owns each lunch. Which second lookup would tell you whether rider A already has any lunch to carry?
+
+> [!tip]- Hint
+> Start with the only information on the rider’s phone.
+
+> [!success]- Answer
+> **Short answer:** Look up A in a map from rider to active order.
+>
+> **Why:** A match gives you the order number. An absent key means A is available under this rule.
+>
+> **Common wrong answer:** Looking up A in a map keyed by order number asks the wrong question.
+>
+> **Learn it:** [[Go Saffron Dispatch Board#Two questions, two maps]]
+
+### Q3 · easy · The board reserves the empty string for a free offer. Why reject a rider whose ID is empty before checking for a retry?
+
+> [!tip]- Hint
+> Try comparing the two values on a new offer.
+
+> [!success]- Answer
+> **Short answer:** The two empty strings would look like a successful retry.
+>
+> **Why:** The board would report success without recording a rider anyone could identify.
+>
+> **Common wrong answer:** An empty rider name cannot stand for both a winner and a vacancy.
+>
+> **Learn it:** [[Go Saffron Dispatch Board#Two questions, two maps]]
+
+## Medium
+
+### Q4 · medium · A owns order 42 and may carry only one meal. A’s phone retries the same acceptance. Which check should run before checking whether A is busy? #level/mid
+
+> [!tip]- Hint
+> Write down what the first success put in both maps.
+
+> [!success]- Answer
+> **Short answer:** First check whether A already owns 42.
+>
+> **Why:** Ownership makes this request a replay. Checking availability first sees A carrying 42 and rejects a legitimate retry.
+>
+> **Common wrong answer:** Deleting the first assignment to make room for the retry gives another rider a chance to steal it.
+>
+> **Learn it:** [[Go Saffron Dispatch Board#Two questions, two maps]]
+
+### Q5 · medium · Two Go tasks can read an open order before either writes. Which steps belong inside one lock? #level/mid
+
+> [!tip]- Hint
+> Mark the first observation that a second task could invalidate.
+
+> [!success]- Answer
+> **Short answer:** Lock before checking ownership and availability. Release after both maps agree.
+>
+> **Why:** The second task waits, then sees the first task’s complete decision.
+>
+> **Common wrong answer:** Locking only the writes allows both tasks to decide they won.
+>
+> **Learn it:** [[Go Saffron Dispatch Board#Protect the whole decision]]
+
+### Q6 · medium · A Go handler locks a board, then returns early for an unknown offer. How can you arrange for every return path to release the lock? #level/mid
+
+> [!tip]- Hint
+> Find the point all successful lock acquisitions pass through.
+
+> [!success]- Answer
+> **Short answer:** Schedule `defer b.mu.Unlock()` immediately after locking.
+>
+> **Why:** Go runs the deferred call when the surrounding function returns, including an early error return.
+>
+> **Common wrong answer:** An unlock at the bottom is skipped by earlier returns.
+>
+> **Learn it:** [[Go Saffron Dispatch Board#Protect the whole decision]]
+
+## Hard
+
+### Q7 · hard · A test releases two riders together to claim one open meal. Which result should it assert if scheduling can vary? #level/senior
+
+> [!tip]- Hint
+> Separate a rule about the count from a guess about identity.
+
+> [!success]- Answer
+> **Short answer:** Expect exactly one winner and one taken result.
+>
+> **Why:** Either rider may get the lock first. Check that the recorded owner matches the success.
+>
+> **Common wrong answer:** Always expecting A makes a correct implementation fail intermittently.
+>
+> **Learn it:** [[Go Saffron Dispatch Tests#Release both riders]]
+
+### Q8 · hard · A test sends a request through a Go handler using a recorder and an injected rider. What remains untested about identity? #level/senior
+
+> [!tip]- Hint
+> Trace how a real rider becomes a name in memory.
+
+> [!success]- Answer
+> **Short answer:** The test assumes the rider is already authenticated.
+>
+> **Why:** It exercises handler behavior for a supplied identity. A separate integration check must show how a real session supplies that identity.
+>
+> **Common wrong answer:** Passing a fake identity does not establish that a stranger cannot impersonate the rider.
+>
+> **Learn it:** [[Go Saffron Dispatch Tests#Read the fake request]]
+
+### Q9 · hard · Two copies of the Go server each have their own locked board. Both accept a different rider for order 42. Why did the locks fail to prevent it? #level/senior
+
+> [!tip]- Hint
+> Count how many locks the two requests actually share.
+
+> [!success]- Answer
+> **Short answer:** Each process protects a different board.
+>
+> **Why:** Both local decisions are valid in isolation. Put the final claim in one shared store that checks availability at write time.
+>
+> **Common wrong answer:** Adding another local lock still leaves the copies independent.
+>
+> **Learn it:** [[Go Saffron Dispatch Board#Where the guarantee stops]]
+
+## Expert
+
+### Q10 · expert · Every map access is locked separately. The race detector stays quiet, yet two riders see success. How would you demonstrate the defect? #level/senior
+
+> [!tip]- Hint
+> Pause both requests between their checks and their writes.
+
+> [!success]- Answer
+> **Short answer:** Force both to read an open offer before allowing either write, then count successes.
+>
+> **Why:** Each access can be safe on its own. The business rule fails if both stale decisions survive.
+>
+> **Common wrong answer:** A clean race run cannot prove the whole operation is indivisible.
+>
+> **Learn it:** [[Go Saffron Dispatch Tests#Find a bug that a race detector misses]]
+
+### Q11 · expert · A rider wins, the reply disappears and the Go process restarts with an empty board. What must survive to recognize the retry? #level/senior
+
+> [!tip]- Hint
+> Identify the facts needed to distinguish the winner from a stranger.
+
+> [!success]- Answer
+> **Short answer:** Persist the assignment and enough request identity to recover the result.
+>
+> **Why:** A replacement process can read the original winner and outcome before issuing another claim. A local map disappeared with the process.
+>
+> **Common wrong answer:** A longer phone timeout cannot reconstruct lost ownership.
+>
+> **Learn it:** [[Go Saffron Dispatch Board#Where the guarantee stops]]
+
+### Q12 · expert · One rider races for two different open orders. A test already proves that each order has at most one winner. What additional property needs testing? #level/senior
+
+> [!tip]- Hint
+> Read the assignment table in the other direction.
+
+> [!success]- Answer
+> **Short answer:** Count active orders for the rider and require just one successful claim.
+>
+> **Why:** Two different orders can each have one owner while that same person holds both. Check both lookups after the requests finish.
+>
+> **Common wrong answer:** Repeating the one-order test with more riders still misses double booking.
+>
+> **Learn it:** [[Go Saffron Dispatch Tests#Find a bug that a race detector misses]]
+
+Return to [[_Go Interview|the interview sets]].
+
+> [!lesson-nav] Go Interview · 1 of 1
+> [[_Go Interview|← Previous]] · [[_Go Interview|Interview map]] · [[_Python|Next → Python]]
