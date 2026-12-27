@@ -5,7 +5,7 @@ export const clamp = (x: number, a: number, b: number) =>
   Math.max(a, Math.min(x, b));
 export const bounds = { w: 1536, h: 1024 };
 export const isBoss = (stage: number, index: number) =>
-  index === 2 && (stage === 2 || stage === 5);
+  index === 2 && (stage + 1) % 3 === 0;
 export class Field {
   hero = { x: 300, y: 525 };
   max: number;

@@ -31,6 +31,33 @@ test("SQL runs on fresh fixtures", () => {
 });
 import { quests, marks } from "../src/wild/campaigns.ts";
 const solutions = {
+  "lamp-total": "function solve(a){return a.reduce((s,x)=>s+(x??5),0)}",
+  "relay-repeat":
+    "function solve(a){let seen=new Set,twice=new Set;for(let x of a){if(seen.has(x)) twice.add(x);seen.add(x)}return [...twice]}",
+  "beacon-peak":
+    "function solve(a){let now=0,peak=0;for(let n of a){now+=n;peak=Math.max(peak,now)}return peak}",
+  "audit-count":
+    "SELECT hero,COUNT(*)-COUNT(gold) FROM loot GROUP BY hero ORDER BY hero",
+  "vault-runner":
+    "SELECT DISTINCT gold FROM loot WHERE gold IS NOT NULL ORDER BY gold DESC LIMIT 1 OFFSET 1",
+  "crown-best":
+    "WITH ranked AS (SELECT hero,id, ROW_NUMBER() OVER (PARTITION BY hero ORDER BY gold DESC,id ASC) AS place FROM loot WHERE gold IS NOT NULL) SELECT hero,id FROM ranked WHERE place=1 ORDER BY hero",
+  "ore-pairs":
+    "def solve(values): return [sum(values[i:i+2]) for i in range(0,len(values),2)]",
+  "ore-rare": `def solve(values):
+    counts = {}
+    for x in values:
+        counts[x] = counts.get(x, 0) + 1
+    for x in values:
+        if counts[x] == 1:
+            return x
+    return None`,
+  "ore-streak": `def solve(values):
+    run = best = 0
+    for n in values:
+        run = run + 1 if n > 0 else 0
+        best = max(best, run)
+    return best`,
   embers: "function solve(a){return a.filter(x=>x>0).map(x=>x*2)}",
   dupes:
     "function solve(a){const seen=new Set;for(const x of a){if(seen.has(x))return x;seen.add(x)}return null}",
@@ -77,12 +104,18 @@ test("each puzzle offers a clue and a separate worked explanation", () => {
   for (const quest of quests) {
     for (const chapter of quest.chapters) {
       for (const task of chapter.tasks) {
-        assert.ok(task.prompt.trim() && task.hint.trim() && task.explanation.trim(), task.id);
+        assert.ok(
+          task.prompt.trim() && task.hint.trim() && task.explanation.trim(),
+          task.id,
+        );
         assert.notEqual(task.hint, task.explanation, task.id);
         const path = `../../../apps/docs/public/content-api/${quest.language}/${task.lesson}.json`;
-        const lesson = JSON.parse(fs.readFileSync(new URL(path, import.meta.url), "utf8"));
+        const lesson = JSON.parse(
+          fs.readFileSync(new URL(path, import.meta.url), "utf8"),
+        );
         assert.match(lesson.markdown, /^## Adventure practice$/m, task.id);
-        if (task.kind === "repair") assert.ok(task.snippet.includes("___"), task.id);
+        if (task.kind === "repair")
+          assert.ok(task.snippet.includes("___"), task.id);
       }
     }
   }
@@ -90,7 +123,12 @@ test("each puzzle offers a clue and a separate worked explanation", () => {
 
 test("the published catalog keeps hints separate from questions and grading", () => {
   const { challenges } = JSON.parse(
-    fs.readFileSync(new URL("../../../packages/content-sdk/generated/manifest.json", import.meta.url)),
+    fs.readFileSync(
+      new URL(
+        "../../../packages/content-sdk/generated/manifest.json",
+        import.meta.url,
+      ),
+    ),
   );
   for (const card of challenges) {
     assert.ok(card.hint?.trim(), card.id);
@@ -104,24 +142,44 @@ test("the published catalog keeps hints separate from questions and grading", ()
 import { renderLesson } from "../src/lib/study.ts";
 import { displayChoices } from "../src/lib/choices.ts";
 test("lesson drawer links to definitions and keeps the worked answer closed", () => {
-  const lesson = JSON.parse(fs.readFileSync(new URL("../../../apps/docs/public/content-api/javascript/array-method-selection.json", import.meta.url)));
-  const html = renderLesson(lesson.markdown, lesson.links, "https://example.org");
+  const lesson = JSON.parse(
+    fs.readFileSync(
+      new URL(
+        "../../../apps/docs/public/content-api/javascript/array-method-selection.json",
+        import.meta.url,
+      ),
+    ),
+  );
+  const html = renderLesson(
+    lesson.markdown,
+    lesson.links,
+    "https://example.org",
+  );
   assert.match(html, /<details><summary>Walk through the answer<\/summary>/);
-  assert.match(html, /href="https:\/\/example.org\/docs\/[^"]+#predicate">predicate<\/a>/);
+  assert.match(
+    html,
+    /href="https:\/\/example.org\/docs\/[^"]+#predicate">predicate<\/a>/,
+  );
 });
 
 test("rotating classic choices preserves the submitted indices", () => {
   const options = ["first", "second", "third", "fourth"];
   const choices = displayChoices("jsf-04", options);
-  assert.equal(new Set(choices.map(c => c.index)).size, options.length);
+  assert.equal(new Set(choices.map((c) => c.index)).size, options.length);
   for (const { label, index } of choices) assert.equal(options[index], label);
 });
 
 test("standalone Drizzle questions carry the shared starting data", () => {
   const m = JSON.parse(
-    fs.readFileSync(new URL("../../../packages/content-sdk/generated/manifest.json", import.meta.url)),
+    fs.readFileSync(
+      new URL(
+        "../../../packages/content-sdk/generated/manifest.json",
+        import.meta.url,
+      ),
+    ),
   );
   const cards = m.challenges.filter((card) => card.topicId === "drizzle-orm");
   assert.ok(cards.length);
-  for (const card of cards) assert.match(card.setup, /Core lists three dishes/, card.id);
+  for (const card of cards)
+    assert.match(card.setup, /Core lists three dishes/, card.id);
 });

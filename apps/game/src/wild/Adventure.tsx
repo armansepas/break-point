@@ -204,7 +204,7 @@ export function Adventure({
                 {i + 1} ·{" "}
                 {s.tasks.some((t) => t.kind === "code")
                   ? "Code"
-                  : i === 5
+                  : (i + 1) % 3 === 0
                     ? "Boss"
                     : "Hunt"}
               </span>
@@ -411,7 +411,7 @@ function Scene({
                 ? "Paused"
                 : mode === "fallen"
                   ? "Back to camp"
-                  : stage === 5
+                  : stage === quest.chapters.length - 1
                     ? "Quest complete"
                     : "Stage cleared"}
             </h2>
@@ -423,7 +423,7 @@ function Scene({
               <button className="gold" onClick={retry}>
                 Retry from checkpoint
               </button>
-            ) : stage === 5 ? (
+            ) : stage === quest.chapters.length - 1 ? (
               <a
                 className="gold"
                 href={
