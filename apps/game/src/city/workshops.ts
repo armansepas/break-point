@@ -7,11 +7,11 @@ export const workshops = [
       end: 240,
       title: "Build a basket",
       story:
-        "A browser field holds text. The plus sign in front of the quantity converts that text to a number before the basket leaves the page.",
-      question: "If the field says 2, which value crosses the wire?",
+        "Mina types how many bowls she wants. The box stores her entry as text. The kitchen needs a number.",
+      question: "Mina types 2. What does the page send to the kitchen?",
       choices: ["The number 2", 'The text "2"'],
       right: 0,
-      hint: "Look just before the dollar sign on the quantity line.",
+      hint: "Open the code and find quantity. The plus just before the dollar sign turns text into a number.",
       why: "The leading plus turns the characters into a number. Python will check the type again.",
     },
     {

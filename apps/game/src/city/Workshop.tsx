@@ -5,50 +5,7 @@ import { districts } from "./districts";
 
 export type Library = Record<string, string>;
 export type Travel = (zone: number, section?: number) => void;
-const stops = [
-  [0, 0],
-  [0, 1],
-  [1, 0],
-  [1, 1],
-  [1, 2],
-  [2, 0],
-  [2, 1],
-  [2, 2],
-  [3, 0],
-  [3, 1],
-  [3, 2],
-  [4, 0],
-  [4, 1],
-  [4, 2],
-  [5, 2],
-  [5, 0],
-  [5, 1],
-  [11, 0],
-  [11, 1],
-  [11, 2],
-];
-const records = [
-  "dish_id 7 · quantity 2 · tofu",
-  "POST /orders · key lunch-42",
-  "route matched → /orders",
-  "application/json · basket read",
-  "gateway → kitchen:8000/orders",
-  "quantity 2 ✓ · topping tofu ✓",
-  "(800 + 200) × 2 = 2,000 cents",
-  "lunch-42 → look for a prior receipt",
-  "lock held · no prior receipt",
-  "rice bowls in stock · 12 → 10",
-  "order 42 · placed + order-42-placed",
-  "outbox · publication time empty",
-  "orders.v1 · key 42 · order-42-placed",
-  "dispatch reads event → job pending",
-  "one job · event_id order-42-placed",
-  "attempt 1 · running · 15s lease",
-  "job done · order 42 accepted",
-  "accepted → in_transit",
-  "GET /orders/42 · in_transit",
-  "delivered · 2,000 cents",
-];
+import { stops, records, orderProgress } from "./order";
 function highlight(line: string) {
   return line
     .split(
@@ -97,7 +54,13 @@ export function Workshop({
     [answer, choose] = useState(-1);
   const ok = answer === s.right,
     passed = earned.includes(s.id);
-  const next = stops[i + 1];
+  const next =
+    i < 0
+      ? undefined
+      : (stops
+          .slice(i + 1)
+          .find(([z, k]) => !earned.includes(workshops[z][k].id)) ??
+        orderProgress(earned).next);
   const lines = files[file].split("\n");
   return (
     <section className="workshop">
@@ -116,53 +79,63 @@ export function Workshop({
         </div>
       )}
       <p>{s.story}</p>
-      <div className="c-row">
-        <strong>
-          {file} {full ? "" : "· " + s.start + "–" + s.end}
-        </strong>
-        <button
-          onClick={() => {
-            setFile(s.file);
-            setFull(!full);
-          }}
-        >
-          {full ? "Back to excerpt" : "Browse lab files"}
-        </button>
-      </div>
-      {full && (
-        <select
-          value={file}
-          aria-label="Lab file"
-          onChange={(e) => setFile(e.target.value)}
-        >
-          {Object.keys(files).map((f) => (
-            <option key={f}>{f}</option>
-          ))}
-        </select>
+      {i === 0 && (
+        <p>
+          For example, typing 3 gives the page the text “3”. The plus in front
+          turns it into 3 so the kitchen can count bowls.
+        </p>
       )}
-      <pre className="source-view" key={String(full) + file}>
-        {lines.map((line, n) => {
-          const focus = file === s.file && n + 1 >= s.start && n + 1 <= s.end;
-          return full || focus ? (
-            <code key={n} className={full && focus ? "lit" : ""}>
-              <i>{n + 1}</i>
-              <span>{highlight(line)}</span>
-            </code>
-          ) : null;
-        })}
-      </pre>
-      <a
-        href={
-          "https://github.com/armansepas/break-point/blob/main/labs/saffron/" +
-          file +
-          (full ? "" : "#L" + s.start + "-L" + s.end)
-        }
-        target="_blank"
-        rel="noreferrer"
-      >
-        Open original on GitHub ↗
-      </a>
+      <details className="lab-fold">
+        <summary>Inspect the code · {s.file}</summary>
+        <div className="c-row">
+          <strong>
+            {file} {full ? "" : "· " + s.start + "–" + s.end}
+          </strong>
+          <button
+            onClick={() => {
+              setFile(s.file);
+              setFull(!full);
+            }}
+          >
+            {full ? "Back to excerpt" : "Browse lab files"}
+          </button>
+        </div>
+        {full && (
+          <select
+            value={file}
+            aria-label="Lab file"
+            onChange={(e) => setFile(e.target.value)}
+          >
+            {Object.keys(files).map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </select>
+        )}
+        <pre className="source-view" key={String(full) + file}>
+          {lines.map((line, n) => {
+            const focus = file === s.file && n + 1 >= s.start && n + 1 <= s.end;
+            return full || focus ? (
+              <code key={n} className={full && focus ? "lit" : ""}>
+                <i>{n + 1}</i>
+                <span>{highlight(line)}</span>
+              </code>
+            ) : null;
+          })}
+        </pre>
+        <a
+          href={
+            "https://github.com/armansepas/break-point/blob/main/labs/saffron/" +
+            file +
+            (full ? "" : "#L" + s.start + "-L" + s.end)
+          }
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open original on GitHub ↗
+        </a>
+      </details>
       <h3>{s.question}</h3>
+      <small>Choose one answer. You can try again.</small>
       <details>
         <summary>Give me a hint</summary>
         <p>{s.hint}</p>
@@ -188,7 +161,7 @@ export function Workshop({
       <a href={lesson} target="_blank" rel="noreferrer">
         Read the lesson and worked example ↗
       </a>
-      {next && (
+      {next && (ok || passed) && (
         <button
           className="gold follow"
           onClick={() => travel(next[0], next[1])}
@@ -196,9 +169,9 @@ export function Workshop({
           Follow the order → {lands[next[0]][next[1] + 1]}
         </button>
       )}
-      {i === stops.length - 1 && (
+      {!next && i >= 0 && (ok || passed) && (
         <button className="gold follow" onClick={() => travel(8, 1)}>
-          Inspect the delivery report →
+          Order delivered · Inspect the delivery report →
         </button>
       )}
     </section>
@@ -219,68 +192,72 @@ export function RouteMap({
   const route = flows[flow];
   return (
     <section className="routes">
-      <h3>Follow a pipeline</h3>
-      <select
-        aria-label="Pipeline"
-        value={flow}
-        onChange={(e) => pick(Number(e.target.value))}
-      >
-        {flows.map((r, i) => (
-          <option value={i} key={i}>
-            {r.title}
-          </option>
-        ))}
-      </select>
-      <div className="pipeline">
-        {route.route.map((z, i) => (
-          <button
-            key={z}
-            aria-current={z === zone ? "location" : undefined}
-            onClick={() => travel(z)}
-          >
-            <b>{districts[z].place}</b>
-            <small>
-              {route.edges[i] ? "→ " + route.edges[i] : "End of route"}
-            </small>
-          </button>
-        ))}
-      </div>
-      <h3>{districts[zone].place} · local workshops</h3>
-      <p>
-        Walk west or east, or jump to a guide. Tap Talk or press E beside them
-        to inspect the service and try a question.
-      </p>
-      <div className="work-stops">
-        {workshops[zone].map((s, k) => (
-          <button
-            key={k}
-            onClick={() => travel(zone, k)}
-            aria-current={k === section ? "location" : undefined}
-          >
-            <small>
-              {["West", "Centre", "East"][k]} {earned.includes(s.id) ? "✓" : ""}
-            </small>
-            <strong>{lands[zone][k + 1]}</strong>
-            {s.title}
-          </button>
-        ))}
-      </div>
-      <p>
-        {earned.filter((m) => m.startsWith("workshop/")).length}/36 workshops ·{" "}
-        {stops.filter(([a, b]) => earned.includes(workshops[a][b].id)).length}
-        /20 order steps
-      </p>
       <button
         className="gold"
         onClick={() => {
-          const [z, s] =
-            stops.find(([a, b]) => !earned.includes(workshops[a][b].id)) ??
-            stops[0];
-          travel(z, s);
+          const [z, k] = orderProgress(earned).next ?? stops[0];
+          travel(z, k);
         }}
       >
-        Trace order 42 · next unsolved step →
+        {orderProgress(earned).count}/{stops.length} ·{" "}
+        {orderProgress(earned).next ? "Continue order 42" : "Revisit order 42"}{" "}
+        →
       </button>
+      <details>
+        <summary>
+          Nearby workshops ·{" "}
+          {earned.filter((m) => m.startsWith("workshop/")).length}/36 solved
+        </summary>
+        <h3>{districts[zone].place} · local workshops</h3>
+        <p>
+          Choose a workshop to travel there and open its question. On foot, press E or tap the guide button.
+        </p>
+        <div className="work-stops">
+          {workshops[zone].map((s, k) => (
+            <button
+              key={k}
+              onClick={() => travel(zone, k)}
+              aria-current={k === section ? "location" : undefined}
+            >
+              <small>
+                {["West", "Centre", "East"][k]}{" "}
+                {earned.includes(s.id) ? "✓" : ""}
+              </small>
+              <strong>{lands[zone][k + 1]}</strong>
+              {s.title}
+            </button>
+          ))}
+        </div>
+      </details>
+      <details>
+        <summary>Explore service connections</summary>
+        <h3>Follow a pipeline</h3>
+        <select
+          aria-label="Pipeline"
+          value={flow}
+          onChange={(e) => pick(Number(e.target.value))}
+        >
+          {flows.map((r, i) => (
+            <option value={i} key={i}>
+              {r.title}
+            </option>
+          ))}
+        </select>
+        <div className="pipeline">
+          {route.route.map((z, i) => (
+            <button
+              key={z}
+              aria-current={z === zone ? "location" : undefined}
+              onClick={() => travel(z)}
+            >
+              <b>{districts[z].place}</b>
+              <small>
+                {route.edges[i] ? "→ " + route.edges[i] : "End of route"}
+              </small>
+            </button>
+          ))}
+        </div>
+      </details>
     </section>
   );
 }

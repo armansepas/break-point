@@ -192,3 +192,18 @@ test("guide excerpts point to real service code and teach safe handoffs", () => 
   assert.equal(lock.choices[lock.right], "Take the key lock");
   assert.equal(relay.choices[relay.right], "The message can appear again");
 });
+
+import { stops, records, orderProgress } from "../src/city/order.ts";
+test("receipt resumes the next missing workshop even after detours and reload", () => {
+  assert.equal(stops.length, 20);
+  assert.equal(records.length, stops.length);
+  const ids = stops.map(([z, k]) => workshops[z][k].id);
+  assert.equal(new Set(ids).size, 20);
+  let save = { owner: null, marks: [ids[10], cityMarks[0]] };
+  for (let i = 0; i < ids.length; i++) {
+    if (i === 10) continue;
+    assert.deepEqual(orderProgress(save.marks).next, stops[i]);
+    save = merge(JSON.parse(JSON.stringify(save)), [ids[i], ids[i]]);
+  }
+  assert.deepEqual(orderProgress(save.marks), { count: 20, next: undefined });
+});

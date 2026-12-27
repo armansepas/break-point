@@ -48,7 +48,7 @@ export function painter(canvas: HTMLCanvasElement) {
     pixels = scale * dpr;
   }
   resize();
-  function draw(f: City) {
+  function draw(f: City, hunting = true) {
     const t = f.clock,
       hero = f.hero;
     const left = Math.round(clamp(f.camera.x - w / 2, 0, width - w)),
@@ -194,7 +194,7 @@ export function painter(canvas: HTMLCanvasElement) {
       oval(c, p.x, p.y - 19, 7, 7, "#fff5b7");
     }
     for (const p of f.sparks) rect(c, p.x, p.y, 6, 6, "#fff0ae");
-    const goal = f.target();
+    const goal = hunting && f.target();
     if (goal && distance(hero, goal) > 155) {
       const angle = Math.atan2(goal.y - hero.y, goal.x - hero.x);
       c.save();

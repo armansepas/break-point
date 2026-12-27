@@ -23,7 +23,9 @@ import { keyOf } from "../wild/checkpoints";
 import { docs } from "../lib/world";
 import { Challenge } from "../wild/Challenge";
 import { Radar } from "./Radar";
-import { City, restorePoint } from "./engine";
+import { orderProgress, stops } from "./order";
+import { workshops } from "./workshops";
+import { City, restorePoint, stop } from "./engine";
 import { districts } from "./districts";
 import { painter } from "./paint";
 import { distance } from "../wild/field";
@@ -69,7 +71,7 @@ export function World({
         localStorage.getItem(positionKey(value.owner)) || "null",
       );
     } catch {}
-    open(new City(value.marks, restorePoint(point)));
+    open(new City(value.marks, restorePoint(point) ?? stop(0, 0)));
   });
   if (!save || !field)
     return (
@@ -117,10 +119,33 @@ function Game({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [panel, set] = useState<Panel>(null);
   const state = useRef<Panel>(null);
+  const dirty = useRef(true);
+  const [guided, guideOrder] = useState(() => {
+    try {
+      return localStorage.getItem(positionKey(owner) + ":path") !== "hunt";
+    } catch {
+      return true;
+    }
+  });
+  const hunt=useRef(false);
+  useEffect(()=>{
+    hunt.current=!guided || !orderProgress(earned).next;
+    dirty.current=true;
+  },[guided,earned]);
+  function track(order: boolean) {
+    guideOrder(order);
+    try {
+      localStorage.setItem(
+        positionKey(owner) + ":path",
+        order ? "order" : "hunt",
+      );
+    } catch {}
+  }
   const [hud, update] = useState(() => snapshot(f));
   const stick = useRef<HTMLDivElement>(null);
   function panelTo(next: Panel) {
     f.reset();
+    dirty.current = true;
     state.current = next;
     set(next);
     stick.current?.style.removeProperty("transform");
@@ -136,16 +161,25 @@ function Game({
       disposed = false;
     const observer = new ResizeObserver(() => {
       scene.resize();
-      scene.draw(f);
+      scene.draw(f,hunt.current);
     });
     observer.observe(surface);
     function loop(now: number) {
       if (disposed) return;
       const dt = Math.min(0.04, Math.max(0, (now - then) / 1000));
       then = now;
-      if (!state.current) {
+      if (
+        !state.current &&
+        (dirty.current ||
+          f.started ||
+          f.keys.size ||
+          f.queued.size ||
+          f.stick.x ||
+          f.stick.y)
+      ) {
+        dirty.current = false;
         f.tick(dt);
-        scene.draw(f);
+        scene.draw(f,hunt.current);
         if (now - last > 125 || f.fight || f.fallen) {
           last = now;
           const v = snapshot(f);
@@ -254,6 +288,11 @@ function Game({
     update(snapshot(f));
     panelTo(null);
   }
+  function follow(zone: number, section = 1) {
+    track(true);
+    travel(zone, section);
+    panelTo("workshop");
+  }
   function drag(e: PointerEvent<HTMLDivElement>) {
     const el = e.currentTarget;
     if (e.type === "pointerdown") el.setPointerCapture(e.pointerId);
@@ -287,12 +326,19 @@ function Game({
   const next = districts.findIndex((_, i) => count(i) < 3);
   const remaining = abilities.find(([n]) => n > total);
   const done = count(hud.zone) === 3;
+  const order = orderProgress(earned);
+  const destination = order.next;
+  const tracing = guided && destination;
+  const here =
+    destination &&
+    destination[0] === hud.zone &&
+    destination[1] === hud.section;
   const guide = docs + lessons[d.tasks[0].lesson];
   return (
     <main className="city">
       <header className="c-top">
-        <a href="/" aria-label="Exit city">
-          <ArrowLeft size={18} />
+        <a href="/play" aria-label="All games">
+          <ArrowLeft size={16} /> Games
         </a>
         <b>
           <Compass size={21} /> Saffron City
@@ -348,7 +394,12 @@ function Game({
         </button>
         {!panel && hud.near && (
           <button className="c-talk" onClick={() => panelTo("workshop")}>
-            Talk to {lands[hud.zone][0]} · Inspect code <kbd>E</kbd>
+            {tracing && here
+              ? order.count === 0
+                ? "Start here · Build a basket"
+                : "Continue order 42"
+              : "Talk to " + lands[hud.zone][0] + " · Workshop"}{" "}
+            <kbd>E</kbd>
           </button>
         )}
         {!panel && (
@@ -378,24 +429,45 @@ function Game({
         )}
       </div>
       <footer className="c-foot">
-        <button onClick={() => panelTo(done ? "map" : "guide")}>
-          <Navigation size={18} />
-          <span>
-            <b>
-              {done
-                ? "District restored · Choose a destination"
-                : d.place + " · " + count(hud.zone) + "/3"}
-            </b>
-            <small>
-              {done
-                ? next < 0
-                  ? "All 36 seals earned"
-                  : "Next stop · " + districts[next].name
-                : "Follow the arrow · " + hud.target + " · " + hud.step + " m"}
-            </small>
-          </span>
-          <ChevronRight size={17} />
-        </button>
+        {tracing ? (
+          <button onClick={() => follow(tracing[0], tracing[1])}>
+            <Navigation size={18} />
+            <span>
+              <b>
+                Order 42 · {order.count}/{stops.length}
+              </b>
+              <small>
+                {order.count === 0
+                  ? "Two tofu bowls for Mina and Ali"
+                  : workshops[tracing[0]][tracing[1]].title}
+              </small>
+            </span>
+            <ChevronRight size={17} />
+          </button>
+        ) : (
+          <button onClick={() => panelTo(done ? "map" : "guide")}>
+            <Navigation size={18} />
+            <span>
+              <b>
+                {done
+                  ? "District restored · Choose a destination"
+                  : d.place + " · " + count(hud.zone) + "/3"}
+              </b>
+              <small>
+                {done
+                  ? next < 0
+                    ? "All 36 seals earned"
+                    : "Next stop · " + districts[next].name
+                  : "Follow the arrow · " +
+                    hud.target +
+                    " · " +
+                    hud.step +
+                    " m"}
+              </small>
+            </span>
+            <ChevronRight size={17} />
+          </button>
+        )}
         <span className="c-keys">
           WASD / arrows　 Move　 ·　 Space　 Strike　 ·　 Shift　 Dash
         </span>
@@ -438,7 +510,14 @@ function Game({
             aria-modal="true"
             aria-label="City journal"
             className="encounter-body c-card"
-            key={panel}
+            key={panel + ":" + hud.zone + ":" + hud.section}
+            ref={(el) => {
+              if (el && el.parentElement && !el.dataset.open) {
+                el.dataset.open = "yes";
+                el.parentElement.scrollTop = 0;
+                el.querySelector("button")?.focus({ preventScroll: true });
+              }
+            }}
           >
             <div className="c-row">
               <small>SAFFRON CITY　/　ORDER 42</small>
@@ -455,7 +534,7 @@ function Game({
                 earned={earned}
                 files={files}
                 win={earn}
-                travel={travel}
+                travel={follow}
                 lesson={guide}
               />
             ) : panel === "map" ? (
@@ -465,8 +544,17 @@ function Game({
                   zone={hud.zone}
                   section={hud.section}
                   earned={earned}
-                  travel={travel}
+                  travel={follow}
                 />
+                <button
+                  className="hunt-path"
+                  onClick={() => {
+                    track(false);
+                    panelTo(null);
+                  }}
+                >
+                  Hunt guards · Track the nearest enemy →
+                </button>
                 <h3>World travel</h3>
                 <p>
                   Walk across district lines or choose a stop to travel and
@@ -478,7 +566,10 @@ function Game({
                   {[0, 1, 2, 3, 7, 6, 5, 4, 8, 9, 10, 11].map((i) => (
                     <button
                       key={i}
-                      onClick={() => travel(i)}
+                      onClick={() => {
+                        track(false);
+                        travel(i);
+                      }}
                       aria-current={i === hud.zone ? "location" : undefined}
                       style={{
                         borderTopColor: "hsl(" + districts[i].hue + " 65% 65%)",
@@ -568,6 +659,17 @@ function Game({
             ) : (
               <>
                 <h2>Paused</h2>
+                <button className="gold" onClick={() => panelTo(null)}>
+                  <Play size={16} /> Resume
+                </button>
+                <p>
+                  <a href="/play">All games</a> ·{" "}
+                  <a href="/incidents">Investigate a payment incident</a>
+                </p>
+                <p>
+                  Open Map to follow order 42, travel to a workshop or hunt
+                  guards. Press E near a guide or tap the workshop button.
+                </p>
                 <p>
                   Clear three guards in each district. Approach a guard and hold
                   strike. Solve its puzzle to earn a seal. A successful answer
@@ -585,9 +687,6 @@ function Game({
                     status
                   )}
                 </p>
-                <button className="gold" onClick={() => panelTo(null)}>
-                  <Play size={16} /> Resume
-                </button>{" "}
                 <a href="/adventure">Language adventures</a>
               </>
             )}
