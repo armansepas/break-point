@@ -27,6 +27,7 @@ export function LessonDrawer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [marking, setMarking] = useState(false);
+  const [saveError,report]=useState(false);
   const [markedDone, setMarkedDone] = useState(false);
 
   useEffect(() => {
@@ -38,6 +39,7 @@ export function LessonDrawer({
     setLoading(true);
     setError(null);
     setMarkedDone(false);
+    report(false);
 
     const encodedPath = lessonId
       .split("/")
@@ -80,6 +82,7 @@ export function LessonDrawer({
 
   async function handleComplete() {
     if (!lesson) return;
+    report(false);
     setMarking(true);
     try {
       const res = await fetch("/api/lessons/complete", {
@@ -97,7 +100,8 @@ export function LessonDrawer({
         setMarkedDone(true);
         onCompleted?.(lesson.id, data.xpAwarded ?? 0);
       }
-    } finally {
+      else report(true);
+    } catch {report(true)} finally {
       setMarking(false);
     }
   }
@@ -157,7 +161,7 @@ export function LessonDrawer({
 
         {lesson ? (
           <div className="flex items-center justify-between gap-3 border-t border-neutral-800 bg-neutral-950 px-5 py-3.5">
-            <span className="text-xs text-neutral-400">{lesson.topic}</span>
+            <span role="status" className="text-xs text-neutral-400">{saveError?"Couldn’t save. Try again.":lesson.topic}</span>
             <button
               type="button"
               disabled={marking || markedDone}
