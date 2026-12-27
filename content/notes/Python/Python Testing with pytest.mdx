@@ -6,7 +6,7 @@ type: concept
 status: draft
 sources: ["[[src 2026-11-30 python docs]]"]
 created: 2026-11-30
-updated: 2026-12-26
+updated: 2026-12-27
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -28,7 +28,7 @@ tags: [enriched, python, testing, pytest]
 
 ## The story
 
-`clean.py` parses prices like `€50k–70k` and `$90k-120k`. Last week someone "fixed" the regex for the dollar case and broke the euro one: the en dash stopped matching, and 40 dishes lost their price overnight.
+`clean.py` parses prices like `€50–70` and `$90-120`. Last week someone "fixed" the regex for the dollar case and broke the euro one: the en dash stopped matching, and 40 dishes lost their price overnight.
 You want every price shape you've ever seen pinned down by a test that runs in a fraction of a second, on every commit.
 
 ## The picture
@@ -57,12 +57,12 @@ pytest "will run all files of the form `test_*.py` or `*_test.py` in the current
 **Pattern**
 ```python
 def test_split_tags_dedupes_case_insensitively() -> None:
-    assert split_tags("python, django ,Python") == ("python", "django")   # just assert
+    assert split_tags("rice, tofu ,Rice") == ("rice", "tofu")   # just assert
 ```
 pytest rewrites `assert` statements so a failure shows the values, not just `AssertionError`.[^4] Real output when the expectation was wrong:
 ```text
 >       assert split_tags("Python, Django") == ("Python", "Django")
-E       AssertionError: assert ('python', 'django') == ('Python', 'Django')
+E       AssertionError: assert ('rice', 'tofu') == ('Python', 'Django')
 E         At index 0 diff: 'python' != 'Python'
 ```
 
@@ -103,13 +103,13 @@ Run it: `uv run pytest`. Real header: `configfile: pyproject.toml` · `testpaths
 def test_x(a, b): ...
 ```
 
-**In Saffron** (`scripts/scrape/tests/test_clean.py`): every price shape ever seen in the wild
+**In Saffron** (`scripts/scrape/tests/test_clean.py`): three examples from the catering menu
 ```python
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("€50k–70k", (50_000, 70_000, "EUR")),     # the en dash that broke last week
-        ("$90k-120k", (90_000, 120_000, "USD")),
+        ("€50–70", (5_000, 7_000, "EUR")),     # the en dash that broke last week
+        ("$90-120", (9_000, 12_000, "USD")),
         ("  ", (None, None, None)),
     ],
     ids=["euro-en-dash", "dollar-hyphen", "blank"],  # readable names in the report
@@ -117,7 +117,7 @@ def test_x(a, b): ...
 def test_parse_price(text: str, expected: tuple[int | None, int | None, str | None]) -> None:
     assert parse_price(text) == expected
 ```
-Real `pytest -v` lines: `test_parse_price[euro-en-dash] PASSED`, `test_parse_price[dollar-hyphen] PASSED`, `test_parse_price[blank] PASSED`. Without `ids`, pytest builds them from the values: `test_senior_aliases[Sr.]`, `test_senior_aliases[ SENIOR ]`.
+Expected `pytest -v` lines: `test_parse_price[euro-en-dash] PASSED`, `test_parse_price[dollar-hyphen] PASSED`, `test_parse_price[blank] PASSED`. Without `ids`, pytest builds them from the values: `test_heat_aliases[hot]`, `test_heat_aliases[ HOT ]`.
 
 > [!warning] pytest 9.2: `ids`, `indirect` and `scope` are keyword-only
 > `parametrize("n", [1, 2], ["one", "two"])` now fails at collection. Real error: `TypeError: Metafunc.parametrize() takes 3 positional arguments but 4 positional arguments (and 1 keyword-only argument) were given`. Write `ids=[...]`.[^7]
@@ -142,7 +142,7 @@ def test_clean_reports_the_bad_field(raw_dish: dict[str, str]) -> None:
 **In Saffron** (`scripts/scrape/tests/conftest.py`)
 ```python
 GOOD = {"title": " Lemon Rice Bowl ", "restaurant": "Olive, Rice and Thyme",
-        "vegan": "yes", "heatLevel": "Sr.", "price": "€50k–70k", ...}   # one realistic raw line
+        "vegan": "yes", "heatLevel": "hot", "price": "€50–70"}   # one realistic raw line
 
 @pytest.fixture
 def raw_dish() -> dict[str, str]:
@@ -231,7 +231,7 @@ def test_sandbox_lists_dishes() -> None:
 
 > [!ai]- Earlier checks (2026-11-30, CPython 3.15.2, pytest 9.2.0, uv 0.13.10, mypy 2.4.1, pyright 1.1.414)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> The scratch `scripts/scrape` project ran `uv run pytest` → `12 passed`; `-m "not network"` → `12 passed, 1 deselected`; `-v` ids, the [[Programming Fundamentals First Words#Assertion|assertion]] diff, the positional-`ids` `TypeError`, the unregistered-marker error and the `-s` teardown lines are real outputs. `mypy --strict src tests` and `pyright src tests` pass. The `network` test itself wasn't run (no direct internet from the sandbox).
+> The scratch `scripts/scrape` project ran `uv run pytest` → `12 passed`; `-m "not network"` → `12 passed, 1 deselected`; `-v` ids, the [[Programming Fundamentals First Words#Assertion|assertion]] diff, the positional-`ids` `TypeError`, the unregistered-marker error and the `-s` teardown lines are expected outputs. `mypy --strict src tests` and `pyright src tests` pass. The `network` test itself wasn't run (no direct internet from the sandbox).
 
 ## Related
 

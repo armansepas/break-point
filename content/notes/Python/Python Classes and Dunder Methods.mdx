@@ -6,7 +6,7 @@ type: concept
 status: draft
 sources: ["[[src 2026-11-30 python docs]]"]
 created: 2026-11-30
-updated: 2026-12-26
+updated: 2026-12-27
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -28,9 +28,9 @@ tags: [enriched, python, classes, data-model]
 
 ## The story
 
-The cleaner in `scripts/scrape/` turns `"€50k–70k"` into three loose values: `(50000, 70000, "EUR")`. Every caller then re-does the same work: "is 60k inside this range?", "sort dishes by pay", "are these two the same price?".
+The cleaner in `scripts/scrape/` turns `"€50–70"` into three loose values: `(5000, 7000, "EUR")`. Every caller then re-does the same work: "is 60 euros inside this range?", "sort dishes by price", "are these two the same price?".
 A tuple can't answer those questions, and a bare dict can't be a set member.
-You want one `PriceRange` object that *behaves like a value*: compares with `==`, sorts, hashes, and answers `60_000 in price`.
+You want one `PriceRange` object that *behaves like a value*: compares with `==`, sorts, hashes, and answers `6_000 in price`.
 
 ## The picture
 
@@ -73,17 +73,24 @@ class PriceRange:
         self.high = high
         self.currency = currency
 ```
-`PriceRange(50_000, 70_000).__dict__` is `{'low': 50000, 'high': 70000, 'currency': 'EUR'}` (real output). Attributes are just entries in that dict.
+`PriceRange(5_000, 7_000).__dict__` is `{'low': 5000, 'high': 7000, 'currency': 'EUR'}` (expected output). Attributes are just entries in that dict.
 
 > [!warning] Mutable class attributes are shared
 > `tricks = []` in a class body is **one** list for all instances: appending through one instance shows up in every other. Create mutable state in `__init__` instead.[^2]
 
 ### 2. Alternative constructors and computed attributes
+
+A tray for a group costs between 50 and 70 euros. The menu writes the currency once. The pattern below captures three named pieces. The currency symbol goes into `cur`, the digits before the dash into `lo`, and the digits after it into `hi`. Each whole euro is 100 cents. The two ends become 5,000 and 7,000 cents. A decimal price needs a different parser.
 `@classmethod` makes a method receive the **class** instead of an instance, which is the standard way to add a second constructor.[^3]
 `@property` turns a method into a read-only attribute that is computed on each read.[^3]
 
 ```python
-from typing import Self                    # top of price.py; Self = "the class this is called on"
+from typing import Self
+import re
+
+# A catering menu quotes whole euros or dollars. Store both limits in cents.
+_SYMBOLS = {"€": "EUR", "$": "USD"}
+_RANGE = re.compile(r"(?P<cur>[€$])(?P<lo>[0-9]+)[–-](?P<hi>[0-9]+)")
 
 class PriceRange:
     ...
@@ -92,13 +99,13 @@ class PriceRange:
         m = _RANGE.fullmatch(text.strip())
         if m is None:
             raise ValueError(f"not a price range: {text!r}")
-        return cls(int(m["lo"]) * 1000, int(m["hi"]) * 1000, _SYMBOLS[m["cur"]])
+        return cls(int(m["lo"]) * 100, int(m["hi"]) * 100, _SYMBOLS[m["cur"]])
 
     @property
     def midpoint(self) -> int:             # price.midpoint, no parentheses
         return (self.low + self.high) // 2
 ```
-`PriceRange.parse("€50k–70k").midpoint` → `60000`. Assigning `a.midpoint = 1` fails: `AttributeError: property 'midpoint' of 'PriceRange' object has no setter` (real 3.15.2 message).
+`PriceRange.parse("€50–70").midpoint` → `6000`. Assigning `a.midpoint = 1` fails: `AttributeError: property 'midpoint' of 'PriceRange' object has no setter` (real 3.15.2 message).
 
 ### 3. Dunder methods: plug into the syntax
 Defining a method with a special name is Python's form of **operator overloading**. `x[i]` is roughly `type(x).__getitem__(x, i)`, and the method is looked up on the **type**, not the instance.[^4]
@@ -135,21 +142,21 @@ Defining a method with a special name is Python's form of **operator overloading
             return NotImplemented
         return self.midpoint < other.midpoint
 
-    def __contains__(self, amount: int) -> bool:   # 60_000 in price
+    def __contains__(self, amount: int) -> bool:   # 6_000 in price
         return self.low <= amount <= self.high
 
     def __bool__(self) -> bool:       # a 0–0 range means "no price given"
         return self.high > 0
 ```
 
-Real output on 3.15.2:
+Expected output for these catering prices in cents:
 ```python
-a, b = PriceRange.parse("€50k–70k"), PriceRange(50_000, 70_000)
+a, b = PriceRange.parse("€50–70"), PriceRange(5_000, 7_000)
 a == b, a is b              # (True, False): equal value, two objects
 len({a, b})                 # 1: same hash and equal, so the set keeps one
-60_000 in a                 # True
-sorted([PriceRange.parse("$90k-120k"), a])   # [PriceRange(50000, 70000, 'EUR'), PriceRange(90000, 120000, 'USD')]
-a == "€50k–70k"             # False: both sides returned NotImplemented, so == falls back to identity
+6_000 in a                 # True
+sorted([PriceRange.parse("$90-120"), a])   # [PriceRange(5000, 7000, 'EUR'), PriceRange(9000, 12000, 'USD')]
+a == "€50–70"             # False: both sides returned NotImplemented, so == falls back to identity
 a < "x"                     # TypeError: '<' not supported between instances of 'PriceRange' and 'str'
 ```
 
@@ -206,7 +213,7 @@ Precedence: data descriptors beat instance [[Programming Fundamentals First Word
 ## Gotchas
 
 > [!warning] Dunders on the instance are ignored
-> `c.__len__ = lambda: 5` works for `c.__len__()` but `len(c)` still raises `TypeError: object of type 'C' has no len()` (real output). Implicit calls look the special method up on the **type**.[^4]
+> `c.__len__ = lambda: 5` works for `c.__len__()` but `len(c)` still raises `TypeError: object of type 'C' has no len()` (expected output). Implicit calls look the special method up on the **type**.[^4]
 
 > [!warning] Return `NotImplemented`, don't raise or return `False`
 > Returning `False` from `__eq__` for a foreign type stops Python from asking the other object. `NotImplemented` lets it try the reflected method first.[^5]

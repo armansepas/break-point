@@ -9,7 +9,7 @@ topics: ["[[_Caching|Caching]]"]
 uses: ["[[_PostgreSQL|PostgreSQL]]", "Redis / Valkey (no topic yet)", "redis (node-redis) (no topic yet)", "lru-cache (no topic yet)"]
 level: mid
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-27
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -33,10 +33,10 @@ tags: [scenario, caching, redis, valkey, http]
 ## The situation
 
 > [!quote] The ask
-> "Every dish page shows a widget: 'Hot dishes in Berlin pay €71k–€76k, [[Data Analysis Distributions and Typical Trips|median]] €73.6k'. It's one aggregate over all open dishes and takes about 100 ms. Dish 42 went viral, dish pages get around 2,000 views a minute, and PostgreSQL is pegged, mostly by this widget.
+> "Every dish page shows a widget: 'Hot dishes in Berlin cost about €7.10–€7.60, [[Data Analysis Distributions and Typical Trips|median]] €7.36'. It's one aggregate over all open dishes and takes about 100 ms. Dish 42 went viral, dish pages get around 2,000 views a minute, and PostgreSQL is pegged, mostly by this widget.
 > Product says the numbers can be up to 15 minutes old. How would you make the widget cheap without breaking that promise?"
 
-- **What exists today:** Saffron's `apps/api` on Node, 4 processes, PostgreSQL, and a Redis/Valkey already used for dish detail (see [[Caching Patterns]]). The widget calls `GET /price-insights?heatLevel=senior&location=Berlin&currency=EUR`.
+- **What exists today:** Saffron's `apps/api` on Node, 4 processes, PostgreSQL, and a Redis/Valkey already used for dish detail (see [[Caching Patterns]]). The widget calls `GET /price-insights?heatLevel=hot&location=Berlin&currency=EUR`.
 - **What "done" means:**
   - after warm-up, no widget request waits for the query;
   - a band is recomputed **at most once** per refresh, however many processes and requests there are;
@@ -173,7 +173,7 @@ flowchart TB
 ```
 *Ages add up across layers, because an HTTP cache counts age from when the origin generated the response.*[^5][^7]
 
-**Check:** the test asserts `worstCaseAgeSeconds()` (810) ≤ 900, and that `normalizeBand({ heatLevel: "Senior", location: " Berlin ", currency: "eur" })` and `{ heatLevel: "hot", location: "berlin" }` both give `jb:v1:price-band:senior:berlin:EUR`.
+**Check:** the test asserts `worstCaseAgeSeconds()` (810) ≤ 900, and that `normalizeBand({ heatLevel: "Hot", location: " Berlin ", currency: "eur" })` and `{ heatLevel: "hot", location: "berlin" }` both give `jb:v1:price-band:hot:berlin:EUR`.
 
 > [!example]- Full code: `apps/api/src/cache/keys.ts`
 > ```ts
@@ -197,7 +197,7 @@ flowchart TB
 >   return { heatLevel: heatLevel as HeatLevel, location, currency }
 > }
 >
-> // "jb:v1:price-band:senior:berlin:EUR". encodeURIComponent keeps a ":" in a city name from shifting the parts.
+> // "jb:v1:price-band:hot:berlin:EUR". encodeURIComponent keeps a ":" in a city name from shifting the parts.
 > export const priceBandKey = (b: BandQuery) =>
 >   `${APP}:${SCHEMA}:price-band:${b.heatLevel}:${encodeURIComponent(b.location)}:${b.currency}`
 >
@@ -250,7 +250,7 @@ export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, st
     and posted_at > now() - interval '180 days'`
 ```
 
-**Check:** on 2 M seeded dishes, one call took 78–109 ms and returned `{ count: 49434, p25: 71082.5, median: 73607.5, p75: 76118.875 }` for senior / berlin / EUR.
+**Check:** on 2 M seeded dishes, one call took 78–109 ms and returned `{ count: 49434, p25: 71082.5, median: 73607.5, p75: 76118.875 }` for the original Berlin test band. The widget example interprets 10,000 stored units as one euro, so 73,607.5 units display as €7.36 after rounding. The original timing is specific to the recorded experiment.
 
 > [!example]- Full code: `apps/api/src/price/price-query.ts` and `apps/api/src/db.ts`
 > ```ts
@@ -296,7 +296,7 @@ sequenceDiagram
   participant P as API process (any of 4)
   participant R as Redis / Valkey
   participant DB as PostgreSQL
-  P->>R: GET jb:v1:price-band:senior:berlin:EUR
+  P->>R: GET jb:v1:price-band:hot:berlin:EUR
   alt fresh (now ≤ freshUntil)
     R-->>P: envelope → answer
   else stale (inside the hard TTL)
@@ -567,7 +567,7 @@ ETag: "r70mU6H0rUfTOE-wRzUSYFkDD1c"
 
 | ✗ Don't | Why it hurts | ✓ Do instead |
 |---|---|---|
-| Leave an input out of the key (here: currency) | Real run: a USD request for senior Lisbon got the cached **EUR** band, 32,814 dishes, instead of the 16,470 USD dishes | Put every input in the key, built in `keys.ts` from one normalised object |
+| Leave an input out of the key (here: currency) | Real run: a USD request for the original Lisbon test band got the cached **EUR** band, 32,814 dishes, instead of the 16,470 USD dishes | Put every input in the key, built in `keys.ts` from one normalised object |
 | Give Redis the whole 15-minute budget as one TTL | No room left for the CDN, so the promise breaks; and each expiry is a 100-query stampede | Split the budget across layers and test the sum |
 | Recompute every band on each dish post | Writes are frequent, so the cache would be rebuilt all day for numbers nobody asked to be instant | TTL only, as product allowed |
 | Put the caching inside `price-query.ts` or the route | The query can't be tested without Redis, and the next cached feature copies the code | Generic tools in `cache/`, one feature entry point in `price/` |

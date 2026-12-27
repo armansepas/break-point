@@ -28,11 +28,27 @@ tags: [javascript, enriched, concept]
 
 ## Design and behavior
 
-**Why can distinct [[Programming Fundamentals First Words#Integer|integer]] IDs compare equal?** Above the [[Programming Fundamentals Precision and BigInt#Safe integer|safe integer range]] consecutive mathematical integers can map to one Number.
+Mina’s two receipts end in 992 and 993. The order desk insists they are the same. Before blaming the database, run the smallest comparison in JavaScript.
 
-Number is binary [[Programming Fundamentals Precision and BigInt#Floating point|floating point]]. Use Number.isFinite and Number.isNaN without implicit [[Programming Fundamentals Conversion and Coercion#Coercion|coercion]]. Math.floor rounds down, trunc moves toward zero, ceil rounds up and round breaks ties toward positive infinity. For fixed smallest currency units check safe bounds after arithmetic.
+```js
+const first = "9007199254740992"
+const next = "9007199254740993"
+console.log(first === next)                  // false
+console.log(Number(first) === Number(next))  // true
+console.log(BigInt(first) + 1n === BigInt(next)) // true
+```
 
-[[Programming Fundamentals Precision and BigInt#BigInt|BigInt]] represents integers, divides toward zero and requires [[Programming Fundamentals Conversion and Coercion#Conversion|explicit conversion]] for mixed numeric arithmetic. JSON.stringify accepts a replacer and indentation. Object undefined fields disappear and undefined array entries become null. A reviver runs bottom-up and returning undefined deletes that property.[^lab]
+The first comparison reads characters, so the last digit matters. The second converts both strings to JavaScript numbers. Past the [[Programming Fundamentals Precision and BigInt#Safe integer|safe integer range]], the two neighboring inputs can round to the same stored number. In the third comparison, [[Programming Fundamentals Precision and BigInt#BigInt|BigInt]] starts with the original digits. The `n` makes the extra one a BigInt too.
+
+### Choose a representation before calculating
+
+For identifiers, keep the text. For whole-number calculations too large for Number, use BigInt consistently. Its division discards the fractional part. For ordinary cents, check `Number.isSafeInteger` on the inputs and result. A number can be finite and still lose precision.[^lab]
+
+Try rounding a negative adjustment of −1.6. `Math.floor` moves down to −2. `Math.trunc` removes the fraction to give −1. `Math.ceil` moves up to −1. `Math.round` chooses the nearest integer, −2 here, and breaks exact ties toward positive infinity. Choose the rule your invoice requires before coding it.
+
+### What survives a round trip?
+
+`JSON.stringify` turns data into text. It skips object fields containing `undefined`, but preserves positions in arrays by writing `null` for such entries. An optional replacer decides how to transform values before writing. A reviver works on the way back, visiting children before their containing object. Returning `undefined` from it removes the property. Try reading the original digits in the next example.[^lab]
 
 ### Can BigInt repair a rounded Number? #level/mid
 

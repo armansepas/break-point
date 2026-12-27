@@ -6,7 +6,7 @@ type: concept
 status: draft
 sources: ["[[src 2026-11-30 python docs]]"]
 created: 2026-11-30
-updated: 2026-12-26
+updated: 2026-12-27
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -28,8 +28,8 @@ tags: [enriched, python, types, comprehensions, fundamentals]
 
 ## The story
 
-`clean()` receives one raw dish as a dict of strings: `"€50k–70k"`, `"python, django ,Python"`, `"yes"`.
-It has to trim text, split tags, drop duplicate tags without losing their order, turn `"50"` into `50_000`, and decide what counts as "empty".
+`clean()` receives one raw dish as a dict of strings: `"€50–70"`, `"rice, tofu ,Rice"`, `"yes"`.
+It has to trim text, split tags, drop duplicate tags without losing their order, turn `"50"` into `5_000`, and decide what counts as "empty".
 Every one of those steps is a built-in type's [[Programming Fundamentals First Words#Method|method]] or a comprehension. Knowing which type fits saves both bugs and code.
 
 ## The picture
@@ -55,7 +55,7 @@ flowchart TD
 "There are three distinct numeric types: [[Programming Fundamentals First Words#Integer|integers]], [[Programming Fundamentals Precision and BigInt#Floating point|floating-point]] numbers, and complex numbers… Booleans are a subtype of integers. Integers have unlimited precision."[^3] `//` is floor division, "always rounded towards minus infinity".[^3]
 
 ```python
-2**100            # 1267650600228229401496703205376   no overflow, ever
+2**100            # 1267650600228229401496703205376   Python integers can grow as memory permits
 7 / 2, 7 // 2, -7 // 2, 7 % 3    # (3.5, 3, -4, 1)
 0.1 + 0.2         # 0.30000000000000004   floats are binary approximations
 Decimal("0.1") + Decimal("0.2")  # Decimal('0.3')   from decimal import Decimal
@@ -66,9 +66,12 @@ True + True       # 2: bool is an int subclass
 
 **In Saffron** (`scripts/scrape/src/scrape/clean.py`, inside `parse_price`)
 ```python
-int(m["lo"]) * 1000        # "50" → 50000: int() parses text, never guesses
+int(m["lo"]) * 100        # "50" → 5000: int() parses text, never guesses
 f"{1234567:,}", f"{0.4567:.1%}"   # ('1,234,567', '45.7%'): format specs for reports
 ```
+
+> [!question]- Would a counter in every language hold two to the power of one hundred?
+> No. Python can grow an integer as needed within resource limits. A fixed-width counter has a maximum. Try [[Programming Fundamentals Bits and Overflow#Overflow|adding one to 255]] with eight unsigned bits.
 
 ### 2. Text: `str` and `bytes`
 "Strings are immutable sequences of [[Programming Fundamentals Text and Bytes#Unicode|Unicode]] code points."[^5] Every method returns a **new** string.
@@ -82,9 +85,9 @@ t.lower(), t.split(), t[:5], t[-4:]    # ('lemon rice bowl', ['Lemon', 'Rice', '
 
 `bytes` is raw binary data; `str.encode()` and `bytes.decode()` convert, [[Programming Fundamentals Text and Bytes#UTF-8|UTF-8]] by default:
 ```python
-price = "€50k–70k"
-len(price), len(price.encode())   # (8, 12): € and – take 3 bytes each in UTF-8
-price.encode()                     # b'\xe2\x82\xac50k\xe2\x80\x9370k'
+price = "€50–70"
+len(price), len(price.encode())   # (6, 10): € and – take 3 bytes each in UTF-8
+price.encode()                     # b'\xe2\x82\xac50\xe2\x80\x9370'
 ```
 Since 3.15, `open()` without `encoding=` also uses UTF-8 everywhere ([[Python 3.14 and 3.15 Changes]]).
 
@@ -93,9 +96,9 @@ A list is a mutable sequence. "Tuples are immutable sequences, typically used to
 
 **Pattern**
 ```python
-point = 50_000, 70_000      # the comma makes the tuple, not the parentheses
+point = 5_000, 7_000      # the comma makes the tuple, not the parentheses
 (1,), type((1))             # ((1,), <class 'int'>): one-element tuples need the comma
-first, *rest = ["Olive", "Stewartbury, AA", "€50k–70k"]   # star collects the rest into a list
+first, *rest = ["Olive", "Stewartbury, AA", "€50–70"]   # star collects the rest into a list
 ```
 
 **In Saffron** (`clean.py`, `clean()`)
@@ -114,7 +117,7 @@ lo, hi, currency = parse_price(raw.get("price", ""))   # unpack the 3-tuple into
 "Dictionary order is guaranteed to be insertion order."[^8] Lookups and `key in d` are O(1).[^7]
 
 ```python
-dish = {"title": "Dev", "vegan": False}
+dish = {"title": "Tofu", "vegan": False}
 dish.get("price"), dish.get("price", "n/a")   # (None, 'n/a'): no KeyError
 dish | {"vegan": True, "tags": []}            # a NEW merged dict; right side wins
 counts: dict[str, int] = {}
@@ -135,14 +138,14 @@ seen & {"https://b", "https://c"}       # {'https://b'}   intersection
 **In Saffron** (`clean.py`, `split_tags`): dedupe tags but **keep their order**. A set would lose the order; `dict.fromkeys` keeps the first occurrence of each key.
 ```python
 def split_tags(text: str) -> tuple[str, ...]:
-    """'python, django ,Python' → ('python', 'django')"""
+    """'rice, tofu ,Rice' → ('rice', 'tofu')"""
     return tuple(dict.fromkeys(t.strip().lower() for t in text.split(",") if t.strip()))
 ```
 
 `frozendict` (3.15) is an immutable, hashable dict. It "is not a subclass of `dict`", and comparison ignores order.[^9]
 ```python
-fd = frozendict(currency="EUR", unit="year")
-fd["unit"] = "hour"         # TypeError: 'frozendict' object does not support item assignment
+fd = frozendict(currency="EUR", unit="meal")
+fd["unit"] = "tray"         # TypeError: 'frozendict' object does not support item assignment
 isinstance(fd, dict)        # False → accept both with collections.abc.Mapping
 ```
 
@@ -169,24 +172,32 @@ A **comprehension** builds a list, set or dict from an [[Programming Fundamental
 (f(x) for x in xs)                 # generator expression: lazy, see Iterators and Generators
 ```
 
-**In Saffron** (cleaned rows, real output)
+**In Saffron** (cleaned rows, expected output)
+
+Each price is in cents. B is missing its price. Keep that distinction in the original rows. The display below chooses a zero placeholder only for a specific report. A real promotion priced at zero would also fail a truth test, so check for absence explicitly.
+
 ```python
-[r["title"] for r in rows if r["price_max"]]          # ['A', 'C']: only dishes with a price
-{r["title"]: r["price_max"] or 0 for r in rows}       # {'A': 70000, 'B': 0, 'C': 120000}
-[t for r in rows for t in r["tags"]]                   # ['python', 'django', 'law']: nested, outer loop first
-sum(r["price_max"] or 0 for r in rows)                # 190000: a generator straight into sum()
+rows = [
+    {"title": "A", "price_max": 7000, "tags": ["rice", "tofu"]},
+    {"title": "B", "price_max": None, "tags": []},
+    {"title": "C", "price_max": 12000, "tags": ["lime"]},
+]
+[r["title"] for r in rows if r["price_max"] is not None]          # ['A', 'C']: only dishes with a price
+{r["title"]: r["price_max"] or 0 for r in rows}       # {'A': 7000, 'B': 0, 'C': 12000}
+[t for r in rows for t in r["tags"]]                   # ['rice', 'tofu', 'lime']: nested, outer loop first
+sum(r["price_max"] or 0 for r in rows)                # 19000: a generator straight into sum()
 ```
 
 **New in 3.15: unpacking in comprehensions.** A starred expression is unpacked into the result, which flattens without a second `for`.[^12]
 ```python
-[*r["tags"] for r in rows]         # ['python', 'django', 'law']  same as the nested version
-{*r["tags"] for r in rows}         # {'python', 'django', 'law'}
+[*r["tags"] for r in rows]         # ['rice', 'tofu', 'lime']  same as the nested version
+{*r["tags"] for r in rows}         # {'rice', 'tofu', 'lime'}
 {**d for d in [{"currency": "EUR"}, {"vegan": False}, {"currency": "USD"}]}
 # {'currency': 'USD', 'vegan': False}   later dicts win, like {**a, **b}
 ```
 
 > [!warning] Type checkers lag behind this syntax
-> mypy 2.4.1 accepts `[*xs for xs in …]`; pyright 1.1.414 rejects it ("Unpack operation not allowed in comprehension"), real output. Use the nested form in code that pyright checks.
+> mypy 2.4.1 accepts `[*xs for xs in …]`; pyright 1.1.414 rejects it ("Unpack operation not allowed in comprehension"), expected output. Use the nested form in code that pyright checks.
 
 ### 8. `match`: destructure a dict by shape
 The `match` statement compares a value against **patterns**; a mapping pattern like `{"price": str(s)}` matches any dict with that key and binds the value.[^13] `clean.parse_bool` uses `match` with `|` alternatives.
@@ -200,14 +211,14 @@ def describe(raw: dict[str, object]) -> str:
             return f"vegan: {t}"
         case _:                                  # wildcard: matches anything
             return "other"
-describe({"price": "€50k–70k"}), describe({"title": "Dev", "vegan": True}), describe({})
-# ('paid: €50k–70k', 'vegan: Dev', 'other')
+describe({"price": "€50–70"}), describe({"title": "Tofu", "vegan": True}), describe({})
+# ('paid: €50–70', 'vegan: Tofu', 'other')
 ```
 
 ## Gotchas
 
 > [!warning] Mixed-value dicts type-check as `dict[str, object]`
-> A list of dicts with ints, `None` and lists inside is inferred as `dict[str, object]`, and mypy then rejects `r["tags"]` ("Value of type "object" is not indexable", real output). Give records a real type: a dataclass ([[Python Dataclasses and Protocols]]) or a `TypedDict` ([[Python Type Hints and Type Checkers]]).
+> A list of dicts with ints, `None` and lists inside is inferred as `dict[str, object]`, and mypy then rejects `r["tags"]` ("Value of type "object" is not indexable", expected output). Give records a real type: a dataclass ([[Python Dataclasses and Protocols]]) or a `TypedDict` ([[Python Type Hints and Type Checkers]]).
 
 > [!warning] `sorted()` returns a new list; `list.sort()` returns `None`
 > `dishes = dishes.sort()` throws your list away: `sort()` works in place and "does not return the sorted sequence".[^14] Use `sorted(dishes, key=lambda r: r["price_max"] or 0, reverse=True)` when you want the result.
@@ -232,7 +243,7 @@ describe({"price": "€50k–70k"}), describe({"title": "Dev", "vegan": True}), 
 
 > [!ai]- Earlier checks (2026-11-30, CPython 3.15.2, mypy 2.4.1, pyright 1.1.414)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> Every output shown was printed by `uv run python` on 3.15.2, including the 3.15 comprehension unpacking, `frozendict`, and the `match` example. `clean.py` (with `split_tags`) passes `mypy --strict` and `pyright`. The checker behaviour on 3.15 [[Programming Fundamentals First Words#Syntax|syntax]] (mypy accepts, pyright rejects) and the `dict[str, object]` error are real checker output.
+> The earlier examples were checked with `uv run python` on 3.15.2, including the 3.15 comprehension unpacking, `frozendict`, and the `match` example. `clean.py` (with `split_tags`) passes `mypy --strict` and `pyright`. The checker behaviour on 3.15 [[Programming Fundamentals First Words#Syntax|syntax]] (mypy accepts, pyright rejects) and the `dict[str, object]` error are real checker output.
 
 ## Related
 
