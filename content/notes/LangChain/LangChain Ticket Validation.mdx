@@ -1,0 +1,61 @@
+---
+id: langchain/ticket-validation
+title: "LangChain Ticket Validation"
+description: "Detect invalid model output, ask for missing information and avoid leaking another shopper’s receipt."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 langchain conversations]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langchain, llm, enriched]
+---
+
+# LangChain Ticket Validation
+
+A model replies with text that looks like a ticket. Can you use it to look up a meal? First distinguish three questions. Can we read the text? Does it describe an allowed request? Is the person allowed to see the result?[^guide]
+
+## Parse a ticket
+
+Parsing turns text into a structure the program can examine. Validation checks whether that structure follows your rules. Here the model must supply an intent and a possibly unknown order.
+
+```python
+from pydantic import BaseModel, ConfigDict, PositiveInt, ValidationError
+from typing import Literal
+
+class Ticket(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    intent: Literal["status", "review"]
+    order: PositiveInt | None
+
+t = Ticket.model_validate_json('{"intent":"status","order":null}')
+print(t.order is None)  # True
+```
+
+The vertical bar allows either kind. `None` represents the missing number in Python. The field still has to appear. The strict setting rejects the text `"42"` for this integer. The extra setting rejects unexpected fields. See [[Pydantic Models and Constraints]] for the choices behind these rules.
+
+## Route each outcome
+
+The lab’s `route` receives a text-only model message and a dictionary containing only the authenticated customer’s orders. Work through the rows before running it.
+
+| Proposed reply | First decision | Result |
+|---|---|---|
+| status, null | No number | ask |
+| status, 42 | Read owned receipt | accepted |
+| status, 43 | Missing from owned receipts | unavailable |
+| refund, 42 | Unknown intent | review |
+| status, quoted 42 | Wrong type | review |
+
+The program catches `ValidationError` at the input boundary. It never defaults an invalid intent to a payment action. A provider capable of structured output can help produce the right shape. The application still owns permission checks. Compare [[LangChain Evidence and Structured Output]].
+
+> [!question]- A valid request names order 42, but Mina owns orders 42 and 45 and said only “my last meal”. Is validation enough?
+> No. A plausible number can be invented. Resolve “last” from authorized order times using a defined rule or ask which meal she means. Add an ambiguous case before deploying.
+
+[^guide]: [[src 2026-12-27 langchain conversations]]
+
+> [!lesson-nav] LangChain · 2 of 14
+> [[LangChain First Local Conversation|← Previous]] · [[_LangChain|Topic map]] · [[LangChain Retrieval and Generation|Next → Retrieval and Generation]]

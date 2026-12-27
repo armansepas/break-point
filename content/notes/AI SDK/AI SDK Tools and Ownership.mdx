@@ -1,0 +1,59 @@
+---
+id: ai-sdk/tools-and-ownership
+title: "AI SDK Tools and Ownership"
+description: "Implement an order lookup that accepts a proposed ID but always uses the authenticated shopper."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, llm, enriched]
+---
+
+# AI SDK Tools and Ownership
+
+A delivery status changes after the model was trained. How could an assistant know about it? Let the application read a current receipt. First decide exactly which facts the caller may choose.[^guide]
+
+## Tool call
+
+A tool call is a request to run a named operation with inputs. The model can propose “look up 42”. Your application decides whether the operation is allowed and what it returns.
+
+```ts
+const receipts = new Map([["mina:42", "accepted"], ["ali:43", "delivered"]]);
+const inputSchema = z.strictObject({ order: z.number().int().positive() });
+function statusFor(customer: string) {
+  return tool({
+    description: "Read one of the signed-in customer's receipts.",
+    inputSchema,
+    execute: async ({ order }) =>
+      receipts.get(customer + ":" + order) ?? "unavailable",
+  });
+}
+```
+
+The [complete exercise](https://github.com/armansepas/break-point/blob/main/labs/ai-support/desk.mts) imports `tool` from `ai`. `statusFor("mina")` makes a new function that remembers Mina. This is a [[Programming Fundamentals First Words#Closure|closure]]. In a server, obtain the identity from the authenticated request. The colon just separates the two parts of our toy key.
+
+## Trace the wrong order
+
+With Mina signed in, order 43 becomes `mina:43`. The only matching order number in the table belongs to `ali:43`. The exact lookup misses. `??` turns the missing result into “unavailable”. Test a nonexistent order and confirm the same public response.
+
+The tempting shortcut is a map keyed by order alone. It would retrieve Ali’s receipt. Rejecting negative numbers would never catch this problem. Keep the authorization condition inside the lookup and test it independently of the model.
+
+## Connect the model
+
+Pass `tools: { deliveryStatus: statusFor(customer) }` into a generation call. Inspect the tool result before composing another answer. A model may choose no tool. A direct status endpoint can skip the model entirely when the order and requested operation are already known.
+
+> [!question]- Does directly calling `execute` test whether a model would choose the tool?
+> No. It tests the operation. The lab explicitly parses the proposed input before calling it. Test tool selection separately with cases that require a lookup and cases that require a question.
+
+Compare [[LangChain Saffron Support Tools]] for the same boundary in Python.
+
+[^guide]: [[src 2026-12-27 typescript ai sdk]]
+
+> [!lesson-nav] AI SDK · 4 of 9
+> [[AI SDK Structured Decisions|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK Streaming and Cancellation|Next → Streaming and Cancellation]]

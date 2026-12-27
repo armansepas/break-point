@@ -1,0 +1,59 @@
+---
+id: langchain/conversation-memory
+title: "LangChain Conversation Memory"
+description: "Watch two conversations share a Python process while keeping their histories separate."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 langchain conversations]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langchain, llm, enriched]
+---
+
+# LangChain Conversation Memory
+
+Mina asks about lunch. Before she sends the number, Ali opens a chat on the same server. Mina then types “42”. Which earlier messages should accompany her number?[^guide]
+
+## Thread
+
+A conversation thread groups related turns under one identifier. Here thread A belongs to Mina’s lunch discussion. Thread B is a different conversation. This use of thread is different from a processor running a thread of work.
+
+## Checkpoint
+
+A checkpoint is saved state that lets work resume. A conversation checkpoint can hold the list of preceding messages. The lab’s in-memory saver lives only as long as its Python process.
+
+```python
+from langchain.agents import create_agent
+from langgraph.checkpoint.memory import InMemorySaver
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+
+agent = create_agent(
+    model=GenericFakeChatModel(messages=iter(["Which order?", "Hi", "Accepted"])),
+    tools=[], checkpointer=InMemorySaver(),
+)
+```
+
+The empty list means there are no operations to call. This isolates history from tools. In [desk.py](https://github.com/armansepas/break-point/blob/main/labs/ai-support/desk.py), `turn` sends one new human message and sets `configurable.thread_id` in the invocation settings. Each reply contributes one more message.
+
+| Call | Old messages | Added | Returned length |
+|---|---|---|---|
+| A asks | 0 | question and reply | 2 |
+| B greets | 0 | greeting and reply | 2 |
+| A gives 42 | 2 | number and reply | 4 |
+
+## Break isolation deliberately
+
+On these synthetic records only, change B’s identifier to A. The second length becomes four. The first length assertion for B now fails. A shared default ID can join unrelated accounts. On a server, verify that the signed-in account owns the requested thread before loading any state. A unique-looking string is no proof of permission.
+
+> [!question]- A worker restarts and forgets every thread. Did it mix customers?
+> Data loss and cross-account visibility are separate failures. Test restart with persistent storage, then test isolation again. See [[LangGraph Persistence and Recovery]].
+
+[^guide]: [[src 2026-12-27 langchain conversations]]
+
+> [!lesson-nav] LangChain · 11 of 14
+> [[LangChain Restaurant Policy Evidence|← Previous]] · [[_LangChain|Topic map]] · [[LangChain Evidence and Evaluation Lab|Next → Evidence and Evaluation Lab]]

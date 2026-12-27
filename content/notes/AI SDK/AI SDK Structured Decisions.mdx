@@ -1,0 +1,61 @@
+---
+id: ai-sdk/structured-decisions
+title: "AI SDK Structured Decisions"
+description: "Build a typed support ticket and separate a valid response shape from a correct business decision."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, llm, enriched]
+---
+
+# AI SDK Structured Decisions
+
+A support inbox needs two bins. One handles status questions. The other sends uncertain cases to a person. A paragraph like “probably delivery?” makes a poor sorting key. Write the acceptable decisions down first.[^guide]
+
+## Schema
+
+A schema states which fields and values are allowed. Here a ticket must contain a known intent and either a positive whole order number or an explicit absence.
+
+```ts
+import { generateText, Output } from "ai";
+import { z } from "zod";
+
+const ticket = z.strictObject({
+  intent: z.enum(["status", "review"]),
+  order: z.number().int().positive().nullable(),
+});
+```
+
+An enum limits a choice to the listed labels. Read the second chain from left to right. Start with a number, require an integer, require it to be positive, then allow `null` as a separate possibility. Leaving the field out is different from sending null. See [[Zod Basics]] and [[Programming Fundamentals Missing Values and Defaults]].
+
+## Read the result
+
+```ts
+const { output } = await generateText({
+  model, prompt, output: Output.object({ schema: ticket }), maxRetries: 0,
+});
+```
+
+`Output.object` describes the expected response. The braces on the left pull a named field from the result. Review [[JavaScript Operators and Destructuring#Give each answer a local name|destructuring]]. In the study file, `classify` supplies the model and prompt. Run the two cases in order.
+
+1. A status request with a null order passes. Ask for an identifier before looking up anything.
+2. A proposed refund fails because it is outside the allowed decisions. The test expects a rejected operation. Route failure to review rather than inventing a convenient status.
+
+## A valid lie
+
+Change the order to 43, which belongs to someone else. The schema accepts it. An integer cannot tell you its owner. The service must check that separately in [[AI SDK Tools and Ownership]].
+
+> [!question]- Why avoid replacing an invalid number with the first order in the account?
+> It could produce an accurate answer about the wrong meal. Ask which receipt the customer means. Add a test with two active orders so the shortcut cannot appear correct by accident.
+
+[^guide]: [[src 2026-12-27 typescript ai sdk]]
+
+> [!lesson-nav] AI SDK · 3 of 9
+> [[AI SDK Messages and Evidence|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK Tools and Ownership|Next → Tools and Ownership]]

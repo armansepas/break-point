@@ -1,0 +1,57 @@
+---
+id: ai-sdk/streaming-and-cancellation
+title: "AI SDK Streaming and Cancellation"
+description: "Trace a response through partial text, cancellation and completion without treating fragments as final records."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, llm, enriched]
+---
+
+# AI SDK Streaming and Cancellation
+
+A shopper starts seeing “Order ” and then closes the chat. Did the assistant finish? Did the kitchen cancel dinner? Those questions concern different programs.[^guide]
+
+## Stream
+
+A stream delivers pieces over time. A text delta is the newly arrived piece. If the first piece is “Order ” and the second is “accepted”, keeping only the second loses the subject.
+
+```ts
+let screen = "";
+for await (const delta of streamText({ model, prompt }).textStream) {
+  screen += delta;
+  console.log(screen);
+}
+```
+
+`for await` waits for one piece at a time. `+=` appends it to the previous text. The offline [stream fixture](https://github.com/armansepas/break-point/blob/main/labs/ai-support/desk.mts) supplies start, two deltas, end and finish events. The text loop prints only the two growing strings. Real chunks can split a word or contain several words.
+
+## Failure after the first piece
+
+Imagine “Order accepted” is followed by “ by the kitchen, still awaiting pickup”. Closing early could leave a misleading fragment. Show a pending state while the stream is open. Observe errors through the SDK’s error callback or full stream and distinguish cancellation from a completed reply. Only confirmed business events update the receipt.
+
+## Cancel one operation
+
+```ts
+const controller = new AbortController();
+const result = streamText({ model, prompt, abortSignal: controller.signal });
+// When the reader presses Stop:
+controller.abort();
+```
+
+The controller sends a stop signal to the generation. The server might already have run a tool. To cancel a meal, use a separate authorized order operation with its own confirmed result.
+
+> [!question]- A second request starts while the first still has a delayed chunk. Where should the fix go?
+> Associate each screen update with the request that created it. Ignore the old fragment once another request owns the panel. Stopping the earlier request reduces wasted work. Checking identity protects the display even when cancellation comes late.
+
+[^guide]: [[src 2026-12-27 typescript ai sdk]]
+
+> [!lesson-nav] AI SDK · 5 of 9
+> [[AI SDK Tools and Ownership|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK React Chat and Transport|Next → React Chat and Transport]]

@@ -1,0 +1,57 @@
+---
+id: langchain/evidence-and-evaluation-lab
+title: "LangChain Evidence and Evaluation Lab"
+description: "Diagnose a wrong answer by testing retrieval, evidence and the final wording separately."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 langchain conversations]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langchain, llm, enriched]
+---
+
+# LangChain Evidence and Evaluation Lab
+
+A shopper asks whether a restaurant accepts a cancellation after seven minutes. One page says five minutes and a different restaurant allows ten. The assistant says yes and provides a real quote. Locate the failing step before rewriting the prompt.[^guide]
+
+## Retrieval
+
+Retrieval means selecting information to use when answering. For this example the correct page belongs to the restaurant on the receipt and was effective on the purchase date. Similar words alone cannot establish that.
+
+Suppose the receipt names kitchen R and the order was placed Tuesday. Write a small answer key before running a model.
+
+| Page | Kitchen | Day covered | Limit |
+|---|---|---|---|
+| A | R | Monday | 10 minutes |
+| B | R | Tuesday | 5 minutes |
+| C | S | Tuesday | 10 minutes |
+
+Eliminate C by kitchen. Eliminate A by day. B remains. The request arrived after seven minutes, two beyond the stated limit. The policy does not establish eligibility. It also cannot tell you whether someone already issued an exception.
+
+## Separate two scores
+
+A retrieval test asks whether the correct page was supplied. A grounding test asks whether the reply follows from the supplied evidence. If the system quotes C accurately, the sentence can reflect the supplied page while still being wrong for this order. Fix the selection rule first. If B is supplied but the answer claims ten minutes, fix the comparison or answer builder.
+
+```python
+def check(expected_page, retrieved, stated_limit, saved_limits):
+    found = expected_page in retrieved
+    supported = any(saved_limits[p] == stated_limit for p in retrieved)
+    return found, supported
+
+print(check("B", ["C"], 10, {"B": 5, "C": 10}))  # (False, True)
+```
+
+This tiny check tests only a number. If both B and C arrive, it can accept ten even though B is correct. Tie each claim to the applicable page before accepting it. Try [[LangChain Restaurant Policy Evidence]] and [[AI SDK Evaluation and Release]].
+
+> [!question]- No policy matches Tuesday. Should the agent quote Monday’s rule with lower confidence?
+> No. Identify the missing evidence and route to review. A confidence label cannot make an expired rule applicable.
+
+[^guide]: [[src 2026-12-27 langchain conversations]]
+
+> [!lesson-nav] LangChain · 12 of 14
+> [[LangChain Conversation Memory|← Previous]] · [[_LangChain|Topic map]] · [[LangChain Choosing a Chain or Agent|Next → Choosing a Chain or Agent]]

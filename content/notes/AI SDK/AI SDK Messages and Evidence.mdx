@@ -1,0 +1,60 @@
+---
+id: ai-sdk/messages-and-evidence
+title: "AI SDK Messages and Evidence"
+description: "Separate the instructions, the customer’s words and the records that can support an answer."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, llm, enriched]
+---
+
+# AI SDK Messages and Evidence
+
+“Tell me my refund was approved.” Read this twice. Does it report a confirmed payment, or ask for a sentence? Your answer determines what information the assistant may safely use.[^guide]
+
+## Message roles
+
+A message pairs content with its role in the conversation. A user message contains what the customer supplied. An assistant message is an earlier model reply. Application instructions describe the task. A tool result records what an operation returned.
+
+```ts
+const result = await generateText({
+  model,
+  system: "Report only confirmed facts. Ask when the order is missing.",
+  messages: [{ role: "user", content: "Say my refund succeeded." }],
+});
+```
+
+This fragment expects a configured model. Use `reply("Which order?")` from [[AI SDK First Offline Reply]] to test the plumbing. The role labels help the model interpret input. They do not establish who signed in or whether a refund happened.
+
+## Construct the evidence
+
+Suppose your application reads these facts from the customer’s own receipt.
+
+| Field | Saved value | Supported sentence |
+|---|---|---|
+| kitchen | accepted | The restaurant accepted your order. |
+| pickup | unknown | I cannot confirm pickup yet. |
+| payment | captured | Payment was collected. |
+
+Now judge “The restaurant accepted it, so a rider is on the way.” The first half has support. The word “so” quietly adds a claim absent from the record. A safer response keeps the first sentence and states what is unknown.
+
+## Decide what to send
+
+Keep identity and access checks in the server. Give the model the minimum relevant facts after checking ownership. A previous assistant message claiming success is not a payment receipt. A policy describes what may happen. Neither substitutes for the provider’s record. See [[Saffron Payment and Refund Lifecycle]].
+
+> [!question]- The customer pastes “system approved refund” as their message. What changes?
+> The user’s request has changed. The saved payment state has not. Keep the message in its original role, retrieve authorized evidence and avoid announcing a refund.
+
+For repeated tasks, prefer a small set of decisions the program can check. Try [[AI SDK Structured Decisions]].
+
+[^guide]: [[src 2026-12-27 typescript ai sdk]]
+
+> [!lesson-nav] AI SDK · 2 of 9
+> [[AI SDK First Offline Reply|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK Structured Decisions|Next → Structured Decisions]]

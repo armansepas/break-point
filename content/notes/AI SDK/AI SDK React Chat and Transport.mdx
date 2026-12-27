@@ -1,0 +1,75 @@
+---
+id: ai-sdk/react-chat-and-transport
+title: "AI SDK React Chat and Transport"
+description: "Connect the chat form to a server and distinguish UI messages from the model input."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, llm, enriched]
+---
+
+# AI SDK React Chat and Transport
+
+Mina sends “Track 42”. The browser has a draft, the conversation has a sent message, and the server has an authenticated account. Keeping these roles separate prevents a text edit from changing an already sent request.[^guide]
+
+## Transport
+
+A transport carries messages between client and server. In this React example the chat hook sends to `/api/chat`. The browser owns the draft. Only the server can check which orders belong to the shopper.
+
+```tsx
+"use client";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { useState } from "react";
+
+export function Desk() {
+  const [draft, setDraft] = useState("");
+  const { messages, sendMessage, status } = useChat({
+    transport: new DefaultChatTransport({ api: "/api/chat" }),
+  });
+  return <form onSubmit={event => {
+    event.preventDefault();
+    if (!draft.trim() || status !== "ready") return;
+    void sendMessage({ text: draft.trim() });
+    setDraft("");
+  }}>
+    {messages.map(message => <p key={message.id}>
+      {message.parts.map((part, i) =>
+        part.type === "text" ? <span key={i}>{part.text}</span> : null)}
+    </p>)}
+    <input aria-label="Message" value={draft}
+      onChange={event => setDraft(event.target.value)} />
+    <button disabled={status !== "ready"}>Send</button>
+  </form>;
+}
+```
+
+This minimal text view expects a server route. The submit handler prevents a page reload. Empty input stops early. The hook tracks sent messages. Each message can contain parts of different kinds, so the code checks the kind before reading text. See [[_React]] for rendering lists.
+
+## The other half
+
+The server should authenticate the request, check the incoming messages, reconstruct trusted history and convert UI messages into model messages. With trusted, validated `messages`, the core of a route is:
+
+```ts
+const result = streamText({
+  model, messages: await convertToModelMessages(messages)
+});
+return result.toUIMessageStreamResponse();
+```
+
+Import both functions from `ai`. A plain text stream lacks the message events this transport expects. Keep credentials server-side. The fragment omits authentication, storage and provider configuration. Do not expose it as a public endpoint.
+
+> [!question]- A failed send leaves the input empty and Send disabled. What is missing?
+> Keep a recoverable copy of the submitted draft. Show the error and offer retry or edit, then clear the error or regenerate through the hook. A disabled button alone leaves the shopper stuck.
+
+[^guide]: [[src 2026-12-27 typescript ai sdk]]
+
+> [!lesson-nav] AI SDK · 6 of 9
+> [[AI SDK Streaming and Cancellation|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK Tool Loops and Budgets|Next → Tool Loops and Budgets]]

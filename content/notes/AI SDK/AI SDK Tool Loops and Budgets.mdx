@@ -1,0 +1,48 @@
+---
+id: ai-sdk/tool-loops-and-budgets
+title: "AI SDK Tool Loops and Budgets"
+description: "Stop repeated tool calls, count the cost of a retry and decide when to hand a case to a person."
+type: howto
+status: draft
+sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+created: 2026-12-27
+updated: 2026-12-27
+verified:
+review_after: 2027-01-27
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, llm, enriched]
+---
+
+# AI SDK Tool Loops and Budgets
+
+A shopper asks for the delivery time. The courier service is unavailable. An assistant asks the same service again and again. Each reply says nothing new. How many attempts are useful?[^guide]
+
+## Step
+
+A generation step is one model round. The model can request a tool, its result can be fed back, and a later round can turn the result into a sentence. One round can contain several tool calls.
+
+```ts
+import { generateText, isStepCount } from "ai";
+const result = await generateText({
+  model, prompt, tools: { deliveryStatus: statusFor(customer) },
+  stopWhen: isStepCount(3), maxRetries: 0,
+});
+```
+
+This fragment uses the authorized lookup from [[AI SDK Tools and Ownership]]. First round proposes a lookup. The tool returns accepted. A second round can report that answer. If the model instead requests more work, the step condition limits continuation. It does not force exactly three rounds.
+
+## Count different things
+
+Imagine two tool calls per round for three rounds. A step limit of three alone permits six calls in this example. If the business allows at most one lookup, enforce it around the tool. If a second lookup cannot change the answer, use the saved evidence or ask the customer to clarify.
+
+A retry repeats a failed request. It consumes time even when no new step finishes. Set a deadline for the whole task, budget retries separately and record model calls, tool calls, elapsed time and final outcome. Use [[System Design Dinner Rush Capacity]] to reason about simultaneous chats.
+
+> [!question]- A loop hits its limit immediately after a tool result with no final sentence. What should the page display?
+> Use a safe deterministic summary of known facts or route to review. A stop condition tells you why work ended. It does not certify a useful answer.
+
+[^guide]: [[src 2026-12-27 typescript ai sdk]]
+
+> [!lesson-nav] AI SDK · 7 of 9
+> [[AI SDK React Chat and Transport|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK Evaluation and Release|Next → Evaluation and Release]]
