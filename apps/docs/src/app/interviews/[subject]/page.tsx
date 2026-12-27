@@ -1,3 +1,4 @@
+import { PinButton } from "@/components/Pins";
 import { notFound } from "next/navigation";
 import { subjects } from "../catalog";
 
@@ -29,6 +30,7 @@ export default async function Subject(props: Props) {
       <ul className="interview-sets">
         {subject.sets.map((set) => (
           <li key={set.id}>
+            <PinButton id={set.id} title={set.label} />
             <a href={set.docsUrl}>{set.label} <small>{set.count ? `· ${set.count} questions` : "· Flashcards"}</small></a>
             {set.count > 0 && <a aria-label={"Practise " + set.label}
               href={play + "/practice?interview=" + encodeURIComponent(set.id)}>Practise ↗</a>}

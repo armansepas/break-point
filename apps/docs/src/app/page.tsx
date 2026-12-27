@@ -1,3 +1,5 @@
+import { PinButton, Pinned } from "@/components/Pins";
+import { byTitle } from "@/lib/library-items";
 import { subjects } from "./interviews/catalog";
 import manifest from "@break-point/content-sdk/manifest";
 import {
@@ -11,16 +13,108 @@ import {
 } from "lucide-react";
 
 const groups = [
-  ["Foundations", Terminal, ["Programming Fundamentals", "Git", "Code Quality", "Networking", "Web Platform"]],
-  ["Frontend", Braces, ["JavaScript", "TypeScript", "React", "Next.js", "Zod", "TanStack Form", "Front-end Interview", "Saffron"]],
-  ["Backend & data", Database, ["Node Backend", "Auth Concepts", "SQL", "PostgreSQL", "Caching", "Elasticsearch", "Drizzle ORM", "MongoDB", "SQLite", "Kafka", "RabbitMQ", "FastAPI"]],
-  ["Languages & tools", Layers, ["Go", "Python", "Web Scraping", "Pydantic", "SQLAlchemy", "Rust"]],
-  ["Data science & AI", Orbit, ["pandas", "Data Analysis", "Data Science", "Machine Learning", "AI Fundamentals", "AI SDK", "LangChain", "LangGraph"]],
-  ["Architecture & systems", Layers, ["Project Architectures", "System Design"]],
+  [
+    "Foundations",
+    Terminal,
+    [
+      "Programming Fundamentals",
+      "Git",
+      "Code Quality",
+      "Networking",
+      "Web Platform",
+    ],
+  ],
+  [
+    "Frontend",
+    Braces,
+    [
+      "JavaScript",
+      "TypeScript",
+      "React",
+      "Next.js",
+      "Zod",
+      "TanStack Form",
+      "Front-end Interview",
+      "Saffron",
+    ],
+  ],
+  [
+    "Backend & data",
+    Database,
+    [
+      "Node Backend",
+      "Auth Concepts",
+      "SQL",
+      "PostgreSQL",
+      "Caching",
+      "Elasticsearch",
+      "Drizzle ORM",
+      "MongoDB",
+      "SQLite",
+      "Kafka",
+      "RabbitMQ",
+      "FastAPI",
+    ],
+  ],
+  [
+    "Languages & tools",
+    Layers,
+    ["Go", "Python", "Web Scraping", "Pydantic", "SQLAlchemy", "Rust"],
+  ],
+  [
+    "Data science & AI",
+    Orbit,
+    [
+      "pandas",
+      "Data Analysis",
+      "Data Science",
+      "Machine Learning",
+      "AI Fundamentals",
+      "AI SDK",
+      "LangChain",
+      "LangGraph",
+    ],
+  ],
+  [
+    "Architecture & systems",
+    Layers,
+    ["Project Architectures", "System Design"],
+  ],
 ] as const;
 const listed = new Set<string>(groups.flatMap(([, , folders]) => [...folders]));
-const collections = [...groups, ["More topics", BookMarked, manifest.topics
-  .filter(t => !listed.has(t.folder)).map(t => t.folder)] as const];
+const more = manifest.topics
+  .filter((t) => !listed.has(t.folder))
+  .map((t) => t.folder);
+const topicCollections = [
+  ...groups,
+  ["More topics", BookMarked, more] as const,
+].map(([title, Icon, folders]) => ({
+  title,
+  Icon,
+  items: manifest.topics
+    .filter((t) => (folders as readonly string[]).includes(t.folder))
+    .sort(byTitle)
+    .map((t) => ({
+      id: "topic:" + t.id,
+      title: t.title,
+      href: t.docsUrl,
+      detail: String(t.lessonCount || "Map"),
+    })),
+}));
+const collections = [
+  ...topicCollections,
+  {
+    title: "Interviews",
+    Icon: BookMarked,
+    items: subjects.map((subject) => ({
+      id: "interviews:" + subject.id,
+      title: subject.title,
+      href: "/interviews/" + subject.id,
+      detail: subject.interviewCount + " questions",
+    })),
+  },
+].sort(byTitle);
+
 export default function HomePage() {
   return (
     <main>
@@ -30,38 +124,59 @@ export default function HomePage() {
         <p>
           {manifest.stats.lessons} notes across {manifest.stats.topics} topics.
           Start with{" "}
-          <a href={manifest.journeys[0].nodes[0].docsUrl!}>your first three instructions</a>,{" "}
-          try <a href="/saffron">ordering dinner in Saffron</a>, <a href={(process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001")+"/world"}>explore Saffron City</a>, or <a href="/interviews">browse interviews by subject</a>.
+          <a href={manifest.journeys[0].nodes[0].docsUrl!}>
+            your first three instructions
+          </a>
+          , try <a href="/saffron">ordering dinner in Saffron</a>,{" "}
+          <a
+            href={
+              (process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001") +
+              "/world"
+            }
+          >
+            explore Saffron City
+          </a>
+          , or <a href="/interviews">browse interviews by subject</a>.
         </p>
-        <p>Hover or focus a dotted link to preview a term. On a phone, tap once for its meaning and again for the full lesson.</p>
+        <p>
+          Hover or focus a dotted link to preview a term. On a phone, tap once
+          for its meaning and again for the full lesson.
+        </p>
       </header>
+      <Pinned />
       <div className="collections">
-        <section>
-          <h2><BookMarked size={19} /><a href="/interviews">Interviews</a></h2>
-          {subjects.map((subject) => (
-            <a key={subject.id} href={"/interviews/" + subject.id}>
-              {subject.title}<small>{subject.interviewCount} questions</small>
-              <ArrowUpRight size={15} />
-            </a>
-          ))}
-        </section>
-        {collections.map(([name, Icon, folders]) => folders.length > 0 && (
-          <section key={name}>
-            <h2>
-              <Icon size={19} />
-              {name}
-            </h2>
-            {manifest.topics
-              .filter((t) => (folders as readonly string[]).includes(t.folder))
-              .map((t) => (
-                <a href={t.docsUrl} key={t.id}>
-                  {t.title}
-                  <small>{t.lessonCount || "Map"}</small>
-                  <ArrowUpRight size={15} />
-                </a>
-              ))}
-          </section>
-        ))}
+        {collections.map(
+          ({ title, Icon, items }) =>
+            items.length > 0 && (
+              <section key={title}>
+                <h2>
+                  <Icon size={19} />
+                  {title === "Interviews" ? (
+                    <a href="/interviews">{title}</a>
+                  ) : (
+                    title
+                  )}
+                </h2>
+                {items.map((item) => (
+                  <div key={item.id} className="pin-row">
+                    <a href={item.href}>
+                      <span>{item.title}</span>
+                      <small>{item.detail}</small>
+                      <ArrowUpRight size={15} />
+                    </a>
+                    <PinButton
+                      id={item.id}
+                      title={
+                        title === "Interviews"
+                          ? item.title + " interviews"
+                          : item.title
+                      }
+                    />
+                  </div>
+                ))}
+              </section>
+            ),
+        )}
       </div>
     </main>
   );

@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
+import { PinButton, Pinned, Pins, useLibraryPins } from "./Pins";
+import { alphabetical, byTitle, noteLabel } from "@/lib/library-items";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
@@ -37,6 +39,7 @@ type Topic = {
   title: string;
   docsUrl: string;
   lessonCount: number;
+  interviewCount?: number;
 };
 const play = process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001";
 const read = (key: string): string[] => {
@@ -64,6 +67,12 @@ export function Library({
   const [folder, setFolder] = useState(""),
     [mobile, setMobile] = useState(false),
     [focus, setFocus] = useState(false);
+  const pins = useLibraryPins(topics, notes, () => {
+    setFolder("sources");
+    setFocus(false);
+    setMobile(matchMedia("(max-width: 880px)").matches);
+    requestAnimationFrame(() => document.getElementById("sources-folder")?.focus());
+  });
   const [size, setSize] = useState(17),
     [options, setOptions] = useState(false);
   const [section, setSection] = useState(""),
@@ -128,7 +137,7 @@ export function Library({
   useEffect(() => {
     setSaved(read("bp-stars"));
     setRecent(read("bp-history"));
-    setSize(Number(localStorage.getItem("bp-size")) || 17);
+    try { setSize(Number(localStorage.getItem("bp-size")) || 17); } catch { /* Use default size. */ }
     fetch("/api/library")
       .then((r) => r.json())
       .then(setNotes)
@@ -144,7 +153,7 @@ export function Library({
         ...read("bp-history").filter((x) => x !== note.id),
       ].slice(0, 12);
       setRecent(ids);
-      localStorage.setItem("bp-history", JSON.stringify(ids));
+      try { localStorage.setItem("bp-history", JSON.stringify(ids)); } catch { /* Session only. */ }
     }
     const headings = Array.from(
       document.querySelectorAll<HTMLElement>("article h2[id]"),
@@ -182,18 +191,22 @@ export function Library({
     setSaved(next);
     localStorage.setItem("bp-stars", JSON.stringify(next));
   }
-  function list(ids: string[]) {
-    return ids.map((id) => {
-      const item = notes.find((n) => n.id === id);
-      return (
-        item && (
-          <a href={item.docsUrl} key={id}>
-            <FileText size={15} />
-            <span>{item.title}</span>
-          </a>
-        )
-      );
-    });
+  function pinId(item: Note) {
+    const owner = topics.find(t => t.id === item.topicId);
+    return item.docsUrl === owner?.docsUrl ? "topic:" + owner.id : item.id;
+  }
+  function list(ids: string[], sorted = false) {
+    const items = ids.flatMap(id => notes.find(n => n.id === id) ?? []);
+    if (sorted) items.sort(byTitle);
+    return items.map(item => (
+      <div className="pin-row" key={item.id}>
+        <a href={item.docsUrl}>
+          <FileText size={15} />
+          <span>{item.title}</span>
+        </a>
+        <PinButton id={pinId(item)} title={item.title} />
+      </div>
+    ));
   }
   return (
     <div
@@ -202,6 +215,7 @@ export function Library({
       }
       style={{ "--reading": size + "px" } as React.CSSProperties}
     >
+      <Pins.Provider value={pins}>
       {peek && (
         <div className="peek" style={{ left: peek.x, top: peek.y }}>
           <b>{peek.note.title}</b>
@@ -231,13 +245,14 @@ export function Library({
           <a href="/interviews" className={interviews ? "selected" : ""}>
             <Folder size={16} /> Interviews
           </a>
+          <Pinned />
           <details>
             <summary>
               <Bookmark size={16} />
               Bookmarks <small>{saved.length}</small>
             </summary>
             {saved.length ? (
-              list(saved)
+              list(saved, true)
             ) : (
               <p>Bookmark a note to keep it here.</p>
             )}
@@ -250,36 +265,36 @@ export function Library({
             {recent.length ? list(recent) : <p>Open a lesson to start.</p>}
           </details>
           <h4>Topics</h4>
-          {topics.map((t) => (
+          {[...topics].sort(byTitle).map((t) => (
             <div key={t.id}>
-              <button
-                aria-expanded={folder === t.id}
-                onClick={() => setFolder(folder === t.id ? "" : t.id)}
-              >
-                {folder === t.id ? (
-                  <FolderOpen size={16} />
-                ) : (
-                  <Folder size={16} />
-                )}
-                <span>{t.title}</span>
-                <ChevronRight size={13} />
-              </button>
+              <div className="pin-row">
+                <button
+                  id={t.id === "sources" ? "sources-folder" : undefined}
+                  aria-expanded={folder === t.id}
+                  onClick={() => setFolder(folder === t.id ? "" : t.id)}
+                >
+                  {folder === t.id ? (
+                    <FolderOpen size={16} />
+                  ) : (
+                    <Folder size={16} />
+                  )}
+                  <span>{t.title}</span>
+                  <ChevronRight size={13} />
+                </button>
+                <PinButton id={"topic:" + t.id} title={t.title} />
+              </div>
               {folder === t.id && (
                 <div className="files">
                   {notes
                     .filter((n) => n.topicId === t.id)
+                    .sort((a, b) => alphabetical(noteLabel(a, t), noteLabel(b, t)))
                     .map((n) => (
-                      <a
-                        key={n.id}
-                        href={n.docsUrl}
-                        aria-current={note?.id === n.id ? "page" : undefined}
-                      >
-                        <span>
-                          {n.docsUrl === t.docsUrl
-                            ? "Reading order"
-                            : n.title.replace(t.title + " ", "")}
-                        </span>
-                      </a>
+                      <div className="pin-row" key={n.id}>
+                        <a href={n.docsUrl} aria-current={note?.id === n.id ? "page" : undefined}>
+                          <span>{noteLabel(n, t)}</span>
+                        </a>
+                        <PinButton id={pinId(n)} title={n.title} />
+                      </div>
                     ))}
                 </div>
               )}
@@ -316,6 +331,7 @@ export function Library({
             </button>
             {note && (
               <>
+                <PinButton id={pinId(note)} title={note.title} />
                 <button
                   title="Bookmark"
                   aria-pressed={saved.includes(note.id)}
@@ -371,6 +387,7 @@ export function Library({
           <i style={{ transform: "scaleX(" + progress + ")" }} />
         </header>
         <div className={shelf ? "shelf" : "reading"}>
+          {pins.temporary && <p className="pin-warning" role="status">Pins are unavailable in browser storage. Changes will last only on this page.</p>}
           {path === "/" && recent.length > 0 && (
             <div className="resume">
               <BookOpen size={16} />
@@ -394,6 +411,7 @@ export function Library({
           )}
         </div>
       </div>
+      </Pins.Provider>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { alphabetical, byTitle } from "@/lib/library-items";
 import manifest from "@break-point/content-sdk/manifest";
 
 const counts = new Map<string, number>();
@@ -17,6 +18,7 @@ export const subjects = manifest.topics
         ...note,
         label: note.title.replace(/^.*?Interview - /, ""),
         count: counts.get(note.id) ?? 0,
-      })),
+      }))
+      .sort((a, b) => alphabetical(a.label, b.label)),
   }))
-  .sort((a, b) => a.title.localeCompare(b.title));
+  .sort(byTitle);

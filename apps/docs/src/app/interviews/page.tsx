@@ -1,3 +1,4 @@
+import { PinButton } from "@/components/Pins";
 import { Folder, ArrowUpRight } from "lucide-react";
 import { subjects } from "./catalog";
 
@@ -13,10 +14,11 @@ export default function Interviews() {
       <div className="collections">
         {subjects.map((subject) => (
           <section key={subject.id}>
-            <h2>
+            <h2 className="pin-row">
               <a href={"/interviews/" + subject.id}>
                 <Folder size={18} /> {subject.title} <ArrowUpRight size={16} />
               </a>
+              <PinButton id={"interviews:" + subject.id} title={subject.title + " interviews"} />
             </h2>
             <p>{subject.sets.length} sets · {subject.interviewCount} questions</p>
           </section>
