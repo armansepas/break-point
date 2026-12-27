@@ -1,3 +1,4 @@
+import { stamps } from "../city/stamps.ts";
 import { roadExercise } from "../city/roads.ts";
 import { cityMarks } from "../city/districts.ts";
 import { patrol } from "./patrol.ts";
@@ -1572,5 +1573,6 @@ export const marks = quests
   )
   .concat(
     cityMarks,
+    stamps,
     Object.keys(roads).flatMap((id) => roadTrials(id).map((t) => t.mark)),
   );

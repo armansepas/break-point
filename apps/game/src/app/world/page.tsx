@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { workshops } from "@/city/workshops";
 import { roadTrials } from "@/wild/campaigns";
 import { manifest } from "@/lib/manifest";
 import { districts } from "@/city/districts";
@@ -14,5 +17,20 @@ export default function Page() {
         return [task.lesson, note.docsUrl + "#adventure-practice"];
       }),
   );
-  return <World lessons={lessons} />;
+  const files = Object.fromEntries(
+    [...new Set(workshops.flat().map((s) => s.file))].map((name) => {
+      const text = readFileSync(
+        join(process.cwd(), "../../labs/saffron", name),
+        "utf8",
+      );
+      return [
+        name,
+        text.replace(
+          /^( +(?:POSTGRES_PASSWORD|DATABASE_URL):).*$/gm,
+          "$1 [local configuration omitted]",
+        ),
+      ];
+    }),
+  );
+  return <World lessons={lessons} files={files} />;
 }

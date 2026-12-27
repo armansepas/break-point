@@ -1,10 +1,13 @@
+import { workshops } from "../src/city/workshops.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   City,
   index,
   center,
-  restorePoint, stop, area,
+  restorePoint,
+  stop,
+  area,
   passable,
   span,
   width,
@@ -129,18 +132,62 @@ test("each encounter has its own exercise across stages, patrols and city roads"
     assert.equal(roads.length, 6);
     roads.forEach(({ task }) => check(task));
   }
+  for (const s of workshops.flat()) {
+    assert.ok(marks.includes(s.id));
+    check({ id: s.id, prompt: s.question });
+  }
   assert.equal(seen.size, marks.length);
 });
-test("the expanded world preserves old districts and all workshop arrivals",()=>{
- for(let i=0;i<12;i++){
- const p=center(i);
- assert.deepEqual(restorePoint({x:p.x/4,y:p.y/4}),p);
- assert.deepEqual(restorePoint({...p,version:2}),p);
- for(let s=0;s<3;s++){
- const a=stop(i,s);
- assert.equal(index(a.x,a.y),i);
- assert.equal(area(a.x,a.y),s);
- assert.ok(passable(a.x,a.y));
- }
- }
+test("the expanded world preserves old districts and all workshop arrivals", () => {
+  for (let i = 0; i < 12; i++) {
+    const p = center(i);
+    assert.deepEqual(restorePoint({ x: p.x / 4, y: p.y / 4 }), p);
+    assert.deepEqual(restorePoint({ ...p, version: 2 }), p);
+    for (let s = 0; s < 3; s++) {
+      const a = stop(i, s);
+      assert.equal(index(a.x, a.y), i);
+      assert.equal(area(a.x, a.y), s);
+      assert.ok(passable(a.x, a.y));
+    }
+  }
+});
+test("guide excerpts point to real service code and teach safe handoffs", () => {
+  const expected = [
+    ["quantity: +", "Idempotency-Key", "randomUUID"],
+    ["Unknown route", "Expected JSON", "AbortSignal.timeout"],
+    ["Field(", "subtotal", "return old"],
+    ["pg_advisory_xact_lock", "stock >=", "INSERT INTO outbox"],
+    ["published_at IS NULL", "ack == [None]", "reader.commit"],
+    ["15 seconds", "attempts=%s", "PRIMARY KEY REFERENCES outbox"],
+    ["USER 65534", "SAFFRON_PORT", "pg_isready"],
+    ["pip install", "events.py consumer", "orders:/var/lib"],
+    ["count(delivered_at)", "FILTER", "results.count"],
+    ["slope", "model_error", "baseline_error"],
+    ["return row", "LEFT JOIN jobs", "pool.map"],
+    ["change.expected", "await track", "in_transit"],
+  ];
+  assert.equal(workshops.length, districts.length);
+  for (const [i, row] of workshops.entries()) {
+    assert.equal(row.length, 3);
+    for (const [k, s] of row.entries()) {
+      const lines = fs
+        .readFileSync(
+          new URL("../../../labs/saffron/" + s.file, import.meta.url),
+          "utf8",
+        )
+        .split("\n");
+      assert.ok(
+        lines
+          .slice(s.start - 1, s.end)
+          .join("\n")
+          .includes(expected[i][k]),
+        s.title,
+      );
+      assert.ok(s.choices[s.right]);
+    }
+  }
+  const lock = workshops[3][0],
+    relay = workshops[4][1];
+  assert.equal(lock.choices[lock.right], "Take the key lock");
+  assert.equal(relay.choices[relay.right], "The message can appear again");
 });

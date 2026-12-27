@@ -1,4 +1,6 @@
 "use client";
+import { lands } from "./atlas";
+import { Workshop, RouteMap, type Library } from "./Workshop";
 import { Experiment } from "./Experiment";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
@@ -20,11 +22,19 @@ import { useJournal } from "../wild/useJournal";
 import { keyOf } from "../wild/checkpoints";
 import { docs } from "../lib/world";
 import { Challenge } from "../wild/Challenge";
-import { City, center, width, height,restorePoint } from "./engine";
+import { City, center, width, height, restorePoint } from "./engine";
 import { districts } from "./districts";
 import { painter } from "./paint";
 import { distance } from "../wild/field";
-type Panel = "map" | "guide" | "pause" | "combat" | "fallen" | "cleared" | null;
+type Panel =
+  | "workshop"
+  | "map"
+  | "guide"
+  | "pause"
+  | "combat"
+  | "fallen"
+  | "cleared"
+  | null;
 const abilities = [
   [3, "Long blade · wider reach"],
   [6, "Fleet feet · shorter dash cooldown"],
@@ -37,10 +47,19 @@ function positionKey(owner: string | null) {
 }
 function store(f: City, owner: string | null) {
   try {
-    localStorage.setItem(positionKey(owner), JSON.stringify({...f.hero,version:2}));
+    localStorage.setItem(
+      positionKey(owner),
+      JSON.stringify({ ...f.hero, version: 2 }),
+    );
   } catch {}
 }
-export function World({ lessons }: { lessons: Record<string, string> }) {
+export function World({
+  lessons,
+  files,
+}: {
+  files: Library;
+  lessons: Record<string, string>;
+}) {
   const [field, open] = useState<City>();
   const { save, status, persist } = useJournal("city", (value) => {
     let point;
@@ -62,6 +81,8 @@ export function World({ lessons }: { lessons: Record<string, string> }) {
     );
   return (
     <Game
+      files={files}
+      earned={save.marks}
       f={field}
       owner={save.owner}
       status={status}
@@ -74,6 +95,8 @@ export function World({ lessons }: { lessons: Record<string, string> }) {
   );
 }
 function Game({
+  files,
+  earned,
   f,
   owner,
   status,
@@ -81,6 +104,8 @@ function Game({
   earn,
   retry,
 }: {
+  files: Library;
+  earned: string[];
   f: City;
   owner: string | null;
   status: string;
@@ -126,6 +151,10 @@ function Game({
           update((old) =>
             old.hp === v.hp &&
             old.zone === v.zone &&
+            old.section === v.section &&
+            old.near === v.near &&
+            old.x === v.x &&
+            old.y === v.y &&
             old.step === v.step &&
             old.charge === v.charge &&
             old.ready === v.ready &&
@@ -145,12 +174,19 @@ function Game({
     }
     frame = requestAnimationFrame(loop);
     function press(e: KeyboardEvent) {
+      if (e.code === "KeyE" && !e.repeat && !state.current && f.near) {
+        e.preventDefault();
+        panelTo("workshop");
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (
         ["Escape", "KeyM", "KeyG"].includes(e.code) &&
         !e.repeat &&
         (!state.current ||
-          ["map", "guide", "pause", "cleared"].includes(state.current))
+          ["workshop", "map", "guide", "pause", "cleared"].includes(
+            state.current,
+          ))
       ) {
         e.preventDefault();
         panelTo(
@@ -211,8 +247,8 @@ function Game({
       scene.cache.clear();
     };
   }, [f, owner]);
-  function travel(i: number) {
-    f.travel(i);
+  function travel(i: number, section = 1) {
+    f.travel(i, section);
     store(f, owner);
     update(snapshot(f));
     panelTo(null);
@@ -281,14 +317,14 @@ function Game({
         <canvas
           ref={canvas}
           tabIndex={0}
-          aria-label="Saffron City. Use arrows or WASD to move, Space to strike, Shift to dash, M for map and G for the guide."
+          aria-label="Saffron City. Press E to talk near a guide. Use arrows or WASD to move, Space to strike, Shift to dash, M for map and G for the guide."
           onPointerDown={() => canvas.current?.focus()}
         />
         <div className="c-hud">
           <small>
             {String(hud.zone + 1).padStart(2, "0")} / 12　·　{d.place}
           </small>
-          <h1>{d.name}</h1>
+          <h1>{lands[hud.zone][hud.section + 1]}</h1>
           <div>
             {Array.from({ length: f.max }, (_, i) => (
               <Heart
@@ -345,6 +381,11 @@ function Game({
           </svg>
           {total}/36 seals
         </button>
+        {!panel && hud.near && (
+          <button className="c-talk" onClick={() => panelTo("workshop")}>
+            Talk to {lands[hud.zone][0]} · Inspect code <kbd>E</kbd>
+          </button>
+        )}
         {!panel && (
           <div className="c-pad">
             <div
@@ -442,9 +483,26 @@ function Game({
                 </button>
               )}
             </div>
-            {panel === "map" ? (
+            {panel === "workshop" ? (
+              <Workshop
+                zone={hud.zone}
+                section={hud.section}
+                earned={earned}
+                files={files}
+                win={earn}
+                travel={travel}
+                lesson={guide}
+              />
+            ) : panel === "map" ? (
               <>
                 <h2>City atlas</h2>
+                <RouteMap
+                  zone={hud.zone}
+                  section={hud.section}
+                  earned={earned}
+                  travel={travel}
+                />
+                <h3>World travel</h3>
                 <p>
                   Walk across district lines or choose a stop to travel and
                   heal. Red dots mark three district guards. Mint dots are
@@ -481,6 +539,9 @@ function Game({
             ) : panel === "guide" ? (
               <>
                 <h2>{d.place}</h2>
+                <button className="gold" onClick={() => panelTo("workshop")}>
+                  Explore {lands[hud.zone][hud.section + 1]} · source code
+                </button>
                 <p>{d.story}</p>
                 <pre>{d.code}</pre>
                 <Experiment id={d.id} />
@@ -574,6 +635,10 @@ function snapshot(f: City) {
   const target = f.target();
   return {
     zone: f.zone,
+    section: f.section,
+    near: f.near,
+    x: Math.round(f.hero.x / 32),
+    y: Math.round(f.hero.y / 32),
     hp: f.hp,
     charge: f.charge,
     ready: f.dashWait <= 0,
