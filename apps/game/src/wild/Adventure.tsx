@@ -7,11 +7,13 @@ import {
   Check,
   Lock,
   Swords,
-  Shield,
+  Shield,Sparkles,
   Wind,
   ArrowRight,
   ChevronRight,
 } from "lucide-react";
+import {HeroRoster} from "../components/HeroRoster";
+import {loadRole} from "../lib/heroes";
 import { Field, abilities } from "./field";
 import { draw } from "./render";
 import { extra, quests, type Quest } from "./campaigns";
@@ -46,7 +48,7 @@ export function Adventure({
   const { save, status, persist } = useJournal(q.language, (value) => {
     setStage(firstUnfinished(q, value));
     try {
-      const savedRole = Number(localStorage.getItem("bp:role"));
+      const savedRole = loadRole();
       if (roles[savedRole]) setRole(savedRole);
     } catch {}
   });
@@ -109,6 +111,10 @@ export function Adventure({
           {[...first, ...bonusDone].filter(Boolean).length} / 6 seals
         </div>
       </div>
+      <details className="hero-switch">
+       <summary>Hero · {roles[role].name}　/　{roles[role].move}　·　Change</summary>
+       <HeroRoster role={role} field change={i=>{setRole(i);visit(stage,second)}}/>
+      </details>
       <div className="patrol-bar">
         <button
           aria-pressed={!second}
@@ -176,7 +182,7 @@ export function Adventure({
         <h2>Quest route</h2>
         <span>
           {roles[role].name} ·{" "}
-          {["Extra heart", "Extra healing fruit", "Faster dash"][role]}
+          {roles[role].passive}
         </span>
       </div>
       <div className="route-strip">
@@ -266,9 +272,10 @@ function Scene({
         actor.max += 2;
         actor.hp = actor.max;
       }
-    field.power = seals >= 27 ? 6 : boost ? 3 : 0;
+    field.power = seals>=60?12:seals >= 27 ? 6 : boost ? 3 : 0;
     return field;
   });
+  const [cooldown,setCooldown]=useState(0);
   const [ward, setWard] = useState(0);
   const [unlock, setUnlock] = useState("");
   useEffect(() => {
@@ -307,7 +314,7 @@ function Scene({
       "ArrowDown",
       "Space",
       "KeyJ",
-      "KeyE",
+      "KeyE","KeyQ",
       "ShiftLeft",
       "ShiftRight",
     ];
@@ -340,6 +347,7 @@ function Scene({
       setMode(f.mode);
       setHp(f.hp);
       setPower(f.power);
+      setCooldown(Math.max(0,Math.ceil(f.skillWait)));
       setWard(Math.max(0, Math.ceil(f.wardWait)));
       if (f.mode === "roam" && !paused) id = requestAnimationFrame(frame);
     }
@@ -411,6 +419,9 @@ function Scene({
           {seals >= 3 && <span>Ward {ward ? ward + "s" : "ready"}</span>}
           {power > 0 && <span>2× · {power}</span>}
         </div>
+        {mode==="roam"&&!paused&& !ready && <button aria-label={roles[role].move} className="cast" style={{color:roles[role].color}} disabled={cooldown>0} onClick={e=>{e.currentTarget.blur();f.queued.add("KeyQ")}}>
+         <Sparkles size={16}/> {roles[role].move} · {cooldown?cooldown+"s":"Q"}
+        </button>}
         {unlock && mode === "roam" && (
           <div role="status" className="earned">
             {unlock}
@@ -491,7 +502,7 @@ function Scene({
       <div className="wildrow helpbar">
         <span>
           <kbd>WASD</kbd> or arrows to move　 <kbd>Space</kbd> Strike　{" "}
-          <kbd>Shift</kbd> Dash{" "}
+          <kbd>Shift</kbd> Dash · <kbd>Q</kbd> {roles[role].move}{" "}
           {seals >= 3 && (
             <>
               {" "}

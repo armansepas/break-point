@@ -42,8 +42,39 @@ export const abilities = [
     name: "Champion",
     effect: "Begin each replay with six double strikes.",
   },
+ {at:33,name:"Fortitude",effect:"Start new stages with another heart."},
+ {at:39,name:"Echo",effect:"Every challenge charges one extra double strike."},
+ {at:42,name:"Quick cast",effect:"Hero abilities recharge in six seconds."},
+ {at:48,name:"Afterimage",effect:"Dashing clears incoming shots."},
+ {at:54,name:"Pathfinder",effect:"Start each stage with a full second of protection."},
+ {at:60,name:"Starfall",effect:"Start each stage with a second stack of six double strikes."},
+ {at:66,name:"Shelter",effect:"Ward lasts twice as long."},
+ {at:72,name:"Eclipse",effect:"Successful strikes restore a heart when you are at one."},
 ] as const;
 export class Field {
+  role:number;
+  skillWait=0;
+  skillGlow=0;
+  longshot=0;
+  cast(){
+    if(this.skillWait>0||this.mode!=="roam")return;
+    this.skillWait=this.seals>=42?6:9;
+    this.skillGlow=.55;
+    this.burst(this.hero,"#fff5b9");
+    if(this.role===0)this.shield=Math.max(this.shield,3);
+    if(this.role===1){this.hp=Math.min(this.max,this.hp+2);this.orbs=[]}
+    if(this.role===2)this.longshot=4;
+    if(this.role===3)this.orbs=[];
+    if(this.role===4){this.power+=4;this.dashWait=0}
+    if(this.role===5){this.hazards=[];this.hazardWait=3;}
+    for(const m of this.actors){
+      if(m.dead)continue;
+      if(this.role===6 && distance(this.hero,m)<=250){
+        m.hp=1;m.flash=.25;m.stun=1.5;m.wind=0;this.burst(m,"#ffb96c");
+      }
+      if(this.role===3||this.role===5){m.stun=this.role===3?3:2;m.wind=0}
+    }
+  }
   camera = { x: 300, y: 525 };
   motion = { x: 0, y: 0 };
   stride = 0;
@@ -54,7 +85,7 @@ export class Field {
   hazardWait = 3;
   seals: number;
   get reach() {
-    return this.seals >= 1 ? 128 : 112;
+    return ((this.seals>=1?128:112)+(this.role===6?24:0))*(this.longshot>0?3:1);
   }
   get windup() {
     return 0.64 - this.stage * 0.022;
@@ -99,9 +130,9 @@ export class Field {
     { x: 1100, y: 515 },
   ];
   constructor(stage: number, cleared: boolean[], role: number, seals = 0) {
-    this.seals = seals;
+    this.role=role;this.seals = seals;
     this.stage = stage;
-    this.max = role === 0 ? 6 : 5;
+    this.max = (role === 0 ? 6 : 5)+Number(seals>=33);if(seals>=54)this.shield=1;
     this.hp = this.max;
     this.dashDuration = role === 2 ? 0.72 : 1.25;
     if (role === 1) this.fruit.push({ x: 875, y: 410 });
@@ -183,7 +214,7 @@ export class Field {
     this.hp--;
     this.shield = 1.2;
     this.burst(this.hero, "#ff604d");
-    if (!this.hp && this.seals >= 21 && !this.reviveUsed) {
+    if (!this.hp && (this.seals >= 21||this.role===5) && !this.reviveUsed) {
       this.reviveUsed = true;
       this.hp = 2;
       this.shield = 2;
@@ -201,7 +232,7 @@ export class Field {
     actor.hp = success ? 0 : actor.max;
     if (success) {
       this.hp = Math.min(this.max, this.hp + (code ? 2 : 1));
-      this.power += code ? 3 : 0;
+      this.power += (code ? 3 : 0)+Number(this.seals>=39);
       this.burst(actor, "#f7d572");
     } else {
       this.started = false;
@@ -236,10 +267,14 @@ export class Field {
     this.shield -= dt;
     this.dash -= dt;
     this.dashWait -= dt;
+    this.skillWait-=dt;
+    this.skillGlow-=dt;
+    this.longshot-=dt;
+    if(this.queued.has("KeyQ"))this.cast();
     this.ward -= dt;
     this.wardWait -= dt;
     if (this.seals >= 3 && this.queued.has("KeyE") && this.wardWait <= 0) {
-      this.ward = 1;
+      this.ward = this.seals>=66?2:1;
       this.wardWait = this.seals >= 24 ? 4 : 6;
       if (this.orbs.length) this.block();
       this.orbs = [];
@@ -284,7 +319,7 @@ export class Field {
       this.flip = this.face === 1 && x < 0;
     }
     if (down("ShiftLeft", "ShiftRight") && this.dashWait <= 0) {
-      this.dash = 0.15;
+      this.dash = 0.15;if(this.seals>=48)this.orbs=[];
       this.dashWait = this.dashDuration * (this.seals >= 6 ? 0.75 : 1);
       this.burst(h, "#adf1ff");
     }
@@ -328,13 +363,14 @@ export class Field {
       .sort((a, b) => distance(a, h) - distance(b, h));
     const a = alive[0];
     if (a && down("Space", "KeyJ") && this.cool <= 0) {
-      this.cool = this.seals >= 18 ? 0.3 : 0.37;
+      this.cool = (this.seals >= 18 ? 0.3 : 0.37)*(this.role===4?.74:1);
       this.swing = 0.22;
       if (distance(h, a) <= this.reach + (a.boss ? 25 : 0)) {
         this.angle = Math.atan2(a.y - h.y, a.x - h.x);
         this.face = 1;
         this.flip = a.x < h.x;
         a.hp = Math.max(0, a.hp - (this.power > 0 ? 2 : 1));
+        if(this.seals>=72&&this.hp===1)this.hp++;
         if (this.power) this.power--;
         a.flash = 0.16;
         this.burst(a, "#ffdc7b");
@@ -365,8 +401,8 @@ export class Field {
               this.orbs.push({
                 x: m.x,
                 y: m.y,
-                dx: (220 + this.stage * 10) * Math.cos(angle + delta),
-                dy: (220 + this.stage * 10) * Math.sin(angle + delta),
+                dx: (220 + this.stage * 10)*(this.role===3?.72:1) * Math.cos(angle + delta),
+                dy: (220 + this.stage * 10)*(this.role===3?.72:1) * Math.sin(angle + delta),
                 life: 2.4,
               });
           } else if (d < 95) this.hurt();

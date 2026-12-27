@@ -94,3 +94,13 @@ test("late bosses warn before a ground strike and allow escape", () => {
     assert.equal(f.hp, f.max - Number(!dodge));
   }
 });
+test("all heroes have a usable move, a cooldown and no free victories",()=>{
+ for(let role=0;role<7;role++){
+  const f=new Field(0,[false,false,false],role);
+  f.hp=2;f.actors[0].x=f.hero.x+40;f.queued.add('KeyQ');f.tick(.02);
+  assert.ok(f.skillWait>8&&f.mode==="roam");
+  assert.ok(f.actors.every(a=>a.hp>=1&&!a.dead));
+  assert.ok([f.shield>2,f.hp===4,f.reach>300,f.actors[1].stun>2,f.power===4,f.actors[1].stun>1,f.actors[0].hp===1][role]);
+  const before=f.skillWait;f.cast();assert.equal(f.skillWait,before);
+ }
+});

@@ -1,3 +1,4 @@
+import {drawHero} from "./heroArt";
 import { bounds, clamp, distance, type Field } from "./field";
 export function draw(
   canvas: HTMLCanvasElement,
@@ -138,7 +139,7 @@ export function draw(
   if (field.shield > 0 || field.dash > 0) {
     circle(hero.x, hero.y - 37, 49, "#caf8ff55");
   }
-  actor(
+  if(field.role<3)actor(
     hero.x,
     hero.y,
     field.face,
@@ -147,6 +148,7 @@ export function draw(
     field.walking ? -Math.abs(Math.sin(field.stride)) * 5 : Math.sin(t * 3) * 2,
     false,
   );
+  drawHero(ctx,field);
   if (field.swing > 0) {
     ctx.lineCap = "round";
     ctx.beginPath();
