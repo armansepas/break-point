@@ -7,7 +7,7 @@ export default function Games() {
     <main className="wrap gallery">
       <div className="eyebrow">The Starfall Road</div>
       <h1>Guardians of the road</h1>
-      <a className="gold mb-8" href="/adventure">Explore the open field →</a>
+      <p className="mb-8">Choose a region. Finish its three trials to earn a relic that helps in every classic battle.</p>
       <div className="portraits">
         {regions.map((r, i) => (
           <a

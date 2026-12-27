@@ -8,15 +8,28 @@ import { PracticeSession } from "@/components/PracticeSession";
 export default function ReviewPage() {
   const [challenges, setChallenges] = useState<PublicChallenge[] | null>(null);
 
+  const [failed, fail] = useState(false);
   useEffect(() => {
     fetch("/api/challenges?mode=review&limit=12")
-      .then((r) => (r.ok ? r.json() : { challenges: [] }))
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
       .then((data: { challenges?: PublicChallenge[] }) => {
         setChallenges(data.challenges ?? []);
       })
-      .catch(() => setChallenges([]));
+      .catch(() => fail(true));
   }, []);
 
+  if (failed)
+    return (
+      <main className="wrap trial">
+        Review unavailable.{" "}
+        <a className="textlink" href="/review">
+          Retry loading →
+        </a>
+      </main>
+    );
   if (challenges === null) {
     return (
       <main className="mx-auto flex max-w-3xl items-center justify-center px-6 py-24 text-neutral-400">
@@ -28,7 +41,9 @@ export default function ReviewPage() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
-      <a className="mb-5 block text-sm text-amber-200" href="/mistakes">Book of Mistakes →</a>
+      <a className="mb-5 block text-sm text-amber-200" href="/mistakes">
+        Book of Mistakes →
+      </a>
       <PracticeSession
         title="Daily review"
         subtitle="Questions due today come first, followed by fresh material."

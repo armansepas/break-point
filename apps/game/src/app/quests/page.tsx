@@ -13,11 +13,12 @@ export default function QuestsPage() {
 
   async function refresh() {
     const res = await fetch("/api/me");
-    if (res.ok) setMe((await res.json()) as UserDashboardState);
+    if(!res.ok)throw Error();
+    setMe((await res.json()) as UserDashboardState);
   }
 
   useEffect(() => {
-    void refresh();
+    void refresh().catch(()=>setNotice("Journal unavailable."));
   }, []);
 
   async function handleClaim(questId: string) {
@@ -36,11 +37,14 @@ export default function QuestsPage() {
       } else {
         setNotice(data.error ?? "Unable to claim reward");
       }
+    } catch {
+      setNotice("Unable to refresh the journal. Reload to check your rewards.");
     } finally {
       setClaimingId(null);
     }
   }
 
+  if(!me && notice)return <main className="wrap trial">{notice} <a className="textlink" href="/quests">Retry →</a></main>;
   if (!me) {
     return (
       <main className="mx-auto flex max-w-4xl items-center justify-center px-6 py-24 text-neutral-400">

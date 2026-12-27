@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Player } from "@/components/Navbar";
+import { useState, useContext, useEffect } from "react";
 import { Activity, ArrowRight, Check, Download, RotateCcw } from "lucide-react";
 import { docs } from "@/lib/world";
 import { policies, replay } from "./replay";
@@ -41,7 +42,16 @@ export default function Incident() {
   const [policy, setPolicy] = useState<keyof typeof policies>("request");
   const [run, setRun] = useState<ReturnType<typeof replay>>();
   const [note, setNote] = useState("");
+  const owner=useContext(Player);
+  useEffect(()=>{
+    if(owner)try{
+      const n=Number(localStorage.getItem(owner+":inc-042"));
+      if(Number.isInteger(n)&&n>=0&&n<stages.length)setStage(n);
+    }catch{}
+  },[owner]);
   function advance(next: number) {
+    if(owner)try{localStorage.setItem(owner+":inc-042",String(next))}catch{}
+
     setFeedback("");
     setStage(next);
   }
@@ -121,6 +131,7 @@ export default function Incident() {
             <button onClick={() => { advance(0); setSource("Gateway"); setPolicy("request"); setRun(undefined); setNote(""); }}><RotateCcw size={15}/> Replay</button>
           </>}
           <div role="status">{feedback}</div>
+          <p><a href="/world">Back to Saffron City →</a></p>
         </section>
       </div>
     </main>

@@ -3,7 +3,8 @@ import { saveGrade } from "@/lib/mistakes";
 import { displayChoices } from "@/lib/choices";
 import { RecallAnswer } from "./RecallAnswer";
 
-import { useState } from "react";
+import { Player } from "./Navbar";
+import { useState, useContext, useEffect } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -68,6 +69,23 @@ export function PracticeSession({
   const [drawerLessonId, setDrawerLessonId] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState(() => Date.now());
 
+  const owner=useContext(Player);
+  const [error,report]=useState("");
+  const [key,setKey]=useState("");
+  useEffect(()=>{
+    if(!owner || location.pathname!=="/practice") return;
+    const storageKey=owner+":practice:"+location.search;
+    setKey(storageKey);
+    try{
+      const saved=JSON.parse(localStorage.getItem(storageKey)||"null");
+      if(saved && saved.deck===JSON.stringify(challenges.map(c=>c.id)) && Number.isInteger(saved.index) && saved.index>0 && saved.index<challenges.length){
+        setIndex(saved.index);
+        setCorrectCount(saved.correct);
+        setCombo(saved.combo);
+        setSessionXp(saved.xp);
+      }
+    }catch{}
+  },[owner,challenges]);
   if (challenges.length === 0) {
     return (
       <div className="mx-auto max-w-2xl rounded-2xl border border-neutral-800 bg-neutral-900/40 p-10 text-center">
@@ -146,6 +164,7 @@ export function PracticeSession({
             <RotateCcw className="h-4 w-4" />
             <span>Replay Set</span>
           </button>
+          <a className="textlink" href="/mistakes">Retry mistakes →</a>
           <Link
             href="/"
             className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-500"
@@ -160,6 +179,7 @@ export function PracticeSession({
   async function handleSelectMcq(optIdx: number) {
     if (submitting || grade) return;
     setSelectedOption(optIdx);
+    report("");
     setSubmitting(true);
     try {
       const res = await fetch("/api/challenges/submit", {
@@ -185,6 +205,9 @@ export function PracticeSession({
           setCombo(0);
         }
       }
+      if(!res.ok) throw Error();
+    } catch {
+      report("No result received. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -192,6 +215,7 @@ export function PracticeSession({
 
   async function handleRevealRecall() {
     if (submitting || revealedAnswer !== null) return;
+    report("");
     setSubmitting(true);
     try {
       const res = await fetch("/api/challenges/submit", {
@@ -208,6 +232,9 @@ export function PracticeSession({
         const data = (await res.json()) as { answerMarkdown?: string };
         setRevealedAnswer(data.answerMarkdown ?? "No model answer recorded.");
       }
+      if(!res.ok) throw Error();
+    } catch {
+      report("No result received. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -215,6 +242,7 @@ export function PracticeSession({
 
   async function handleRateRecall(rating: 1 | 2 | 3 | 4) {
     if (submitting || grade) return;
+    report("");
     setSubmitting(true);
     try {
       const res = await fetch("/api/challenges/submit", {
@@ -240,12 +268,20 @@ export function PracticeSession({
           setCombo(0);
         }
       }
+      if(!res.ok) throw Error();
+    } catch {
+      report("No result received. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
   }
 
   function handleNext() {
+    if(key)try{
+      if(index+1===challenges.length)localStorage.removeItem(key);
+      else localStorage.setItem(key,JSON.stringify({deck:JSON.stringify(challenges.map(c=>c.id)),index:index+1,correct:correctCount,combo,xp:sessionXp}));
+    }catch{report("Device storage unavailable. Keep this tab open to finish the set.")}
+    window.scrollTo(0,0);
     setIndex((i) => i + 1);
     setSelectedOption(null);
     setRevealedAnswer(null);
@@ -337,6 +373,8 @@ export function PracticeSession({
             <p>{current.hint}</p>
           </details>
         )}
+        {error && <p role="alert">{error}</p>}
+        {!grade && !!current.options?.length && <p className="text-sm">Select one answer to check it.</p>}
         {/* MCQ Interaction */}
         {current.sourceType === "game_mcq" && current.options ? (
           <div className="mt-6 grid gap-3 choices">

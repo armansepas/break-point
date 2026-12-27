@@ -27,6 +27,7 @@ export function ReturnLink() {
 }
 export function Navbar({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const [failed,fail]=useState(false);
   const [me, setMe] = useState<UserDashboardState>();
   useEffect(() => {
     let active = true;
@@ -37,9 +38,9 @@ export function Navbar({ children }: { children: React.ReactNode }) {
           return r.json();
         })
         .then((d) => {
-          if (active) setMe(d);
+          if (active){setMe(d);fail(false)}
         })
-        .catch(() => {});
+        .catch(() => {if(active)fail(true)});
     }
     refresh();
     window.addEventListener("bp:refresh", refresh);
@@ -49,7 +50,7 @@ export function Navbar({ children }: { children: React.ReactNode }) {
     };
   }, [path]);
   const owner =
-    me?.mode === "guest"
+    failed?undefined:me?.mode === "guest"
       ? "bp:play:guest"
       : me?.user
         ? "bp:play:user:" + me.user.id
@@ -98,7 +99,7 @@ export function Navbar({ children }: { children: React.ReactNode }) {
             </a>
           </nav>
           <div className="account">
-            {me?.mode === "authenticated" ? (
+            {failed?<a href="">Retry load</a>:me?.mode === "authenticated" ? (
               <>
                 <Flame size={16} />
                 {me.profile.currentStreak}d · Lv {me.profile.level}

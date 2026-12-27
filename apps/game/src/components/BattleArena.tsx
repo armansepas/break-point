@@ -62,6 +62,7 @@ export function BattleArena({
   const [role, setRole] = useState(0),
     [solved, setSolved] = useState<string[]>([]),
     [guest, setGuest] = useState(true);
+  const [owner,setOwner]=useState<string|null>(null);
   const [stage, select] = useState(-1),
     [fight, setFight] = useState(beginFight(0, 0));
   const [grade, setGrade] = useState<BattleGrade | null>(null),
@@ -81,6 +82,7 @@ export function BattleArena({
     fetch("/api/me")
       .then((r) => {if(!r.ok) throw Error();return r.json()})
       .then((me: UserDashboardState) => {
+        setOwner(me.user?.id??null);
         setReady(true);setGuest(me.mode === "guest");
         setSolved(
           me.mode === "guest" ? localSet("solved") : me.solvedChallengeIds,
@@ -108,6 +110,12 @@ export function BattleArena({
     const round=beginFight(encounter.challenges.length,role,relics,encounter.boss);
     const fresh=round.queue.filter(n=>!solved.includes(encounter.challenges[n].id));
     if(fresh.length)round.queue=fresh;
+    else {
+      for(let n=round.queue.length-1;n>0;n--){
+        const j=Math.floor(Math.random()*(n+1));
+        [round.queue[n],round.queue[j]]=[round.queue[j],round.queue[n]];
+      }
+    }
     setCurrent(round.queue[0]);
     setFight(round);
     window.scrollTo(0, 0);
@@ -167,6 +175,12 @@ export function BattleArena({
             ))}
           </div>
         )}
+        {ready && <div className="next-trial">
+          <span>{cleared.filter(Boolean).length}/{cleared.length} trials · {cleared.every(Boolean)?"All clear. Replays shuffle the cards.":"Correct answers stay cleared when you leave."}</span>
+          <button className="gold" onClick={()=>start(Math.max(0,cleared.indexOf(false)))}>
+            {cleared.every(Boolean)?"Replay from start":game.encounters.some(e=>e.challenges.some(c=>solved.includes(c.id)))?"Resume":"Start"} →
+          </button>
+        </div>}
         <div className="route">
           <section>
             {game.encounters.map((e, i) => {
@@ -234,11 +248,13 @@ export function BattleArena({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expectedOwner:owner,
           challengeId: card.id,
           action: value === undefined ? "reveal" : "grade",
           ...(recall ? { selfRating: value } : { selectedOptionIndex: value }),
         }),
       });
+      if(r.status===409)return window.location.reload();
       if (!r.ok) throw Error();
       const result = await r.json();
       if (value === undefined) {
@@ -266,7 +282,7 @@ export function BattleArena({
     <main className="wrap fight">
       <div className="fightbar">
         <button onClick={() => select(-1)} disabled={busy}>
-          ← Leave fight
+          ← Trial map
         </button>
         <span>
           {game.title} / {enc.title}
@@ -287,7 +303,7 @@ export function BattleArena({
           </div>
           <h2>{enc.monster.name}</h2>
           <progress value={fight.queue.length} max={enc.challenges.length} />
-          <small>{fight.queue.length} HP</small>
+          <small>{fight.queue.length} answers left</small>
         </div>
       </section>
       <div className="fightbar">
@@ -334,6 +350,7 @@ export function BattleArena({
             <p>{card.hint}</p>
           </details>
         )}
+        {!grade && !answer && <p>{card.options?.length?"Pick one answer to strike.":"Explain your reasoning, then reveal the worked answer and rate yourself."}</p>}
         {card.options?.length ? (
           <div className="answers">
             {displayChoices(card.id, card.options).map(({ label: o, index: i }, position) => (
@@ -387,6 +404,8 @@ export function BattleArena({
                     : "Missed · try again later this round"}
             </h3>
             <p>{grade.explanation}</p>
+            {won && <p>{fight.turn-1} turns · {fight.hp}/{fight.max} hearts left · {fight.xp} XP</p>}
+            {won && game.encounters[stage+1] && <button className="textlink" onClick={()=>start(stage+1)}>Next trial · {game.encounters[stage+1].title} →</button>}
             <button
               className="gold"
               onClick={() => {

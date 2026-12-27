@@ -33,11 +33,12 @@ export function DashboardClient({
   const [me, setMe] = useState<UserDashboardState>(),
     [solved, setSolved] = useState<string[]>([]),
     [read, setRead] = useState<string[]>([]);
+  const [failed,fail]=useState(false);
   useEffect(() => {
     pick(loadRole());
     const saved=Number(localStorage.getItem("bp:region"));choose(regions[saved]?saved:0);
     fetch("/api/me")
-      .then((r) => r.json())
+      .then((r) => {if(!r.ok)throw Error();return r.json()})
       .then((d: UserDashboardState) => {
         setMe(d);
         setRead(d.mode === "guest" ? localSet("read") : d.completedLessonIds);
@@ -45,8 +46,9 @@ export function DashboardClient({
           d.mode === "guest" ? localSet("solved") : d.solvedChallengeIds,
         );
       })
-      .catch(() => {});
+      .catch(() => fail(true));
   }, []);
+  if(failed)return <main className="wrap trial">Progress unavailable. <a className="textlink" href="">Retry loading →</a></main>;
   const progress = atlas.map(
     (paths) =>
       paths.filter((cards) => cards.every((id) => solved.includes(id))).length,

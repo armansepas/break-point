@@ -22,14 +22,16 @@ export function JourneyMapClient({
   const extras = journey.nodes.filter((n) => n.nodeType !== "lesson");
   const [drills, toggle] = useState(!lessons.length);
   const region = regions.findIndex((r) => r.topics.includes(journey.slug));
+  const [failed,fail]=useState(false);
   useEffect(() => {
     fetch("/api/me")
-      .then((r) => r.json())
+      .then((r) => {if(!r.ok)throw Error();return r.json()})
       .then((d) =>
         setDone(d.mode === "guest" ? localSet("read") : d.completedLessonIds),
       )
-      .catch(() => {});
+      .catch(() => fail(true));
   }, []);
+  if(failed)return <main className="wrap trial">Progress unavailable. <a className="textlink" href="">Retry loading →</a></main>;
   const next = lessons.find((n) => !done.includes(n.refId)),
     count = lessons.filter((n) => done.includes(n.refId)).length;
   return (
@@ -37,6 +39,7 @@ export function JourneyMapClient({
       <a href="/#journeys" className="textlink">
         ← Learning journeys
       </a>
+      {journey.slug==="programming-fundamentals" && <div className="next-trial"><a href="/arcade/beacon">Practice binary · Beacon keeper →</a><a href="/arcade/dispatch">Stacks and queues · Night dispatch →</a></div>}
       <div
         className="chapter"
         style={{

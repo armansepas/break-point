@@ -8,7 +8,8 @@ import {
   manifest,
   toPublicChallenge,
 } from "@/lib/manifest";
-import { getOptionalSessionUser, isDatabaseConfigured } from "@/lib/session";
+import { mixedDeck } from "@/lib/deck";
+import { readSessionUser, isDatabaseConfigured } from "@/lib/session";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -19,10 +20,14 @@ export async function GET(request: Request) {
   const gameId = searchParams.get("gameId");
   const encounterId = searchParams.get("encounterId");
   const difficulty = searchParams.get("difficulty");
-  const limit = Math.min(50, Math.max(1, Number(searchParams.get("limit") ?? 15) || 15));
+  const limit = Math.min(
+    50,
+    Math.max(1, Number(searchParams.get("limit") ?? 15) || 15),
+  );
 
   if (mode === "review") {
-    const user = await getOptionalSessionUser(request.headers);
+    const user = await readSessionUser(request.headers).catch(() => undefined);
+    if (user === undefined) return new Response(null, { status: 503 });
     const orderedIds: string[] = [];
 
     if (user && isDatabaseConfigured()) {
@@ -31,12 +36,17 @@ export async function GET(request: Request) {
         const due = await db
           .select({ challengeId: userChallengeSrs.challengeId })
           .from(userChallengeSrs)
-          .where(and(eq(userChallengeSrs.userId, user.id), lte(userChallengeSrs.dueAt, new Date())))
+          .where(
+            and(
+              eq(userChallengeSrs.userId, user.id),
+              lte(userChallengeSrs.dueAt, new Date()),
+            ),
+          )
           .orderBy(asc(userChallengeSrs.dueAt))
           .limit(limit);
         for (const row of due) orderedIds.push(row.challengeId);
       } catch {
-        // Fallback to fresh manifest deck below
+        return new Response(null, { status: 503 });
       }
     }
 
@@ -47,7 +57,14 @@ export async function GET(request: Request) {
     // Top up review deck with fresh cards if fewer than `limit` are currently due
     if (picked.length < limit) {
       const seen = new Set(picked.map((c) => c.id));
-      for (const ch of manifest.challenges) {
+      const pool = manifest.challenges.filter(
+        (c) => !seen.has(c.id) && (!topic || c.topicId === topic),
+      );
+      for (const ch of mixedDeck(
+        pool,
+        Math.floor(Date.now() / 86400000) + 13,
+        limit,
+      )) {
         if (seen.has(ch.id)) continue;
         if (topic && ch.topicId !== topic) continue;
         picked.push(ch);

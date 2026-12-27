@@ -4,6 +4,7 @@ import {
   getTopicById,
   toPublicChallenge,
 } from "@/lib/manifest";
+import { mixedDeck } from "@/lib/deck";
 import { PracticeSession } from "@/components/PracticeSession";
 
 export default async function PracticePage(props: {
@@ -22,13 +23,20 @@ export default async function PracticePage(props: {
       ? getTopicById(lessonMeta.topicId)
       : undefined;
 
-  let matched = filterChallenges({
-    lesson: sp.lesson,
-    topic: sp.topic,
-    interview: sp.interview,
-    difficulty: sp.difficulty,
-    limit: sp.interview ? undefined : 20,
-  });
+  const mixed = !sp.lesson && !sp.topic && !sp.interview && !sp.difficulty;
+  let matched = mixed
+    ? mixedDeck(
+        filterChallenges({ difficulty: "easy" }),
+        Math.floor(Date.now() / 86400000),
+        8,
+      )
+    : filterChallenges({
+        lesson: sp.lesson,
+        topic: sp.topic,
+        interview: sp.interview,
+        difficulty: sp.difficulty,
+        limit: sp.interview ? undefined : 20,
+      });
 
   // If a specific lesson has no directly-linked challenges yet, gracefully offer its topic's drills
   let subtitle = sp.difficulty
@@ -45,13 +53,19 @@ export default async function PracticePage(props: {
       ? `Interview practice`
       : topicMeta
         ? `${topicMeta.title} Practice`
-        : "Practice";
+        : mixed
+          ? "Daily mix"
+          : "Practice";
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <PracticeSession
         title={title}
-        subtitle={subtitle}
+        subtitle={
+          mixed
+            ? "Eight beginner questions across topics · Changes daily"
+            : subtitle
+        }
         challenges={matched.map(toPublicChallenge)}
       />
     </main>
