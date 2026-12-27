@@ -31,25 +31,14 @@ export function draw(
   const ox = clamp(field.camera.x - w / 2, 0, bounds.w - w),
     oy = clamp(field.camera.y - h / 2, 0, bounds.h - h);
   ctx.translate(-ox, -oy);
-  const col = field.stage % 3,
-    row = Math.floor(field.stage / 3);
   ctx.save();
   if (field.patrol) {
     ctx.translate(bounds.w, 0);
     ctx.scale(-1, 1);
   }
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(
-    land,
-    col * 512 + 5,
-    row * 256 + 4,
-    502,
-    248,
-    0,
-    0,
-    bounds.w,
-    bounds.h,
-  );
+  // Filter only the landscape. Actors retain their sharp pixel-art edges.
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(land, 0, 0, bounds.w, bounds.h);
   ctx.restore();
   function circle(x: number, y: number, r: number, color: string) {
     ctx.fillStyle = color;

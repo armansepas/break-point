@@ -16,7 +16,7 @@ import {
 import { HeroRoster } from "../components/HeroRoster";
 import { loadRole } from "../lib/heroes";
 import { Field, abilities } from "./field";
-import { ambushes, groundRules, squadNames } from "./arenas";
+import { ambushes, groundRules, landscape, squadNames } from "./arenas";
 import { draw } from "./render";
 import { extra, quests, type Quest } from "./campaigns";
 import type { Save } from "./checkpoints";
@@ -338,18 +338,42 @@ function Scene({
     [hp, setHp] = useState(f.hp),
     [power, setPower] = useState(0),
     [paused, pause] = useState(false),
-    [ready, loading] = useState("Loading field…");
+    [art, setArt] = useState<"loading" | "failed" | {
+      land: HTMLImageElement;
+      sprites: HTMLImageElement;
+      beasts: HTMLImageElement;
+    }>("loading");
+  const ready = typeof art === "object";
   const canvas = useRef<HTMLCanvasElement>(null);
   const chapter = quest.chapters[stage];
   const tasks = second ? extra(quest, stage) : chapter.tasks;
-  const biome = quest.biome;
+  const terrain = landscape(quest.biome, chapter.id);
+
+  // Scene is keyed by chapter and attempt. Keep decoded artwork across pauses
+  // and questions, and release it when the player leaves this fight.
   useEffect(() => {
-    const land = new Image(),
-      sprites = new Image();
+    let active = true;
+    const land = new Image();
+    const sprites = new Image();
     const beasts = new Image();
-    beasts.src = "/wild/beasts-atlas.webp";
-    land.src = "/wild/" + biome + "-atlas.webp";
+    land.src = terrain;
     sprites.src = "/wild/actors.webp";
+    beasts.src = "/wild/beasts-atlas.webp";
+    Promise.all([land.decode(), sprites.decode(), beasts.decode()])
+      .then(() => {
+        if (active) setArt({ land, sprites, beasts });
+      })
+      .catch(() => {
+        if (active) setArt("failed");
+      });
+    return () => {
+      active = false;
+    };
+  }, [terrain]);
+
+  useEffect(() => {
+    if (typeof art === "string") return;
+    const { land, sprites, beasts } = art;
     let id = 0,
       active = true,
       then = performance.now();
@@ -403,16 +427,7 @@ function Scene({
       if (f.mode === "roam" && !paused) id = requestAnimationFrame(frame);
     }
     if (f.actors.every((a) => a.dead)) f.mode = "clear";
-    Promise.all([land.decode(), sprites.decode(), beasts.decode()])
-      .then(() => {
-        if (active) {
-          loading("");
-          id = requestAnimationFrame(frame);
-        }
-      })
-      .catch(() => {
-        if (active) loading("Artwork unavailable. Reload to retry.");
-      });
+    id = requestAnimationFrame(frame);
     window.addEventListener("keydown", press);
     window.addEventListener("keyup", release);
     window.addEventListener("blur", blur);
@@ -424,7 +439,7 @@ function Scene({
       window.removeEventListener("keyup", release);
       window.removeEventListener("blur", blur);
     };
-  }, [f, paused, mode, biome]);
+  }, [f, paused, mode, art]);
   function stick(e: PointerEvent<HTMLDivElement>) {
     const pad = e.currentTarget;
     if (e.type === "pointerdown") pad.setPointerCapture(e.pointerId);
@@ -470,7 +485,7 @@ function Scene({
           {seals >= 3 && <span>Ward {ward ? ward + "s" : "ready"}</span>}
           {power > 0 && <span>2× · {power}</span>}
         </div>
-        {mode === "roam" && !paused && !ready && (
+        {mode === "roam" && !paused && ready && (
           <button
             aria-label={roles[role].move}
             className="cast"
@@ -490,8 +505,14 @@ function Scene({
             {unlock}
           </div>
         )}
-        {ready && <div className="centered">{ready}</div>}
-        {mode === "roam" && !paused && !ready && (
+        {art === "loading" && <div className="centered">Loading field…</div>}
+        {art === "failed" && (
+          <div className="centered">
+            Artwork unavailable.
+            <button className="gold" onClick={retry}>Retry loading</button>
+          </div>
+        )}
+        {mode === "roam" && !paused && ready && (
           <div className="touchdeck">
             <div
               className="stick"
@@ -618,7 +639,7 @@ function Scene({
         <p className="danger-guide">
           {stage % 3 === 2 && (
             <b>
-              {chapter.foe} · {ambushes[biome][Math.floor(stage / 3)].tip}{" "}
+              {chapter.foe} · {ambushes[quest.biome][Math.floor(stage / 3)].tip}{" "}
             </b>
           )}
           Move out of orange circles before they fill.{" "}

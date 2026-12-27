@@ -234,3 +234,8 @@ export const ambushes: Record<string, { tip: string; marks: number[][] }[]> = {
     },
   ],
 };
+
+// Full-size textures follow chapter IDs. The small atlas is only for the picker.
+export function landscape(biome: string, chapterId: string) {
+  return `/wild/arenas/${biome}-${chapterId}.webp`;
+}
