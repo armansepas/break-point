@@ -1,3 +1,4 @@
+import { patrol } from "./patrol.ts";
 export type Language = "javascript" | "sql" | "python";
 type Case = [unknown, unknown];
 export type Puzzle = {
@@ -1177,6 +1178,12 @@ export const quests: Quest[] = [
     ],
   },
 ];
+export function extra(q: Quest, stage: number) {
+  const c = q.chapters[stage];
+  return patrol(c.id, c.tasks, q.language === "sql");
+}
 export const marks = quests.flatMap((q) =>
-  q.chapters.flatMap((s) => s.tasks.map((t) => q.language + "/" + t.id)),
+  q.chapters.flatMap((s, i) =>
+    [...s.tasks, ...extra(q, i)].map((t) => q.language + "/" + t.id),
+  ),
 );

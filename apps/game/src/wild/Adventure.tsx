@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Field, abilities } from "./field";
 import { draw } from "./render";
-import { quests, type Quest } from "./campaigns";
+import { extra, quests, type Quest } from "./campaigns";
 import { saveLocal, sync, type Save } from "./checkpoints";
 import { Challenge } from "./Challenge";
 import { docs, roles } from "@/lib/world";
@@ -39,6 +39,7 @@ export function Adventure({
 }) {
   const [save, setSave] = useState<Save | null>(null),
     [status, setStatus] = useState("Opening journal…");
+  const [second, setSecond] = useState(false);
   const [stage, setStage] = useState(0),
     [role, setRole] = useState(0),
     [attempt, restart] = useState(0);
@@ -110,13 +111,19 @@ export function Adventure({
         )}
       </main>
     );
-  function visit(i: number) {
+  function visit(i: number, bonus = false) {
+    setSecond(bonus);
     setStage(i);
     restart((n) => n + 1);
     window.scrollTo({ top: 0 });
   }
   const chapter = q.chapters[stage];
-  const done = completed(q, stage, save);
+  const first = completed(q, stage, save);
+  const patrol = extra(q, stage);
+  const bonusDone = patrol.map((t) =>
+    save.marks.includes(q.language + "/" + t.id),
+  );
+  const done = second ? bonusDone : first;
   const seals = save.marks.filter((m) => m.startsWith(q.language + "/")).length;
   const upcoming = abilities.find((a) => a.at > seals);
   const [last] = abilities.filter((a) => a.at <= seals).slice(-1);
@@ -149,10 +156,29 @@ export function Adventure({
         </div>
         <div className="wildscore">
           <Swords size={17} />
-          {done.filter(Boolean).length} / 3 seals
+          {[...first, ...bonusDone].filter(Boolean).length} / 6 seals
         </div>
       </div>
+      <div className="patrol-bar">
+        <button
+          aria-pressed={!second}
+          onClick={() => visit(stage)}
+          disabled={!second}
+        >
+          Main hunt · {first.filter(Boolean).length}/3
+        </button>
+        <button
+          aria-pressed={second}
+          disabled={second || !first.every(Boolean)}
+          onClick={() => visit(stage, true)}
+        >
+          Second patrol · {bonusDone.filter(Boolean).length}/3
+        </button>
+        <a href="/world">Explore Saffron ↗</a>
+      </div>
       <Scene
+        second={second}
+        patrol={() => visit(stage, true)}
         key={q.language + stage + "-" + attempt}
         quest={q}
         stage={stage}
@@ -170,7 +196,7 @@ export function Adventure({
           )}
         lessons={lessons}
         replay={done.every(Boolean) && attempt > 0}
-        retry={() => visit(stage)}
+        retry={() => visit(stage, second)}
         next={() => visit(stage + 1)}
         earn={(mark) =>
           persist({ ...save, marks: [...new Set([...save.marks, mark])] })
@@ -239,16 +265,19 @@ export function Adventure({
         })}
       </div>
       <p className="wildnote">
-        Follow the gold arrow. Break a monster’s guard, then solve its challenge
-        to earn a seal. Red circles warn of an attack. Apples restore health.
-        Adventure seals are separate from <a href="/games">classic battles</a>{" "}
-        and XP.
+        The first three seals unlock both the next stage and an optional patrol
+        with tougher guards. Follow the gold arrow. Break a monster’s guard,
+        then solve its challenge to earn a seal. Red circles warn of an attack.
+        Apples restore health. Adventure seals are separate from{" "}
+        <a href="/games">classic battles</a> and XP.
       </p>
     </main>
   );
 }
 type Props = {
   seals: number;
+  second: boolean;
+  patrol: () => void;
   boost: boolean;
   quest: Quest;
   stage: number;
@@ -261,6 +290,8 @@ type Props = {
   earn: (mark: string) => void;
 };
 function Scene({
+  second,
+  patrol,
   quest,
   stage,
   cleared,
@@ -280,6 +311,11 @@ function Scene({
       role,
       seals,
     );
+    if (second)
+      for (const actor of field.actors) {
+        actor.max += 2;
+        actor.hp = actor.max;
+      }
     field.power = seals >= 27 ? 6 : boost ? 3 : 0;
     return field;
   });
@@ -300,6 +336,7 @@ function Scene({
     [ready, loading] = useState("Loading field…");
   const canvas = useRef<HTMLCanvasElement>(null);
   const chapter = quest.chapters[stage];
+  const tasks = second ? extra(quest, stage) : chapter.tasks;
   const biome = quest.biome;
   useEffect(() => {
     const land = new Image(),
@@ -403,7 +440,7 @@ function Scene({
       onLostPointerCapture: () => f.keys.delete(key),
     };
   }
-  const task = chapter.tasks[f.current];
+  const task = tasks[f.current];
   return (
     <>
       <div className="playfield">
@@ -471,6 +508,9 @@ function Scene({
                     ? "Quest complete"
                     : "Stage cleared"}
             </h2>
+            {mode === "clear" && !second && (
+              <button onClick={patrol}>Second patrol · 3 more fights →</button>
+            )}
             {mode === "clear" && unlock && <p>{unlock}</p>}
             {paused ? (
               <button className="gold" onClick={() => pause(false)}>

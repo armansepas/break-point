@@ -56,3 +56,17 @@ test("guest and account saves are separate and earned marks survive reloads", ()
   );
   assert.deepEqual(later.marks, marks.slice(0, 2));
 });
+
+import { extra, quests } from "../src/wild/campaigns.ts";
+test("the second patrol adds three independent seals to every stage", () => {
+  for (const q of quests)
+    for (const [i, s] of q.chapters.entries()) {
+      const patrol = extra(q, i);
+      assert.equal(patrol.length, 3);
+      const original = s.tasks.map((t) => q.language + "/" + t.id);
+      const bonus = patrol.map((t) => q.language + "/" + t.id);
+      const before = { owner: null, marks: original };
+      assert.deepEqual(merge(before, []), before);
+      assert.deepEqual(merge(before, bonus).marks, [...original, ...bonus]);
+    }
+});
