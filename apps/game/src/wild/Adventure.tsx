@@ -16,6 +16,7 @@ import {
 import { HeroRoster } from "../components/HeroRoster";
 import { loadRole } from "../lib/heroes";
 import { Field, abilities } from "./field";
+import { ambushes, groundRules, squadNames } from "./arenas";
 import { draw } from "./render";
 import { extra, quests, type Quest } from "./campaigns";
 import type { Save } from "./checkpoints";
@@ -41,6 +42,7 @@ export function Adventure({
   initial: number;
   lessons: Record<string, string>;
 }) {
+  const [heroic, setHeroic] = useState(false);
   const [second, setSecond] = useState(false);
   const [stage, setStage] = useState(0),
     [role, setRole] = useState(0),
@@ -147,9 +149,26 @@ export function Adventure({
         >
           Second patrol · {bonusDone.filter(Boolean).length}/3
         </button>
+        <button
+          aria-pressed={heroic}
+          onClick={() => {
+            setHeroic(!heroic);
+            visit(stage, second);
+          }}
+        >
+          Heroic · {heroic ? "On" : "Off"}
+        </button>
         <a href="/world">Explore Saffron ↗</a>
       </div>
+      {heroic && (
+        <p className="danger-guide">
+          Heroic · Two extra enemies, two fewer hearts and faster attacks.
+          Solving a seal no longer heals you. Switching difficulty restarts the
+          fight and keeps your seals.
+        </p>
+      )}
       <Scene
+        heroic={heroic}
         second={second}
         patrol={() => visit(stage, true)}
         key={q.language + stage + "-" + attempt}
@@ -231,6 +250,14 @@ export function Adventure({
                     ? "Code"
                     : "Hunt"}
               </span>
+              <div
+                className="arena-tile"
+                style={{
+                  backgroundImage: "url(/wild/" + q.biome + "-atlas.webp)",
+                  backgroundPosition:
+                    (i % 3) * 50 + "% " + (Math.floor(i / 3) * 100) / 3 + "%",
+                }}
+              />
               {s.title}
             </button>
           );
@@ -247,6 +274,7 @@ export function Adventure({
   );
 }
 type Props = {
+  heroic: boolean;
   seals: number;
   second: boolean;
   patrol: () => void;
@@ -262,6 +290,7 @@ type Props = {
   earn: (mark: string) => void;
 };
 function Scene({
+  heroic,
   second,
   patrol,
   quest,
@@ -282,10 +311,13 @@ function Scene({
       replay ? [false, false, false] : cleared,
       role,
       seals,
+      quest.biome,
+      second,
+      heroic,
     );
     if (second)
       for (const actor of field.actors) {
-        actor.max += 2;
+        if (actor.captain < 0) actor.max += 2;
         actor.hp = actor.max;
       }
     field.power = seals >= 60 ? 12 : seals >= 27 ? 6 : boost ? 3 : 0;
@@ -314,7 +346,9 @@ function Scene({
   useEffect(() => {
     const land = new Image(),
       sprites = new Image();
-    land.src = "/wild/" + biome + ".webp";
+    const beasts = new Image();
+    beasts.src = "/wild/beasts-atlas.webp";
+    land.src = "/wild/" + biome + "-atlas.webp";
     sprites.src = "/wild/actors.webp";
     let id = 0,
       active = true,
@@ -360,7 +394,7 @@ function Scene({
       if (!paused && f.mode === "roam")
         f.tick(Math.min(0.04, (now - then) / 1000));
       then = now;
-      draw(canvas.current, f, land, sprites);
+      draw(canvas.current, f, land, sprites, beasts);
       setMode(f.mode);
       setHp(f.hp);
       setPower(f.power);
@@ -369,7 +403,7 @@ function Scene({
       if (f.mode === "roam" && !paused) id = requestAnimationFrame(frame);
     }
     if (f.actors.every((a) => a.dead)) f.mode = "clear";
-    Promise.all([land.decode(), sprites.decode()])
+    Promise.all([land.decode(), sprites.decode(), beasts.decode()])
       .then(() => {
         if (active) {
           loading("");
@@ -551,15 +585,49 @@ function Scene({
           {paused ? "Resume" : "Pause"}
         </button>
       </div>
+      <details className="arena-tactics">
+        <summary>
+          {f.actors.length} foes · {second ? "Second patrol" : "Main hunt"} ·{" "}
+          {Array.from(new Set(f.terrain.map((p) => p.kind))).join(" / ")}　·
+          Battle tips
+        </summary>
+        <p>
+          Break the three labelled guards and solve their questions. Small
+          enemies share their guard’s colour. Defeat one to take 1.5 seconds off
+          your skill cooldown, or solve its guard to dismiss the group.
+        </p>
+        {Array.from(new Set(f.actors.map((m) => m.kind)))
+          .filter((k) => k >= 0)
+          .map((k) => (
+            <p key={k}>
+              <b>{squadNames[k]}</b> ·{" "}
+              {
+                [
+                  "Step outside the landing circle before the leap.",
+                  "Leave the marked spot before the delayed blast.",
+                  "Sidestep the aiming line before the shot.",
+                ][k]
+              }
+            </p>
+          ))}
+        {Array.from(new Set(f.terrain.map((p) => p.kind))).map((k) => (
+          <p key={k}>{groundRules[k]}</p>
+        ))}
+      </details>
       {stage >= 2 && (
         <p className="danger-guide">
+          {stage % 3 === 2 && (
+            <b>
+              {chapter.foe} · {ambushes[biome][Math.floor(stage / 3)].tip}{" "}
+            </b>
+          )}
           Move out of orange circles before they fill.{" "}
           {stage >= 9 &&
             "Three circles form a line. Dodge across it, then watch for the line to turn. "}
           {stage === 11
-            ? "At half health the boss fires seven shots in a fan."
+            ? "At half health the boss alternates its special attack with seven shots."
             : stage % 3 === 2 &&
-              "Below half health the boss fires five shots at once."}{" "}
+              "At half health the boss alternates its special attack with five shots."}{" "}
           {seals >= 66
             ? "Ward blocks hits for two seconds."
             : seals >= 3 && "Ward blocks hits for one second."}

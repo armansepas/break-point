@@ -1,3 +1,4 @@
+import { ambushes, features, formation } from "./arenas.ts";
 export type Point = { x: number; y: number };
 export const distance = (a: Point, b: Point) =>
   Math.hypot(a.x - b.x, a.y - b.y);
@@ -169,11 +170,27 @@ export class Field {
     { x: 690, y: 660 },
     { x: 1100, y: 515 },
   ];
-  constructor(stage: number, cleared: boolean[], role: number, seals = 0) {
+  terrain: ReturnType<typeof features>;
+  biome: string;
+  patrol: boolean;
+  heroic: boolean;
+  constructor(
+    stage: number,
+    cleared: boolean[],
+    role: number,
+    seals = 0,
+    biome = "forest",
+    patrol = false,
+    heroic = false,
+  ) {
+    this.heroic = heroic;
+    this.biome = biome;
+    this.patrol = patrol;
+    this.terrain = features(biome, stage, patrol);
     this.role = role;
     this.seals = seals;
     this.stage = stage;
-    this.max = (role === 0 ? 6 : 5) + Number(seals >= 33);
+    this.max = (role === 0 ? 6 : 5) + Number(seals >= 33) - Number(heroic) * 2;
     if (seals >= 54) this.shield = 1;
     this.hp = this.max;
     this.dashDuration = role === 2 ? 0.72 : 1.25;
@@ -241,6 +258,29 @@ export class Field {
       ],
     ][stage % 12];
     this.actors = layout.map(([x, y], i) => spawn(x, y, i, stage, cleared[i]));
+    // The first three indices are permanent question guards. Escorts share their
+    // captain's checkpoint and cannot open a puzzle or create a new requirement.
+    const group = formation(stage, biome, patrol, heroic);
+    for (const [i, p] of group.entries()) {
+      const captain = [1, 2, 0][i % 3];
+      const escort = spawn(p.x, p.y, 3 + i, stage, cleared[captain]);
+      escort.captain = captain;
+      escort.frame = p.frame;
+      escort.kind = p.type;
+      escort.ranged = p.type !== 0;
+      escort.max = escort.hp = 1 + Math.floor(stage / 4) + Number(patrol);
+      escort.cool = 0.6;
+      for (
+        let n = 0;
+        n < 12 && this.actors.some((a) => distance(a, escort) < 120);
+        n++
+      ) {
+        escort.y = 215 + ((escort.y + 139) % 615);
+        escort.x = 470 + ((escort.x + 53) % 820);
+      }
+      escort.base = { x: escort.x, y: escort.y };
+      this.actors.push(escort);
+    }
   }
   dashDuration: number;
   resetInput() {
@@ -269,7 +309,7 @@ export class Field {
     }
     if (this.shield > 0 || this.dash > 0) return;
     this.hp--;
-    this.shield = 1.2;
+    this.shield = this.heroic ? 0.68 : Math.max(0.88, 1.2 - this.stage * 0.03);
     this.burst(this.hero, "#ff604d");
     if (!this.hp && (this.seals >= 21 || this.role === 5) && !this.reviveUsed) {
       this.reviveUsed = true;
@@ -288,7 +328,12 @@ export class Field {
     actor.dead = success;
     actor.hp = success ? 0 : actor.max;
     if (success) {
-      this.hp = Math.min(this.max, this.hp + (code ? 2 : 1));
+      for (const m of this.actors)
+        if (m.captain === actor.index && !m.dead) {
+          m.dead = true;
+          this.burst(m, "#a5cffa");
+        }
+      this.hp = Math.min(this.max, this.hp + (this.heroic ? 0 : code ? 2 : 1));
       this.power += (code ? 3 : 0) + Number(this.seals >= 39);
       this.burst(actor, "#f7d572");
     } else {
@@ -395,8 +440,40 @@ export class Field {
       this.burst(h, "#adf1ff");
     }
     // Match stick pressure, ease into turns, and brake a little faster than we accelerate.
-    const speed = this.walking ? 235 * Math.min(1, magnitude) : 0;
-    const blend = 1 - Math.exp(-dt * (this.walking ? 14 : 23));
+    let slow = false,
+      slide = false;
+    for (const patch of this.terrain) {
+      if (patch.spent) continue;
+      const inside = distance(h, patch) < patch.r;
+      if (patch.kind === "steam") {
+        patch.time -= dt;
+        if (patch.time <= 0) {
+          this.burst(patch, "#ff8f47");
+          patch.time = 4.5 - this.stage * 0.13;
+          if (inside) this.hurt();
+          if (!this.hp) return;
+        }
+      } else if (inside) {
+        if (patch.kind === "briar") slow = true;
+        else if (patch.kind === "frost") slide = true;
+        else {
+          if (patch.kind === "spring") {
+            if (this.hp === this.max) continue;
+            this.hp = Math.min(this.max, this.hp + 2);
+          } else if (patch.kind === "spark") this.power += 3;
+          else {
+            this.shield = Math.max(this.shield, 2);
+            this.orbs = [];
+          }
+          patch.spent = true;
+          this.burst(patch, "#acf8db");
+        }
+      }
+    }
+    const speed = this.walking
+      ? (slow ? 145 : 235) * Math.min(1, magnitude)
+      : 0;
+    const blend = 1 - Math.exp(-dt * (slide ? 3 : this.walking ? 14 : 23));
     const before = { ...h };
     for (const axis of ["x", "y"] as const) {
       this.motion[axis] +=
@@ -447,15 +524,23 @@ export class Field {
         a.flash = 0.16;
         this.burst(a, "#ffdc7b");
         if (!a.hp) {
-          this.mode = "puzzle";
-          this.current = a.index;
-          this.resetInput();
-          return;
+          if (a.captain >= 0) {
+            a.dead = true;
+            this.skillWait = Math.max(0, this.skillWait - 1.5);
+            this.burst(a, "#9ce6ff");
+          } else {
+            this.mode = "puzzle";
+            this.current = a.index;
+            this.resetInput();
+            return;
+          }
         }
       }
     }
     this.queued.clear();
+    const detection = 340 + this.stage * 10 + (this.heroic ? 95 : 0);
     for (const m of alive) {
+      if (m.dead) continue;
       const d = distance(h, m);
       m.flash -= dt;
       m.cool -= dt;
@@ -463,38 +548,64 @@ export class Field {
       if (m.wind > 0) {
         m.wind -= dt;
         if (m.wind <= 0) {
-          if (m.ranged) {
-            const angle = Math.atan2(h.y - m.y, h.x - m.x);
-            for (const delta of m.boss && m.hp <= m.max / 2
-              ? this.stage === 11
-                ? [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2]
-                : [-0.6, -0.3, 0, 0.3, 0.6]
-              : m.boss
-                ? [-0.34, 0, 0.34]
-                : [0])
-              this.orbs.push({
-                x: m.x,
-                y: m.y,
-                dx:
-                  (220 + this.stage * 10) *
-                  (this.role === 3 ? 0.72 : 1) *
-                  Math.cos(angle + delta),
-                dy:
-                  (220 + this.stage * 10) *
-                  (this.role === 3 ? 0.72 : 1) *
-                  Math.sin(angle + delta),
-                life: 2.4,
-              });
+          if (m.kind === 0) {
+            // A committed pounce goes to the marked point, even if the player dodges.
+            m.x = m.aim.x;
+            m.y = m.aim.y;
+            this.burst(m, "#ffc277");
+            if (distance(h, m) < 58) this.hurt();
+          } else if (m.kind === 1) {
+            this.hazards.push({ ...m.aim, time: 1 });
+          } else if (m.ranged) {
+            if (m.boss && m.volley++ % 2 === 0) {
+              const attack = ambushes[this.biome][Math.floor(this.stage / 3)];
+              for (const [dx, dy] of attack.marks)
+                this.hazards.push({
+                  x: m.aim.x + dx,
+                  y: m.aim.y + dy,
+                  time: 1,
+                });
+            } else {
+              const angle = Math.atan2(m.aim.y - m.y, m.aim.x - m.x);
+              for (const delta of m.boss && m.hp <= m.max / 2
+                ? this.stage === 11
+                  ? [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2]
+                  : [-0.6, -0.3, 0, 0.3, 0.6]
+                : m.boss
+                  ? [-0.34, 0, 0.34]
+                  : m.kind === 2 && this.stage >= 7
+                    ? [-0.16, 0.16]
+                    : [0])
+                this.orbs.push({
+                  x: m.x,
+                  y: m.y,
+                  dx:
+                    (220 + this.stage * 10) *
+                    (this.role === 3 ? 0.72 : 1) *
+                    Math.cos(angle + delta),
+                  dy:
+                    (220 + this.stage * 10) *
+                    (this.role === 3 ? 0.72 : 1) *
+                    Math.sin(angle + delta),
+                  life: 2.4,
+                });
+            }
           } else if (d < 95) this.hurt();
-          m.cool = m.boss ? 1.05 : 1.45;
+          m.cool =
+            (m.captain >= 0 ? 2.5 - this.stage * 0.085 : m.boss ? 1.05 : 1.45) *
+            (this.heroic ? 0.75 : 1);
         }
-      } else if (d < (m.ranged ? 265 : 78) && m.cool <= 0) {
+      } else if (
+        d < (m.kind === 0 ? 175 : m.ranged ? detection - 75 : 78) &&
+        m.cool <= 0
+      ) {
+        m.aim = { ...h };
         m.wind = this.windup;
-      } else if (d < 340 && d > 55) {
+      } else if (d < detection && d > 55) {
         const speed = dt * (m.boss ? 103 : 75 + this.stage * 5);
         m.x += ((h.x - m.x) / d) * speed;
         m.y += ((h.y - m.y) / d) * speed;
-      } else if (d >= 340) {
+      } else if (d >= detection) {
         const t = this.clock + m.index * 4;
         m.x += (m.base.x + Math.sin(t) * 45 - m.x) * dt;
         m.y += (m.base.y + Math.cos(t * 0.7) * 48 - m.y) * dt;
@@ -533,6 +644,11 @@ function spawn(
     x,
     y,
     index,
+    volley: 0,
+    captain: -1,
+    kind: -1,
+    frame: -1,
+    aim: { x, y },
     base: { x, y },
     hp: max,
     max,

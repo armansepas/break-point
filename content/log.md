@@ -23,3 +23,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-27] game | Added 81 optional stage questions and Saffron City with 12 guide experiments, 36 guards and 72 independent road encounters.
 - [2026-12-27] game | Added four trial regions, seven hero loadouts, nine late stages, independent city roads and duplicate challenge checks.
 - [2026-12-27] game | Expanded Saffron landscapes and added a source reader with 36 workshops, pipeline travel and an order trace.
+- [2026-12-27] game | Illustrated 36 adventure stages with 72 formations, 16 additional creature sprites, interactive terrain and 12 boss attacks.
