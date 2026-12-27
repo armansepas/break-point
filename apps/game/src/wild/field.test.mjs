@@ -252,3 +252,15 @@ test("heroic pressure is optional and never changes the guard contract", () => {
   assert.equal(heroic.hp, 1);
   assert.equal(heroic.mode, "roam");
 });
+test("run records count damage through healing but ignore blocks and invulnerability",()=>{
+  const f=new Field(0,[false,false,false],0);
+  f.ward=1;
+  f.hurt();
+  assert.equal(f.hitsTaken,0);
+  f.ward=0;
+  f.shield=0;
+  f.hurt();
+  f.hurt();
+  f.hp=f.max;
+  assert.equal(f.hitsTaken,1);
+});

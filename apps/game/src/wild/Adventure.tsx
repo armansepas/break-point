@@ -19,7 +19,7 @@ import { Field, abilities } from "./field";
 import { ambushes, groundRules, landscape, squadNames } from "./arenas";
 import { draw } from "./render";
 import { extra, quests, type Quest } from "./campaigns";
-import type { Save } from "./checkpoints";
+import { keyOf, type Save } from "./checkpoints";
 import { useJournal } from "./useJournal";
 import { Challenge } from "./Challenge";
 import { docs, roles } from "@/lib/world";
@@ -52,9 +52,42 @@ export function Adventure({
     setStage(firstUnfinished(q, value));
     try {
       const savedRole = loadRole();
+      const route = JSON.parse(
+        localStorage.getItem(keyOf(value.owner) + ":route:" + q.language) ||
+          "null",
+      );
+      const i = q.chapters.findIndex((c) => c.id === route?.id);
+      if (
+        i >= 0 &&
+        q.chapters
+          .slice(0, i)
+          .every((_, j) => completed(q, j, value).every(Boolean))
+      ) {
+        const mainDone = completed(q, i, value).every(Boolean);
+        const patrol =
+          mainDone &&
+          route.second &&
+          extra(q, i).some(
+            (t) => !value.marks.includes(q.language + "/" + t.id),
+          );
+        if (!mainDone || patrol) {
+          setStage(i);
+          setSecond(!!patrol);
+          setHeroic(route.heroic === true);
+        }
+      }
       if (roles[savedRole]) setRole(savedRole);
     } catch {}
   });
+  useEffect(() => {
+    if (!save) return;
+    try {
+      localStorage.setItem(
+        keyOf(save.owner) + ":route:" + q.language,
+        JSON.stringify({ id: q.chapters[stage].id, second, heroic }),
+      );
+    } catch {}
+  }, [save, stage, q, second, heroic]);
   if (!save)
     return (
       <main className="wrap trial">
@@ -121,45 +154,55 @@ export function Adventure({
           {[...first, ...bonusDone].filter(Boolean).length} / 6 seals
         </div>
       </div>
-      <details className="hero-switch">
+      <details className="loadout">
         <summary>
-          Hero · {roles[role].name}　/　{roles[role].move}　·　Change
+          {roles[role].name} · {heroic ? "Heroic" : "Standard"} ·{" "}
+          {second ? "Patrol" : "Main hunt"}　/　Change loadout
         </summary>
-        <HeroRoster
-          role={role}
-          field
-          change={(i) => {
-            setRole(i);
-            visit(stage, second);
-          }}
-        />
+        <p>
+          Changes restart the fight. Earned seals stay with you. Three main
+          seals unlock a second patrol.
+        </p>
+        <details className="hero-switch">
+          <summary>
+            Hero · {roles[role].name}　/　{roles[role].move}　·　Change
+          </summary>
+          <HeroRoster
+            role={role}
+            field
+            change={(i) => {
+              setRole(i);
+              visit(stage, second);
+            }}
+          />
+        </details>
+        <div className="patrol-bar">
+          <button
+            aria-pressed={!second}
+            onClick={() => visit(stage)}
+            disabled={!second}
+          >
+            Main hunt · {first.filter(Boolean).length}/3
+          </button>
+          <button
+            aria-pressed={second}
+            disabled={second || !first.every(Boolean)}
+            onClick={() => visit(stage, true)}
+          >
+            Second patrol · {bonusDone.filter(Boolean).length}/3
+          </button>
+          <button
+            aria-pressed={heroic}
+            onClick={() => {
+              setHeroic(!heroic);
+              visit(stage, second);
+            }}
+          >
+            Heroic · {heroic ? "On" : "Off"}
+          </button>
+          <a href="/world">Explore Saffron ↗</a>
+        </div>
       </details>
-      <div className="patrol-bar">
-        <button
-          aria-pressed={!second}
-          onClick={() => visit(stage)}
-          disabled={!second}
-        >
-          Main hunt · {first.filter(Boolean).length}/3
-        </button>
-        <button
-          aria-pressed={second}
-          disabled={second || !first.every(Boolean)}
-          onClick={() => visit(stage, true)}
-        >
-          Second patrol · {bonusDone.filter(Boolean).length}/3
-        </button>
-        <button
-          aria-pressed={heroic}
-          onClick={() => {
-            setHeroic(!heroic);
-            visit(stage, second);
-          }}
-        >
-          Heroic · {heroic ? "On" : "Off"}
-        </button>
-        <a href="/world">Explore Saffron ↗</a>
-      </div>
       {heroic && (
         <p className="danger-guide">
           Heroic · Two extra enemies, two fewer hearts and faster attacks.
@@ -168,6 +211,17 @@ export function Adventure({
         </p>
       )}
       <Scene
+        recordKey={
+          keyOf(save.owner) +
+          ":best:" +
+          q.language +
+          ":" +
+          chapter.id +
+          ":" +
+          (second ? "patrol" : "hunt") +
+          ":" +
+          (heroic ? "heroic" : "standard")
+        }
         heroic={heroic}
         second={second}
         patrol={() => visit(stage, true)}
@@ -214,7 +268,7 @@ export function Adventure({
           ))}
         </ul>
       </details>
-      <div className="trailhead">
+      <div className="trailhead" id="route">
         <h2>Quest route</h2>
         <span>
           {roles[role].name} · {roles[role].passive}
@@ -274,6 +328,7 @@ export function Adventure({
   );
 }
 type Props = {
+  recordKey: string;
   heroic: boolean;
   seals: number;
   second: boolean;
@@ -290,6 +345,7 @@ type Props = {
   earn: (mark: string) => void;
 };
 function Scene({
+  recordKey,
   heroic,
   second,
   patrol,
@@ -323,6 +379,14 @@ function Scene({
     field.power = seals >= 60 ? 12 : seals >= 27 ? 6 : boost ? 3 : 0;
     return field;
   });
+  const [fullRun] = useState(() => replay || cleared.every((v) => !v));
+  const [best, record] = useState<number | null>(() => {
+    try {
+      const n = localStorage.getItem(recordKey);
+      if (n && /^\d+$/.test(n)) return Number(n);
+    } catch {}
+    return null;
+  });
   const [cooldown, setCooldown] = useState(0);
   const [ward, setWard] = useState(0);
   const [unlock, setUnlock] = useState("");
@@ -338,11 +402,28 @@ function Scene({
     [hp, setHp] = useState(f.hp),
     [power, setPower] = useState(0),
     [paused, pause] = useState(false),
-    [art, setArt] = useState<"loading" | "failed" | {
-      land: HTMLImageElement;
-      sprites: HTMLImageElement;
-      beasts: HTMLImageElement;
-    }>("loading");
+    [art, setArt] = useState<
+      | "loading"
+      | "failed"
+      | {
+          land: HTMLImageElement;
+          sprites: HTMLImageElement;
+          beasts: HTMLImageElement;
+        }
+    >("loading");
+  useEffect(() => {
+    if (mode !== "clear" || !fullRun || (best !== null && best <= f.hitsTaken))
+      return;
+    try {
+      const previous = localStorage.getItem(recordKey);
+      const score =
+        previous && /^\d+$/.test(previous)
+          ? Math.min(Number(previous), f.hitsTaken)
+          : f.hitsTaken;
+      localStorage.setItem(recordKey, String(score));
+      record(score);
+    } catch {}
+  }, [mode, f, fullRun, best, recordKey]);
   const ready = typeof art === "object";
   const canvas = useRef<HTMLCanvasElement>(null);
   const chapter = quest.chapters[stage];
@@ -413,8 +494,28 @@ function Scene({
       f.resetInput();
       if (f.mode === "roam") pause(true);
     }
+    let dirty = true;
+    const observer = new ResizeObserver(() => {
+      dirty = true;
+      if (canvas.current && (paused || f.mode !== "roam"))
+        draw(canvas.current, f, land, sprites, beasts);
+    });
+    observer.observe(canvas.current!);
     function frame(now: number) {
       if (!active || !canvas.current) return;
+      if (
+        !dirty &&
+        !f.started &&
+        !f.keys.size &&
+        !f.queued.size &&
+        !f.stick.x &&
+        !f.stick.y
+      ) {
+        then = now;
+        id = requestAnimationFrame(frame);
+        return;
+      }
+      dirty = false;
       if (!paused && f.mode === "roam")
         f.tick(Math.min(0.04, (now - then) / 1000));
       then = now;
@@ -434,6 +535,7 @@ function Scene({
     return () => {
       active = false;
       f.resetInput();
+      observer.disconnect();
       cancelAnimationFrame(id);
       window.removeEventListener("keydown", press);
       window.removeEventListener("keyup", release);
@@ -467,6 +569,17 @@ function Scene({
   const task = tasks[f.current];
   return (
     <>
+      <div className="hunt-line">
+        <b>{f.actors.slice(0, 3).filter((m) => m.dead).length}/3 guards</b>
+        <span>
+          {mode === "clear"
+            ? "Route cleared"
+            : mode === "fallen"
+              ? "Regroup at camp"
+              : "Find red dots · Strike, then solve"}
+        </span>
+        <a href="#route">Stages ↓</a>
+      </div>
       <div className="playfield">
         <canvas
           ref={canvas}
@@ -509,7 +622,9 @@ function Scene({
         {art === "failed" && (
           <div className="centered">
             Artwork unavailable.
-            <button className="gold" onClick={retry}>Retry loading</button>
+            <button className="gold" onClick={retry}>
+              Retry loading
+            </button>
           </div>
         )}
         {mode === "roam" && !paused && ready && (
@@ -553,12 +668,41 @@ function Scene({
                     ? "Quest complete"
                     : "Stage cleared"}
             </h2>
+            <p>
+              {!fullRun
+                ? "Checkpoint run"
+                : f.hitsTaken === 0 && mode === "clear"
+                  ? "Flawless run"
+                  : f.hitsTaken + " hits taken"}
+              {best !== null ? " · Best on device " + best : ""}
+            </p>
+            {paused && (
+              <p>
+                Yellow is you. Dash through danger with Shift or the wind
+                button. Defeat a red guard to open its puzzle.
+              </p>
+            )}
+            {mode === "fallen" && (
+              <p>
+                Move sideways when a red line appears. Solved guards stay
+                cleared.
+              </p>
+            )}
+            {mode === "clear" && (
+              <button onClick={retry}>Replay · Aim for zero hits</button>
+            )}
             {mode === "clear" && !second && (
               <button onClick={patrol}>Second patrol · 3 more fights →</button>
             )}
             {mode === "clear" && unlock && <p>{unlock}</p>}
             {paused ? (
-              <button className="gold" onClick={() => pause(false)}>
+              <button
+                className="gold"
+                onClick={() => {
+                  pause(false);
+                  canvas.current?.focus({ preventScroll: true });
+                }}
+              >
                 Resume
               </button>
             ) : mode === "fallen" ? (
@@ -580,6 +724,7 @@ function Scene({
                 Next stage <ArrowRight size={16} />
               </button>
             )}
+            <a href="/play">All games →</a>
           </div>
         )}
       </div>
@@ -613,6 +758,14 @@ function Scene({
           Battle tips
         </summary>
         <p>
+          Finish all three guards in one run to set a personal record for fewest
+          hits.{" "}
+          {best === null
+            ? "No record yet."
+            : "Best on this device · " + best + " hits."}{" "}
+          Each route and difficulty has its own record.
+        </p>
+        <p>
           Break the three labelled guards and solve their questions. Small
           enemies share their guard’s colour. Defeat one to take 1.5 seconds off
           your skill cooldown, or solve its guard to dismiss the group.
@@ -639,7 +792,8 @@ function Scene({
         <p className="danger-guide">
           {stage % 3 === 2 && (
             <b>
-              {chapter.foe} · {ambushes[quest.biome][Math.floor(stage / 3)].tip}{" "}
+              {chapter.foe} ·{" "}
+              {ambushes[quest.biome][Math.floor(stage / 3)].tip}{" "}
             </b>
           )}
           Move out of orange circles before they fill.{" "}
@@ -668,6 +822,11 @@ function Scene({
               }}
               win={() => {
                 const gained = abilities.find((a) => a.at === seals + 1);
+                setUnlock(
+                  "Guard solved · " +
+                    (f.actors.slice(0, 3).filter((m) => m.dead).length + 1) +
+                    "/3",
+                );
                 if (gained && !cleared[f.current])
                   setUnlock(gained.name + " unlocked · " + gained.effect);
                 earn(quest.language + "/" + task.id);

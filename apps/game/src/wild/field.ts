@@ -302,6 +302,7 @@ export class Field {
       });
     }
   }
+  hitsTaken = 0;
   hurt() {
     if (this.ward > 0) {
       this.block();
@@ -309,6 +310,7 @@ export class Field {
     }
     if (this.shield > 0 || this.dash > 0) return;
     this.hp--;
+    this.hitsTaken++;
     this.shield = this.heroic ? 0.68 : Math.max(0.88, 1.2 - this.stage * 0.03);
     this.burst(this.hero, "#ff604d");
     if (!this.hp && (this.seals >= 21 || this.role === 5) && !this.reviveUsed) {
