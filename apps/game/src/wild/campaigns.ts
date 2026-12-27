@@ -1,3 +1,4 @@
+import { arcadeMarks } from "../app/arcade/rules.ts";
 import { stamps } from "../city/stamps.ts";
 import { roadExercise } from "../city/roads.ts";
 import { cityMarks } from "../city/districts.ts";
@@ -1573,6 +1574,7 @@ export const marks = quests
   )
   .concat(
     cityMarks,
+    arcadeMarks,
     stamps,
     Object.keys(roads).flatMap((id) => roadTrials(id).map((t) => t.mark)),
   );
