@@ -1,3 +1,4 @@
+import { LinkPreview } from "@/components/LinkPreview";
 import { source, references } from "@/lib/source";
 import { headingToSlug, loadContentRegistry } from "@break-point/content-sdk";
 import defaultMdxComponents from "fumadocs-ui/mdx";
@@ -26,6 +27,29 @@ function withVaultAnchor(Heading: typeof defaultMdxComponents.h2) {
 const challengeCounts = getLessonChallengeCounts();
 
 const registry = loadContentRegistry();
+const previews = new Map<string, string>();
+for (const note of registry.notes) {
+  const description = note.frontmatter.description;
+  if (typeof description === "string") previews.set(note.docsUrl, description);
+  for (const section of note.body.split(/^#{2,6} /m).slice(1)) {
+    const [heading, ...lines] = section.split("\n");
+    const first = lines.join("\n").trim().split(/\n\s*\n/)[0];
+    if (!first || /^[|#<>~-]|^```/.test(first)) continue;
+    const plain = first.replace(/\[\[([^\]]+)\]\]/g, (_, target: string) => target.split("|").pop()!)
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\[\^[^\]]+\]|[`*]|#level\/\w+/g, "")
+      .replace(/\s+/g, " ").trim();
+    if (plain.length < 15) continue;
+    previews.set(note.docsUrl + "#" + headingToSlug(heading), plain.length > 265
+      ? plain.slice(0, 260).replace(/\s+\S*$/, "") + "…" : plain);
+  }
+}
+function LessonLink(props: React.ComponentProps<"a">) {
+  const href = props.href?.replace(process.env.NEXT_PUBLIC_DOCS_BASE_PATH || "", "");
+  const preview = href && (previews.get(href) ?? previews.get(href.split("#")[0]));
+  const Anchor = defaultMdxComponents.a;
+  return <Anchor {...props} data-preview={preview || undefined} />;
+}
+
 const citations = new Map(
   references
     .getPages()
@@ -84,6 +108,7 @@ export default async function Page(props: {
 
   return (
     <article>
+      <LinkPreview />
       <h1>{page.data.title}</h1>
       <div className="byline">
         {lessonId && registry.byId.get(lessonId)?.type} ·{" "}
@@ -100,6 +125,7 @@ export default async function Page(props: {
         <MDX
           components={{
             ...defaultMdxComponents,
+            a: LessonLink,
             h2: withVaultAnchor(defaultMdxComponents.h2),
             h3: withVaultAnchor(defaultMdxComponents.h3),
             h4: withVaultAnchor(defaultMdxComponents.h4),
