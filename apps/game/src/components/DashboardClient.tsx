@@ -11,6 +11,7 @@ import {
   Check,
   Swords,
 } from "lucide-react";
+import { ReturnLink } from "./Navbar";
 import Link from "next/link";
 import type { ContentManifest } from "@break-point/content-sdk";
 import type { UserDashboardState } from "@/lib/progress-service";
@@ -81,12 +82,9 @@ export function DashboardClient({
             <h1>{region.name}</h1>
             <p>{region.story}</p>
             <div className="actions">
-              <Link className="gold" href="/world">Saffron City <Compass size={17}/></Link>
-              <Link href={index>=3?"/games":"/adventure?quest="+region.topics[0]}>
-                {index>=3?"All battles":"Enter adventure"}
-                <ArrowRight size={17} />
-              </Link>
-              <Link href={"/games/region-"+index}>Classic trials</Link>
+              <ReturnLink/>
+              <Link className="gold" prefetch={false} href="/play">All games <Compass size={17}/></Link>
+              <Link prefetch={false} href={"/games/region-"+index}>Play this region</Link>
               <a href="#journeys">Browse journeys</a>
               <a href={docs + "/interviews"}>Interviews by subject</a>
             </div>
@@ -105,7 +103,11 @@ export function DashboardClient({
         </div>
       </section>
       <div className="wrap">
-        <Link href="/incidents" className="line">
+        <Link prefetch={false} href="/world" className="line">
+          <span><small>Start here · Guided story</small>Saffron City / Follow order 42</span>
+          <ArrowRight size={18} />
+        </Link>
+        <Link prefetch={false} href="/incidents" className="line">
           <span><small>Production is down · On-call simulation</small>
             Saffron City / One dinner, two charges</span>
           <ArrowRight size={18} />
@@ -226,7 +228,7 @@ export function DashboardClient({
             )}
             <h3>Region quests</h3>
             {region.trails.map((name, i) => (
-              <Link key={name} className="line" href={"/games/region-" + index}>
+              <Link prefetch={false} key={name} className="line" href={"/games/region-" + index}>
                 {atlas[index][i].every((id) => solved.includes(id)) ? (
                   <Check size={16} />
                 ) : (
@@ -241,10 +243,10 @@ export function DashboardClient({
                 <ChevronRight size={15} />
               </Link>
             ))}
-            <Link href="/mistakes" className="line">
+            <Link prefetch={false} href="/mistakes" className="line">
               <BookOpen size={17} /> Book of Mistakes <ChevronRight size={15} />
             </Link>
-            <Link href="/review" className="textlink">
+            <Link prefetch={false} href="/review" className="textlink">
               Daily review {me?.dueReviewsCount || ""} →
             </Link>
           </aside>
