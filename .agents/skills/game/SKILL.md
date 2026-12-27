@@ -20,10 +20,16 @@ Each linked lesson needs a single `## Adventure practice` section. Work through 
 
 1. Define the campaign in `apps/game/src/wild/campaigns.ts`. Use permanent language, chapter and puzzle IDs. The mark key is language plus slash plus puzzle ID. Never derive it from order, filenames, display text or mutable hashes. Never insert new requirements into a published stage or before an unlocked chapter. Add a side path or append stages. Preserve the IDs in `published-trials.json` and the guest storage namespace.
 2. Give each chapter three monsters. Vary output traces, one-token repairs, ordering, decisions and hands-on coding. Give specific hints that teach a concept. Check that ordering has one defensible sequence and that every answer is unambiguous. For each task use the lesson ID suffix from the generated manifest. Do not invent a link.
-3. Introduce the first coding encounter in stage two or three. Space later ones out. Provide a short contract and starter, with at least three deterministic input and expected-output pairs including boundaries. JavaScript and Python implement solve(values). SQL uses fresh in-memory SQLite fixtures, one SELECT or WITH query and ordered row arrays. Add a reference solution in scripts/runner.test.mjs. Check a wrong answer and malformed code too.
+3. Introduce the first coding encounter in stage two or three. Space later ones out. Provide a short contract and starter, with at least three deterministic input and expected-output pairs including boundaries. JavaScript and Python implement solve(values). SQL uses fresh in-memory SQLite fixtures, one SELECT or WITH query and ordered row arrays. Put a readable, complete reference solution in src/wild/solutions.ts. The worked answer and scripts/runner.test.mjs use this same code. Check a wrong answer and malformed code too.
 4. Keep code inside the disposable QuickJS, WASI Python or in-memory SQLite worker. No host eval, shell execution, network, secrets, real databases or submission logging. Wait for worker readiness, enforce deadlines and terminate on exit. Tests are visible practice feedback. Never issue account XP or trusted rewards for a client-reported pass.
 5. Walk the field using keyboard and touch. Test camera bounds, attack reach, retreat, defeat, pause, checkpoint refresh and next-stage unlock. Use original terrain and sprites. Keep the map playable on a narrow phone.
 6. Check `apps/game/src/wild/checkpoints.ts` and `/api/adventure`. Merge, deduplicate and scope saves to their owner. Never clear a user store, repurpose a mark, downgrade a journal, or replace a failed load with a blank save. Follow the live-player rules in AGENTS.md.
+
+## Editor and ability checks
+
+For repairs, support the original token and the completed multiline starter. Test a realistic pasted near miss, including a correct second line and an incorrect first line. Name the wrong output and the rule that caused it. Keep Enter for new lines, provide a reset, and ensure field controls never consume editor input. Keep analysis local and execution isolated.
+
+Derive abilities from unique saved seals per quest. Verify replay, retreat, pause and guest reload, including an old completed campaign reaching the first appended stage. Update stage links and boss positions together. Check keyboard and narrow touch controls.
 
 ## Release checks for both formats
 

@@ -25,7 +25,7 @@ export function repairFeedback(
         .filter(Boolean)
         .join("\n");
     return text
-      .replace(/\s*([(){}.,=;+<>])\s*/g, "$1")
+      .replace(/\s*(\?\?|[(){}.,=;+<>])\s*/g, "$1")
       .replace(/\s+/g, " ")
       .replace(/;$/, "");
   };

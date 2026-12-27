@@ -1,5 +1,6 @@
 "use client";
 import { useState, useRef, useEffect } from "react";
+import { solutions } from "./solutions";
 import { repairFeedback } from "./repair";
 import dynamic from "next/dynamic";
 import {
@@ -353,6 +354,7 @@ export function Challenge({
       ) : (
         <details>
           <summary>Show worked answer</summary>
+          {task.kind === "code" && <pre>{solutions[task.id]}</pre>}
           {task.kind === "order" && <pre>{task.lines.join("\n")}</pre>}
           {"answer" in task && (
             <pre>

@@ -30,43 +30,7 @@ test("SQL runs on fresh fixtures", () => {
   assert.throws(() => sql(query, "CREATE TABLE other(x);"), /no such table/);
 });
 import { quests, marks } from "../src/wild/campaigns.ts";
-const solutions = {
-  "lamp-total": "function solve(a){return a.reduce((s,x)=>s+(x??5),0)}",
-  "relay-repeat":
-    "function solve(a){let seen=new Set,twice=new Set;for(let x of a){if(seen.has(x)) twice.add(x);seen.add(x)}return [...twice]}",
-  "beacon-peak":
-    "function solve(a){let now=0,peak=0;for(let n of a){now+=n;peak=Math.max(peak,now)}return peak}",
-  "audit-count":
-    "SELECT hero,COUNT(*)-COUNT(gold) FROM loot GROUP BY hero ORDER BY hero",
-  "vault-runner":
-    "SELECT DISTINCT gold FROM loot WHERE gold IS NOT NULL ORDER BY gold DESC LIMIT 1 OFFSET 1",
-  "crown-best":
-    "WITH ranked AS (SELECT hero,id, ROW_NUMBER() OVER (PARTITION BY hero ORDER BY gold DESC,id ASC) AS place FROM loot WHERE gold IS NOT NULL) SELECT hero,id FROM ranked WHERE place=1 ORDER BY hero",
-  "ore-pairs":
-    "def solve(values): return [sum(values[i:i+2]) for i in range(0,len(values),2)]",
-  "ore-rare": `def solve(values):
-    counts = {}
-    for x in values:
-        counts[x] = counts.get(x, 0) + 1
-    for x in values:
-        if counts[x] == 1:
-            return x
-    return None`,
-  "ore-streak": `def solve(values):
-    run = best = 0
-    for n in values:
-        run = run + 1 if n > 0 else 0
-        best = max(best, run)
-    return best`,
-  embers: "function solve(a){return a.filter(x=>x>0).map(x=>x*2)}",
-  dupes:
-    "function solve(a){const seen=new Set;for(const x of a){if(seen.has(x))return x;seen.add(x)}return null}",
-  sum: "SELECT hero,SUM(gold) FROM loot GROUP BY hero HAVING SUM(gold)>=10 ORDER BY hero",
-  richest:
-    "SELECT id FROM loot WHERE gold IS NOT NULL ORDER BY gold DESC,id LIMIT 1",
-  fuel: "def solve(a): return sum(x for x in a if x%2==0)",
-  unique: "def solve(a): return list(dict.fromkeys(a))",
-};
+import { solutions } from "../src/wild/solutions.ts";
 test("published adventure IDs, lesson references, unlock order and all coding examples", async () => {
   const m = JSON.parse(
     fs.readFileSync(
