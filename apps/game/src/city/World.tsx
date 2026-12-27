@@ -118,6 +118,7 @@ function Game({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [panel, set] = useState<Panel>(null);
+  const followed = useRef(false);
   const state = useRef<Panel>(null);
   const dirty = useRef(true);
   const [guided, guideOrder] = useState(() => {
@@ -127,11 +128,11 @@ function Game({
       return true;
     }
   });
-  const hunt=useRef(false);
-  useEffect(()=>{
-    hunt.current=!guided || !orderProgress(earned).next;
-    dirty.current=true;
-  },[guided,earned]);
+  const hunt = useRef(false);
+  useEffect(() => {
+    hunt.current = !guided || !orderProgress(earned).next;
+    dirty.current = true;
+  }, [guided, earned]);
   function track(order: boolean) {
     guideOrder(order);
     try {
@@ -161,7 +162,7 @@ function Game({
       disposed = false;
     const observer = new ResizeObserver(() => {
       scene.resize();
-      scene.draw(f,hunt.current);
+      scene.draw(f, hunt.current);
     });
     observer.observe(surface);
     function loop(now: number) {
@@ -179,7 +180,7 @@ function Game({
       ) {
         dirty.current = false;
         f.tick(dt);
-        scene.draw(f,hunt.current);
+        scene.draw(f, hunt.current);
         if (now - last > 125 || f.fight || f.fallen) {
           last = now;
           const v = snapshot(f);
@@ -293,6 +294,17 @@ function Game({
     travel(zone, section);
     panelTo("workshop");
   }
+  useEffect(() => {
+    if (followed.current) return;
+    followed.current = true;
+    const trackName = new URLSearchParams(location.search).get("track");
+    if (trackName === "order") {
+      const [z, k] = orderProgress(earned).next ?? stops[0];
+      follow(z, k);
+    } else if (trackName === "hunt") track(false);
+    else if (trackName === "map") panelTo("map");
+    if (trackName) history.replaceState(history.state, "", location.pathname);
+  }, []);
   function drag(e: PointerEvent<HTMLDivElement>) {
     const el = e.currentTarget;
     if (e.type === "pointerdown") el.setPointerCapture(e.pointerId);
@@ -687,6 +699,7 @@ function Game({
                     status
                   )}
                 </p>
+                <a href="/progress">Your progress</a> ·{" "}
                 <a href="/adventure">Language adventures</a>
               </>
             )}

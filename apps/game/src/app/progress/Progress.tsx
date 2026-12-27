@@ -142,6 +142,8 @@ export function Progress({ catalog }: { catalog: ProgressCatalog }) {
   const { summary: s, pending, incident } = data;
   const { profile: p } = me;
   const trials = s.trials.flat();
+  const mainSeals = s.arenas.reduce((n, row) => n + row.count, 0);
+  const mainTotal = s.arenas.reduce((n, row) => n + row.total, 0);
   const active = s.lessons
     .filter((l) => l.count > 0)
     .sort((a, b) => Number(a.count === a.total) - Number(b.count === b.total));
@@ -155,7 +157,10 @@ export function Progress({ catalog }: { catalog: ProgressCatalog }) {
       : ready
         ? ["Claim quest rewards", "/quests"]
         : s.receipt.count < s.receipt.total
-          ? [s.receipt.count ? "Continue order 42" : "Start order 42", "/world"]
+          ? [
+              s.receipt.count ? "Continue order 42" : "Start order 42",
+              "/world?track=order",
+            ]
           : ["Choose a game", "/play"];
   const region = s.trials.findIndex((r) => r.some((v) => !v));
   return (
@@ -188,9 +193,9 @@ export function Progress({ catalog }: { catalog: ProgressCatalog }) {
           </dd>
         </div>
         <div>
-          <dt>Relics earned</dt>
+          <dt>Arena seals</dt>
           <dd>
-            {s.relics} / {s.trials.length}
+            {mainSeals} / {mainTotal}
           </dd>
         </div>
         <div>
@@ -210,21 +215,25 @@ export function Progress({ catalog }: { catalog: ProgressCatalog }) {
           <section>
             <h2>Saffron City</h2>
             <Line
-              href="/world"
+              href="/world?track=order"
               label="Order 42 · Guided workshops"
               value={fraction(s.receipt)}
             />
             <Line
-              href="/world"
+              href="/world?track=map"
               label="All workshops"
               value={fraction(s.workshops)}
             />
             <Line
-              href="/world"
+              href="/world?track=hunt"
               label="District guards"
               value={fraction(s.city)}
             />
-            <Line href="/world" label="Road drills" value={fraction(s.roads)} />
+            <Line
+              href="/world?track=hunt"
+              label="Road drills"
+              value={fraction(s.roads)}
+            />
             <Line
               href="/incidents"
               label="On call · This device"
@@ -295,6 +304,9 @@ export function Progress({ catalog }: { catalog: ProgressCatalog }) {
           </section>
           <section>
             <h2>Classic battles</h2>
+            <p>
+              {s.relics} / {s.trials.length} relics earned
+            </p>
             <p>
               {region < 0
                 ? "All eight relics collected"

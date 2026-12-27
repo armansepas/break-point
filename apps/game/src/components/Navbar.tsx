@@ -21,7 +21,11 @@ export function ReturnLink({ except }: { except?: string } = {}) {
     } catch {}
   }, [owner]);
   const mode = modeFor(last.split("?")[0]);
-  if (last === except || !mode || !/^\/[a-z0-9_/-]+(\?.*)?$/i.test(last))
+  if (
+    (except && last.split("?")[0] === except.split("?")[0]) ||
+    !mode ||
+    !/^\/[a-z0-9_/-]+(\?.*)?$/i.test(last)
+  )
     return null;
   return (
     <a className="gold return-link" href={last}>
@@ -69,7 +73,10 @@ export function Navbar({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (owner && mode)
       try {
-        localStorage.setItem(owner + ":last", path + location.search);
+        localStorage.setItem(
+          owner + ":last",
+          path + (path === "/world" ? "" : location.search),
+        );
       } catch {}
   }, [path, mode, owner]);
   return (
