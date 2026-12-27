@@ -1,0 +1,65 @@
+x-python: &python
+  build: .
+  image: saffron-lab-python:local
+  restart: on-failure:5
+  environment:
+    DATABASE_URL: postgresql://saffron:local-lab@db/saffron
+  depends_on:
+    db:
+      condition: service_healthy
+    kafka:
+      condition: service_started
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: saffron
+      POSTGRES_PASSWORD: local-lab
+    volumes:
+      - orders:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-orders.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "saffron"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - brokerdata:/var/lib/kafka/data
+  kitchen:
+    <<: *python
+    command: uvicorn kitchen:app --host 0.0.0.0 --port 8000
+  relay:
+    <<: *python
+    command: python -u events.py relay
+  consumer:
+    <<: *python
+    command: python -u events.py consumer
+  worker:
+    <<: *python
+    command: python -u events.py worker
+  gateway:
+    image: node:24-bookworm-slim
+    working_dir: /srv
+    user: node
+    volumes:
+      - ./gateway.mjs:/srv/gateway.mjs:ro
+      - ./index.html:/srv/index.html:ro
+    command: node gateway.mjs
+    depends_on: [kitchen]
+    ports: ["127.0.0.1:${SAFFRON_PORT:-3000}:3000"]
+volumes:
+  orders:
+  brokerdata:

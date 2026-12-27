@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Saffron · Kitchen lab</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #faf5e9;
+      color: #183c32;
+      margin: auto;
+      padding: 4vw;
+      max-width: 1000px;
+      font: 16px/1.55 system-ui;
+    }
+    h1,
+    h2 {
+      font-family: Georgia, serif;
+      margin: 0.25em 0;
+    }
+    h1 {
+      font-size: clamp(44px, 7vw, 76px);
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+      gap: 20px;
+    }
+    section {
+      padding: 24px;
+      border-radius: 20px;
+      background: white;
+      border: 1px solid #e3dece;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      border-radius: 10px;
+      border: 1px solid #b3baae;
+      padding: 10px;
+      max-width: 100%;
+    }
+    button {
+      background: #155643;
+      color: white;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    label {
+      display: grid;
+      gap: 5px;
+      margin: 10px 0;
+    }
+    output {
+      display: block;
+      padding: 14px 0;
+      font-weight: 600;
+      color: #9e3410;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: #123b33;
+      color: #ffdc95;
+      border-radius: 10px;
+      padding: 16px;
+    }
+    small {
+      letter-spacing: 0.12em;
+    }
+    a {
+      color: inherit;
+    }
+  </style>
+  <small>OLIVE KITCHEN / LOCAL LAB</small>
+  <h1>Saffron</h1>
+  <p>
+    Choose a meal and follow its receipt through the kitchen. This local shop
+    uses sample stock and takes no payment.
+  </p>
+  <main>
+    <section>
+      <h2>Place an order</h2>
+      <form id="basket">
+        <label>Dish<select id="dish"></select></label>
+        <label
+          >Extra<select id="topping">
+            <option value="tofu">Roasted tofu · +$2</option>
+            <option value="plain">Plain</option>
+          </select></label
+        >
+        <label
+          >Portions<input
+            id="qty"
+            type="number"
+            min="1"
+            max="8"
+            required
+            value="2"
+        /></label>
+        <label
+          >Order key · reuse to retry<input
+            id="token"
+            required
+            maxlength="100"
+            value="lunch-42"
+        /></label>
+        <p>Free delivery from $20. Otherwise add $3.</p>
+        <button id="submit">Send to kitchen</button>
+        <button type="button" id="fresh">New key</button>
+      </form>
+      <output id="msg" role="status"></output>
+    </section>
+    <section>
+      <h2>Dispatch</h2>
+      <form id="find">
+        <label
+          >Receipt number<input
+            type="number"
+            required
+            min="1"
+            id="receipt"
+            value="42" /></label
+        ><button>Track receipt</button>
+      </form>
+      <pre id="trace">No order selected.</pre>
+      <button hidden id="advance"></button>
+    </section>
+  </main>
+  <h2>Service report</h2>
+  <p id="stats"></p>
+  <a href="https://break-point-play-lac.vercel.app/world"
+    >Explore the city simulation ↗</a
+  >
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    let current,
+      version = 0;
+    const price = (n) => "$" + (n / 100).toFixed(2);
+    async function api(path, body) {
+      const res = await fetch(
+        path,
+        body
+          ? {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": $("token").value,
+              },
+              body: JSON.stringify(body),
+            }
+          : {},
+      );
+      const data = await res.json();
+      if (!res.ok)
+        throw Error(
+          typeof data.detail === "string"
+            ? data.detail
+            : "Check your basket and try again.",
+        );
+      return data;
+    }
+    async function summary() {
+      const [menu, r] = await Promise.all([api("/menu"), api("/report")]);
+      const selected = $("dish").value;
+      $("dish").replaceChildren(
+        ...menu.map(
+          (d) =>
+            new Option(
+              d.name + " · " + price(d.price_cents) + " · " + d.stock + " left",
+              d.id,
+            ),
+        ),
+      );
+      if (selected) $("dish").value = selected;
+      $("stats").textContent =
+        r.orders +
+        " orders · " +
+        r.delivered +
+        " delivered · " +
+        price(r.delivered_cents) +
+        " delivered revenue. On two example trips the distance model missed by " +
+        r.model_error_minutes +
+        " minutes on average. Always predicting 20 minutes missed by " +
+        r.baseline_error_minutes +
+        ".";
+    }
+    async function track(id) {
+      const revision = ++version;
+      const r = await api("/orders/" + id);
+      if (version !== revision) return;
+      current = r;
+      $("receipt").value = r.id;
+      $("trace").textContent = [
+        "#" + r.id + " · " + price(r.total_cents) + " · " + r.status,
+        "Postgres saved " + r.request_key,
+        "Event " + r.event_id,
+        "Relay " + (r.published_at ? "acknowledged" : "waiting"),
+        "Queue " +
+          (r.job || "awaiting consumer") +
+          " · attempts " +
+          (r.attempts || 0),
+        "Estimate for 2.5 km · " + r.eta_minutes + " min",
+      ].join("\n");
+      $("advance").hidden = !["accepted", "in_transit"].includes(r.status);
+      $("advance").textContent =
+        r.status === "accepted" ? "Courier picks up" : "Mark delivered";
+      await summary();
+      if (r.status === "placed")
+        setTimeout(() => {
+          if (version === revision) run(() => track(id));
+        }, 1500);
+    }
+    async function run(work) {
+      $("msg").textContent = "";
+      try {
+        await work();
+      } catch (e) {
+        $("msg").textContent = e.message;
+      }
+    }
+    $("fresh").onclick = () => {
+      $("token").value = crypto.randomUUID();
+    };
+    $("basket").onsubmit = (e) => {
+      e.preventDefault();
+      run(async () => {
+        const r = await api("/orders", {
+          dish_id: +$("dish").value,
+          quantity: +$("qty").value,
+          topping: $("topping").value,
+        });
+        await track(r.id);
+      });
+    };
+    $("find").onsubmit = (e) => {
+      e.preventDefault();
+      run(() => track(+$("receipt").value));
+    };
+    $("advance").onclick = () =>
+      run(async () => {
+        const { id, status } = current;
+        await api("/orders/" + id + "/advance", { expected: status });
+        await track(id);
+      });
+    run(summary);
+  </script>
+</html>
