@@ -30,7 +30,7 @@ tags: [auth, security, sessions, cookies]
 ## The story
 
 Ada signs in on Saffron, then saves three dishes and starts an order. Each of those [[Programming Fundamentals First Words#Request|requests]] must carry proof that it's her, without re-sending her password.
-Saffron's web app and API share one origin (`https://dishes.example`, API under `/api`), so a cookie the API sets is sent back on every request automatically. RFC 10017 calls OAuth "often not needed" between a frontend and backend like this; a server-side cookie session is enough.[^1]
+Saffron's web app and API share one origin (`https://dishes.example`, API under `/api`), so a cookie the API sets is sent back on every request automatically. RFC 10017 calls [[Auth Concepts OAuth and OIDC|OAuth]] "often not needed" between a frontend and backend like this; a server-side cookie session is enough.[^1]
 
 ## The picture
 
@@ -53,13 +53,13 @@ sequenceDiagram
 ## How it works
 
 ### 1. The session ID: long, random, meaningless
-- At least **64 bits of entropy**, from a CSPRNG (a cryptographically secure random generator). If you make your own, use **128 bits** or more.[^2]
+- At least **64 [[Programming Fundamentals Bits and Overflow#Bit|bits]] of entropy**, from a CSPRNG (a cryptographically secure random generator). If you make your own, use **128 bits** or more.[^2]
 - The value must be meaningless: no user ID, role or email inside. All of that lives in the session store.[^2]
 - Rename framework defaults like `PHPSESSID` or `JSESSIONID`; they reveal your stack.[^2]
 
 ### 2. Store a verifier, not the token
 Anyone who can read a table of raw session IDs can reuse them. OWASP's option: split the cookie into a public **id** and a secret **verifier**, and store only `sha256(verifier)`.[^3]
-"A fast hash is sufficient for these random verifiers; password hashing algorithms are unnecessary." A random 160-bit secret can't be guessed, unlike a human password.[^3]
+"A fast hash is sufficient for these random verifiers; password hashing [[Programming Fundamentals First Words#Algorithm|algorithms]] are unnecessary." A random 160-bit secret can't be guessed, unlike a human password.[^3]
 
 **Pattern:** cookie = `id.secret` → DB row = `(id, sha256(secret), user_id)` → compare in constant time.
 
@@ -90,7 +90,7 @@ Set-Cookie: __Host-session=<id.secret>; Path=/; Secure; HttpOnly; SameSite=Lax
 All from the OWASP Session Management cheat sheet (as of 2026-11).[^4]
 
 OWASP prefers `SameSite=Strict`, and accepts `Lax`, but you must set it explicitly; browser defaults differ.[^4]
-Saffron picks **`Lax`** (see the [!ai] note below for why) and adds a real CSRF defense anyway.
+Saffron picks **`Lax`** (see the [!ai] note below for why) and adds a real [[Auth Concepts CSRF and SameSite|CSRF]] defense anyway.
 
 ### 4. Renew the ID when privilege changes
 **Session fixation:** an attacker plants a session ID in the victim's browser *before* login, then rides the session after the victim logs in.
@@ -186,7 +186,7 @@ RFC 10017 warns that "too often, simple orders are made needlessly complex by us
 ## Gotchas
 
 > [!warning] Accept session IDs only from the cookie
-> If the app also accepts `?sid=` in the URL, attackers can fix a session through a link. IDs in URLs also leak through history, logs and the Referer header.[^7]
+> If the app also accepts `?sid=` in the [[Programming Fundamentals First Words#URL|URL]], attackers can fix a session through a link. IDs in URLs also leak through history, logs and the Referer header.[^7]
 
 > [!warning] Don't log raw session IDs
 > Log a salted hash of the ID for correlation, never the ID itself.[^8]
@@ -200,10 +200,10 @@ RFC 10017 warns that "too often, simple orders are made needlessly complex by us
 
 > [!ai]- Earlier checks (2026-11-29, pg 8.23.1, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> Both files pass `tsc --strict` and ran against a real PostgreSQL 19 database. Real results:
+> Both files pass `tsc --strict` and ran against a real PostgreSQL 19 [[Programming Fundamentals First Words#Database|database]]. Real results:
 > - The DB row held the id and a SHA-256 hash; the raw secret appeared nowhere in the table.
 > - A valid cookie returned `{ sessionId, userId: 'user_ada' }`. A forged secret, and the id alone without the secret, both returned `null`.
-> - After setting `last_seen_at` 31 minutes back, validation returned `null` (idle timeout). After `destroySession`, the old cookie returned `null`.
+> - After setting `last_seen_at` 31 minutes back, [[Programming Fundamentals First Words#Validation|validation]] returned `null` (idle [[Programming Fundamentals Requests and Waiting#Timeout|timeout]]). After `destroySession`, the old cookie returned `null`.
 
 ## Check yourself
 

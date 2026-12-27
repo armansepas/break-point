@@ -52,7 +52,7 @@ flowchart TD
 ## How it works
 
 ### 1. Cache-aside (lazy loading): the default
-The application checks Redis first, falls back to the primary on a miss, and writes the result back with a TTL. On an update it writes the primary and **deletes** the key.[^1]
+The application checks Redis first, falls back to the primary on a miss, and writes the result back with a [[Caching TTL and Invalidation|TTL]]. On an update it writes the primary and **deletes** the key.[^1]
 
 ```mermaid
 sequenceDiagram
@@ -126,7 +126,7 @@ export async function renameDishWriteThrough(id: number, title: string) {
 > Write-through costs an extra cache write on every update, even for rows nobody will read, and it still needs a TTL as a safety net. Two concurrent writers can also finish in the wrong order and leave the older row cached. Delete-on-write avoids both, which is why it's the default.
 
 ### 4. Write-behind (write-back): cache now, DB later
-The cache takes the write and a worker writes it to the database **asynchronously, in small batches**. Redis's write-behind feature (still a preview) gives *at-least-once* delivery and keeps rejected records in a dead-letter queue.[^5]
+The cache takes the write and a worker writes it to the database **[[Programming Fundamentals First Words#Asynchronous|asynchronously]], in small batches**. Redis's write-behind feature (still a preview) gives *at-least-once* delivery and keeps rejected records in a [[RabbitMQ Acknowledgements and Retries|dead-letter queue]].[^5]
 It fits data where speed matters more than every single write: view counters, not prices.
 
 **In Saffron** (`apps/api/src/cache/write-behind.ts`): count dish views in Redis, flush to PostgreSQL every few seconds
@@ -169,7 +169,7 @@ It only works when the full set fits in memory. For Saffron, think reference dat
 ## Gotchas
 
 > [!warning] A hit must return the same shape as a miss
-> `pg` returns `updated_at` as a `Date`, and `JSON.stringify` turns it into a string. So the first call (miss) returned a `Date` and the second (hit) returned a `string`, and a deep-equal test failed. Fix: normalise rows to plain JSON in the DB layer (`updatedAt: row.updatedAt.toISOString()`) before they reach the cache.
+> `pg` returns `updated_at` as a `Date`, and `JSON.stringify` turns it into a string. So the first call (miss) returned a `Date` and the second (hit) returned a `string`, and a deep-equal test failed. Fix: normalise rows to plain [[Programming Fundamentals First Words#JSON|JSON]] in the DB layer (`updatedAt: row.updatedAt.toISOString()`) before they reach the cache.
 
 > [!warning] Write the DB first, then touch the cache
 > If you delete the key and then the DB write fails, nothing breaks. If you update the cache first and the DB write fails, the cache now holds data that never existed.

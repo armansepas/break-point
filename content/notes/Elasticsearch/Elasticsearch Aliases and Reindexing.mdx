@@ -46,7 +46,7 @@ flowchart TB
 ## How it works
 
 ### 1. Aliases: a name that can move
-An alias "points to one or more indices". Most APIs accept an alias in place of an index name, and aliases let you change which indices your application uses "in real time" and reindex "without downtime".[^1]
+An alias "points to one or more indices". Most [[Programming Fundamentals First Words#API|APIs]] accept an alias in place of an index name, and aliases let you change which indices your application uses "in real time" and reindex "without downtime".[^1]
 
 **Pattern:**
 ```http
@@ -74,7 +74,7 @@ Adding a brand new field (`veganOnly`) was accepted. Shard count is fixed at cre
 The Reindex API "copies documents from a source index, data stream, or alias to a destination".[^3] The crucial detail: reindex "does not copy the settings from the source or its associated template. Mappings, shard counts, and replicas, for example, must be configured ahead of time."[^4]
 
 > [!warning] Reindexing into a name that doesn't exist builds the wrong index
-> We reindexed into a missing index to see what happens: it was created with **dynamic mapping**, so `embedding` became a plain `float` array (not a `dense_vector`), `tags` became `text`, and `title` got a default analyzer. No error, just a silently worse index. Always create `dishes-v2` yourself first.
+> We reindexed into a missing index to see what happens: it was created with **dynamic mapping**, so `embedding` became a plain `float` [[Programming Fundamentals First Words#Array|array]] (not a `dense_vector`), `tags` became `text`, and `title` got a default analyzer. No error, just a silently worse index. Always create `dishes-v2` yourself first.
 
 **Pattern:**
 ```http
@@ -88,7 +88,7 @@ POST /_reindex?wait_for_completion=false&slices=auto
   "conflicts": "proceed"                                          // version conflicts are counted, not fatal
 }
 ```
-`wait_for_completion=false` returns a task id; the docs say to prefer it for long reindexes because a synchronous request keeps a client waiting and "will time out". `slices=auto` picks a reasonable parallelism (about one slice per shard).[^3]
+`wait_for_completion=false` returns a task id; the docs say to prefer it for long reindexes because a synchronous request keeps a client waiting and "will time out". `slices=auto` picks a reasonable [[Programming Fundamentals First Words#Parallelism|parallelism]] (about one slice per shard).[^3]
 
 **In Saffron:** the only change in `apps/api/src/search/dishes-v2.json` is an `ascii_fold` filter after `lowercase` in both analyzers. Real run on a scratch copy (13 docs):
 ```http
@@ -224,7 +224,7 @@ An **index template** applies settings, mappings and aliases to every new index 
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > **Ran** on scratch indices `c-dishes-v1`, `c-dishes-v2`, `c-oops`, `c-dishes-v3`, `c-t1`/`c-t2` (all deleted) from the seed data plus one extra "Zürich" dish:
 > - the four failed in-place changes (errors quoted above), plus an accepted new field;
-> - `PUT c-dishes-v2` from the changed JSON, `POST _reindex?wait_for_completion=false&slices=auto` (task result via `GET _reindex/<id>`: `created 13`, no failures; `GET _tasks/<id>` also worked on 9.5.7), the catch-up pass (`updated 1, version_conflicts 12`);
+> - `PUT c-dishes-v2` from the changed [[Programming Fundamentals First Words#JSON|JSON]], `POST _reindex?wait_for_completion=false&slices=auto` (task result via `GET _reindex/<id>`: `created 13`, no failures; `GET _tasks/<id>` also worked on 9.5.7), the catch-up pass (`updated 1, version_conflicts 12`);
 > - the atomic swap under a 398-search loop (0 failures), rollback swap, the two-index alias errors and `_count` of 26, a filtered alias (11 vs 13, GET-by-id ignores the filter), an index template (`priority 300`, replicas `0` applied), the `remove_index` failure and the `add` + `remove_index` success, the alias/index name clash, and dynamic mapping on reindex into a missing index;
 > - `migrate.ts` type-checks with `tsc --noEmit` and ran as shown.
 >

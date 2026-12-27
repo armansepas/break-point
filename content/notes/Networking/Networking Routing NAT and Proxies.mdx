@@ -25,7 +25,7 @@ tags: [networking, routing, nat, proxy, load-balancing]
 
 > [!abstract] In one breath
 > **Routers** forward each packet one hop at a time by the longest matching prefix in their table. **NAT** rewrites private addresses to a public one at the edge.
-> **Proxies** work one layer up. They end your HTTP connection and open a new one, so the app behind a **reverse proxy** or **load balancer** sees the proxy's IP unless headers carry the real one.
+> **Proxies** work one layer up. They end your [[Programming Fundamentals First Words#HTTP|HTTP]] connection and open a new one, so the app behind a **reverse proxy** or **load balancer** sees the proxy's IP unless headers carry the real one.
 
 ## The story
 
@@ -59,7 +59,7 @@ flowchart LR
 
 ### 1. Routing: one hop at a time
 Each router looks only at the packet's **destination IP**, finds the best entry in its routing table, and sends the packet to that entry's next hop. "Forwarding in the Internet is done on a longest-match basis."[^1]
-Every hop lowers the IPv4 **TTL** (time to live); if it reaches zero, "the internet datagram is destroyed". That stops packets from looping forever, and `traceroute` uses it to list the hops.[^4]
+Every hop lowers the IPv4 **[[Caching TTL and Invalidation|TTL]]** (time to live); if it reaches zero, "the internet datagram is destroyed". That stops packets from looping forever, and `traceroute` uses it to list the hops.[^4]
 
 **Pattern:** longest-prefix match, as real Go code over a VPC route table (`ipdemo/main.go`):
 ```go
@@ -171,9 +171,9 @@ A **load balancer** spreads requests over several copies of an app.
 Saffron uses NGINX as an L7 balancer: `/api/` goes to two `apps/api` copies, `/` to `apps/web`. Config in [[Networking NGINX in Production]].
 
 ### 5. Getting the real client IP back
-NGINX opens a *new* TCP connection to the app, so the app's socket shows NGINX's address. NGINX passes the original one in headers instead.
+NGINX opens a *new* [[Networking TCP and UDP|TCP]] connection to the app, so the app's socket shows NGINX's address. NGINX passes the original one in headers instead.
 
-**Pattern:** `$proxy_add_x_forwarded_for` is "the 'X-Forwarded-For' client request header field with the $remote_addr variable appended to it, separated by a comma."[^5]
+**Pattern:** `$proxy_add_x_forwarded_for` is "the 'X-Forwarded-For' client request header field with the $remote_addr [[Programming Fundamentals First Words#Variable|variable]] appended to it, separated by a comma."[^5]
 ```nginx
 proxy_set_header X-Real-IP       $remote_addr;               # the peer NGINX actually saw
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; # the incoming list + that peer
@@ -185,7 +185,7 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; # the incoming list
 "xForwardedFor": "6.6.6.6, 127.0.0.1"  ← the client's fake value, then what NGINX saw
 "xRealIP":       "127.0.0.1"           ← in the lab the client was local; in production, the café's NAT IP
 ```
-MDN: "the rightmost IP address is the IP address of the most recent proxy and the leftmost IP address is the address of the originating client (assuming well-behaved client and proxies)."[^6]
+MDN: "the rightmost [[Networking IP Addresses and Ports|IP address]] is the IP address of the most recent proxy and the leftmost IP address is the address of the originating client (assuming well-behaved client and proxies)."[^6]
 The leftmost entry is whatever the client typed. **Trust only entries added by proxies you run**, counting from the right.
 
 > [!tip] The standard header

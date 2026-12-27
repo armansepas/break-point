@@ -101,7 +101,7 @@ flowchart TD
 1. **We notice** Postman works and the browser doesn't, **which means** the server is fine and the browser is enforcing a rule. Postman, like `curl`, doesn't enforce CORS ([[Web Platform Overview]]). **So we** debug in the browser's console and Network tab, not in Postman.
 2. **We notice** that after `*`, login returns `204` but `/me` is `401`, **which means** the cookie was never stored. `fetch` defaults to `credentials: "same-origin"`, and on a CORS request "browsers will ignore `Set-Cookie` headers … unless the request includes credentials".[^1][^2] **So** `api()` sends `credentials: "include"`.
 3. **If we** keep `*` and add `include`, **it breaks**: credentialed requests need an explicit origin and `Access-Control-Allow-Credentials: true`.[^3] **So** CORS echoes only origins from an exact allowlist.
-4. **We notice** `POST /login` with JSON is preflighted, and "CORS-preflight requests must never include credentials".[^3][^4] **So** CORS runs **before** any auth middleware, and `OPTIONS` never needs a session.
+4. **We notice** `POST /login` with [[Programming Fundamentals First Words#JSON|JSON]] is preflighted, and "CORS-preflight requests must never include credentials".[^3][^4] **So** CORS runs **before** any auth middleware, and `OPTIONS` never needs a session.
 5. **We notice** web and API are the same site, **which means** `SameSite=Lax` still flows, and the cookie can stay host-only on `api.saffron.example` (no `Domain`).[^5][^6] **So** we use `__Host-session` with `Secure`, `HttpOnly`, `SameSite=Lax`.
 6. **If we** "allowed every origin to be safe", **then** `blog.saffron.example` (same site, so it gets the `Lax` cookie) could read `/me`. **So** the allowlist is exact, and it lives in one file.
 7. **We notice** CORS only hides responses: a plain form `POST` from the blog is still **sent**, with the cookie.[^7] **So** an origin guard rejects state-changing requests whose `Origin` isn't ours (`403`) or that aren't JSON (`415`), since forms can only send the three "simple" content types.[^4][^8]
@@ -354,7 +354,7 @@ export const originGuard: MiddlewareHandler = async (c, next) => {
 };
 ```
 - **Why a missing `Origin` is blocked:** browsers add `Origin` to every CORS request and to same-origin `POST`/`PUT`/`PATCH`/`DELETE`. Some form posts arrive with `Origin: null`.[^8] A write with no `Origin` isn't one of our pages, so we fail safe.
-- **Status codes:** `403` because we know who's asking but refuse; `415 Unsupported Media Type` for a body format we don't accept.[^14]
+- **[[Web Platform HTTP Status Codes|Status codes]]:** `403` because we know who's asking but refuse; `415 Unsupported Media Type` for a body format we don't accept.[^14]
 
 ### Step 6: wire it and prove it · `apps/api/src/app.ts`
 
@@ -519,14 +519,14 @@ sequenceDiagram
 > Postman doesn't enforce CORS or cookie rules; the browser does. Web and API are different origins but the same site.
 > - **Why it fails:** `fetch` doesn't send credentials cross-origin by default, so the browser ignored `Set-Cookie`. `*` can't be combined with cookies.
 > - **The fix:** `credentials: "include"` in our one fetch wrapper. On the API, CORS with an exact origin allowlist and `Allow-Credentials: true`, registered before auth. A host-only `__Host-` cookie that's `HttpOnly`, `Secure` and `SameSite=Lax`, plus an `Origin` check on every write, because CORS doesn't stop form posts.
-> - **Not `localStorage`:** XSS could read the token.
+> - **Not `localStorage`:** [[Auth Concepts Token Storage and XSS|XSS]] could read the token.
 >
 > If the API ever moves to another domain, I'd proxy it under the web origin instead.
 
 > [!ai]- Earlier checks (2026-11-29)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Versions: hono 4.13.23, @hono/node-server 2.1.11, TypeScript 7.0.2, Node 24.22.3, Bun 1.2.15 (bundled the web files for the browser), Playwright 1.65.1 driving Google Chrome 158.0.8127.36.
-> - **Types:** every file in this note passed `tsc --strict`: the API with `nodenext`, the web files with `bundler` resolution and the DOM lib. So did the test server, including the "bad version" config.
+> - **Types:** every file in this note passed `tsc --strict`: the API with `nodenext`, the web files with `bundler` resolution and the [[Programming Fundamentals First Words#DOM|DOM]] lib. So did the test server, including the "bad version" config.
 > - **Node tests (4/4 passed), via `app.fetch`:**
 >   - the preflight headers shown in Step 3;
 >   - a `blog.saffron.example` preflight got no `Allow-Origin`;
@@ -537,7 +537,7 @@ sequenceDiagram
 >   - With `cors()` defaults and no credentials: login `204`, but no cookie was stored and `/me` was `401`.
 >   - With `credentials: "include"` and `*`, or exact origin without `Allow-Credentials`: `TypeError: Failed to fetch`. The console messages are the ones quoted in the diagram. The `POST` was never sent after the failed preflight, while the simple `GET /me` still reached the server.
 >   - Everything in the Step 6 table and the bad-version box is real output. The API log showed `OPTIONS /login` before `POST /login`, no preflight for `GET /me`, and `Sec-Fetch-Site: same-site` on all our own calls.
->   - `node apps/api/src/server.ts` started and answered the preflight over HTTP with `curl`.
+>   - `node apps/api/src/server.ts` started and answered the preflight over [[Programming Fundamentals First Words#HTTP|HTTP]] with `curl`.
 > - **Not reproduced:** "auth middleware before CORS" (it follows from the preflight-without-credentials rule), real HTTPS domains (localhost stood in for them, with `localhost:3002` as the sibling subdomain), and other browsers.
 
 ## Related

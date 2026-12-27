@@ -27,14 +27,14 @@ tags: [scenario, typescript, analytics]
 > Pair each event name with the data it requires. A page view may have different fields from a submitted order.
 
 > [!abstract] In one breath
-> Saffron sends about 40 analytics events through `track(name: string, props: Record<string, unknown>)`, so a renamed prop silently empties a dashboard. You make one `EventMap` type the source of truth. From it you derive a generic `track()`, a discriminated `AnyEvent` union for the queue and the server, and a schema catalog the compiler checks against it.
-> It trains: generics with `keyof` and indexed access, mapped [[Programming Fundamentals First Words#Type|types]], discriminated unions and narrowing, and when an annotation beats `satisfies`.
+> Saffron sends about 40 analytics events through `track(name: string, props: Record<string, unknown>)`, so a renamed prop silently empties a dashboard. You make one `EventMap` type the source of truth. From it you derive a generic `track()`, a discriminated `AnyEvent` union for the queue and the server, and a schema catalog the [[Programming Fundamentals First Words#Compiler|compiler]] checks against it.
+> It trains: [[TypeScript Generics|generics]] with `keyof` and indexed access, mapped [[Programming Fundamentals First Words#Type|types]], discriminated unions and narrowing, and when an annotation beats `satisfies`.
 
 ## The situation
 
 > [!quote] The ask
 > "The 'orders per dish' dashboard has been empty for two weeks. Someone renamed `dishId` to `dish_id` in one `track()` call, and nothing complained.
-> We have about 40 events across the web app and the API, all sent as `track(name: string, props: Record<string, unknown>)`. How would you make this kind of bug impossible?"
+> We have about 40 events across the web app and the [[Programming Fundamentals First Words#API|API]], all sent as `track(name: string, props: Record<string, unknown>)`. How would you make this kind of bug impossible?"
 
 - **What exists today:** Saffron monorepo (see [[_Saffron|Saffron]]) in strict TypeScript. `apps/web` calls `track()`, batches events and POSTs them to `apps/api`, whose `POST /api/events` stores whatever arrives.
 - **What "done" means:**
@@ -87,12 +87,12 @@ flowchart TD
 ## Thinking it through
 
 1. **We notice** the bug is a name paired with the wrong props, **which means** the type must link the two, **so** one `EventMap` interface maps each event name to its props type, and `keyof EventMap` gives the list of names.[^3]
-2. **We notice** call sites pass a literal name, **which means** a type parameter `K extends keyof EventMap` is inferred as that one literal, **so** `props: EventMap[K]` (an indexed access type) is checked against that one event's props.[^2][^4]
+2. **We notice** call sites pass a literal name, **which means** a type [[Programming Fundamentals First Words#Parameter|parameter]] `K extends keyof EventMap` is inferred as that one literal, **so** `props: EventMap[K]` (an indexed access type) is checked against that one event's props.[^2][^4]
 3. **If** a caller passes a name typed as the *union* `EventName`, **then** `EventMap[K]` becomes the union of every event's props, and `track(name, { dishId })` compiles for any `name`. **So** call sites pass literals, code that forwards events passes whole `AnyEvent` objects, and the hole can be closed later (see "If they push further").
-4. **We notice** the queue and the API handle "any event" but must keep each name with its own props, **which means** we need a discriminated union, **so** a mapped type builds `{ name: K; props: EventMap[K] }` per key and `[EventName]` collects them into `AnyEvent`.[^5][^6]
+4. **We notice** the queue and the API handle "any event" but must keep each name with its own props, **which means** we need a [[TypeScript Unions and Narrowing|discriminated union]], **so** a mapped type builds `{ name: K; props: EventMap[K] }` per key and `[EventName]` collects them into `AnyEvent`.[^5][^6]
 5. **We notice** types are erased and old tabs keep sending old shapes, **which means** the API must check at runtime, **so** it validates with Zod. And so those schemas can't drift, their catalog is typed `{ [K in EventName]: z.ZodType<EventMap[K]> }`.[^7]
 6. **If we** used `satisfies` on that catalog (the right tool for most config objects), **we'd** keep each schema's exact type but lose the "schema for event K" link that generic code needs: `parseProps` fails with TS2322. **So here** a plain annotation is right, because we *want* the wider mapped type.[^8]
-7. **We notice** TypeScript can't prove that a generic `{ name: K, props: EventMap[K] }` is one member of `AnyEvent`, **so** `track` has one `as AnyEvent`, in one place, behind a signature that enforces the pairing. Everywhere else: no assertions, and outside data is narrowed from `unknown`.
+7. **We notice** TypeScript can't prove that a generic `{ name: K, props: EventMap[K] }` is one member of `AnyEvent`, **so** `track` has one `as AnyEvent`, in one place, behind a signature that enforces the pairing. Everywhere else: no [[Programming Fundamentals First Words#Assertion|assertions]], and outside data is narrowed from `unknown`.
 
 ## The plan
 
@@ -140,7 +140,7 @@ apps/
 
 **Why this step:** every other file derives from this one, so it's the only place an event is ever declared.
 
-**Pattern:** a map from key to payload, its keys, and one paired object per key
+**Pattern:** a map from key to [[Programming Fundamentals Requests and Waiting#Payload|payload]], its keys, and one paired object per key
 ```ts
 interface Payloads { a: { x: number }; b: { y: string } }
 type Key = keyof Payloads                                           // "a" | "b"
@@ -238,7 +238,7 @@ export function onSaveClicked(dishId: string): void {
 ### Step 4: runtime schemas the compiler checks · `apps/api/src/analytics/schemas.ts`
 
 **Why this step:** types are erased, so the API needs real checks, and they must not drift from `EventMap`.[^9]
-**Zod** is a validation library: a schema checks data at runtime and has a TypeScript type (more in [[Zod Basics]]).
+**Zod** is a [[Programming Fundamentals First Words#Validation|validation]] library: a schema checks data at runtime and has a TypeScript type (more in [[Zod Basics]]).
 
 **Pattern:** a mapped type over the names, used as an **annotation**
 ```ts
@@ -268,7 +268,7 @@ export function isEventName(name: string): name is EventName {
   return Object.hasOwn(EVENT_SCHEMAS, name)   // own keys only, so "toString" isn't an event
 }
 ```
-A **type predicate** (`name is EventName`) is a return type that narrows the argument wherever the function is used.[^10]
+A **type [[Programming Fundamentals First Words#Predicate|predicate]]** (`name is EventName`) is a return type that narrows the argument wherever the function is used.[^10]
 
 **Check:** delete the `dish_posted` line and you get *TS2741: Property 'dish_posted' is missing*. Change `dish_saved` to `{ dishId: z.number() }` and you get *TS2322 … The types of '_zod.output.dishId' are incompatible … 'number' is not assignable to type 'string'* (TS2375 with `exactOptionalPropertyTypes` on).
 

@@ -24,11 +24,11 @@ tags: [enriched, system-design, search, postgresql, elasticsearch]
 > Measure the delay between the stored change and its appearance in the search index. Check current availability again on Checkout.
 
 > [!abstract] In one breath
-> Keyword search needs an **inverted index**: a map from each word to the documents that contain it, so a query reads a few lists instead of every row. Start with PostgreSQL full-text search (a `tsvector` column + a GIN index); move to a dedicated engine like Elasticsearch when you need fuzzy matching, facets at scale, or search load off the main database.
+> Keyword search needs an **inverted index**: a map from each word to the documents that contain it, so a query reads a few lists instead of every row. Start with PostgreSQL full-text search (a `tsvector` column + a GIN index); move to a dedicated engine like Elasticsearch when you need fuzzy matching, facets at scale, or search load off the main [[Programming Fundamentals First Words#Database|database]].
 
 ## The story
 
-Candidates type "building apis" into Saffron. The first version runs `WHERE description ILIKE '%building%'`.
+Candidates type "building [[Programming Fundamentals First Words#API|apis]]" into Saffron. The first version runs `WHERE description ILIKE '%building%'`.
 It scans all 200,000 dishes on every keystroke, finds **zero** dishes (the text says "Build [[Programming Fundamentals First Words#API|APIs]]"), and can't put the best match first.
 Search is Saffron's busiest feature, so it gets its own design.
 
@@ -51,7 +51,7 @@ flowchart LR
 PostgreSQL's docs list three gaps in `LIKE`/`ILIKE`/regex: no linguistic support (they miss derived words, the `satisfies`/`satisfy` problem), they "provide no ordering (ranking) of search results", and they "tend to be slow because there is no index support".[^1]
 
 ### 2. Postgres full-text search
-A document becomes a `tsvector`, "a sorted array of normalized lexemes" (a **lexeme** is a normalized word, like the stem `build`). A query becomes a `tsquery`, and `@@` checks a match.[^1]
+A document becomes a `tsvector`, "a sorted [[Programming Fundamentals First Words#Array|array]] of normalized lexemes" (a **lexeme** is a normalized word, like the stem `build`). A query becomes a `tsquery`, and `@@` checks a match.[^1]
 GIN indexes "are the preferred text search index type. As inverted indexes, they contain an index entry for each word (lexeme)".[^2]
 
 **In Saffron** (`packages/db/migrations/0010_dishes_search.sql`)
@@ -75,7 +75,7 @@ LIMIT 20;
 `websearch_to_tsquery('english', 'building api')` becomes `'build' & 'api'`, which matched all 40,000 "Build APIs…" dishes in the test data, where `ILIKE '%building%'` matched none. The plan used `Bitmap Index Scan on dishes_search_idx`.
 
 ### 3. When to move to a search engine
-Elasticsearch splits each index into **shards** spread over nodes, and uses **replica** shards for throughput and fault tolerance.[^3] New documents become searchable on a **refresh interval**, "how often new data becomes searchable".[^3] In other words, search is eventually consistent ([[System Design Consistency and CAP]]).
+Elasticsearch splits each index into **shards** spread over nodes, and uses **replica** shards for [[Programming Fundamentals First Words#Throughput|throughput]] and fault tolerance.[^3] New documents become searchable on a **refresh interval**, "how often new data becomes searchable".[^3] In other words, search is eventually consistent ([[System Design Consistency and CAP]]).
 
 | Stay on Postgres FTS when | Move to a search engine when |
 |---|---|
@@ -88,8 +88,8 @@ Elasticsearch splits each index into **shards** spread over nodes, and uses **re
 
 ### 4. Keeping a separate index in sync
 A separate engine is a copy, so it needs a sync path. Use the outbox from [[System Design Queues and Events]]:
-1. The API saves the dish and an outbox event `dish.updated` in one transaction.
-2. A worker reads the event and upserts the document into the search index (idempotent by dish ID).
+1. The API saves the dish and an outbox event `dish.updated` in one [[Programming Fundamentals First Words#Transaction|transaction]].
+2. A worker reads the event and upserts the document into the search index ([[Programming Fundamentals First Words#Idempotency|idempotent]] by dish ID).
 3. A nightly task reindexes everything to repair drift.
 
 This is Fowler's **event-carried state transfer** if the event carries the full dish, or **CQRS** in general: write model in Postgres, read model in the search engine.[^4]

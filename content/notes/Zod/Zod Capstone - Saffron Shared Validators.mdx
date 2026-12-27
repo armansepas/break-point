@@ -32,7 +32,7 @@ tags: [capstone, zod, validation, saffron]
 ## The project
 
 - **Who it's for:** [[_Saffron|Saffron]]'s own developers. The owner's "post a dish" form, the customer's checkout form, `GET /dishes?vegan=true&priceMin=50000`, `POST /orders` and the DB insert all check data with the same rules, so a rule changed once changes everywhere.
-- **What it does:** validates every input that enters Saffron, turns query strings into typed filters, turns JSON dates back into `Date`s for the API client, and reports every failure as `{ "schedule[0].end": "End date must be on or after the start date" }`.
+- **What it does:** validates every input that enters Saffron, turns query strings into typed filters, turns [[Programming Fundamentals First Words#JSON|JSON]] dates back into `Date`s for the API client, and reports every failure as `{ "schedule[0].end": "End date must be on or after the start date" }`.
 - **Stack:** Zod 4.6.7 (npm `latest`, 2026-11-29; unchanged since the [[src 2026-11-29 zod docs|source note]]), TypeScript 7.0.2, Node.js 26.13.1 running the `.ts` files and `node --test` directly. It lives in the same package as the [[TypeScript Capstone - Saffron Domain and API Client]], whose files it imports unchanged.
 
 | Feature | Concept it uses | Learn it in |
@@ -130,10 +130,10 @@ Each chapter goes: **we want → first idea → why it breaks → so instead →
 
 ### Chapter 1: One list, one enum
 
-- **We want:** `"ceo"` as a role, or `"principal"` as a heatLevel, rejected at runtime with a readable message.
+- **We want:** `"ceo"` as a role, or `"principal"` as a heatLevel, rejected at [[Programming Fundamentals First Words#Runtime|runtime]] with a readable message.
 - **First idea:** `z.enum(["mild", "medium", "hot", "extra"])` written inline in `dish.ts`.
 - **Why it breaks:** the TypeScript slice already has `HEATLEVELS` in `constants.ts` for the types and the dropdowns. A second list drifts the day someone adds `"principal"` to one of them.
-- **So instead:** pass the shared `as const` list to `z.enum`. Zod infers the exact literals only from an inline array or an `as const` one, and `constants.ts` already uses `as const`.[^1]
+- **So instead:** pass the shared `as const` list to `z.enum`. Zod infers the exact literals only from an inline [[Programming Fundamentals First Words#Array|array]] or an `as const` one, and `constants.ts` already uses `as const`.[^1]
 
 **Create `packages/validators/src/schemas/enums.ts`:** the runtime side of every shared list.
 ```ts
@@ -148,7 +148,7 @@ export const dishStatusSchema = z.enum(DISH_STATUSES)
 
 ### Chapter 2: Restaurant and user, with the right formats
 
-- **We want:** a restaurant slug that works in a URL, a website that's a real web page, and `restaurantId` only on owners.
+- **We want:** a restaurant slug that works in a [[Programming Fundamentals First Words#URL|URL]], a website that's a real web page, and `restaurantId` only on owners.
 - **First idea:** `z.string()` everywhere, `z.url()` for the website, and `restaurantId: idSchema.optional()`.
 - **Why it breaks:**
   - `z.url()` accepts `mailto:` links; only `z.httpUrl()` insists on `http`/`https` (see [[Zod Primitives and Strings]]).[^2]
@@ -218,7 +218,7 @@ Because `z.object` strips unknown keys,[^4] a client that sends `id: "hacked"` o
 > [!warning] `.extend()` on a refined object: the docs and 4.6.7 differ
 > The docs say "Regular `.extend()` will throw an error when used on schemas with refinements" and point to `.safeExtend()`.[^5] In 4.6.7, adding a **new** key worked and kept the refinement; only **overwriting** a key threw (`Cannot overwrite keys on object schemas containing refinements. Use .safeExtend() instead.`). We avoid the question: nothing here extends a refined object. [[Zod Objects and Arrays]] repeats the docs' wording.
 
-**Now we have:** `type-tests.ts` passes `Equal<z.output<typeof dishCreateSchema>, NewDish>` and `Equal<z.output<typeof dishUpdateSchema>, DishPatch>`: the schemas and the TypeScript slice's types are the same shapes, checked by the compiler.
+**Now we have:** `type-tests.ts` passes `Equal<z.output<typeof dishCreateSchema>, NewDish>` and `Equal<z.output<typeof dishUpdateSchema>, DishPatch>`: the schemas and the TypeScript slice's types are the same shapes, checked by the [[Programming Fundamentals First Words#Compiler|compiler]].
 
 ### Chapter 4: Cross-field rules that show up at the right time
 
@@ -370,8 +370,8 @@ const isoDay = (label: string) =>
   - every query value is a string, so `z.boolean()` rejects `"true"`;
   - `z.coerce.boolean()` is `Boolean(input)`, so `"false"` becomes `true`;[^7]
   - `z.coerce.number()` has input type `unknown`, so `z.input` stops describing the query;[^7]
-  - `priceMin=` (an empty box) coerces to `0` and silently filters on it.
-- **So instead:** `z.stringbool()` ("true"/"false"/"yes"/"no"/… → boolean, anything else an error),[^7] `z.coerce.number<string>()` (input type `string`),[^7] a `.transform()` for the comma list, `.default(1)` for the page,[^9] and a tiny `queryToObject` that drops empty values before parsing.
+  - `priceMin=` (an empty box) [[Programming Fundamentals Conversion and Coercion#Coercion|coerces]] to `0` and silently filters on it.
+- **So instead:** `z.stringbool()` ("true"/"false"/"yes"/"no"/… → [[Programming Fundamentals First Words#Boolean|boolean]], anything else an error),[^7] `z.coerce.number<string>()` (input type `string`),[^7] a `.transform()` for the comma list, `.default(1)` for the page,[^9] and a tiny `queryToObject` that drops empty values before parsing.
 
 ```mermaid
 flowchart TB
@@ -449,7 +449,7 @@ sequenceDiagram
 
 The 400 holds messages and field names only. Zod leaves input values out of issues by default, "to prevent unintentional logging of potentially sensitive input data", so nothing the customer typed is echoed back.[^12]
 
-**Now we have:** one `ValidationErrorBody` type, the same for every endpoint.
+**Now we have:** one `ValidationErrorBody` type, the same for every [[Programming Fundamentals First Words#Endpoint|endpoint]].
 
 ### Chapter 8: Real response schemas for the TypeScript slice's client
 

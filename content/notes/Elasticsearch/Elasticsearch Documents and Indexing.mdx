@@ -62,7 +62,7 @@ sequenceDiagram
   B->>ES: update priceMin, if_seq_no=17
   ES-->>B: 409 version_conflict_engine_exception
 ```
-*Optimistic concurrency: the second writer is refused because the document moved on. Numbers are from a real run.*[^2]
+*[[System Design Durable Courier Claims|Optimistic concurrency]]: the second writer is refused because the document moved on. Numbers are from a real run.*[^2]
 
 ## How it works
 
@@ -148,7 +148,7 @@ Sending the same body again returned `"result": "noop"` with the **same** `_vers
 
 ### 5. Delete
 
-`DELETE /dishes-v1/_doc/dish_130` returned `"result": "deleted"`; deleting it again returned `"result": "not_found"` with HTTP `404`. For many documents there is `_delete_by_query` (we removed the two `draft` dishes in the scratch index with `{"query":{"term":{"status":"draft"}}}`, response `"total": 2, "deleted": 2`).
+`DELETE /dishes-v1/_doc/dish_130` returned `"result": "deleted"`; deleting it again returned `"result": "not_found"` with [[Programming Fundamentals First Words#HTTP|HTTP]] `404`. For many documents there is `_delete_by_query` (we removed the two `draft` dishes in the scratch index with `{"query":{"term":{"status":"draft"}}}`, response `"total": 2, "deleted": 2`).
 
 ### 6. Bulk: many operations in one request
 
@@ -196,7 +196,7 @@ Illustrative output: a document indexed with the default was **not** found by an
 
 ### 8. Two writers: optimistic concurrency #level/mid
 
-Elasticsearch is "distributed… asynchronous and concurrent", so "an older version of a document" must never overwrite a newer one. Every operation gets a sequence number from its primary shard; read `_seq_no` and `_primary_term`, then send them back as `if_seq_no` and `if_primary_term` to "only change the document if no other change was made to it since you retrieved it".[^2]
+Elasticsearch is "distributed… [[Programming Fundamentals First Words#Asynchronous|asynchronous]] and concurrent", so "an older version of a document" must never overwrite a newer one. Every operation gets a sequence number from its primary shard; read `_seq_no` and `_primary_term`, then send them back as `if_seq_no` and `if_primary_term` to "only change the document if no other change was made to it since you retrieved it".[^2]
 
 **Pattern:**
 ```http
@@ -304,12 +304,12 @@ Run against the cluster, two callers that both read the document first returned 
 > The default is `refresh=false`, so a fresh write can be missing from search for about a second. Get by id instead, or use `wait_for` once.
 
 > [!ai] Added context, not from a source
-> Concurrency control with `if_seq_no` stops *lost updates*; it does not tell you which edit is "right". For Saffron's admin screen the useful behaviour is to show the loser "this dish changed, reload", not to retry blindly. For syncing from Postgres, see external versioning in [[Elasticsearch Syncing from PostgreSQL]].
+> [[Programming Fundamentals First Words#Concurrency|Concurrency]] control with `if_seq_no` stops *lost updates*; it does not tell you which edit is "right". For Saffron's admin screen the useful behaviour is to show the loser "this dish changed, reload", not to retry blindly. For syncing from Postgres, see external versioning in [[Elasticsearch Syncing from PostgreSQL]].
 
 ## Check yourself
 
 > [!question]- You `PUT` the same dish twice with the same body. What changes?
-> `_version` and `_seq_no` go up and `result` is `updated` instead of `created`; the content is identical. Because `_id` is the dish id, the operation is idempotent.
+> `_version` and `_seq_no` go up and `result` is `updated` instead of `created`; the content is identical. Because `_id` is the dish id, the operation is [[Programming Fundamentals First Words#Idempotency|idempotent]].
 
 > [!question]- A `_bulk` call returns HTTP 200. Is every document stored?
 > Not necessarily. Check `errors` and each item's `status`/`error`. Items are independent: some can succeed while others fail.

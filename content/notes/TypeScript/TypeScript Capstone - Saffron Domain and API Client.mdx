@@ -27,12 +27,12 @@ tags: [capstone, typescript, saffron]
 
 > [!abstract] What we're building
 > The typed core of Saffron: `packages/validators`, the one package every app imports for the domain model, the order lifecycle and a safe [[Programming Fundamentals First Words#API|API]] client.
-> It puts the whole topic together: `as const` lists, interfaces, utility types, a discriminated union with an exhaustive `switch`, a generic `Result<T, E>`, mapped and conditional types, and a `tsconfig` that lets Node and bundlers both use the same `.ts` files.
+> It puts the whole topic together: `as const` lists, interfaces, utility types, a [[TypeScript Unions and Narrowing|discriminated union]] with an exhaustive `switch`, a generic `Result<T, E>`, mapped and conditional types, and a `tsconfig` that lets Node and bundlers both use the same `.ts` files.
 
 ## The project
 
 - **Who it's for:** Saffron's own developers (see [[_Saffron|Saffron]]). `apps/web` and `apps/api` both import from `@saffron/validators`, so a field renamed here shows up as a compile error everywhere it's used.
-- **What it does:** names every entity once (`Dish`, `Order`…), derives the shapes each screen needs, moves an order through `submitted → checking → rejected | confirmation` with only legal moves, and calls the API through a client that never throws and never trusts JSON.
+- **What it does:** names every entity once (`Dish`, `Order`…), derives the shapes each screen needs, moves an order through `submitted → checking → rejected | confirmation` with only legal moves, and calls the API through a client that never throws and never trusts [[Programming Fundamentals First Words#JSON|JSON]].
 - **Stack:** TypeScript 7.0.2, Node.js 24.22 (runs the `.ts` files and the tests directly), Zod 4.6.7 for the stub schemas in the tests only (as of 2026-11).
 
 | Feature | Concept it uses | Learn it in |
@@ -119,9 +119,9 @@ Each chapter goes: **we want → first idea → why it breaks → so instead →
 
 ### Chapter 1: One list per fixed choice
 
-- **We want:** `HeatLevel`, `DishStatus`, `OrderStatus` as exact literal unions, *and* the same values at runtime for dropdowns and for Zod's `z.enum`.
+- **We want:** `HeatLevel`, `DishStatus`, `OrderStatus` as exact literal unions, *and* the same values at [[Programming Fundamentals First Words#Runtime|runtime]] for dropdowns and for Zod's `z.enum`.
 - **First idea:** write `type HeatLevel = "mild" | "medium" | "hot" | "extra"`, and next to it `const HEATLEVELS = ["mild", "medium", "hot", "extra"]`.
-- **Why it breaks:** two lists drift. Someone adds `"principal"` to the array for the dropdown, and the type never hears about it. Deriving the type from a plain array doesn't help: `(typeof LIST)[number]` is just `string`, because array elements widen.[^1]
+- **Why it breaks:** two lists drift. Someone adds `"principal"` to the [[Programming Fundamentals First Words#Array|array]] for the dropdown, and the type never hears about it. Deriving the type from a plain array doesn't help: `(typeof LIST)[number]` is just `string`, because array elements widen.[^1]
 - **So instead:** one `as const` list per choice. It keeps every literal and makes the array a `readonly` tuple, so `(typeof X)[number]` is the exact union.[^1]
 
 **Pattern**
@@ -155,7 +155,7 @@ const s: HeatLevel = "principal"
 - **First idea:** let each app declare what it needs, `{ title: string; priceMin: number }` inline.
 - **Why it breaks:** the web app's `Dish` and the API's `Dish` become two shapes that happen to agree today. Add `currency` and nothing tells you which copies missed it.
 - **So instead:** one `interface` per entity in `domain.ts`. Ids are `readonly`, and the fixed choices use the unions from Chapter 1.[^2]
-  - The handbook's heuristic is "use `interface` until you need to use features from `type`", and `extends` can be faster for the compiler than `&`.[^2]
+  - The handbook's heuristic is "use `interface` until you need to use features from `type`", and `extends` can be faster for the [[Programming Fundamentals First Words#Compiler|compiler]] than `&`.[^2]
   - `restaurantId?: string` on `User`: with `exactOptionalPropertyTypes` on (it's in the shared base), `?` means "may be missing", not "may be `undefined`".[^3]
 
 **Create `packages/validators/src/domain.ts`** (trimmed; full file below):
@@ -366,7 +366,7 @@ export function transition(
 
 ### Chapter 7: What crosses the wire
 
-- **We want:** a type for the JSON the API sends and the test fixtures use: the same as `Order` or `DishCard`, but with dates as strings.
+- **We want:** a type for the JSON the API sends and the test [[Programming Fundamentals First Words#Fixture|fixtures]] use: the same as `Order` or `DishCard`, but with dates as strings.
 - **First idea:** hand-write `OrderJson`, `DishCardJson`…
 - **Why it breaks:** a second copy of every type, and the `Order` copy must repeat all four union members.
 - **So instead:** one conditional type, `Serialized<T>`, that walks any type:[^7]
@@ -457,8 +457,8 @@ async function request<T>(schema: Schema<T>, path: string, init?: RequestInit): 
 
 - **We want:** `listDishes`, `getOrder` and `checkout`, each with the right schema and return type.
 - **First idea:** pass a schema at every call site: `client.get(appSchema, "/orders/" + id)` in each component.
-- **Why it breaks:** URLs and schema choices spread through the app, and nothing ensures `getOrder` was given an `Order` schema.
-- **So instead:** an interface of what each endpoint returns, and a **mapped type** that turns it into "one `Schema` per key". Forget a schema, or pass one with the wrong output, and the wiring fails to compile.[^7]
+- **Why it breaks:** [[Programming Fundamentals First Words#URL|URLs]] and schema choices spread through the app, and nothing ensures `getOrder` was given an `Order` schema.
+- **So instead:** an interface of what each [[Programming Fundamentals First Words#Endpoint|endpoint]] returns, and a **mapped type** that turns it into "one `Schema` per key". Forget a schema, or pass one with the wrong output, and the wiring fails to compile.[^7]
 
 **Create `packages/validators/src/saffron-api.ts`:**
 ```ts
@@ -504,7 +504,7 @@ const schemas = {
 - **So instead:** no build. `exports` points at `src/index.ts`, and the package's `tsconfig.json` says how it's used:[^9]
   - `module: "nodenext"`: Node's ESM rules, so imports carry an extension.
   - `allowImportingTsExtensions`: the extension is `.ts`, the file that really exists. It's "only allowed when `--noEmit` or `--emitDeclarationOnly` is enabled".[^9]
-  - `erasableSyntaxOnly`: no `enum` or other syntax Node can't strip. That's also why Chapter 1 uses `as const` lists instead of `enum`.[^9]
+  - `erasableSyntaxOnly`: no `enum` or other [[Programming Fundamentals First Words#Syntax|syntax]] Node can't strip. That's also why Chapter 1 uses `as const` lists instead of `enum`.[^9]
   - `types: ["node"]`: since 6.0 no `@types` load by default, and the tests need `node:test`.[^12]
   - `verbatimModuleSyntax` (from the base): every type-only import says `import type`, so Node's type stripping can delete it.[^9]
 
@@ -565,7 +565,7 @@ export type Tests = [
 > 8. A 404 becomes `{ kind: "http", status: 404 }` and `Server error 404: No such order`.
 > 9. The id `a/9` is sent as `a%2F9`.
 > 10. `priceMin: "fifty"` gives `invalid-body`.
-> 11. An HTML body gives `invalid-body`.
+> 11. An [[Programming Fundamentals First Words#HTML|HTML]] body gives `invalid-body`.
 > 12. A throwing `fetch` gives `{ kind: "network", message: "fetch failed" }`.
 >
 > **`type-tests.ts`:** all 9 `Expect<Equal<…>>` pass and all 3 `@ts-expect-error` lines are real errors.

@@ -28,7 +28,7 @@ tags: [node, backend, errors]
 
 ## The story
 
-The first version of Saffron’s API used `http.createServer(async (req, res) => { … })`. One request hit a database error, the `async` handler threw, and **the process exited with code 1**. Every other customer browsing dishes at that moment got a connection error.
+The first version of Saffron’s [[Programming Fundamentals First Words#API|API]] used `http.createServer(async (req, res) => { … })`. One request hit a database error, the `async` handler threw, and **the process exited with code 1**. Every other customer browsing dishes at that moment got a connection error.
 Node's `'request'` event doesn't await your handler, so nothing caught the rejected promise.
 This note builds the safety nets in the right order.
 
@@ -70,11 +70,11 @@ http.createServer((req, res) => { run(ctx).catch(fallback) })          // ✅ ca
 Real result of the ❌ line on Node 26.13.1: the stack trace `Error: db down … at Server.emit (node:events…)`, and the process **exited with code 1**. The docs warn that `async` functions as event handlers lead to unhandled rejections.[^4]
 
 **In Saffron’s API** there are two nets, both in `src/`:
-1. `middleware/error-handler.ts` is the *main* net: it turns errors into JSON responses (code in [[Node Backend Middleware]]).
+1. `middleware/error-handler.ts` is the *main* net: it turns errors into [[Programming Fundamentals First Words#JSON|JSON]] responses (code in [[Node Backend Middleware]]).
 2. `app.ts` wraps the whole chain: `run(ctx).catch(...)` logs and sends a bare 500 if even the error handler fails.
 
 ### 3. Expected errors vs bugs
-**In Saffron’s API** (`src/errors.ts`): expected failures carry their HTTP status.
+**In Saffron’s API** (`src/errors.ts`): expected failures carry their [[Web Platform HTTP Status Codes|HTTP status]].
 ```ts
 export class HttpError extends Error {
   status: number
@@ -92,7 +92,7 @@ A route just throws: ``if (!dish) throw notFound(`Dish ${params.id}`)`` gives `4
 Anything that is *not* an `HttpError` is a bug: log the full error, answer a generic 500 with the [[Programming Fundamentals First Words#Request|request]] id, and never leak the stack to the client.
 
 > [!ai] Added context, not from a source
-> This split is often called *operational errors* (expected: bad input, a timeout, a missing row) vs *programmer errors* (bugs: `undefined is not a function`). Handle the first, report and fix the second.
+> This split is often called *operational errors* (expected: bad input, a [[Programming Fundamentals Requests and Waiting#Timeout|timeout]], a missing row) vs *programmer errors* (bugs: `undefined is not a function`). Handle the first, report and fix the second.
 
 ### 4. Branch on `code`, keep the `cause`
 - `error.message` from Node "may be changed in any versions"; `error.code` only changes between majors. Branch on the code.[^1]

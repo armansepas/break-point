@@ -24,7 +24,7 @@ tags: [enriched, system-design, idempotency, rate-limiting, api-design, reliabil
 > A repeat identifier prevents duplicate effects. A rate limit bounds how many [[Programming Fundamentals First Words#Request|requests]] may arrive. Neither replaces the other.
 
 > [!abstract] In one breath
-> **Idempotency** makes a retried request safe: doing it twice has the same effect as once, so clients can retry without creating duplicate orders. **Rate limiting** caps how fast one client may call you, so one script can't starve everyone else. One protects you from your friends' retries, the other from their volume.
+> **[[Programming Fundamentals First Words#Idempotency|Idempotency]]** makes a retried request safe: doing it twice has the same effect as once, so clients can retry without creating duplicate orders. **Rate limiting** caps how fast one client may call you, so one script can't starve everyone else. One protects you from your friends' retries, the other from their volume.
 
 ## The story
 
@@ -61,7 +61,7 @@ AWS's "preferred approach is to incorporate a unique caller-provided client requ
 The rules the sources agree on:
 - **Atomic:** recording the key and doing the work "must meet the properties for an atomic, consistent, isolated, and durable (ACID) operation".[^1] Otherwise you can store the key and lose the work, or the reverse.
 - **Same answer:** a retry gets a semantically equivalent response, not "already exists".[^1]
-- **Same request:** same key with different parameters → a validation error, because the client probably meant something else.[^1] Stripe also compares parameters and errors on a mismatch.[^3]
+- **Same request:** same key with different [[Programming Fundamentals First Words#Parameter|parameters]] → a [[Programming Fundamentals First Words#Validation|validation]] error, because the client probably meant something else.[^1] Stripe also compares parameters and errors on a mismatch.[^3]
 - **Not forever:** Stripe (API v1) prunes keys after 24 hours.[^3]
 - **No personal data in keys:** Stripe says to avoid "email addresses or personal identifiers".[^3]
 
@@ -77,7 +77,7 @@ CREATE TABLE idempotency_keys (
 );
 ```
 
-**The handler's transaction** (`apps/api/src/routes/orders.ts` runs these)
+**The handler's [[Programming Fundamentals First Words#Transaction|transaction]]** (`apps/api/src/routes/orders.ts` runs these)
 ```sql
 BEGIN;
 INSERT INTO idempotency_keys (user_id, key, request_hash) VALUES ($1, $2, $3)
@@ -94,7 +94,7 @@ COMMIT;
 > If two copies arrive at the same moment, the second `INSERT … ON CONFLICT` **blocks** until the first transaction ends. If the first commits, the second gets 0 rows and replays the saved response; if the first rolls back, the second claims the key and does the work. Long-running work would hold that lock for a long time, so some APIs instead commit the key first as "in progress" and answer duplicates with **409**. Stripe doesn't save a result for a request that "conflicts with another request that's executing concurrently", and says those can be retried.[^3]
 
 ### 3. Rate limiting
-A **rate limiter** "is used to control the rate of traffic sent or received". It fits "if your users can afford to change the pace at which they hit your API endpoints without affecting the outcome".[^5]
+A **rate limiter** "is used to control the rate of traffic sent or received". It fits "if your users can afford to change the pace at which they hit your API [[Programming Fundamentals First Words#Endpoint|endpoints]] without affecting the outcome".[^5]
 
 Stripe runs four limiters; the first "is by far the most important one":[^5]
 
@@ -210,7 +210,7 @@ One shopper retries the same checkout four times. Another submits four genuinely
 
 > [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> SQL ran with literal values in place of `$n`: the first claim returned `claimed`, the retry returned 0 rows and replayed `{"status": 201, "orderId": 3}`, and there was exactly 1 order row. Concurrency, tested with two psql sessions: the second claim blocked until the first committed, then got 0 rows and read the saved response; after a rollback the second claim succeeded. The token bucket passes `tsc --strict`; a `node:test` test with a fake clock got 10 OKs, then `{ ok: false, retryAfterSec: 1 }`, then one OK after 1 s.
+> SQL ran with literal values in place of `$n`: the first claim returned `claimed`, the retry returned 0 rows and replayed `{"status": 201, "orderId": 3}`, and there was exactly 1 order row. [[Programming Fundamentals First Words#Concurrency|Concurrency]], tested with two psql sessions: the second claim blocked until the first committed, then got 0 rows and read the saved response; after a rollback the second claim succeeded. The token bucket passes `tsc --strict`; a `node:test` test with a fake clock got 10 OKs, then `{ ok: false, retryAfterSec: 1 }`, then one OK after 1 s.
 
 ## Related
 

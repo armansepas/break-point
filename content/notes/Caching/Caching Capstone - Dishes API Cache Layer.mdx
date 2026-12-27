@@ -27,11 +27,11 @@ tags: [capstone, caching, redis, valkey, http]
 
 > [!abstract] What we're building
 > The caching layer of Saffron's dishes API (`apps/api`): an in-process LRU (L1) in front of a shared Redis/Valkey [[Programming Fundamentals First Words#Cache|cache]] (L2) in front of PostgreSQL, plus the [[Programming Fundamentals First Words#HTTP|HTTP]] headers that let browsers and CDNs help.
-> It puts the whole topic together: cache-aside, key design, TTLs with jitter, negative entries, invalidation on write with versioned search keys, a stampede lock, serve-stale-while-refreshing, `Cache-Control` recipes and ETags with `304`.
+> It puts the whole topic together: cache-aside, key design, TTLs with jitter, negative entries, invalidation on write with versioned search keys, a stampede lock, serve-stale-while-refreshing, `Cache-Control` recipes and [[Caching HTTP Validation with ETag|ETags]] with `304`.
 
 ## The project
 
-- **Who it's for:** Saffron's API, the day dish 42 ("Hot Tofu Wrap") goes viral and thousands of customers hit the same three endpoints. Names follow [[_Saffron|Saffron]].
+- **Who it's for:** Saffron's API, the day dish 42 ("Hot Tofu Wrap") goes viral and thousands of customers hit the same three [[Programming Fundamentals First Words#Endpoint|endpoints]]. Names follow [[_Saffron|Saffron]].
 - **What it does:** serves `GET /dishes/:id`, `GET /dishes?location=&vegan=&tags=` and the admin's `GET /dishes/stats/price` from cache; `PATCH /dishes/:id` writes PostgreSQL and invalidates everything that could show the old dish.
 - **Stack (as of 2026-11):** Node 24 + TypeScript 7.0, Hono 4.13 on `@hono/node-server` 2.1, `redis` (node-redis) 6.4 against Valkey 9.2 or Redis 8.12, `lru-cache` 11.5, `pg` 8.23 against PostgreSQL 19.
 - **What's stubbed (and who owns the real thing):** the `Dish` type stands in for the Zod schema in `packages/validators` ([[_Zod|Zod]] slice); `dishes-repo.ts` and `seed.ts` stand in for `packages/db` ([[_Drizzle ORM|Drizzle ORM]] slice); the admin role check belongs to the [[_Auth Concepts|Auth Concepts]] slice. This slice adds nothing to the domain model; it leaves out `Dish.embedding` because no route here returns it.
@@ -123,8 +123,8 @@ Each chapter goes: **we want → first idea → why it breaks → so instead →
 
 - **We want:** every route to agree on what a key looks like and how long a copy lives.
 - **First idea:** build strings where you need them: `` `dish:${id}` `` in one route, `` `search:${req.url}` `` in another, `EX 300` sprinkled around.
-- **Why it breaks:** `?location=Berlin&tags=Tofu` and `?location=%20berlin&tags=tofu%20&tags=tofu` mean the same search but give different URLs, so two keys and two DB reads. Bumping the cached shape means hunting through routes. And keys written in the same second (after a deploy) expire in the same second.
-- **So instead:** one file for keys, one for lifetimes. Keys are `app:version:type:id` with colons, because Redis has no namespaces and a shared server needs an app prefix.[^1][^2] Search filters are normalised, then hashed, because very long keys are a bad idea.[^2] Every TTL gets ±10% jitter.
+- **Why it breaks:** `?location=Berlin&tags=Tofu` and `?location=%20berlin&tags=tofu%20&tags=tofu` mean the same search but give different [[Programming Fundamentals First Words#URL|URLs]], so two keys and two DB reads. Bumping the cached shape means hunting through routes. And keys written in the same second (after a deploy) expire in the same second.
+- **So instead:** one file for keys, one for lifetimes. Keys are `app:version:type:id` with colons, because Redis has no namespaces and a shared server needs an app prefix.[^1][^2] Search filters are normalised, then hashed, because very long keys are a bad idea.[^2] Every [[Caching TTL and Invalidation|TTL]] gets ±10% jitter.
 
 **Create `src/dishes/types.ts`:** the search normaliser lives next to the types, because both the key and the SQL must use its output.
 ```ts
@@ -173,7 +173,7 @@ export const CACHE_CONFIG = {
 - **We want:** a cache hit that costs almost nothing, and an ETag on every cacheable response.
 - **First idea:** cache the `Dish` object, and add Hono's built-in `etag()` middleware.
 - **Why it breaks:** the middleware works from the finished response: by default it runs SHA-1 over the response body.[^4] So every request, even one that ends in `304`, still runs the handler, serialises the dish and hashes it. In a real run the handler ran **2** times for one `200` plus one `304`. Caching the object also means `JSON.stringify` on every hit, and PostgreSQL `Date`s come back from Redis as strings, so a hit and a miss can differ in shape (the gotcha in [[Caching Patterns]]).
-- **So instead:** turn the value into its final bytes **once**, when the entry is built, and hash those bytes into a strong ETag right then. Every layer (L1, L2) stores `{ body, etag }`. A strong ETag changes whenever the bytes do, which is exactly a hash of the body.[^5] The repo already converts `Date` to an ISO string, so the shape is fixed before anything is cached.
+- **So instead:** turn the value into its final [[Programming Fundamentals Bits and Overflow#Byte|bytes]] **once**, when the entry is built, and hash those bytes into a strong ETag right then. Every layer (L1, L2) stores `{ body, etag }`. A strong ETag changes whenever the bytes do, which is exactly a hash of the body.[^5] The repo already converts `Date` to an ISO string, so the shape is fixed before anything is cached.
 
 **Create `src/cache/entry.ts`:**
 ```ts
@@ -1350,7 +1350,7 @@ npm run dev                 # dishes API on http://localhost:3001
 
 - **Cross-process L1 invalidation:** publish "dish 42 changed" on Redis pub/sub so every process drops its L1 copy (FusionCache's backplane idea), or use server-assisted client-side caching. See [[Caching In-Memory LRU vs Redis]]; not built or tested here.
 - **Close the stale-set race:** store `updatedAt` in each entry and refuse to overwrite a newer one (see the note in [[Caching TTL and Invalidation]]).
-- **Measure it:** hit rate from `INFO stats` and per-layer latency as metrics, with [[_OpenTelemetry|OpenTelemetry]].
+- **Measure it:** hit rate from `INFO stats` and per-layer [[Programming Fundamentals First Words#Latency|latency]] as metrics, with [[_OpenTelemetry|OpenTelemetry]].
 - **The real stack:** swap the stand-ins for `packages/db` ([[_Drizzle ORM|Drizzle ORM]]) and a Zod schema for the `PATCH` body ([[_Zod|Zod]]), and put a CDN in front with a purge on write ([[Caching CDNs and Shared Caches]]).
 
 ## Check yourself

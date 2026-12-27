@@ -41,7 +41,7 @@ An **ATS** (customer tracking system) is the ordering software an owner already 
 
 - **What exists today:** [[_Saffron|Saffron]] monorepo. `apps/api` is a Hono app on Node, and the webhook does `const dish = (await c.req.json()) as Dish` and stores the result.
 - **What "done" means**, all checkable:
-  - the exact payload that crashed production gets a `422` that names `priceMin`, `priceMax` and `postedAt`, and nothing is stored;
+  - the exact [[Programming Fundamentals Requests and Waiting#Payload|payload]] that crashed production gets a `422` that names `priceMin`, `priceMax` and `postedAt`, and nothing is stored;
   - a messy but valid payload (`"85000"`, `"Hot "`, `"eur"`, a `+01:00` date, extra keys) is stored as a clean row with a real `number` and a real `Date`;
   - a payload can't overwrite `restaurantId` or add fields we never confirmed;
   - `tsc --strict` proves the stored row matches the `Dish` type, with no casts.
@@ -95,7 +95,7 @@ flowchart TD
 1. **We notice** the page crashed, but the bad data entered at the webhook, **which means** guarding the page only hides it from one reader. **So we** validate where the data enters, once.
 2. **We notice** `as Dish` compiled, **which means** the type was never compared to the data.[^1] **So** the body is typed `unknown` until a schema says otherwise.
 3. **We notice** partners send money as both `85000` and `"85000"`. **If we** used `z.coerce.number()`, `""` and `null` would turn into a price of `0` (real output).[^3] **So** we accept exactly two shapes, a number or a digits-only string, and reject the rest.
-4. **We notice** `postedAt` is a string on the wire but a `Date` in our domain, **which means** the schema's input and output types differ. **So** `z.input` describes what partners send, and `z.output` is what the database gets.[^1]
+4. **We notice** `postedAt` is a string on the wire but a `Date` in our domain, **which means** the schema's input and output types differ. **So** `z.input` describes what partners send, and `z.output` is what the [[Programming Fundamentals First Words#Database|database]] gets.[^1]
 5. **If we** used `z.strictObject`, **then** the next time a POS adds `orderingManager`, every listing from that partner would fail. **So** we keep the default `z.object`, which strips unknown keys.[^2] That also drops a sneaky `restaurantId`, which comes from the URL instead.
 6. **We notice** the POS retries on `5xx`, **which means** throwing from `.parse()` (a `500`) would replay the same bad data forever. **So:** `safeParse`, then `422` with a field list ("don't repeat unchanged") and `400` only when the body isn't JSON at all.[^8]
 7. **We notice** two readers of the error: the partner's engineer and our on-call. **So** the response gets `flattenError` (field → messages) and the log gets `prettifyError` (one readable block).[^7]
@@ -169,7 +169,7 @@ const WholeAmount = z
       .transform((s) => new Date(s)), // string in → Date out
 ```
 - The **union** tries a number first, then a digits-only string.[^5] Its `error` function says "Required" when the key is missing and gives an example otherwise ([[Zod Error Messages]]).[^7]
-- The **pipe** runs the integer and minimum checks on the converted number, whichever branch matched.[^5]
+- The **pipe** runs the [[Programming Fundamentals First Words#Integer|integer]] and minimum checks on the converted number, whichever branch matched.[^5]
 - `.toLowerCase()` and `.toUpperCase()` on `heatLevel` and `currency` are transforms too, so `"Hot "` becomes `"hot"` before the enum check.[^5]
 
 And the two types, from the one schema:
@@ -577,7 +577,7 @@ Zod leaves input values out of issues by default, so the log doesn't leak the li
 > [!ai]- Earlier checks (2026-11-29)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > With **zod 4.6.7** (npm `latest`, unchanged since the source note), **hono 4.13.23**, **TypeScript 7.0.2**, **Node 26.13.1** and `@types/node` 26.6.11, in an npm-workspaces scratch monorepo laid out as above:
-> - `tsc -p . --strict` passed on every file in this note: the schema, the type assertions, the slice, the old route, the stub, the test, and the Pattern snippets. The `const dish: Dish = { …, ...fields }` line compiled with no cast.
+> - `tsc -p . --strict` passed on every file in this note: the schema, the type [[Programming Fundamentals First Words#Assertion|assertions]], the slice, the old route, the stub, the test, and the Pattern snippets. The `const dish: Dish = { …, ...fields }` line compiled with no cast.
 > - Flipping one type assertion (`postedAt` → `string`) made `tsc` fail with `TS2322`, so the assertions really check something.
 > - `node --test apps/api/test/`: 8 tests, 8 passed. Every response body, log block, stored row and error message quoted in this note is copied from that run.
 > - The `unknownKeys` helper under "If they push further" was type-checked and run: it printed `[ 'featured', 'restaurantId' ]`.
@@ -642,7 +642,7 @@ Zod leaves input values out of issues by default, so the log doesn't leak the li
 > Given `{ title, featured, restaurantId }`, it returned `[ 'featured', 'restaurantId' ]` (real output).
 
 > [!question]- "The POS retries the same listing. Do we get duplicates?"
-> No. The row id is `restaurantId:externalId`, so a retry overwrites the same row instead of adding one. That's an idempotent write ([[System Design Idempotency and Rate Limiting]]).
+> No. The row id is `restaurantId:externalId`, so a retry overwrites the same row instead of adding one. That's an [[Programming Fundamentals First Words#Idempotency|idempotent]] write ([[System Design Idempotency and Rate Limiting]]).
 
 > [!question]- "Why not Hono's `zValidator` middleware?"
 > It's a fair choice: Hono documents `@hono/zod-validator`, and a Standard Schema validator for any library.[^10] It moves the `safeParse` into middleware.
@@ -658,7 +658,7 @@ Zod leaves input values out of issues by default, so the log doesn't leak the li
 ## Say it in 30 seconds
 
 > [!success] The answer, interview-ready
-> TypeScript types vanish at runtime, so `as Dish` on a webhook body checks nothing. I'd validate once, where the data enters.
+> TypeScript types vanish at [[Programming Fundamentals First Words#Runtime|runtime]], so `as Dish` on a webhook body checks nothing. I'd validate once, where the data enters.
 > - **One Zod schema** in `packages/validators` describes the *wire*: it accepts `85000` or `"85000"`, converts `postedAt` to a `Date`, and its `z.output` is exactly our `Dish` row, so `tsc` proves the types match.
 > - **In the route:** body is `unknown`, then `safeParse`. Unknown keys are stripped (not rejected, because POSs add fields), and `restaurantId` comes from auth, not the body.
 > - **Errors:** `400` if it isn't JSON, `422` with `flattenError` field errors if it is, and `prettifyError` in the logs. No `500`s, so the POS doesn't retry bad data.

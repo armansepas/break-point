@@ -26,8 +26,8 @@ tags: [capstone, auth, security, jwt, tokens, rbac]
 > Check the [[Programming Fundamentals First Words#Session|session]] or credential according to the revocation policy. Reject invalid access and leave the saved list unchanged.
 
 > [!abstract] What we're building
-> Saffron’s API's sign-in for the mobile app: a 10-minute JWT access token, a rotating refresh token with reuse detection, and role + ownership checks so customers and owners only touch what's theirs. A 19-test suite against real PostgreSQL proves it.
-> It puts the topic together: password login, JWT minting and verification, access/refresh tokens, rotation, reuse detection, deny-by-default RBAC, and ownership checks.
+> Saffron’s API's sign-in for the mobile app: a 10-minute [[Auth Concepts JWT|JWT]] access token, a rotating refresh token with reuse detection, and role + ownership checks so customers and owners only touch what's theirs. A 19-test suite against real PostgreSQL proves it.
+> It puts the topic together: password login, JWT minting and verification, access/refresh tokens, rotation, reuse detection, deny-by-default [[Auth Concepts RBAC|RBAC]], and ownership checks.
 
 ## The project
 
@@ -68,7 +68,7 @@ flowchart LR
   MW --> DISHES["dishes/routes.ts"]
   DISHES --> RBAC["packages/auth/rbac.ts<br/>hasPermission, canUpdateDish"]
 ```
-*Refresh tokens only ever reach the `/api/auth` routes and the database; the dish routes see only the access token. RFC 6749: refresh tokens "are never sent to resource servers".*[^1]
+*Refresh tokens only ever reach the `/api/auth` routes and the [[Programming Fundamentals First Words#Database|database]]; the dish routes see only the access token. RFC 6749: refresh tokens "are never sent to resource servers".*[^1]
 
 ```text
 saffron/
@@ -181,7 +181,7 @@ The response borrows the field names of an OAuth token response (`access_token`,
 - **Why it breaks:** `decodeJwt()` checks nothing, so a token with `alg: none` and `role: admin` would pass ([[Auth Concepts JWT]]). And a per-handler check is one forgotten line away from an open route. OWASP: check "on every request", through one central mechanism.[^8]
 - **So instead:** one middleware that runs `jwtVerify` with every option from the JWT lesson, mounted once in front of everything except `/api/auth`.
 
-**Pattern** (Hono middleware that adds a typed variable; see the Hono docs on `createMiddleware`[^9]):
+**Pattern** (Hono middleware that adds a typed [[Programming Fundamentals First Words#Variable|variable]]; see the Hono docs on `createMiddleware`[^9]):
 ```ts
 export const requireX = createMiddleware<{ Variables: { x: X } }>(async (c, next) => {
   const x = await check(c.req.header("Authorization"))  // throws if not valid
@@ -231,7 +231,7 @@ export const requireAuth = (publicKey: CryptoKey) =>
 
 - **We want:** Ada can list her saved dishes but can't post dishes. Sam can post and edit Acme's dishes. Gus can't touch Acme's.
 - **First idea:** in each handler, `if (user.role !== "owner") return 403`.
-- **Why it breaks:** a role check says "owners may edit dishes", so Gus (an owner) could edit Acme's dish by changing the ID in the URL. OWASP calls this horizontal privilege escalation, "an especially common weakness".[^10] And role-name checks drift as roles are added.
+- **Why it breaks:** a role check says "owners may edit dishes", so Gus (an owner) could edit Acme's dish by changing the ID in the [[Programming Fundamentals First Words#URL|URL]]. OWASP calls this horizontal privilege escalation, "an especially common weakness".[^10] And role-name checks drift as roles are added.
 - **So instead:** two questions, both from [[Auth Concepts RBAC]], with `packages/auth/rbac.ts` reused unchanged:
   1. Does the role have the **permission**? `requirePermission("dish:create")` as route middleware.
   2. Is this **object** theirs? `canUpdateDish(user, dish)` compares `user.restaurantId` with `dish.restaurantId`.
@@ -246,7 +246,7 @@ flowchart TD
   C -->|"no"| E403["403 + log"]
   C -->|"yes"| OK["200: update"]
 ```
-*Authentication first, then the permission, then the object. Anything not explicitly allowed is denied.*[^8][^11]
+*[[Programming Fundamentals First Words#Authentication|Authentication]] first, then the permission, then the object. Anything not explicitly allowed is denied.*[^8][^11]
 
 **Add `requirePermission` to `apps/api/src/auth/middleware.ts`:** it denies, logs, and stops before the handler runs. OWASP asks for consistent logging of authorization failures.[^12]
 ```ts
@@ -1199,7 +1199,7 @@ npm run dev         # http://localhost:8787/api
 > Until his current access token expires, at most 10 minutes. The restaurant is a claim in the token; the next refresh re-reads his row and mints a token with `c_globex`.
 
 > [!question]- Why did the race test need to call `rotate()` directly?
-> Over HTTP, the two requests rarely reached the database at the same moment, so the broken version still passed. Calling `rotate()` in parallel made the queries overlap, and the broken version failed.
+> Over [[Programming Fundamentals First Words#HTTP|HTTP]], the two requests rarely reached the database at the same moment, so the broken version still passed. Calling `rotate()` in parallel made the queries overlap, and the broken version failed.
 
 ## Related
 

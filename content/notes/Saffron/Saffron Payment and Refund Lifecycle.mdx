@@ -21,7 +21,7 @@ Mina sees a pending 2,000-cent entry. The kitchen has run out of rice. She asks,
 
 ## Read the payment record
 
-A **payment provider** is the service that processes the payment. In this proposed exercise the provider supports separate authorization and capture. Other methods can behave differently. These are examples based on Stripe’s documented lifecycle, with invented IDs and no real transfers.[^study]
+A **payment provider** is the service that processes the payment. In this proposed exercise the provider supports separate [[Programming Fundamentals First Words#Authorization|authorization]] and capture. Other methods can behave differently. These are examples based on Stripe’s documented lifecycle, with invented IDs and no real transfers.[^study]
 
 | Local observation | What it means | Next action in this exercise |
 |---|---|---|
@@ -35,7 +35,7 @@ A **refund** is a separate operation that sends back all or part of a captured a
 
 ## Give each operation a name
 
-Keep order 42 as the parent. Give the attempt `pay-42-a`, the capture `capture-42-a` and the first refund `refund-42-1` different identities. An **idempotency key** tells a service which repeated submissions describe the same action.
+Keep order 42 as the parent. Give the attempt `pay-42-a`, the capture `capture-42-a` and the first refund `refund-42-1` different identities. An **[[Programming Fundamentals First Words#Idempotency|idempotency]] key** tells a service which repeated submissions describe the same action.
 
 ```text
 Order 42            agreed       2000
@@ -47,13 +47,13 @@ Refund R2           pending       300
 How much can support still request without exceeding the charge? Reserve the pending 300 too. In this policy, `2000 - 500 - 300 = 1200`. The confirmed net amount is still `2000 - 500 = 1500`. Those two figures answer different questions.
 
 > [!warning] Two agents opening the same screen
-> Both may read 1,200 remaining. Serialize the reservation in one database transaction, a group of changes that succeeds or fails together. Recheck the available amount while writing. Call the provider after durable recording, then reconcile the outcome. [[System Design Durable Courier Claims]] works through the same race for one rider.
+> Both may read 1,200 remaining. Serialize the reservation in one [[Programming Fundamentals First Words#Transaction|database transaction]], a group of changes that succeeds or fails together. Recheck the available amount while writing. Call the provider after durable recording, then reconcile the outcome. [[System Design Durable Courier Claims]] works through the same race for one rider.
 
 ## A reply gets lost #level/mid
 
 1. Record R2 with the original amount and key before sending it. Save an outgoing request beside the change as in [[Saffron Kafka Events]].
-2. If the connection closes, mark the outcome unknown and keep the reservation. A timeout only says that the caller stopped waiting.
-3. For an identical retry use the provider’s documented key rules. Stripe API v1 can return a saved failure as well as a success.[^study] Repeating a cached error forever cannot tell you what happened. Reconcile against the provider’s records before considering another operation.
+2. If the connection closes, mark the outcome unknown and keep the reservation. A [[Programming Fundamentals Requests and Waiting#Timeout|timeout]] only says that the caller stopped waiting.
+3. For an identical retry use the provider’s documented key rules. Stripe [[Programming Fundamentals First Words#API|API]] v1 can return a saved failure as well as a success.[^study] Repeating a cached error forever cannot tell you what happened. Reconcile against the provider’s records before considering another operation.
 4. A **webhook** is a request the provider sends back to announce a change. Verify its authenticity with the provider’s official library before acting. Record the event identity and apply its effect atomically. A second copy of that message must leave the balance unchanged.
 5. If two event IDs describe one refund, also check the refund ID and its saved state. A second “succeeded” message is evidence about R2, not another 300-cent refund.
 

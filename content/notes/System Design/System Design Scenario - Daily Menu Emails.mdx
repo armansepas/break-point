@@ -66,7 +66,7 @@ batch of 100 per call 2,500 / 10       = 250 s     ≈ 4 minutes ✓
 digest rows per day   ~170 MB          measured: 250,000 rows with a frozen 10-dish snapshot each
 ```
 
-Resend's default is "10 requests per second per team", and going over returns **429**.[^2] Its batch endpoint "permits you to send up to 100 emails in a single API call".[^3]
+Resend's default is "10 requests per second per team", and going over returns **429**.[^2] Its batch [[Programming Fundamentals First Words#Endpoint|endpoint]] "permits you to send up to 100 emails in a single [[Programming Fundamentals First Words#API|API]] call".[^3]
 **The batch endpoint is the design.** Without it, no number of workers helps: the limit is per team, not per worker.
 
 > [!tip] The same math on another provider
@@ -95,8 +95,8 @@ flowchart TD
 
 **Why E:**
 - **The bottleneck is the provider, not the queue.** At 2,500 requests a day, a table with an index is plenty, and "no new infrastructure" was a constraint.
-- **Planning is a database dish.** Matching searches to dishes is a SQL query, so writing the plan into the same database means it commits all-or-nothing, with no outbox needed.
-- **Duplicates are solved by keys, not by the queue.** Every option is at-least-once; E keeps the dedupe in one primary key and one header.
+- **Planning is a [[Programming Fundamentals First Words#Database|database]] dish.** Matching searches to dishes is a SQL query, so writing the plan into the same database means it commits all-or-nothing, with no outbox needed.
+- **Duplicates are solved by keys, not by the queue.** Every option is at-least-once; E keeps the dedupe in one [[Programming Fundamentals First Words#Primary key|primary key]] and one header.
 
 ## Thinking it through
 
@@ -104,8 +104,8 @@ flowchart TD
 2. **We notice** cron can fire twice or someone reruns it, **which means** the planner itself must be idempotent, **so** it claims the day with `INSERT … ON CONFLICT DO NOTHING`[^7] and plans everything in that same transaction.
 3. **If** a worker crashes after the provider sent a batch but before we marked it sent, **the batch runs again**: queues are at-least-once.[^8] **So** every send carries an `Idempotency-Key`; Resend then returns the same response "without actually sending the email again".[^9]
 4. **If** workers grouped emails into batches on the fly, **a retry could regroup them**, so the same emails would go out under a new key. **So** the planner fixes each email's batch number, and the key is `dish-alert/<date>/<batch>`, in Resend's suggested `<event-type>/<entity-id>` shape.[^9]
-5. **If** the email body were rendered at send time, **an owner editing a title between two attempts** changes the payload, and Resend answers `409 invalid_idempotent_request`.[^9] **So** the planner freezes each digest's dish titles into the row.
-6. **We notice** a worker can die holding a batch, **which means** the batch needs a timeout on ownership, **so** a claim is a **lease** (`leased_until`), like an SQS visibility timeout.[^8] The lease must outlast the HTTP timeout, or two live workers send the same batch.
+5. **If** the email body were rendered at send time, **an owner editing a title between two attempts** changes the [[Programming Fundamentals Requests and Waiting#Payload|payload]], and Resend answers `409 invalid_idempotent_request`.[^9] **So** the planner freezes each digest's dish titles into the row.
+6. **We notice** a worker can die holding a batch, **which means** the batch needs a [[Programming Fundamentals Requests and Waiting#Timeout|timeout]] on ownership, **so** a claim is a **lease** (`leased_until`), like an SQS visibility timeout.[^8] The lease must outlast the [[Programming Fundamentals First Words#HTTP|HTTP]] timeout, or two live workers send the same batch.
 7. **We notice** errors differ: 429 means "slow down", 5xx and timeouts are transient, 400 never succeeds. **So** 429 waits `retry-after` without spending an attempt, transient errors back off with full jitter,[^10] and permanent ones go straight to `dead`, our dead-letter state.[^11]
 8. **We notice** Resend keeps keys for 24 hours,[^9] **which means** a batch retried the next day could send twice, **so** anything still pending from a past day expires to `dead`. Yesterday's dishes are stale news anyway.
 9. **We notice** every server's cron at exactly 06:00 is a self-made spike, **so** the scheduler adds jitter, as AWS does for "all timers, periodic dishes, and other delayed work".[^10]
@@ -625,7 +625,7 @@ In production, give the digest less than the whole budget (say 8 of 10 requests/
 > Plan per zone: `digest_runs` gets a `(digest_date, tz)` key and the batch key includes the zone. Cron runs hourly and plans whichever zones are at 06:00.
 
 > [!question]- "How would you know it worked?"
-> Golden signals for the run:[^15] batches `pending` (saturation), sent per minute (traffic), `dead` count and 429/5xx rate (errors), and the age of the oldest pending batch (latency). Page if any batch is still pending at 07:00, not on single 5xx errors. See [[System Design Observability]].
+> Golden signals for the run:[^15] batches `pending` (saturation), sent per minute (traffic), `dead` count and 429/5xx rate (errors), and the age of the oldest pending batch ([[Programming Fundamentals First Words#Latency|latency]]). Page if any batch is still pending at 07:00, not on single 5xx errors. See [[System Design Observability]].
 
 > [!question]- "Why not just make the worker exactly-once?"
 > You can't across two systems: the provider can send and the response can still be lost. You get *effectively* once by making the receiver dedupe, which is what the key does.[^6]

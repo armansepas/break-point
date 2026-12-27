@@ -27,23 +27,23 @@ tags: [scenario, auth, security, jwt, sessions]
 > Check current access at the service for sensitive actions. Waiting only for expiry leaves a gap.
 
 > [!abstract] In one breath
-> Two asks that sound alike: "an owner removed from a restaurant loses access **now**" and "sign out of all devices works **now**", even though mobile access tokens are JWTs valid for 10 minutes.
+> Two asks that sound alike: "an owner removed from a restaurant loses access **now**" and "sign out of all devices works **now**", even though mobile access tokens are [[Auth Concepts JWT|JWTs]] valid for 10 minutes.
 > The first is an **[[Programming Fundamentals First Words#Authorization|authorization]]** change, fixed by reading permissions from the [[Programming Fundamentals First Words#Database|database]] on every request. The second is **[[Programming Fundamentals First Words#Authentication|authentication]]** revocation, fixed by one per-user counter (`auth_version`) that is checked against a `ver` claim, plus revoking [[Programming Fundamentals First Words#Session|sessions]] and refresh families in one transaction.
 > It trains: JWT revocation, refresh-token families, server-side sessions, and authorization on every request.
 
 ## The situation
 
 > [!quote] The ask
-> "Last week Acme removed Sam from their restaurant in the owner dashboard. For the next few minutes he kept editing Acme's dish posts from the mobile app, because the API read `restaurantId` from his access token.
+> "Last week Acme removed Sam from their restaurant in the owner dashboard. For the next few minutes he kept editing Acme's dish posts from the mobile app, because the [[Programming Fundamentals First Words#API|API]] read `restaurantId` from his access token.
 > The same week Ada, a customer whose phone was stolen, pressed 'Sign out of all devices'. The thief's app kept working until the access token expired.
 > Security wants both to take effect on the next request. How would you do it?"
 
 - **What exists today:** [[_Saffron|Saffron]] as built in this topic. The web app uses a server-side session cookie ([[Auth Concepts Sessions and Cookies]]). The mobile app (in this scenario it has an owner mode too) uses a 10-minute ES256 JWT access token ([[Auth Concepts JWT]]) plus rotating refresh-token families ([[Auth Concepts Access and Refresh Tokens]]). Permissions use `canUpdateDish()` from [[Auth Concepts RBAC]], one API (`apps/api`) and one PostgreSQL database.
 - **What "done" means:**
   - after `removeFromRestaurant(sam, acme)`, Sam's *unexpired* token gets `403` on `PATCH /api/dishes/j1`;
-  - after `signOutEverywhere(ada)`, her session cookie, her unexpired access token and her refresh token are all refused on their next use;
+  - after `signOutEverywhere(ada)`, her session [[Programming Fundamentals First Words#Cookie|cookie]], her unexpired access token and her refresh token are all refused on their next use;
   - a fresh sign-in after that works normally.
-- **Constraints:** shipped mobile app versions can't be force-updated, so the fix must be server-side. Most endpoints already read the database.
+- **Constraints:** shipped mobile app versions can't be force-updated, so the fix must be server-side. Most [[Programming Fundamentals First Words#Endpoint|endpoints]] already read the database.
 
 ## Questions to ask first
 
@@ -81,7 +81,7 @@ flowchart TD
 | **G · DB-fresh authorization + `auth_version`** | Tokens say only *who* (`sub`) and *which generation* (`ver`); every request loads the user row and compares | One write revokes every token; authorization is never stale; no client change | Every request reads the user row (one primary-key read; cache it if it ever hurts) | ✓ chosen |
 
 **Why G:**
-- Sam's bug is stale **authorization**, and the only real fix is to stop trusting claims for permissions. Once we load the user row on every request anyway, comparing one integer is free.
+- Sam's bug is stale **authorization**, and the only real fix is to stop trusting claims for permissions. Once we load the user row on every request anyway, comparing one [[Programming Fundamentals First Words#Integer|integer]] is free.
 - One `update … set auth_version = auth_version + 1` kills every access token the user holds, on every device, without listing them (B can't do that without a token table).
 - Shipped apps keep working. A token without `ver` fails verification, and the app already handles that `401` by refreshing ([[Auth Concepts Access and Refresh Tokens]]).
 
@@ -92,8 +92,8 @@ flowchart TD
 ## Thinking it through
 
 1. **We notice** the two incidents look alike, but Sam is *still a valid user*, **which means** logging him out is the wrong tool. **So** we treat "left the restaurant" as an authorization change and "sign out everywhere" as authentication revocation.
-2. **We notice** the API decided Sam's access from a `restaurantId` claim minted up to 10 minutes earlier, **which means** any claim-based permission is stale by up to the token's lifetime. **So** tokens carry only `sub` and `ver`, and permissions come from the DB row on every request. OWASP names exactly this trade: send only the user ID and look up roles, at the cost of "the latency of every request".[^2]
-3. **We notice** a user holds three kinds of credential (session rows, refresh families, access tokens on devices), **which means** "everywhere" must reach all three. **So** delete the sessions, revoke the families, and make the access tokens stale, all in one transaction. OWASP wants the IDs of one logical session "revoked together".[^3]
+2. **We notice** the API decided Sam's access from a `restaurantId` claim minted up to 10 minutes earlier, **which means** any claim-based permission is stale by up to the token's lifetime. **So** tokens carry only `sub` and `ver`, and permissions come from the DB row on every request. OWASP names exactly this trade: send only the user ID and look up roles, at the cost of "the [[Programming Fundamentals First Words#Latency|latency]] of every request".[^2]
+3. **We notice** a user holds three kinds of credential (session rows, refresh families, access tokens on devices), **which means** "everywhere" must reach all three. **So** delete the sessions, revoke the families, and make the access tokens stale, all in one [[Programming Fundamentals First Words#Transaction|transaction]]. OWASP wants the IDs of one logical session "revoked together".[^3]
 4. **If we** compared the token's `iat` with a `revoked_at` timestamp instead of a counter, **it would break**, because `iat` is in whole seconds.[^6] A token minted earlier in the same second slips through (run 5a below). **So** we use an integer version: equal or not, no clocks.
 5. **We notice** a refresh can be *in flight* while the revoke runs, **which means** its successor token can land after the `update … where user_id` and escape it. OWASP calls this out: revocation "also applies to IDs issued by renewal … already in progress".[^3] **So** each refresh token stores the `auth_version` it was born under, and `rotate()` only accepts the current one.
 6. **We notice** the same revoke is what a password change needs, since RFC 9700 allows revoking refresh tokens on "password change or logout" and OWASP lists password and permission changes as times to renew the session.[^5][^4] **So** `signOutEverywhere()` is one function, called from three places: the button, password change and password reset.
@@ -451,7 +451,7 @@ Run against PostgreSQL 19 with the real files (`scripts/scenario.ts` in the scra
 > OWASP lists "permission changes" among the times to renew the session ID.[^4] Here his privileges only went *down* and are already enforced per request, so it's optional. If policy wants a clean slate, call `signOutEverywhere(sam)` as well.
 
 > [!question]- "What would you test?"
-> The table above, as integration tests against a real database: the 403 after removal, all three credentials dead after sign-out, the legacy token, and the race. The race is the one people skip.
+> The table above, as [[Programming Fundamentals Testing Basics|integration tests]] against a real database: the 403 after removal, all three credentials dead after sign-out, the legacy token, and the race. The race is the one people skip.
 
 ## Say it in 30 seconds
 
@@ -470,7 +470,7 @@ Run against PostgreSQL 19 with the real files (`scripts/scenario.ts` in the scra
 > - Every row of "The run, end to end" is real output of `scripts/scenario.ts` against a fresh PostgreSQL 19 database. That includes the race: a second connection held an uncommitted `rotate` while `signOutEverywhere` ran, and the successor token it inserted escaped the revoke.
 > - `revocation.sql` (step 1) ran as written on lesson-shaped tables and left existing families rotatable (`matches = t`). The `session_user` error is real.
 > - Rows 5a and 5b are plain arithmetic on whole-second `iat` values, not a jose run. Row 6 is one local run (2000 iterations each), not a benchmark.
-> - Not verified: the Valkey cache idea, the route wiring (no HTTP framework was used; handlers were called as functions), and the mobile client's refresh-on-401 behavior, which is assumed from the refresh-token lesson.
+> - Not verified: the Valkey cache idea, the route wiring (no [[Programming Fundamentals First Words#HTTP|HTTP]] framework was used; handlers were called as functions), and the mobile client's refresh-on-401 behavior, which is assumed from the refresh-token lesson.
 
 [^1]: [[src 2026-11-29 auth-concepts docs]]: OWASP JWT (Not using JWTs; JWT revocation → Token Status List; Replay protection → JWT denylist)
 [^2]: [[src 2026-11-29 auth-concepts docs]]: OWASP Authorization (Validate the Permissions on Every Request; Prefer ABAC and ReBAC over RBAC → Speed)

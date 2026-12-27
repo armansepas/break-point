@@ -27,13 +27,13 @@ tags: [scenario, caching, redis, valkey, http]
 > The source report might already be old when cached. Measure age from the underlying data and include refresh time.
 
 > [!abstract] In one breath
-> Every dish page shows a "price insights" widget computed by a slow aggregate query, and a traffic spike is hammering the database. The product allows the numbers to be **15 minutes old**. You spend that budget across Redis and the CDN, so that no [[Programming Fundamentals First Words#Request|request]] waits for the query and only **one** process ever recomputes a band.
+> Every dish page shows a "price insights" widget computed by a slow aggregate query, and a traffic spike is hammering the [[Programming Fundamentals First Words#Database|database]]. The product allows the numbers to be **15 minutes old**. You spend that budget across Redis and the CDN, so that no [[Programming Fundamentals First Words#Request|request]] waits for the query and only **one** process ever recomputes a band.
 > It trains: key design, TTL-only freshness, stampede protection (single-flight, lock, serve-stale), and [[Programming Fundamentals First Words#HTTP|HTTP]] caching for shared caches.
 
 ## The situation
 
 > [!quote] The ask
-> "Every dish page shows a widget: 'Hot dishes in Berlin pay €71k–€76k, median €73.6k'. It's one aggregate over all open dishes and takes about 100 ms. Dish 42 went viral, dish pages get around 2,000 views a minute, and PostgreSQL is pegged, mostly by this widget.
+> "Every dish page shows a widget: 'Hot dishes in Berlin pay €71k–€76k, [[Data Analysis Distributions and Typical Trips|median]] €73.6k'. It's one aggregate over all open dishes and takes about 100 ms. Dish 42 went viral, dish pages get around 2,000 views a minute, and PostgreSQL is pegged, mostly by this widget.
 > Product says the numbers can be up to 15 minutes old. How would you make the widget cheap without breaking that promise?"
 
 - **What exists today:** Saffron's `apps/api` on Node, 4 processes, PostgreSQL, and a Redis/Valkey already used for dish detail (see [[Caching Patterns]]). The widget calls `GET /price-insights?heatLevel=senior&location=Berlin&currency=EUR`.
@@ -98,7 +98,7 @@ flowchart TD
 6. **We notice** the band depends on heatLevel, location **and** currency, **which means** a key without currency answers a USD question with the EUR band, **so** every input goes in the key, normalised once.[^8]
 7. **We notice** the lock must outlive the slowest load[^9], **which means** an unbounded query could let a second loader in, **so** the pool gets `statement_timeout: 2000`, under the 5 s lock.
 8. **We notice** a default node-redis client **queues** commands while it reconnects (the real run: still waiting after 3 s), **which means** a Redis outage would hang every dish page, **so** the client fails fast and we fall back to a 30-second in-process `lru-cache`.
-9. **We notice** "how old is this?" is a fair user question, **so** the payload carries `computedAt` and the widget can say "updated 4 min ago". It also changes the ETag on every refresh.
+9. **We notice** "how old is this?" is a fair user question, **so** the [[Programming Fundamentals Requests and Waiting#Payload|payload]] carries `computedAt` and the widget can say "updated 4 min ago". It also changes the [[Caching HTTP Validation with ETag|ETag]] on every refresh.
 
 ## The plan
 
@@ -494,7 +494,7 @@ const fallback = new LRUCache<string, { band: PriceBand; computedAt: number }, B
 
 ### Step 5: headers for browsers and the CDN · `http/server.ts`
 
-**Why this step:** the cheapest request is the one that never reaches the API. The widget is public, so shared caches may keep it.[^11]
+**Why this step:** the cheapest request is the one that never reaches the [[Programming Fundamentals First Words#API|API]]. The widget is public, so shared caches may keep it.[^11]
 
 **Pattern:** from [[Caching HTTP Cache-Control]] and [[Caching CDNs and Shared Caches]]
 ```http
@@ -509,10 +509,10 @@ ETag: "r70mU6H0rUfTOE-wRzUSYFkDD1c"
 ```
 - `s-maxage` is for shared caches only; browsers ignore it.[^11]
 - `stale-while-revalidate=60` sits inside the budget. `stale-if-error=600` deliberately does **not**: during an origin outage, older numbers beat a broken widget. Say that out loud to product.[^7]
-- No `Vary`: everything the band depends on is already in the URL, which is part of every HTTP cache key.[^12]
+- No `Vary`: everything the band depends on is already in the [[Programming Fundamentals First Words#URL|URL]], which is part of every HTTP cache key.[^12]
 - A `304` repeats `Cache-Control` and `ETag`, as RFC 9110 requires.[^13] Bad input gets `400` with `no-store`, so junk URLs don't fill the CDN.
 
-**Check:** real responses: `200`, 160 bytes, the header above; the same request with `If-None-Match` → `304`, 0 bytes, same `Cache-Control`; `heatLevel=boss` → `400`, `no-store`.
+**Check:** real responses: `200`, 160 [[Programming Fundamentals Bits and Overflow#Byte|bytes]], the header above; the same request with `If-None-Match` → `304`, 0 bytes, same `Cache-Control`; `heatLevel=boss` → `400`, `no-store`.
 
 > [!example]- Full code: `apps/api/src/http/server.ts`
 > ```ts
@@ -597,7 +597,7 @@ ETag: "r70mU6H0rUfTOE-wRzUSYFkDD1c"
 ## If they push further
 
 > [!question]- "Can't you just cache the whole dish page at the CDN?"
-> Only if the page is public. Then yes, and the same budget arithmetic applies to it. But dish pages often carry personal bits ("saved", "ordered"), and those must be `private`[^11], so the public widget is better as its own cacheable request.
+> Only if the page is public. Then yes, and the same budget arithmetic applies to it. But dish pages often carry personal [[Programming Fundamentals Bits and Overflow#Bit|bits]] ("saved", "ordered"), and those must be `private`[^11], so the public widget is better as its own cacheable request.
 
 > [!question]- "Traffic grows 10×. What changes?"
 > Almost nothing at the origin: query load depends on the number of bands and the refresh interval, not on traffic. The CDN takes more of the hits. If the aggregate itself gets slow, keep `getSWR` and point its loader at the materialized view (option B).
@@ -606,7 +606,7 @@ ETag: "r70mU6H0rUfTOE-wRzUSYFkDD1c"
 > The budget shrinks to 60 s, and the arithmetic forces short layers: e.g. Redis fresh 20 s + stale 20 s, CDN `s-maxage=10, stale-while-revalidate=5`. Query load grows about 15×. At that point the materialized view (one refresh for every band) may be cheaper than per-band refreshes.
 
 > [!question]- "What would you test?"
-> - The budget sum (a plain unit test).
+> - The budget sum (a plain [[Programming Fundamentals Testing Basics|unit test]]).
 > - Key normalisation, and that every input changes the key.
 > - Stampedes: N concurrent cold calls → 1 query, across processes too.
 > - Serve-stale: past `freshUntil`, the old value comes back at once and exactly one refresh runs.

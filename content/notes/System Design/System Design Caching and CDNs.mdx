@@ -24,7 +24,7 @@ tags: [enriched, system-design, caching, cdn, performance]
 > A logo is identical for everyone. A shortlist depends on the account, so isolate it and choose a separate freshness policy.
 
 > [!abstract] In one breath
-> A cache keeps a copy of an answer closer to whoever asks, so most [[Programming Fundamentals First Words#Request|requests]] never reach the database. You trade **freshness** for speed, and you add a new way to fail: the cache can be cold, down, or stale.
+> A cache keeps a copy of an answer closer to whoever asks, so most [[Programming Fundamentals First Words#Request|requests]] never reach the [[Programming Fundamentals First Words#Database|database]]. You trade **freshness** for speed, and you add a new way to fail: the cache can be cold, down, or stale.
 
 ## The story
 
@@ -56,17 +56,17 @@ flowchart TB
 | In-process | one server | config, tag lists | TTL; every server has its own copy |
 | External (Redis) | all servers | dish detail objects, search results | delete the key on write, plus TTL |
 
-MDN splits HTTP caches into **private** (one client, "typically a browser cache") and **shared**. Shared caches include managed ones like "reverse proxies, CDNs, and service workers".[^1]
+MDN splits [[Programming Fundamentals First Words#HTTP|HTTP]] caches into **private** (one client, "typically a browser cache") and **shared**. Shared caches include managed ones like "reverse proxies, CDNs, and service workers".[^1]
 
 ### 2. CDNs
 A **CDN** is "a group of servers spread out over many locations" that serve copies from whichever is closest to the user.[^2] It saves the round trip to your origin, and that cross-ocean round trip is ~150 ms (see [[System Design Requirements and Estimates]]).
 
-**Pattern:** versioned static files cache "forever"; HTML is short-lived or purged.
+**Pattern:** versioned static files cache "forever"; [[Programming Fundamentals First Words#HTML|HTML]] is short-lived or purged.
 ```http
 Cache-Control: max-age=31536000, immutable   # /assets/app.3f9a1c.js, the hash in the name changes on deploy
 Cache-Control: no-cache                      # the HTML page: always revalidate with the origin
 ```
-MDN calls the first trick **cache busting**: put a version or hash in the URL so the content at that URL never changes.[^3] Main HTML pages can't be busted that way. A CDN with a purge API lets you cache them anyway and "explicitly purg[e] the relevant cache only when an update occurs".[^3]
+MDN calls the first trick **cache busting**: put a version or hash in the [[Programming Fundamentals First Words#URL|URL]] so the content at that URL never changes.[^3] Main HTML pages can't be busted that way. A CDN with a purge [[Programming Fundamentals First Words#API|API]] lets you cache them anyway and "explicitly purg[e] the relevant cache only when an update occurs".[^3]
 
 > [!warning] You can't take back a long `max-age`
 > "There is no way to delete responses on an intermediate server that have been stored with a long `max-age`."[^3] Only give long lifetimes to URLs whose content never changes.
@@ -133,7 +133,7 @@ Step 2 is **request coalescing**: "only one pending request is out for uncached 
 > ```
 
 ### 4. Choosing TTLs, and staleness on purpose
-- The TTL "is chosen based on client requirements, such as how tolerant the client can be to stale data".[^4] Dish pages: 60 s fits our freshness SLO.
+- The [[Caching TTL and Invalidation|TTL]] "is chosen based on client requirements, such as how tolerant the client can be to stale data".[^4] Dish pages: 60 s fits our freshness SLO.
 - **Soft + hard TTL:** refresh after the soft TTL; if the database is down, keep serving the old value until the hard TTL.[^4]
 - **Negative caching:** also cache "not found" and errors, with a different TTL, so a missing dish doesn't hammer the DB.[^4]
 - On an owner's edit: write the DB, then **delete** `dish:42`. The next read refills it.

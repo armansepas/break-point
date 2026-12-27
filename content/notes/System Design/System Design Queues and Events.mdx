@@ -52,7 +52,7 @@ sequenceDiagram
     W->>DB: attempts + 1, retry later (backoff)
   end
 ```
-*The user waits only for the database commit. Everything after is retried by workers, independently.*[^1]
+*The user waits only for the [[Programming Fundamentals First Words#Database|database]] commit. Everything after is retried by workers, independently.*[^1]
 
 ## How it works
 
@@ -67,7 +67,7 @@ sequenceDiagram
 The SQS docs list exactly these uses: "Decoupling live user requests from intensive background work" and "Allocating tasks to multiple worker nodes".[^2]
 
 ### 2. At-least-once delivery and the visibility timeout
-In SQS, a received message is hidden for the **visibility timeout** (default 30 s). If the worker doesn't delete it in time, it reappears for another worker.[^3]
+In SQS, a received message is hidden for the **visibility [[Programming Fundamentals Requests and Waiting#Timeout|timeout]]** (default 30 s). If the worker doesn't delete it in time, it reappears for another worker.[^3]
 So a slow or crashed worker means the message runs **again**: "there's no absolute guarantee that a message won't be delivered more than once".[^3]
 
 > [!warning] Design every worker to be idempotent
@@ -75,7 +75,7 @@ So a slow or crashed worker means the message runs **again**: "there's no absolu
 
 ### 3. Poison messages and dead-letter queues
 A **poison message** fails every time (bad data, a bug). Retried forever, it blocks or wastes workers.
-A **dead-letter queue (DLQ)** catches messages after `maxReceiveCount` failed receives, so you can "isolate unconsumed messages to determine why processing did not succeed".[^4]
+A **[[RabbitMQ Acknowledgements and Retries|dead-letter queue]] (DLQ)** catches messages after `maxReceiveCount` failed receives, so you can "isolate unconsumed messages to determine why processing did not succeed".[^4]
 
 ### 4. A queue in Postgres you already have
 Before adding a broker, a table works. `FOR UPDATE SKIP LOCKED` lets many workers claim different rows without blocking each other: it "can be used to avoid lock contention with multiple consumers accessing a queue-like table".[^5]
@@ -113,7 +113,7 @@ Worker A held row 1; worker B, running at the same time, got row 2 instead of wa
 ### 5. The transactional outbox
 The trap: `INSERT order` succeeds, then publishing to the broker fails (or the other way round). Two systems, no shared transaction.
 The **outbox pattern** writes the event into the same database, in the same transaction, and a relay publishes it later. Messages are then "sent if and only if the database transaction commits".[^6]
-The relay can crash after publishing and publish again, so "a message consumer must be idempotent".[^6]
+The relay can crash after publishing and publish again, so "a message consumer must be [[Programming Fundamentals First Words#Idempotency|idempotent]]".[^6]
 
 ### 6. Event-driven: four different things
 Martin Fowler found people mean four different patterns by "event-driven":[^7]
@@ -165,7 +165,7 @@ The relay sends event e42, then stops before recording publication. It sends e42
 
 > [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> Ran on a scratch [[Programming Fundamentals First Words#Database|database]]: the order + outbox insert committed together; with worker A holding a `FOR UPDATE SKIP LOCKED` lock on row 1 for 3 s, worker B immediately got row 2. The success path set `processed_at`; the failure path set `attempts = 1` and hid the row (`available_at > now()`). `$1`/`$2` are app-supplied parameters.
+> Ran on a scratch [[Programming Fundamentals First Words#Database|database]]: the order + outbox insert committed together; with worker A holding a `FOR UPDATE SKIP LOCKED` lock on row 1 for 3 s, worker B immediately got row 2. The success path set `processed_at`; the failure path set `attempts = 1` and hid the row (`available_at > now()`). `$1`/`$2` are app-supplied [[Programming Fundamentals First Words#Parameter|parameters]].
 
 ## Related
 

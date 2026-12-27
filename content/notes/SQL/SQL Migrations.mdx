@@ -63,7 +63,7 @@ packages/db/migrations/
 ```
 A migration tool records which files ran (Drizzle uses the `drizzle.__drizzle_migrations` table) and runs only new ones.[^1]
 
-**PostgreSQL runs DDL inside transactions.** `BEGIN; CREATE TABLE dish_alerts (…); ROLLBACK;` leaves no table (verified). So a failed migration can roll back cleanly, unlike in databases where DDL commits implicitly.
+**PostgreSQL runs DDL inside [[Programming Fundamentals First Words#Transaction|transactions]].** `BEGIN; CREATE TABLE dish_alerts (…); ROLLBACK;` leaves no table (verified). So a failed migration can roll back cleanly, unlike in databases where DDL commits implicitly.
 
 > [!ai] Added context, not from a source
 > "DDL commits implicitly in some databases" (MySQL, for example) is general knowledge. The PostgreSQL behaviour was verified by running it.
@@ -74,7 +74,7 @@ A migration tool records which files ran (Drizzle uses the `drizzle.__drizzle_mi
 ### 2. Why ALTER TABLE can take the site down
 Many `ALTER TABLE` forms take an `ACCESS EXCLUSIVE` lock, the only lock mode that also blocks plain `SELECT`s.[^2] So the migration waits behind any long transaction that touched `dishes`, **and new queries on `dishes` then wait behind the migration** (shown below).
 
-Real run: one open transaction had read `dishes`, a migration ran `ALTER TABLE dishes ADD COLUMN …`, and an app `SELECT … FROM dishes` then hit its 1 s statement timeout (`57014`) while the migration waited.
+Real run: one open transaction had read `dishes`, a migration ran `ALTER TABLE dishes ADD COLUMN …`, and an app `SELECT … FROM dishes` then hit its 1 s statement [[Programming Fundamentals Requests and Waiting#Timeout|timeout]] (`57014`) while the migration waited.
 
 **Fix:** set `lock_timeout` in the migration's session, so it fails fast and you can retry later.[^3]
 ```sql
@@ -123,7 +123,7 @@ ALTER TABLE dishes VALIDATE CONSTRAINT dishes_diet_type_not_null;
 ALTER TABLE dishes ALTER COLUMN diet_type SET NOT NULL;                   -- scan skipped: the valid CHECK proves it
 ALTER TABLE dishes DROP CONSTRAINT dishes_diet_type_not_null;               -- the column constraint now does the job
 ```
-Validation needs only a `SHARE UPDATE EXCLUSIVE` lock, because other transactions already enforce the rule for new rows.[^5]
+[[Programming Fundamentals First Words#Validation|Validation]] needs only a `SHARE UPDATE EXCLUSIVE` lock, because other transactions already enforce the rule for new rows.[^5]
 PostgreSQL 19 also accepts `ADD CONSTRAINT … NOT NULL diet_type NOT VALID` directly (verified on 19.0).[^6]
 Then deploy code that reads only `diet_type`.
 
@@ -141,7 +141,7 @@ CREATE INDEX CONCURRENTLY dishes_title_idx ON dishes (title);
 If it fails, it leaves an `INVALID` index that still slows writes. Drop it and run it again.[^7]
 
 ### 6. Standard or PostgreSQL?
-`ADD COLUMN`, `DROP COLUMN`, `SET DEFAULT` and `ADD CONSTRAINT` (CHECK, UNIQUE, PRIMARY KEY, REFERENCES) are standard. `NOT VALID`, `VALIDATE CONSTRAINT`, several changes in one `ALTER TABLE`, and all of `CREATE INDEX` are PostgreSQL.[^9][^10]
+`ADD COLUMN`, `DROP COLUMN`, `SET DEFAULT` and `ADD CONSTRAINT` (CHECK, UNIQUE, [[Programming Fundamentals First Words#Primary key|PRIMARY KEY]], REFERENCES) are standard. `NOT VALID`, `VALIDATE CONSTRAINT`, several changes in one `ALTER TABLE`, and all of `CREATE INDEX` are PostgreSQL.[^9][^10]
 
 ## Drizzle mirror
 
@@ -182,11 +182,11 @@ SELECT count(*) FROM dishes
 WHERE mode IS DISTINCT FROM CASE WHEN vegan THEN 'vegan' ELSE 'unclassified' END;
 ```
 
-**Read the result** · One row disagrees. A plain inequality would miss NULL. If a new vegetarian mode cannot map back to a boolean, postpone that value until rollback no longer needs the old representation.[^lab19]
+**Read the result** · One row disagrees. A plain inequality would miss NULL. If a new vegetarian mode cannot map back to a [[Programming Fundamentals First Words#Boolean|boolean]], postpone that value until rollback no longer needs the old representation.[^lab19]
 
 > [!ai]- Earlier checks on 2026-12-15
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The fixture is independent of the full Saffron seed.
+> Ran the SQL above on PostgreSQL 19.0 (Debian 19.0-1.pgdg12+1). The [[Programming Fundamentals First Words#Fixture|fixture]] is independent of the full Saffron seed.
 
 See [[SQL Constraints]].
 

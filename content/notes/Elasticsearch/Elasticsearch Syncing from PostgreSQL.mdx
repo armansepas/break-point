@@ -68,13 +68,13 @@ Writing to Postgres and then to Elasticsearch ("dual write") has no shared trans
 > The approach table and the version-source table in section 3 are my comparisons, not from the Elasticsearch docs. CDC tools exist (Debezium is a common one) but weren't evaluated here.
 
 ### 2. Idempotent upserts by `_id`
-`index` with an explicit `_id` creates the document or replaces it, so applying the same event twice leaves the same result. The dish's id is the `_id`, see [[Elasticsearch Documents and Indexing]]. That is the idempotency the outbox needs from its consumer.
+`index` with an explicit `_id` creates the document or replaces it, so applying the same event twice leaves the same result. The dish's id is the `_id`, see [[Elasticsearch Documents and Indexing]]. That is the [[Programming Fundamentals First Words#Idempotency|idempotency]] the outbox needs from its consumer.
 
 > [!tip] Explicit ids cost a little
 > The docs say auto-generated ids make indexing faster because Elasticsearch can skip the "does this id already exist" check.[^2] We need explicit ids to update and delete by dish id, so we accept it.
 
 ### 3. External versioning: the guard against stale writes #level/senior
-By default Elasticsearch counts versions itself. With `version_type=external` you supply the number (a long from 0 up to about 9.2e18), and "the system checks to see if the version number passed to the index request is greater than the version of the currently stored document". If not, you get a version conflict (HTTP 409).[^3] The docs state the benefit: "there is no need to maintain strict ordering of async indexing operations run as a result of changes to a source database, as long as version numbers from the source database are used."[^3]
+By default Elasticsearch counts versions itself. With `version_type=external` you supply the number (a long from 0 up to about 9.2e18), and "the system checks to see if the version number passed to the index request is greater than the version of the currently stored document". If not, you get a version conflict ([[Programming Fundamentals First Words#HTTP|HTTP]] 409).[^3] The docs state the benefit: "there is no need to maintain strict ordering of async indexing operations run as a result of changes to a source database, as long as version numbers from the source database are used."[^3]
 
 Real run, one document:
 
@@ -137,7 +137,7 @@ We use the sequence: `NEW.version := nextval('dish_version_seq')` in a `BEFORE U
 A trigger keeps this out of every code path that writes dishes (the API, admin scripts, migrations). The alternative, inserting the outbox row in application code, is simpler to read but is forgotten the first time someone runs a manual `UPDATE`.
 
 ### 4. The worker: drain the outbox into `_bulk`
-The worker claims a batch with `FOR UPDATE SKIP LOCKED` (so two workers never take the same events), collapses several events for one dish into the latest, and then **reads the current row** instead of trusting a payload copied into the event. A late event can never push old data, because it always sends what Postgres says now.
+The worker claims a batch with `FOR UPDATE SKIP LOCKED` (so two workers never take the same events), collapses several events for one dish into the latest, and then **reads the current row** instead of trusting a [[Programming Fundamentals Requests and Waiting#Payload|payload]] copied into the event. A late event can never push old data, because it always sends what Postgres says now.
 
 ```ts
 // apps/api/src/search/sync-worker.ts (core of processBatch)
@@ -277,7 +277,7 @@ For Saffron a sold-out dish is **not** deleted: its `status` becomes `closed` an
 ### 6. The bulk helper: backfills and the nightly repair
 The JS client's bulk helper batches, retries and reports; its options include `datasource`, `onDocument`, `onDrop`, `flushBytes` (default 5 MB), `concurrency` (default 5) and `refreshOnCompletion`.[^5] `onDocument` returns the action; for `index` the datasource item itself becomes the document body, so the version can't ride inside the document (the strict mapping would reject a `version` field). The repair job keeps versions in a side `Map`.
 
-A `datasource` must be an array, a stream or an **async** generator; a plain generator function is rejected by the types.
+A `datasource` must be an [[Programming Fundamentals First Words#Array|array]], a stream or an **async** generator; a plain generator function is rejected by the types.
 
 > [!example]- `apps/api/src/search/repair.ts`: re-send everything, remove orphans
 > ```ts
