@@ -4,15 +4,15 @@ title: "React Transitions and Deferred Values"
 description: "Typing is slow while thousands of dishes redraw. Which update should happen first?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 react docs]]"]
+sources: ["[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-27
 verified:
-review_after: 2027-05-29
+review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [mid]
 aliases: [useTransition, startTransition, useDeferredValue, Transition, isPending, Activity, concurrent rendering, non-blocking update]
-tags: [react, frontend, hooks, performance, concurrency]
+tags: [react, saffron, enriched, frontend, hooks, performance, concurrency]
 ---
 
 # React Transitions and Deferred Values
@@ -25,6 +25,26 @@ tags: [react, frontend, hooks, performance, concurrency]
 
 > [!abstract] In one breath
 > Some updates are urgent (the letter you typed must appear now) and some can wait (the 2,000-card list). A **Transition** marks an update as non-blocking, so urgent updates can interrupt it: `useTransition` when you own the `set` call, `useDeferredValue` when you only have the value. `<Activity>` hides a tab without losing its state.
+
+## Keep a stale result from selecting the wrong meal
+
+Mina types “rice”, then replaces it with “wrap”. The input already says “wrap”, but the slower results panel may still show rice. A **deferred value** is the older version React can keep displaying while it prepares an update.[^client]
+
+```tsx
+const [query, setQuery] = useState('')
+const shown = useDeferredValue(query)
+const stale = query !== shown
+return <>
+  <label>Search <input value={query} onChange={e => setQuery(e.target.value)} /></label>
+  <p role="status">{stale ? 'Updating results…' : ''}</p>
+  <Results query={shown} />
+</>
+```
+
+Read `!==` as “differs from”. Keep each result button tied to the displayed dish ID. Looking up “the first item for the new query” while the old list is still visible could add a wrap when Mina tapped rice.
+
+> [!question]- Does this guarantee one request after Mina finishes typing?
+> No. This changes which results React displays. To delay sending requests, start a short timer and cancel it when another character arrives. To ignore late replies, use [[React Effects#Prevent an old receipt replacing a new one]].
 
 ## The story
 
@@ -174,5 +194,7 @@ flowchart TD
 [^4]: [[src 2026-11-29 react docs]]: reference/startTransition (Caveats)
 [^5]: [[src 2026-11-29 react docs]]: reference/Suspense (Caveats)
 
-> [!lesson-nav] React · 9 of 12
+[^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
+
+> [!lesson-nav] React · 9 of 14
 > [[React Memoization|← Previous]] · [[_React|Topic map]] · [[React Actions and Forms|Next → Actions and Forms]]

@@ -4,15 +4,15 @@ title: "React Memoization"
 description: "Typing in an unrelated field repeats an expensive sort. What would justify keeping the previous result?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 react docs]]"]
+sources: ["[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-27
 verified:
-review_after: 2027-05-29
+review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [mid]
 aliases: [useMemo, useCallback, React.memo, memo, memoization, skip re-render]
-tags: [react, frontend, hooks, performance]
+tags: [react, saffron, enriched, frontend, hooks, performance]
 ---
 
 # React Memoization
@@ -25,6 +25,25 @@ tags: [react, frontend, hooks, performance]
 
 > [!abstract] In one breath
 > Memoization means "reuse last [[Programming Fundamentals First Words#Render|render]]'s result if the inputs didn't change". `useMemo` [[Programming Fundamentals First Words#Cache|caches]] a value, `useCallback` caches a function, and `memo(Component)` skips re-rendering a child whose [[Programming Fundamentals First Words#Props|props]] are all `Object.is`-equal. They're performance tools only, and with [[React Compiler]] you rarely write them by hand.
+
+## Catch a stale basket total
+
+Mina adds a second tofu bowl. The badge changes to 2 but the estimate still shows 1,300 cents. The developer asked React to reuse a previous result whenever the basket object stayed the same. That reuse is called **memoization**.[^client]
+
+```tsx
+const total = useMemo(() => receipt(basket).total, [basket])
+```
+
+In the demo, `receipt` computes food plus delivery. Imagine some code edits the old object directly. Another update redraws the badge. React can still see the same object reference in `[basket]`, so the total can come from the previous calculation.
+
+```tsx
+setBasket(old => ({ ...old, [lineId]: (old[lineId] ?? 0) + 1 }))
+```
+
+The dots copy the old entries. The square brackets select the requested line. The fallback starts a missing count at zero. The new object gives React a changed input. See [[JavaScript Operators and Destructuring]].
+
+> [!question]- How do you decide whether this calculation deserves a cache at all?
+> Try `const total = receipt(basket).total` with an ordinary basket. Verify the 1,300 to 2,000 transition first. Measure a representative slow interaction before adding caching. A stale receipt needs a correctness fix even if the calculation is fast.
 
 ## The story
 
@@ -78,7 +97,7 @@ export function DishSearchPage() {
   return <SearchResults query={query} onSave={handleSave} />
 }
 ```
-The updater form keeps `savedIds` out of the deps, so `handleSave` never changes.
+The updater form keeps `savedIds` out of the dependency list. React can reuse `handleSave` across ordinary renders.
 
 ### 4. `useMemo`: cache a calculation
 **Pattern**
@@ -92,10 +111,10 @@ export function PriceStats({ dishes, currency }: { dishes: Dish[]; currency: str
   const avg = useMemo(() => {
     const inCur = dishes.filter((j) => j.currency === currency)
     return inCur.length
-      ? Math.round(inCur.reduce((s, j) => s + (j.priceMin + j.priceMax) / 2, 0) / inCur.length)
+      ? Math.round(inCur.reduce((s, j) => s + j.priceCents, 0) / inCur.length)
       : 0
   }, [dishes, currency]) // a parent re-render with the same dishes reuses the number
-  return <p>Average {currency}: {avg}</p>
+  return <p>Average {currency}: {(avg / 100).toFixed(2)}</p>
 }
 ```
 
@@ -142,7 +161,7 @@ For apps where "most interactions are coarse (like replacing a page or an entire
 
 > [!ai]- Earlier checks (2026-11-29, react 19.3.1, TypeScript 6.0.3, Vitest 5.1.2 + jsdom 31)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> The page and `PriceStats` pass `tsc --strict`. A render counter in the test proved it: after a search, clicking Save updated "Saved: 1" while `SearchResults` rendered **zero** extra times (same `query`, same `handleSave`).
+> The earlier render counter measured the search interaction only. after a search, clicking Save updated "Saved: 1" while `SearchResults` rendered **zero** extra times (same `query`, same `handleSave`).
 
 ## Related
 
@@ -154,5 +173,7 @@ For apps where "most interactions are coarse (like replacing a page or an entire
 [^4]: [[src 2026-11-29 react docs]]: reference/useMemo (Caveats; How to tell if a calculation is expensive; Should you add useMemo everywhere?)
 [^5]: [[src 2026-11-29 react docs]]: learn/react-compiler/introduction; reference/memo (Do I still need React.memo if I use React Compiler?)
 
-> [!lesson-nav] React · 8 of 12
+[^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
+
+> [!lesson-nav] React · 8 of 14
 > [[React Rules of Hooks and Custom Hooks|← Previous]] · [[_React|Topic map]] · [[React Transitions and Deferred Values|Next → Transitions and Deferred Values]]

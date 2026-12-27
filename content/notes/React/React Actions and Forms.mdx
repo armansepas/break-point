@@ -1,24 +1,24 @@
 ---
 id: react/actions-and-forms
 title: "React Actions and Forms"
-description: "Mina taps Apply twice while the first submission is pending. What should she see?"
+description: "Mina taps Subscribe twice while the first submission is pending. What should she see?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 react docs]]"]
+sources: ["[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-27
 verified:
-review_after: 2027-05-29
+review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [mid]
 aliases: [Actions, useActionState, useOptimistic, useFormStatus, form action, optimistic update, React 19 forms, useFormState]
-tags: [react, frontend, hooks, forms, react-19]
+tags: [react, saffron, enriched, frontend, hooks, forms, react-19]
 ---
 
 # React Actions and Forms
 
 > [!ai] Saffron · Try it
-> Mina taps Apply twice while the first submission is pending. What should she see?
+> Mina taps Subscribe twice while the first submission is pending. What should she see?
 
 > [!example]- Walk through the answer
 > Show that submission is in progress and prevent accidental repeat taps. Preserve the entered answers if saving fails.
@@ -26,10 +26,26 @@ tags: [react, frontend, hooks, forms, react-19]
 > [!abstract] In one breath
 > An **Action** is a function (often async) run inside a Transition. React tracks its pending state, sends its errors to Error Boundaries, and lets `<form action={fn}>` submit without `onSubmit`. On top of that: `useActionState` (state = the Action's result), `useFormStatus` (is my parent form submitting?) and `useOptimistic` (show the expected result now).
 
+## Separate a pending button from a confirmed purchase
+
+A customer taps Place order. **Pending** means the submission has started and the screen is waiting. **Confirmed** means the kitchen returned a receipt. If the reply disappears, the screen can finish waiting without learning whether the order exists.[^client]
+
+| What happened | What the customer should see | Which data must survive? |
+| --- | --- | --- |
+| Request sent | Sending… | Basket and attempt key |
+| Stock rejected | Edit the quantity | Entered values and an explanation |
+| Reply missing | Retry this order | Exact original basket and key |
+| Receipt received | Order number and status | Confirmed server values |
+
+For a form Action, `useFormStatus` reads the surrounding form from a child. Returning an error object can finish an Action normally, which means uncontrolled fields can reset. Return the submitted values as well and restore them with `defaultValue`, or keep the edited fields in state.[^client]
+
+> [!question]- Could a star update before a response while a receipt waits?
+> Yes. An **optimistic** star shows an expected result that can be reversed. A receipt claims a purchase exists. Wait for the service to confirm it. [[React Capstone - Saffron Checkout and Tracking#Decide what survives a lost response]] shows a retry that keeps its original key.
+
 ## The story
 
 Two small [[Programming Fundamentals First Words#Mutation|mutations]] on the dishes page:
-1. **Menu alerts:** "Email me new React dishes". It needs a pending button, a server-side error ("Enter a valid email") that keeps what was typed, and a success message.
+1. **Menu alerts:** "Email me when tofu dishes are added". It needs a pending button, a server-side error ("Enter a valid email") that keeps what was typed, and a success message.
 2. **Save dish:** the ★ should flip *instantly*, then quietly roll back if the request fails.
 
 Before React 19 that meant hand-rolled `isPending`, `error` and rollback state in every component.[^1]
@@ -79,7 +95,7 @@ const initial: AlertState = { status: 'idle', error: null, email: '' }
 
 async function subscribeAction(prev: AlertState, formData: FormData): Promise<AlertState> {
   const email = String(formData.get('email') ?? '')
-  const res = await subscribeToAlerts(email, String(formData.get('tag') ?? 'react'))
+  const res = await subscribeToAlerts(email, String(formData.get('tag') ?? 'tofu'))
   if (!res.ok) return { status: 'error', error: res.error, email } // known error → state
   return { status: 'subscribed', error: null, email: '' }
 }
@@ -90,7 +106,7 @@ export function DishAlertForm() {
     <form action={formAction}>{/* form action = already a Transition */}
       {/* defaultValue: the auto-reset after an error restores what they typed */}
       <input name="email" aria-label="Email" defaultValue={state.email} />
-      <input type="hidden" name="tag" value="react" />
+      <input type="hidden" name="tag" value="tofu" />
       <SubmitButton />
       {state.error && <p role="alert">{state.error}</p>}
       {state.status === 'subscribed' && <p role="status">Subscribed!</p>}
@@ -226,5 +242,7 @@ export function OptimisticSaveButton({ dishId, initialSaved = false }: { dishId:
 [^6]: [[src 2026-11-29 react docs]]: reference/useOptimistic (How optimistic state works)
 [^7]: [[src 2026-11-29 react docs]]: blog React 19.3 (Changelog)
 
-> [!lesson-nav] React · 10 of 12
+[^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
+
+> [!lesson-nav] React · 10 of 14
 > [[React Transitions and Deferred Values|← Previous]] · [[_React|Topic map]] · [[React Suspense and Error Boundaries|Next → Suspense and Error Boundaries]]

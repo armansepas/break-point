@@ -4,15 +4,15 @@ title: "React Effects"
 description: "An Effect keeps a component in sync with something outside React (a socket, a browser API, a widget). useEffect(setup, deps) runs after commit, re-runs when a dependency changes (cleanup first), and cleans up on unmount."
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 react docs]]"]
+sources: ["[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-27
 verified:
-review_after: 2027-05-29
+review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid]
 aliases: [useEffect, useLayoutEffect, useInsertionEffect, useEffectEvent, Effect Event, dependencies array, cleanup function, you might not need an effect]
-tags: [react, frontend, hooks, effects]
+tags: [react, saffron, enriched, frontend, hooks, effects]
 ---
 
 # React Effects
@@ -25,6 +25,37 @@ tags: [react, frontend, hooks, effects]
 
 > [!abstract] In one breath
 > An **Effect** keeps a [[Programming Fundamentals First Words#Component|component]] in sync with something *outside* React (a socket, a browser [[Programming Fundamentals First Words#API|API]], a widget). `useEffect(setup, deps)` runs after commit, re-runs when a [[Programming Fundamentals First Words#Dependency|dependency]] changes (cleanup first), and cleans up on unmount. If nothing external is involved, you probably don't need one.
+
+## Prevent an old receipt replacing a new one
+
+Mina opens order 42 and immediately opens 43. The network returns 43 first. A **race** is a result that depends on which operation happens to finish first. Here the late response for 42 must never appear under the heading for 43.
+
+A **cleanup** function runs when React stops using that Effect. Give each request its own flag. Also label the stored result so that the previous receipt cannot appear during the first render for a new ID.[^client]
+
+```tsx
+const [answer, setAnswer] = useState<{ id: number; text: string } | null>(null)
+useEffect(() => {
+  let active = true
+  async function read() {
+    try {
+      const response = await fetch('/orders/' + id)
+      if (!response.ok) throw new Error()
+      const order = await response.json()
+      if (active) setAnswer({ id, text: order.status })
+    } catch {
+      if (active) setAnswer({ id, text: 'Could not read this order' })
+    }
+  }
+  read()
+  return () => { active = false }
+}, [id])
+const label = answer?.id === id ? answer.text : 'Loading order…'
+```
+
+The bracketed `[id]` tells React which changing input should restart synchronization. `answer?.id` reads the number only when an answer exists. When 42 finishes late, its own flag is already false. A late error needs the same check as a late success.
+
+> [!question]- Does ignoring a reply undo an order?
+> No. Ignoring a result controls what this screen displays. Submitting a purchase belongs to a deliberate event, with a [[Programming Fundamentals First Words#Idempotency|retry key]] on the service. See [[React Capstone - Saffron Checkout and Tracking]].
 
 ## The story
 
@@ -115,7 +146,7 @@ useEffect(() => {
 }, [query, search])
 ```
 > [!tip] Prefer a data library or framework
-> The docs: frameworks "provide more efficient built-in data fetching mechanisms than fetching data in Effects" (caching, no waterfalls, server rendering).[^4] For Saffron that's [[_TanStack Query|TanStack Query]] or [[_Next.js|Next.js]], or `use` + Suspense ([[React Suspense and Error Boundaries]]).
+> The docs: frameworks "provide more efficient built-in data fetching mechanisms than fetching data in Effects" (caching, no waterfalls, server rendering).[^4] A future Saffron client could use a data cache or `use` + Suspense ([[React Suspense and Error Boundaries]]).
 
 ### 5. Timing: three flavors of Effect
 
@@ -231,5 +262,7 @@ The lint rule `set-state-in-effect` flags the first case: "Calling setState sync
 [^5]: [[src 2026-11-29 react docs]]: reference/hooks (Effect Hooks), reference/useLayoutEffect, reference/useInsertionEffect
 [^6]: [[src 2026-11-29 react docs]]: reference/eslint-plugin-react-hooks (set-state-in-effect)
 
-> [!lesson-nav] React · 5 of 12
+[^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
+
+> [!lesson-nav] React · 5 of 14
 > [[React Reducers and Context|← Previous]] · [[_React|Topic map]] · [[React Refs and the DOM|Next → Refs and the DOM]]
