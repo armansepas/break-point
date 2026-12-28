@@ -27,3 +27,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-27] enrich | Follow a Saffron order through React, project architecture, Go dispatch, system design, pandas reports and LangChain support. Added 21 teaching pages, five interview maps, seven banks with 88 recall cases and four runnable study exercises.
 - [2026-12-27] enrich | Nine additional tracks, 79 lesson pages, 12 interview sets with 144 cases, 19 maps, offline exercises and link previews.
 - [2026-12-27] enrich | First-use links across 41 subjects, 92 glossary decisions, 28 guided failure cases, corrected pricing and numeric traces, desktop and mobile preview checks.
+- [2026-12-28] organize | Add 80/20 Start Here maps for Programming Fundamentals, AI Fundamentals, SQL, System Design, Project Architectures, Caching, Data Analysis, Data Science, Machine Learning, Networking.
