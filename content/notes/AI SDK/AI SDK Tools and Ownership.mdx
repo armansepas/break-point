@@ -4,12 +4,12 @@ title: "AI SDK Tools and Ownership"
 description: "Implement an order lookup that accepts a proposed ID but always uses the authenticated shopper."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [ai-sdk, llm, enriched]
@@ -78,6 +78,41 @@ A test service stores order 8 for Mina and 9 for Ali. Both customers type “sho
 > Revisit [[AI SDK Tools and Ownership#Trace the wrong order|Trace the wrong order]], then [[LangChain Saffron Support Tools#Exercise a tool under two callers|exercise a tool under two callers]].
 
 [^guide]: [[src 2026-12-27 typescript ai sdk]]
+## Recheck the permission at execution
+
+An operator opens a returns desk. Their permission expires while the model decides which tool to call. Capturing a Boolean permission when creating the tool would allow an outdated decision.[^localcase]
+
+> [!ai] Run this case independently
+> Install `npm install ai@7.1.22 zod@4.6.7` in a new folder. Save as `case.mjs` and run `node case.mjs` on Node 24. The checks run locally with synthetic data. A silent exit means every assertion held.
+
+```js
+import assert from 'node:assert/strict'
+import { tool } from 'ai'
+import { z } from 'zod'
+const permitted = new Set(['operator'])
+const records = new Map([['operator/Q1','pending']])
+const inputSchema = z.strictObject({ref:z.string().min(1)})
+function bind(actor) {
+  return tool({inputSchema, execute: async ({ref}) =>
+    permitted.has(actor) ? records.get(actor+'/'+ref) ?? 'unavailable' : 'unavailable'})
+}
+const read = bind('operator')
+const run = () => read.execute(inputSchema.parse({ref:'Q1'}),
+  {toolCallId:'demo',messages:[],context:{}})
+assert.equal(await run(),'pending')
+permitted.clear()
+assert.equal(await run(),'unavailable')
+```
+
+The same bound tool sees the changed set. The caller supplies only the reference. Direct calls here parse inputs explicitly. For a real database perform the scope check as part of the authorized query and protect the result from cross-account caching.
+
+> [!question]- The next operation writes money. Does reading permission just before a later independent write remove every race?
+> No. A permission or record can change between those operations. Bind the decision to the write transaction or use a conditional update. Keep a separate operation identity for retries.
+
+Continue with [[AI SDK Tool Loops and Budgets#One model step can spend twice|One model step can spend twice]].
+
+[^localcase]: [[src 2026-12-29 ai sdk outcome checks]]
+
 
 [^focus]: [[src 2026-12-27 typescript ai sdk]]
 

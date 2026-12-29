@@ -4,13 +4,13 @@ title: "Project Architectures Overview"
 description: "Changing the price display forces edits to storage code. Why might that be expensive?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
+sources: ["[[src 2026-12-29 architecture change labs]]", "[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [software architecture styles, project architecture]
 tags: [enriched, architecture, overview]
 ---
@@ -139,6 +139,58 @@ A team moves printing into a separate repository but it still directly edits the
 > The repository changed while the write dependency survived. Give printing a read-only receipt representation and keep formatting local. A test that prints twice should leave every stored sale field unchanged.
 >
 > Compare [[Project Architectures Overview#Trace a price change|following a business change]] with [[Project Architectures Choosing an Architecture#2. Let the pain pick the next step|a design change justified by evidence]].
+
+## Change a rule without changing the entrances
+
+An architecture boundary determines what a caller needs to know. A public library lets readers renew books from a kiosk or a staff desk. Both entrances need the same decision about further renewals even though one receives form text and the other reads a stored number.[^trial]
+
+> [!ai] Change exercise
+> A book can be renewed twice unless another reader has placed a hold. The kiosk sends the number of previous renewals as text. Staff software already has a whole number. A rejected request must leave the earlier count intact.
+
+Try putting the rule in both screens. When a librarian adds the hold rule to the desk only, a person with one renewal and a waiting reader gets a refusal at the desk and permission at the kiosk. The two screens disagree despite being in the same application. Give the policy one owner and translate inputs at the entrances.
+
+Save as `renew.mjs` and run `node renew.mjs` with Node 24.22.3. The program returns a proposed decision. It never writes to a real library record.
+
+```js
+function renew(count, held) {
+  if (!Number.isSafeInteger(count) || count < 0) return 'invalid'
+  if (held) return 'waiting reader'
+  if (count >= 2) return 'limit reached'
+  return 'renewal ' + (count + 1)
+}
+function kiosk(text, held) {
+  if (typeof text !== 'string' || !/^[0-9]+$/.test(text)) return 'invalid'
+  return renew(Number(text), held)
+}
+function desk(record) {
+  return renew(record.count, record.held)
+}
+for (const [count, held] of [[1, false], [1, true], [2, false]]) {
+  console.log(kiosk(String(count), held), desk({ count, held }))
+}
+console.log(kiosk('', false))
+```
+
+The loop supplies the same facts to both entrances. The kiosk checks for decimal digits before conversion because [[Programming Fundamentals Conversion and Coercion#Read a whole form field|blank text can become zero]]. The desk extracts the named fields. The shared function decides whether the loan can change. The exercise assumes both receive a trusted yes-or-no hold flag. In a real application the server reads that fact from the library’s own records.
+
+> [!ai] Verified on Node 24.22.3
+> Both entrances returned renewal 2, waiting reader and limit reached for the three pairs. The blank kiosk entry returned invalid.
+
+#level/mid
+
+The library increases the limit to three. Predict which lines of output change when you edit only the comparison. Then add an automated telephone entrance that receives a single digit. Decide whether the library needs another service or repository.
+
+> [!success]- Identify what changes together
+> The third pair becomes renewal 3. Add an input count of three to check the new refusal. Keep the held case unchanged. The telephone reader can validate its one digit and delegate to renew. A new input format alone supplies no reason to split releases or move repositories. Revisit [[Project Architectures Choosing an Architecture#Price the next decision before moving code|the cost of separation]] if independent changes become expensive.
+
+#level/senior
+
+The kiosk and the desk both read a count of one at the original limit of two. Both return renewal 2. What is still missing?
+
+> [!success]- Check the saved change
+> The policy controls one decision, but two readers can see the same starting record. Save only if the count and hold status still meet the decision’s conditions. Recheck after a conflict and confirm success only after the write completes. Compare [[System Design Durable Courier Claims#Race two database connections|two requests competing for one row]].
+
+[^trial]: [[src 2026-12-29 architecture change labs#Dependency direction]]
 
 ## Check yourself
 

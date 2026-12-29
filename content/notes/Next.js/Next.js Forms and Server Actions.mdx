@@ -4,12 +4,12 @@ title: "Next.js Forms and Server Actions"
 description: "Validate a shopper’s quantity on the server, calculate a quote and separate that quote from an actual purchase."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 nextjs app router]]"]
+sources: ["[[src 2026-12-29 next quote transport]]", "[[src 2026-12-27 nextjs app router]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [nextjs, saffron, enriched, howto]
@@ -87,6 +87,83 @@ A second request sends quantity `"3x"` and still gets accepted as three. What va
 > Validate the whole submitted value against the quantity contract. Reject malformed text before computing a total or writing a receipt.
 
 Apply this in the running ticket office. [[Next.js POST Requests and Live Receipts#Choose the route from the caller|Choose the route from the caller]].
+
+## Build a quote that works before hydration
+
+A kitchen quotes five dollars per portion. A visitor on a slow connection presses Quote before the application becomes interactive. The server must still interpret the form, reject a blank quantity and take a valid request to a shareable address.[^transport]
+
+> [!ai] Assemble the quote project
+> Start in an empty folder. This project requires a running server. Keep it separate from the [[Next.js Static and Live Deployments#Ship the files without the framework|file-only project]]. A quote here only reads a price. No money or reservation changes hands.
+
+```sh
+npm init -y
+npm install next@16.5.3 react@19.3.1 react-dom@19.3.1
+mkdir -p 'app/quote/[n]'
+```
+
+**`app/layout.js`**
+
+```jsx
+export default function Layout({ children }) {
+  return <html lang="en"><body>{children}</body></html>
+}
+```
+
+**`app/rule.js`**
+
+```jsx
+export function quantity(values) {
+  if (values.length !== 1) return null
+  const raw = values[0]
+  return typeof raw === 'string' && /^[1-8]$/.test(raw) ? Number(raw) : null
+}
+```
+
+**`app/page.jsx`**
+
+```jsx
+import { redirect } from 'next/navigation'
+import Link from 'next/link'
+import { quantity } from './rule'
+
+async function quote(data) {
+  'use server'
+  const n = quantity(data.getAll('qty'))
+  if (n === null) redirect('/?invalid=1')
+  redirect('/quote/' + n)
+}
+
+export default async function Page({ searchParams }) {
+  const { invalid } = await searchParams
+  return <main>
+    <h1>Collect a quote</h1>
+    {invalid && <p role="alert">Choose one number from 1 to 8</p>}
+    <form action={quote}>
+      <label>Portions <input name="qty" /></label>
+      <button>Quote</button>
+    </form>
+    <Link href="/quote/2" prefetch={false}>Two portions</Link>
+  </main>
+}
+```
+
+Copy the [[Next.js Streaming a Menu#Stream the queue after the price|quote page]] and [[Next.js Failure Recovery#A failure after a successful response|error file]] into the bracketed folder. Then run the commands below. To include the optional [[Next.js Route Handlers#Give a mobile client the same rule|mobile handler]] or [[Next.js Caching and Revalidation#Which machine reused the answer|cache probes]], add those files before building. Stop the server and rebuild after changing files.
+
+```sh
+npx next build --webpack
+npx next start -H 127.0.0.1 -p 39875
+```
+
+Open `http://127.0.0.1:39875/`. Submit zero. Expect a visible refusal. Submit two. Expect the address to become `/quote/2` and the price to be 1,000 cents. The Server Action takes the list of submitted quantities. A form can contain two inputs with the same name. Reading only the first value would discard evidence of an ambiguous request.
+
+### Test the transport separately #level/senior
+
+Open the Network panel, preserve the log and repeat in a fresh browser context with scripts disabled. In the tested production build the native form POST returned 303. The browser followed with a GET. Once React handled submission, the observed action POST returned 200 and the application navigated. Check the final address and visible result in both paths. A test requiring a 303 for every action submission would report a false failure.
+
+> [!question]- A second input called qty supplies 8 beside the visible 2. Which price will the service quote?
+> Neither. The list length is two. Add a second named input and submit the form to verify rejection. Then remove it. Avoid a broad catch around redirect because the framework uses thrown control flow for navigation.
+
+[^transport]: [[src 2026-12-29 next quote transport]]
 
 ## Check yourself
 

@@ -4,7 +4,7 @@ title: "TypeScript Scenario - Type-Safe Analytics Events"
 description: "The tracker accepts an order event with no dish ID. Where is the missing rule?"
 type: scenario
 status: draft
-sources: ["[[src 2026-11-29 typescript docs]]", "[[src 2026-11-29 zod docs]]"]
+sources: ["[[src 2026-12-29 client boundary labs]]", "[[src 2026-11-29 typescript docs]]", "[[src 2026-11-29 zod docs]]"]
 topics: ["[[_TypeScript|TypeScript]]"]
 uses: ["[[_Zod|Zod]]"]
 level: mid
@@ -469,6 +469,64 @@ A queue stores a union of names beside an independent union of property objects.
 > The name is valid and the properties fit the saved event. The independent unions lost their relationship. Make each union member a complete name-and-properties pair. Reject the invalid pair in a type test and again at ingestion with the matching runtime schema. An older client can still send unchecked data.
 >
 > [[TypeScript Unions and Narrowing#3. Discriminated unions|Trace a name and its matching fields]].
+
+## Test both ends of an event migration
+
+A queued message can outlive the code that created it. A typed producer can forbid new misspellings while the receiving service still has to recognize or reject records from an older browser.[^trial]
+
+#level/senior
+
+> [!ai] Use two existing event names. The producer must refuse a view without a source. At ingestion keep valid records and count rejected records separately. This exercise has no active analytics connection.
+
+Use an empty directory outside any project with Node 24.22.3. Run `npm install --save-exact typescript@7.1.2 @types/node@24.19.5 zod@4.6.7` there. Set `"type": "module"` in package.json. Save as `lab.ts` and run `npx tsc --strict --target esnext --module nodenext --skipLibCheck --types node --ignoreConfig lab.ts && node lab.js`.
+
+```ts
+import { z } from 'zod'
+const Viewed = z.object({
+  name: z.literal('dish_viewed'),
+  props: z.object({
+    dishId: z.string(),
+    source: z.enum(['home', 'search', 'similar'])
+  })
+})
+const Saved = z.object({
+  name: z.literal('dish_saved'),
+  props: z.object({ dishId: z.string() })
+})
+const Event = z.discriminatedUnion('name', [Viewed, Saved])
+type Message = z.infer<typeof Event>
+const queue: Message[] = []
+function send(event: Message) { queue.push(event) }
+
+function negativeTypeTest() {
+  // @ts-expect-error A view requires its source.
+  send({ name: 'dish_viewed', props: { dishId: '7' } })
+}
+send({ name: 'dish_saved', props: { dishId: '7' } })
+send({ name: 'dish_viewed', props: { dishId: '7', source: 'search' } })
+const received: unknown[] = [
+  ...queue, { name: 'dish_viewed', props: { dish_id: '8' } }
+]
+let views = 0, invalid = 0
+for (const item of received) {
+  const result = Event.safeParse(item)
+  if (!result.success) { invalid++; continue }
+  const event = result.data
+  if (event.name === 'dish_viewed' && event.props.source === 'search') views++
+}
+console.log(views, invalid)
+```
+
+The negative type test is deliberately never called. The compiler still checks the function body. Its directive expects the next line to fail. Temporarily remove only that comment and run the compiler again. It should reject the missing source. Restore it before running the complete example. Making source optional would instead expose an unused directive.
+
+The strict run printed one search view and one invalid event. The saved dish has no source requirement. The malformed older view is counted separately. The code never treats it as a search simply because the current page happens to be search. This small alternative derives the type from schemas so the same definition can inspect stored input.
+
+An older view includes dish_id and a reliable source. A newer event supplies both dish_id and dishId with different values. How should a temporary migration behave?
+
+> [!success]- Work through the change
+> Translate the known older form only when the identifier is unambiguous and its source is valid. Check conflicting raw keys before a parser strips unknown properties. Reject contradictions and log the reason without inventing a value. Test the old form, the new form, matching dual keys and conflicting dual keys. See [[JavaScript Zod and Runtime Validation#Detect an unexpected contract change|unknown-field handling]].
+
+[^trial]: [[src 2026-12-29 client boundary labs#Correlated events]]
 
 ## Say it in 30 seconds
 

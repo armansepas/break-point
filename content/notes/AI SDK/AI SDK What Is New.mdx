@@ -4,12 +4,12 @@ title: "AI SDK What Is New"
 description: "Compare AI SDK 7.1.21 with the preceding patch and test a reconnect before accepting an upgrade."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [ai-sdk, llm, enriched]
@@ -57,6 +57,39 @@ The 7.1.20 entry covers sharing tool part schemas during UI message [[Programmin
 > No. Add a streamed dynamic [[AI SDK Tools and Ownership#Tool call|tool call]] and interrupt it between fragments. Check that the reconstructed arguments match the uninterrupted run.
 
 [^guide]: [[src 2026-12-27 typescript ai sdk]]
+## A model change breaks the reason for stopping
+
+A status screen displays a fluent line of text. A provider adapter reports that the answer ended because the token budget ran out. An upgrade test comparing only visible text misses the change.[^localcase]
+
+> [!ai] Run this case independently
+> Install `npm install ai@7.1.22 zod@4.6.7` in a new folder. Save as `case.mjs` and run `node case.mjs` on Node 24. The checks run locally with synthetic data. A silent exit means every assertion held.
+
+```js
+import assert from 'node:assert/strict'
+import { generateText } from 'ai'
+import { MockLanguageModelV4 } from 'ai/test'
+async function probe(reason) {
+  const model = new MockLanguageModelV4({doGenerate: async () => ({
+    content:[{type:'text',text:'Ready'}], warnings:[],
+    finishReason:{unified:reason,raw:'fixture'},
+    usage:{inputTokens:{total:1},outputTokens:{total:1}}
+  })})
+  const r = await generateText({model,prompt:'Status?',maxRetries:0})
+  return [r.text,r.finishReason]
+}
+assert.deepEqual(await probe('stop'),['Ready','stop'])
+assert.deepEqual(await probe('length'),['Ready','length'])
+```
+
+The mock pins two outcomes in the installed SDK. It does not claim a real release introduced the difference. Compare normalized finish information, usage, error types and tool traces before and after an upgrade. Keep raw provider behavior in separate adapter tests.
+
+> [!question]- Should the application automatically repeat a truncated turn that already ran a tool?
+> Recover the tool outcome first. Repeating the whole turn could repeat an operation. Consider a continuation limited to formatting known results and mark the original response as incomplete.
+
+Continue with [[AI SDK First Offline Reply#Catch a prompt wired to the wrong customer|Catch a prompt wired to the wrong customer]].
+
+[^localcase]: [[src 2026-12-29 ai sdk outcome checks]]
+
 
 [^focus]: [[src 2026-12-27 typescript ai sdk]]
 

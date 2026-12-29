@@ -4,7 +4,7 @@ title: "React Capstone - Saffron Checkout and Tracking"
 description: "Build a React checkout that preserves a retry after a lost reply and refreshes the right receipt."
 type: capstone
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 client boundary labs]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -203,6 +203,127 @@ The retry looks correct, but after a page reload the next tap creates key B. Whi
 > The original attempt lived in the old component. Restore an outstanding attempt for the signed-in account and reconcile it with the service. If the result is still uncertain, preserve the original key and body. Test another account on the same device to ensure it cannot see or retry Mina’s purchase.
 >
 > [[React Capstone - Saffron Checkout and Tracking#Decide which failures permit editing|Compare uncertain results and confirmed refusals]].
+
+## Refuse a receipt for a different order
+
+A successful status means a response arrived with a success code. A tracking screen for order 42 also needs evidence that the reply describes order 42. A correctly shaped receipt for 43 must never replace the last confirmed one.[^trial]
+
+#level/senior
+
+> [!ai] Offline integration lab
+> Simulate five responses. The first checkout loses its reply. The second returns a status without an order number. The third returns a complete receipt. Tracking then returns somebody else’s order number before returning the correct updated receipt. The order numbers and totals are local examples.
+
+### Start with a failing interaction
+
+In a new empty folder with Node 24.22.3, copy the complete [[React Capstone - Saffron Checkout and Tracking#Read the handlers before running them|component above]] into `App.tsx` at the top of that folder. This separate exercise uses no Vite server or running kitchen. Install the pinned test dependencies and tell Node to load the emitted files as modules.
+
+```bash
+npm init -y
+npm pkg set type=module
+npm install --save-exact react@19.3.1 react-dom@19.3.1 jsdom@31.3.0 typescript@7.1.2 @types/react@19.3.4 @types/react-dom@19.3.0
+```
+
+Save the following as `check.mjs`. The test creates a small in-memory document using jsdom, then loads React. The replacement fetch function records the request and takes the next simulated response from the list. No request leaves this process. React’s act waits for pending updates before each assertion. Repeating the command starts a new process with the initial state.
+
+```js
+import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
+const page = new JSDOM('<div id="root"></div>')
+globalThis.window = page.window
+globalThis.document = page.window.document
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+const { act, createElement } = await import('react')
+const { createRoot } = await import('react-dom/client')
+const { default: App } = await import('./App.js')
+const root = createRoot(document.getElementById('root'))
+const receipt = { id: 42, status: 'placed', total_cents: 2000 }
+const calls = []
+const replies = [
+  () => { throw Error('lost reply') },
+  () => Response.json({ status: 'placed' }),
+  () => Response.json(receipt),
+  () => Response.json({ ...receipt, id: 43 }),
+  () => Response.json({ ...receipt, status: 'accepted' })
+]
+globalThis.fetch = async (url, options = {}) => {
+  calls.push({ url, key: new Headers(options.headers).get('Idempotency-Key'),
+    body: options.body })
+  return replies.shift()()
+}
+const click = () => act(async () => { document.querySelector('button').click() })
+const screen = () => document.body.textContent
+try {
+  await act(async () => { root.render(createElement(App)) })
+  for (let i = 0; i < 2; i++) {
+    await click()
+    assert.match(screen(), /Retry order/)
+    assert.equal(document.querySelector('select').disabled, true)
+  }
+  await click()
+  assert.ok(calls[0].key)
+  assert.deepEqual(calls[1], calls[0])
+  assert.deepEqual(calls[2], calls[0])
+  assert.equal(JSON.parse(calls[0].body).quantity, 2)
+  assert.match(screen(), /Order 42 · placed · 2000 cents/)
+  await click()
+  assert.match(screen(), /Refresh failed/)
+  assert.match(screen(), /Order 42 · placed/)
+  await click()
+  assert.match(screen(), /Order 42 · accepted/)
+  assert.deepEqual(calls.slice(3).map(c => c.url), ['/orders/42', '/orders/42'])
+  console.log('Same attempt, same receipt, recovered tracking')
+} finally {
+  await act(async () => { root.unmount() })
+  page.window.close()
+}
+```
+
+Compile and run from the same folder. Repeat these commands after the repair.
+
+```bash
+npx tsc --strict --skipLibCheck --target es2022 --module nodenext --jsx react-jsx --ignoreConfig App.tsx
+node check.mjs
+```
+
+The original client fails the second Retry order assertion. The incomplete object is truthy, so the screen moves to tracking despite having no valid receipt number. The annotation on show describes what the program expects. It cannot inspect the incoming [[Programming Fundamentals First Words#JSON|JSON]].
+
+### Guard both places that publish a receipt
+
+A runtime check inspects actual values. For this lab a receipt needs a positive whole order number, a nonempty status and a nonnegative whole amount in cents. A refresh has one extra condition because it already knows the correct order number.
+
+Insert this helper after the Receipt and Attempt declarations in the copy of App.tsx. The unknown type makes the code establish each field before reading it as a particular type. A thrown error reaches the existing catch in the calling handler.
+
+```ts
+async function readReceipt(response: Response, expectedId?: number): Promise<Receipt> {
+  const row: unknown = await response.json()
+  if (!row || typeof row !== 'object' ||
+      !('id' in row) || typeof row.id !== 'number' ||
+      !Number.isSafeInteger(row.id) || row.id <= 0 ||
+      !('status' in row) || typeof row.status !== 'string' || !row.status.trim() ||
+      !('total_cents' in row) || typeof row.total_cents !== 'number' ||
+      !Number.isSafeInteger(row.total_cents) || row.total_cents < 0 ||
+      (expectedId !== undefined && row.id !== expectedId)) {
+    throw Error('Unexpected receipt')
+  }
+  return { id: row.id, status: row.status, total_cents: row.total_cents }
+}
+```
+
+In submit, replace `show(await response.json())` with `show(await readReceipt(response))`. In refresh, replace the same line with `show(await readReceipt(response, receipt.id))`. Keep the status checks before both calls.
+
+> [!ai] Verified in a disposable process on 2026-12-29
+> The original component compiled under strict TypeScript 7.1.2 but failed on the incomplete reply. The repaired component printed Same attempt, same receipt, recovered tracking. All three purchase attempts carried the same nonempty key and identical body. The mismatched tracking reply left order 42 visible. Both tracking reads addressed /orders/42 and the final result displayed accepted.
+
+This test exercises the React handlers and their rendered controls. It cannot establish database uniqueness, persistence after reload, actual browser layout or permission to read an order. The server still has to check ownership. A complete first receipt could also refer to a different purchase. To verify that association, require an agreed request identifier in the response and compare it with the frozen attempt.
+
+### Try a valid zero
+
+A promotion makes the total zero. Change the fake receipt amount to zero and the expected text to 0 cents. Then try a negative amount for only the second response. Predict which state the screen should show after each change.
+
+> [!success]- Test absence and amount separately
+> Zero remains a valid total. A negative amount fails validation and leaves the original basket locked for retry. A check that treats any falsy amount as missing would reject a valid free order. Compare [[TypeScript Capstone - Saffron Domain and API Client#Reject a valid response for the wrong dish|the same distinction in a typed client]].
+
+[^trial]: [[src 2026-12-29 client boundary labs#React interaction]]
 
 ## Check yourself
 

@@ -4,12 +4,12 @@ title: "AI SDK Tool Loops and Budgets"
 description: "Stop repeated tool calls, count the cost of a retry and decide when to hand a case to a person."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [ai-sdk, llm, enriched]
@@ -87,6 +87,37 @@ A model round suggests three lookups. A budget allows two external attempts tota
 > Revisit [[AI SDK Tool Loops and Budgets#Count different things|Count different things]], then [[FastAPI RAG Quotas and Deadlines#Spend one deadline|spend one deadline]].
 
 [^guide]: [[src 2026-12-27 typescript ai sdk]]
+## One model step can spend twice
+
+One generated message contains two proposed calls. A rule limiting the loop to one model step does not express a limit of one external effect. Enforce the second limit beside the operation.[^localcase]
+
+> [!ai] Run this case independently
+> Install `npm install ai@7.1.22 zod@4.6.7` in a new folder. Save as `case.mjs` and run `node case.mjs` on Node 24. The checks run locally with synthetic data. A silent exit means every assertion held.
+
+```js
+import assert from 'node:assert/strict'
+let remaining = 1
+const sent = []
+async function reserveThenSend(id) {
+  if (remaining <= 0) return 'held'
+  remaining -= 1
+  await Promise.resolve()
+  sent.push(id)
+  return 'sent'
+}
+assert.deepEqual(await Promise.all(['A','B'].map(reserveThenSend)), ['sent','held'])
+assert.deepEqual(sent,['A'])
+```
+
+The first invocation reserves the unit before yielding. Move the decrement below await. Both calls now see one free unit and both send. This local scheduling experiment isolates a race inside a tool implementation. It is independent of the model loop's stopping rule.
+
+> [!question]- What happens if the remote partner received A but the reply disappeared?
+> A timeout does not prove the unit is free. Retain the reservation and reconcile by operation ID. Multiple processes require a shared atomic claim. Test a lost response and two independent workers before relying on the limit.
+
+Continue with [[AI SDK Streaming and Cancellation#A stopped stream still has queued text|A stopped stream still has queued text]].
+
+[^localcase]: [[src 2026-12-29 ai sdk outcome checks]]
+
 
 [^focus]: [[src 2026-12-27 typescript ai sdk]]
 

@@ -4,7 +4,7 @@ title: "TypeScript Capstone - Saffron Domain and API Client"
 description: "A client expects an open dish but receives an error response. What should reach the UI?"
 type: capstone
 status: draft
-sources: ["[[src 2026-11-29 typescript docs]]", "[[src 2026-11-29 zod docs]]"]
+sources: ["[[src 2026-12-29 client boundary labs]]", "[[src 2026-11-29 typescript docs]]", "[[src 2026-11-29 zod docs]]"]
 topics: ["[[_TypeScript|TypeScript]]"]
 uses: ["[[_Zod|Zod]]", "[[_Node Backend|Node Backend]]"]
 created: 2026-11-29
@@ -1331,6 +1331,58 @@ A teammate handles the first two fixtures correctly but casts the decoded value 
 > Delete the title and retain the successful status. Parsing JSON still succeeds. The checked client rejects the shape, while a type assertion leaves the field absent at runtime. Branch on the result before accessing the title. Include the original valid dish as a control.
 >
 > [[TypeScript Unions and Narrowing#3. Discriminated unions|Choose the permitted result fields]].
+
+## Reject a valid response for the wrong dish
+
+A response can contain all the right fields for the wrong resource. Asking for dish A and receiving dish B must not change A’s cached price, even if B passes every field check.[^trial]
+
+#level/senior
+
+> [!ai] Use an independent price projection with the domain’s id, priceMin and priceMax fields. Both amounts are whole cents in this exercise. The client changes the saved value only after all checks pass.
+
+Use an empty directory outside any project with Node 24.22.3. Run `npm install --save-exact typescript@7.1.2 @types/node@24.19.5 zod@4.6.7` there. Set `"type": "module"` in package.json. Save as `lab.ts` and run `npx tsc --strict --target esnext --module nodenext --skipLibCheck --types node --ignoreConfig lab.ts && node lab.js`.
+
+```ts
+import { z } from 'zod'
+const Price = z.object({
+  id: z.string(),
+  priceMin: z.number().int().nonnegative(),
+  priceMax: z.number().int().nonnegative()
+}).refine(row => row.priceMin <= row.priceMax)
+type Result =
+  | { kind: 'ok'; value: z.infer<typeof Price> }
+  | { kind: 'invalid-body' }
+  | { kind: 'wrong-dish' }
+
+function decode(requested: string, body: unknown): Result {
+  const parsed = Price.safeParse(body)
+  if (!parsed.success) return { kind: 'invalid-body' }
+  if (parsed.data.id !== requested) return { kind: 'wrong-dish' }
+  return { kind: 'ok', value: parsed.data }
+}
+
+let saved = 800
+for (const row of [
+  { id: 'B', priceMin: 400, priceMax: 600 },
+  { id: 'A', priceMin: 900, priceMax: 700 },
+  { id: 'A', priceMin: 0, priceMax: 500 }
+]) {
+  const result = decode('A', row)
+  if (result.kind === 'ok') saved = result.value.priceMin
+  console.log(result.kind, saved)
+}
+```
+
+The parameter body starts as unknown. The schema validates the fields and then refine checks a relationship between them. A valid B still fails the requested identity. A reversed interval for A fails the schema. The third row is a legal free starting price. The strict build and run produced wrong-dish 800, invalid-body 800 and ok 0.
+
+The result tag narrows what code can access. Only the ok case provides a value. The two refusal kinds tell support whether to inspect an invalid payload or routing and cache keys. This smaller client projection deliberately leaves the full dish model unchanged. Compare [[TypeScript Unions and Narrowing#Preserve zero and exhaust the alternatives|preserving zero across alternatives]].
+
+Two consecutive requests both ask for A. The older one finishes last with an earlier valid price. Which check is still missing?
+
+> [!success]- Work through the change
+> The ID matches both responses. Preserve a request generation or a server revision and check it again at the point of publishing. Test an old price of 800 finishing after the current zero. The visible result must remain zero. Trace [[JavaScript Scenario - Stale Search Results#Survive a repeated query|the same request repeated]].
+
+[^trial]: [[src 2026-12-29 client boundary labs#Typed responses]]
 
 ## Check yourself
 

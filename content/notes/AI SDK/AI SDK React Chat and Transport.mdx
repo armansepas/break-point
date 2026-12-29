@@ -4,12 +4,12 @@ title: "AI SDK React Chat and Transport"
 description: "Connect the chat form to a server and distinguish UI messages from the model input."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [ai-sdk, llm, enriched]
@@ -94,6 +94,36 @@ A sent message contains dish 6. While it is pending the customer types dish 9. R
 > Revisit [[AI SDK React Chat and Transport#Transport|Transport]], then [[LangChain Conversation Memory#Reopen two conversations|reopen two conversations]].
 
 [^guide]: [[src 2026-12-27 typescript ai sdk]]
+## Render the right message exactly once
+
+A reconnect delivers a newer snapshot of one answer. The transport may also send deltas. Treating a replacement snapshot as another fragment duplicates text.[^localcase]
+
+> [!ai] Run this case independently
+> Install `npm install ai@7.1.22 zod@4.6.7` in a new folder. Save as `case.mjs` and run `node case.mjs` on Node 24. The checks run locally with synthetic data. A silent exit means every assertion held.
+
+```js
+import assert from 'node:assert/strict'
+function apply(rows, message) {
+  const prior = rows.get(message.id)
+  if (prior && prior.revision >= message.revision) return
+  rows.set(message.id, message)
+}
+const rows = new Map()
+for (const [id, revision, text] of [
+  ['a',1,'On'],['b',1,'Hello'],['a',2,'On time'],['a',1,'On'],['a',2,'On time']
+]) apply(rows,{id,revision,text})
+assert.deepEqual([...rows.values()].map(m=>m.text),['On time','Hello'])
+```
+
+This is an application protocol for complete snapshots. Revision is an explicit field defined by this exercise. It is not promised by the SDK. The map serves as an offline reference for a React reducer. In React produce a new state object for an update. Use the message identity as the row key.
+
+> [!question]- Can the same rule drop earlier deltas when a later delta arrives first?
+> No. A later fragment may require earlier text. Detect gaps and buffer or request a current snapshot. Distinguish missing content from a repeated snapshot before discarding anything.
+
+Continue with [[AI SDK Streaming and Cancellation#A stopped stream still has queued text|A stopped stream still has queued text]].
+
+[^localcase]: [[src 2026-12-29 ai sdk outcome checks]]
+
 
 [^focus]: [[src 2026-12-27 typescript ai sdk]]
 

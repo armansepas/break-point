@@ -4,12 +4,12 @@ title: "AI SDK Streaming and Cancellation"
 description: "Trace a response through partial text, cancellation and completion without treating fragments as final records."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [ai-sdk, llm, enriched]
@@ -76,6 +76,43 @@ Reply A emits “Order ”, B emits “Table ”, then A emits “ready”. Appe
 > Revisit [[AI SDK Streaming and Cancellation#Failure after the first piece|Failure after the first piece]], then [[FastAPI Streaming Responses#Split a record across chunks|split a record across chunks]].
 
 [^guide]: [[src 2026-12-27 typescript ai sdk]]
+## A stopped stream still has queued text
+
+A user stops an answer and immediately asks something else. The network already delivered a fragment to a callback waiting to run. Cancelling the transport cannot retract queued application code.[^localcase]
+
+> [!ai] Run this case independently
+> Install `npm install ai@7.1.22 zod@4.6.7` in a new folder. Save as `case.mjs` and run `node case.mjs` on Node 24. The checks run locally with synthetic data. A silent exit means every assertion held.
+
+```js
+import assert from 'node:assert/strict'
+let generation = 0
+let visible = ''
+function start() {
+  const own = ++generation
+  visible = ''
+  return chunk => { if (own === generation) visible += chunk }
+}
+const a = start()
+a('old')
+const delayed = Promise.resolve().then(()=>a(' stale'))
+const b = start()
+b('new')
+await delayed
+assert.equal(visible,'new')
+generation++
+b(' after stop')
+assert.equal(visible,'new')
+```
+
+The callbacks close over separate generation numbers. Starting B both clears the current view and revokes A's right to update it. Stopping B revokes that right even without a replacement. Pair this display guard with a real abort signal to release ongoing work.
+
+> [!question]- Two panels stream simultaneously. Why is a global generation number wrong?
+> Starting the second panel would silence the first. Store ownership per panel or conversation. Test that replacing one answer leaves the other updating and clear the identifier when its panel unmounts.
+
+Continue with [[AI SDK React Chat and Transport#Render the right message exactly once|Render the right message exactly once]].
+
+[^localcase]: [[src 2026-12-29 ai sdk outcome checks]]
+
 
 [^focus]: [[src 2026-12-27 typescript ai sdk]]
 

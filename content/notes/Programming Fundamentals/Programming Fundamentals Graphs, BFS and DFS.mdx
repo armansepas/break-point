@@ -4,13 +4,13 @@ title: "Programming Fundamentals Graphs, BFS and DFS"
 description: "Jo knows two managers who each know more people. Who is one introduction away?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
+sources: ["[[src 2026-12-29 fundamentals practice labs]]", "[[src 2026-11-30 programming-fundamentals docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2028-11-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [graph, BFS, breadth-first search, DFS, depth-first search, topological sort, adjacency list, DAG, cycle detection]
 tags: [programming-fundamentals, algorithms, graphs]
 ---
@@ -171,6 +171,73 @@ A walk follows A to B, then B to A, forever. What must be remembered and when?
 > For a breadth-first walk, mark A when putting it in the queue. Mark B when discovered. The edge back to A then adds nothing. Each reachable node enters once.
 >
 > [[Programming Fundamentals Graphs, BFS and DFS#2. BFS: shortest paths by hops|Review the reasoning]].
+
+## Start a search from two workshops
+
+A multi-source breadth-first search starts several places at distance zero. If two workshops have the same spare part, the search can identify the workshop needing the fewest handoffs to reach each desk.[^trial]
+
+#level/mid
+
+> [!ai] Parts exchange
+> A and B have spare cables. Each connection takes one handoff in either direction. Desk Z has no connections. Starting from A alone, the first route a depth-first search encounters goes through X and Y to D. Before running the code, look for another route to D and ask which workshop is closest.
+
+Save as `cables.mjs` and run `node cables.mjs` with Node 24.22.3. Each letter names a place and the neighbouring letters name its direct connections. A path is a list of places visited in sequence.
+
+```js
+const links = {
+  A: ['X', 'C'], X: ['A', 'Y'], Y: ['X', 'D'],
+  D: ['Y', 'C', 'B'], C: ['A', 'D'], B: ['D'], Z: []
+}
+function firstPath(at, target, seen = new Set()) {
+  if (seen.has(at)) return null
+  seen.add(at)
+  if (at === target) return [at]
+  for (const next of links[at]) {
+    const rest = firstPath(next, target, seen)
+    if (rest) return [at, ...rest]
+  }
+  return null
+}
+function nearest(starts, target) {
+  const line = [...new Set(starts)]
+  const parent = new Map(line.map(place => [place, null]))
+  for (let i = 0; i < line.length; i++) {
+    const at = line[i]
+    for (const next of links[at]) {
+      if (parent.has(next)) continue
+      parent.set(next, at)
+      line.push(next)
+    }
+  }
+  if (!parent.has(target)) return null
+  const path = []
+  for (let p = target; p !== null; p = parent.get(p)) path.push(p)
+  return path.reverse()
+}
+console.log(firstPath('A', 'D').join('-'))
+console.log(nearest(['A'], 'D').join('-'))
+console.log(nearest(['A', 'B'], 'D').join('-'))
+console.log(nearest(['A', 'B'], 'Z'))
+```
+
+The first function marks a location before exploring deeper. At X it skips the connection back to A, so it cannot loop around forever. A successful recursive call supplies the rest of the path. The three dots insert those locations after the current one.
+
+The second function uses a [[Programming Fundamentals First Words#Queue|queue]] with a moving read position. Its parent map records who first reached each location. Each starting workshop has a null parent. In the two-workshop run the line begins A, B. Expanding A adds X and C behind B. Expanding B then adds D. When C later sees D, D already has a parent. Following the parents from D reaches B, then stops.
+
+> [!ai] Verified on Node 24.22.3
+> The depth-first route was A-X-Y-D. Breadth-first from A returned A-C-D. Starting both workshops returned B-D. Z returned null. A workshop searching for itself would instead return a one-place path with zero handoffs.
+
+#level/senior
+
+A new connection links A directly to D. A and B now tie. Predict the result for each starting order. Then decide what to do if B has a slower courier.
+
+> [!tip]- Trace the first discovery
+> Mark D when it joins the line. Which workshop expanded first? What quantity does the search minimize?
+
+> [!success]- Separate the tie from the cost
+> With A first, the result is A-D. With B first, it is B-D. Both use one edge. Choose a documented ordering if ties must be predictable. If the real goal becomes earliest arrival and edges have unequal travel times, use [[Programming Fundamentals Weighted Routes#From a tentative time to a route|a time-based search]] instead. Simply listing the faster workshop first does not minimize travel time through a larger network.
+
+[^trial]: [[src 2026-12-29 fundamentals practice labs#Paths from several starting points]]
 
 ## Check yourself
 

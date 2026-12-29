@@ -4,7 +4,7 @@ title: "Auth Concepts Capstone - Saffron Token API"
 description: "After sign-out an old request still tries to save a dish. What should the API do?"
 type: capstone
 status: draft
-sources: ["[[src 2026-11-29 auth-concepts docs]]"]
+sources: ["[[src 2026-11-29 auth-concepts docs]]", "[[src 2026-12-29 revocation and recovery tests]]"]
 topics: ["[[_Auth Concepts|Auth Concepts]]"]
 uses: ["[[Scaling Saffron First Hono API#Match a Hono route|Hono]]", "[[_PostgreSQL|PostgreSQL]]", "[[_Node Backend|Node Backend]]", "jose (no topic yet)", "pg (no topic yet)", "argon2 (no topic yet)", "Vitest (no topic yet)"]
 created: 2026-11-29
@@ -145,7 +145,7 @@ Thinking, one decision per line:
 
 **Create `apps/api/src/auth/jwt.ts`:** the lesson's minting code, plus the `restaurant_id` claim that ownership checks need.
 ```ts
-export const ACCESS_TTL_SECONDS = 600              // 10 min: the longest a stolen or stale token works
+export const ACCESS_TTL_SECONDS = 600              // 10 min nominal lifetime, before verifier tolerance
 
   // role and restaurant_id ride in the token so each request needs no DB lookup.
   // Anyone can read them, so nothing private goes here. A missing restaurantId is dropped by JSON.
@@ -289,9 +289,9 @@ flowchart TD
 
 Every cell is a test result.
 
-> [!warning] The role in the token is up to 10 minutes stale
+> [!warning] The role in the token can remain stale through the acceptance window
 > Role and restaurant come from the token, so changing them in the database doesn't reach requests right away. The test *a restaurant change reaches the token at the next refresh* moves Sam to Globex. His old token could still edit Acme's dish (200). After one refresh, the new token said `c_globex`: Acme's dish gave 403, Globex's gave 200.
-> That 10-minute window is the price of not reading the DB on every request ([[Auth Concepts RBAC]], [!ai] box). The refresh route re-reads the user row, so the window never exceeds the access token's life.
+> The refresh route re-reads the user row. An already issued token can remain usable during the [[Auth Concepts Capstone - Saffron Token API#Measure the expiry boundary|configured clock tolerance]].
 
 ### Chapter 4: Refresh, and rotate on every use
 
@@ -379,7 +379,7 @@ Three more rules from the sources, all in the same file:
 **Now we have:** the theft scenario above, run for real (tests *a replayed old token revokes the whole family, and it is logged*, *reuse in one family leaves the user's other devices signed in*, *a token idle for more than 7 days is dead*, *logout kills the refresh token*).
 
 > [!warning] Logout doesn't kill the access token
-> After logout, the refresh token is dead, but the access token still gets 200 until its `exp`. The test asserts this on purpose. It's the JWT revocation problem ([[Auth Concepts JWT]]), bounded here by the 10-minute life. If that's too long, add a `jti` deny list.[^2]
+> After logout the device cannot renew. An existing access token can still get 200 through its acceptance window. The test checks a request immediately after logout. For stronger guarantees use a current server-side decision as in [[Auth Concepts Scenario - Revoke Access Immediately#Reproduce a late cache fill|the revocation scenario]].[^2]
 
 > [!warning] Your own app can trip the alarm
 > Two refreshes fired at once with the same token: one won, the other looked like reuse and revoked the family (test *two refreshes racing with the same token*). The fix is in the client: only one refresh in flight, and other requests wait for it ([[Auth Concepts Access and Refresh Tokens]]).
@@ -681,7 +681,7 @@ npm run dev         # http://localhost:8787/api
 >
 > export const ISSUER = "https://dishes.example"       // who minted it
 > export const AUDIENCE = "https://dishes.example/api" // who may accept it
-> export const ACCESS_TTL_SECONDS = 600              // 10 min: the longest a stolen or stale token works
+> export const ACCESS_TTL_SECONDS = 600              // 10 min nominal lifetime, before verifier tolerance
 >
 > export type KeyPair = { privateKey: CryptoKey; publicKey: CryptoKey }
 >
@@ -1187,6 +1187,76 @@ npm run dev         # http://localhost:8787/api
 - **Swap `stub-data.ts`** for the [[_Drizzle ORM|Drizzle ORM]] slice's queries, and move the users table's role and `restaurant_id` there.
 - **Sender-constrained tokens** (DPoP), the other option RFC 9700 allows instead of rotation, which this topic doesn't cover yet.
 
+## Lose a successful refresh reply
+
+A refresh family is one sign-in and its successive renewal credentials. Imagine a phone renewing while its connection disappears. The service commits a replacement that the phone never receives. The phone still holds its previous credential. A second attempt can look exactly like reuse by another party.[^recovery]
+
+> [!ai] Try before running
+> The phone and tablet belong to Ada but have separate families. Predict the next renewal result for the discarded replacement, the tablet and a new sign-in. Compare [[Auth Concepts Access and Refresh Tokens#2. Rotation and reuse detection|the rotation rule]].
+
+Optionally append this twentieth test to the end of `apps/api/test/auth-flow.test.ts`. Use only the disposable database in [[Auth Concepts Capstone - Saffron Token API#Run it|the run instructions]]. The test suite truncates its own refresh table. The test harness keeps the replacement solely to inspect the outcome.
+
+
+```ts
+test("lost rotation reply requires a fresh login on just that device", async () => {
+  const phone = await login(ADA)
+  const tablet = await login(ADA)
+  const first = await refresh(phone.refresh_token)
+  expect(first.status).toBe(200)
+  const unseen = (await first.json()) as Tokens
+  expect((await refresh(phone.refresh_token)).status).toBe(400)
+  expect((await refresh(unseen.refresh_token)).status).toBe(400)
+  expect((await refresh(tablet.refresh_token)).status).toBe(200)
+  const fresh = await login(ADA)
+  expect((await refresh(fresh.refresh_token)).status).toBe(200)
+})
+```
+
+Run `npm run typecheck` and `npm test -- --maxWorkers=1` from apps/api.
+
+> [!success]- Check the recovery
+> Both the repeated handoff and the discarded replacement fail with 400. The other device and a new sign-in each renew successfully. The service cannot attribute the repeat to a particular person. This test discards a successful result deliberately and does not interrupt the network.
+
+A mobile client can share one ongoing refresh among requests to prevent simultaneous attempts. That still cannot recover a committed response lost in transit. Stop repeated renewal on rejection, clear the unusable family on that device and prompt for sign-in. Preserve the other device. Log a correlation identifier and outcome without recording raw credentials.
+
+## Measure the expiry boundary
+
+A clock tolerance lets the verifier allow for disagreement between clocks. The capstone sets a nominal lifetime of 600 seconds and a tolerance of 30. On a controlled clock, will the verifier still accept a token 29 seconds after its stated expiry?[^recovery]
+
+Save this isolated check as clock.mjs in the extracted workspace root and run `node clock.mjs`. It generates temporary keys and checks the time rule only. Keep all of the application’s issuer, audience and other checks in the real verifier.
+
+
+```js
+import {generateKeyPair, SignJWT, jwtVerify} from "jose"
+const {privateKey, publicKey} = await generateKeyPair("ES256")
+const expiry = 2000000600
+const token = await new SignJWT({})
+  .setProtectedHeader({alg:"ES256"})
+  .setIssuedAt(expiry - 600)
+  .setExpirationTime(expiry)
+  .sign(privateKey)
+
+for (const offset of [-1, 0, 29, 30]) {
+  try {
+    await jwtVerify(token, publicKey, {
+      algorithms:["ES256"], clockTolerance:30,
+      currentDate:new Date((expiry + offset) * 1000)
+    })
+    console.log(offset, "accepted")
+  } catch (err) {
+    console.log(offset, err.code)
+  }
+}
+```
+
+ > [!success]- Check the boundary
+> The first three checks succeed. At 30 the result is ERR_JWT_EXPIRED. With equal clocks this configuration can therefore admit a request beyond the ten-minute mark. The earlier ten-minute shorthand described the nominal lifetime. Measure the full enforcement path before promising a cutoff.
+
+> [!ai] Local verification · 2026-12-29
+> The extracted project passed type checking and all 19 original tests on PostgreSQL 19.0. With the extra test it passed type checking and 20 tests. The fixed-clock check used the capstone’s pinned jose 6.2.18.
+
+[^recovery]: [[src 2026-12-29 revocation and recovery tests#Token lifecycle]]
+
 ## Check both devices after sign-out
 
 In this capstone sign-out ends a device’s ability to renew. An access token already issued to that device can still pass its local checks until expiry. The distinction matters if the product promises immediate loss of access.
@@ -1223,7 +1293,7 @@ A new requirement forbids a protected update from the phone immediately after si
 > The permission alone says "owners may edit *their own* dishes". Only the handler has the dish, so only it can check `dish.restaurantId` against the token's `restaurant_id`.
 
 > [!question]- Sam is moved from Acme to Globex in the database. How long can he still edit Acme's dishes, and why?
-> Until his current access token expires, at most 10 minutes. The restaurant is a claim in the token; the next refresh re-reads his row and mints a token with `c_globex`.
+> Until the verifier stops accepting the original token, including its clock tolerance. The restaurant is a claim in the token; the next refresh re-reads his row and mints a token with `c_globex`.
 
 > [!question]- Why did the race test need to call `rotate()` directly?
 > Over [[Programming Fundamentals First Words#HTTP|HTTP]], the two requests rarely reached the database at the same moment, so the broken version still passed. Calling `rotate()` in parallel made the queries overlap, and the broken version failed.

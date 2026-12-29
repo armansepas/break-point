@@ -4,12 +4,12 @@ title: "Next.js Failure Recovery"
 description: "Distinguish missing restaurants, invalid input, service failures and an uncertain purchase."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 nextjs app router]]"]
+sources: ["[[src 2026-12-29 next quote transport]]", "[[src 2026-12-27 nextjs app router]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [nextjs, saffron, enriched, howto]
@@ -76,6 +76,34 @@ A temporary outage produces a permanent-looking shop removal. Which test would c
 > Mock a rejected read separately from an empty result. Confirm the error route allows another attempt and a successful retry displays the shop.
 
 Apply this in the running ticket office. [[Next.js POST Requests and Live Receipts#Reproduce a lost receipt|Reproduce a lost receipt]].
+
+## A failure after a successful response
+
+The kitchen clock can fail after a correct price is on its way. Visit `/quote/2?fail=1` in the [[Next.js Forms and Server Actions#Build a quote that works before hydration|quote project]]. The error file belongs beside the quote page. Its link starts a clean request without the failure switch.[^transport]
+
+**`app/quote/[n]/error.jsx`**
+
+```jsx
+'use client'
+import Link from 'next/link'
+export default function Failure() {
+  return <Link href="/">Estimate unavailable. Start again</Link>
+}
+```
+
+> [!ai] Read the screen and the network together
+> A direct visit to `/quote/9` returned 404. The quantity never passed the input check. A direct visit to the forced late failure returned 200 and then showed Estimate unavailable. Start again. The server logged the injected exception. A dashboard counting only HTTP 500 responses would miss that incident.
+
+A Suspense boundary handles waiting. A segment error boundary replaces the failed portion of the component tree. Here that scope includes the price. If a clock outage must leave the price visible, handle an expected clock failure inside the slow component and return an explicit unavailable result. Keep unexpected program faults visible to monitoring. A failed estimate is not a zero-minute wait.
+
+### Recover without repeating a purchase #level/senior
+
+This page is safe to revisit because it performs no purchase. For a real order, distinguish a failed read from a write with an unknown outcome. Give the customer a way to recover the earlier receipt. [[Next.js POST Requests and Live Receipts#Reproduce a lost receipt|Simulate a committed write with a lost reply]] before deciding which button to show.
+
+> [!question]- Why would a button that simply retries the failed route be a poor test here?
+> The address still contains the deterministic failure switch. Follow the clean link, enter two again and confirm the wait appears. Test a transient service failure separately by making only the first read fail.
+
+[^transport]: [[src 2026-12-29 next quote transport]]
 
 ## Check yourself
 

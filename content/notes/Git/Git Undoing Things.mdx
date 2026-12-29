@@ -4,13 +4,13 @@ title: "Git Undoing Things"
 description: "An incorrect price rule is already shared. How can everyone see the correction?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-30 git docs]]"]
+sources: ["[[src 2026-12-29 git practice labs]]", "[[src 2026-11-30 git docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [git reset, reset soft mixed hard, git restore, git revert, git reflog, recover lost commits, ORIG_HEAD, commit --amend, undo a commit]
 tags: [git, version-control]
 ---
@@ -193,10 +193,67 @@ Reverting a bad discount cancels its effect on this branch. If a separate releas
 
 [^pick]: [[src 2026-12-29 backporting-a-fix]]
 
+## Move a mistaken commit while keeping a draft
+
+A branch is a movable name for a commit. When a local correction lands on main by mistake, you can give that commit its intended branch, then move the inactive main name back without overwriting the staged and unstaged edits beside it.[^trial]
+
+#level/senior
+
+> [!ai] Disposable recovery exercise
+> Start with [[Git Overview#Prepare a disposable history|the workshop setup]] in an empty directory. Stay inside workshop. The first saved board says open. Only this isolated main branch is involved. Nothing has been published or checked out in a second worktree.
+
+Write paused and commit it on the wrong branch. Then stage morning and leave an additional evening edit on disk. Before changing history, predict what the next three reads will print.
+
+```bash
+printf 'paused\n' > board
+git commit -qam 'Pause admissions'
+printf 'morning\n' > board
+git add board
+printf 'evening\n' > board
+git show HEAD:board
+git show :board
+cat board
+git log -2 --format=%s
+```
+
+The current commit contains paused, the index contains morning and the working file says evening. The log shows Pause admissions directly above Open the board. The goal is to keep all three versions while putting main back at its starting point. A hard reset would also replace the staged and working copies.
+
+First create and switch to the intended branch at the current commit. Before moving main, check the active name and inspect the precise parent you want. Continue only if the outputs are correction and Open the board.
+
+```bash
+git switch -qc correction
+git symbolic-ref --short HEAD
+git show -s --format=%s main^
+```
+
+The caret selects the first parent. The next command deliberately moves an existing branch name, so use it only for this verified, unpublished exercise. The new active branch already preserves the misplaced commit.
+
+```bash
+git branch -f main main^
+git show main:board
+git show correction:board
+git show :board
+cat board
+git status --short
+```
+
+> [!ai] Verified with Git 2.56.1
+> The final four reads printed open, paused, morning and evening. Short status showed MM for board. The correction commit is reachable by name, and both later edits remain where they started. Compare [[Git Three Areas#Catch a deletion after staging|the two separate comparisons]].
+
+What if the log shows someone else’s commit above Pause admissions, or the mistaken change is already on a shared branch?
+
+> [!tip]- Compare the target with the evidence
+> Which commit would the caret actually select? Who else might have based work on the current history?
+
+> [!success]- Preserve other work
+> Stop before moving the name. One parent would remove the wrong tip from main in the first case. On shared history, use [[Git Workflows and Commit Messages#Undo a release without removing a later translation|a targeted revert or a forward correction]] after checking dependencies. A saved branch protects commits only. It cannot restore a draft discarded from the working directory.
+
+[^trial]: [[src 2026-12-29 git practice labs#Objects and names]]
+
 ## Check yourself
 
 > [!question]- You committed to `main` by mistake (not pushed). Move the commit to a new branch.
-> `git branch feat/x` (keeps the commit), then `git reset --hard HEAD~1` on `main`.
+> Check the misplaced commit is the unpublished tip and verify its parent first. Switch to a new branch at that tip and move the inactive main name as in [[Git Undoing Things#Move a mistaken commit while keeping a draft|the recovery exercise]]. This keeps staged and working changes intact.
 
 > [!question]- Difference between `git reset --soft HEAD~1` and `--mixed HEAD~1`?
 > Both move the branch back one commit. `--soft` leaves the changes staged; `--mixed` unstages them.

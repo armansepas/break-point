@@ -4,7 +4,7 @@ title: "Auth Concepts Scenario - Revoke Access Immediately"
 description: "An employee leaves at noon with a pass valid until one. What stops access at noon?"
 type: scenario
 status: draft
-sources: ["[[src 2026-11-29 auth-concepts docs]]"]
+sources: ["[[src 2026-11-29 auth-concepts docs]]", "[[src 2026-12-29 revocation and recovery tests]]"]
 topics: ["[[_Auth Concepts|Auth Concepts]]"]
 uses: ["jose (no topic yet)", "pg (no topic yet)", "[[_PostgreSQL|PostgreSQL]]", "[[_Caching|Caching]]"]
 level: senior
@@ -78,7 +78,7 @@ flowchart TD
 | **D · Token Status List** | The JWT points at an issuer-published status list; consumers fetch it[^1] | Many consumers, issuer-driven revocation | It's an IETF draft, built for scale we don't have, and consumers only see changes on their next fetch | ✗ overkill |
 | **E · Push "log out" to the device** | Send a push message; the app deletes its tokens | Nice UX on the real user's phone | A stolen device or a copied token simply ignores it; nothing changes on the server | ✗ not security |
 | **F · Auth library or hosted provider** | Let [[Auth Concepts Sessions and Cookies#Read a Better Auth session\|Better Auth]] (planned) or a provider manage sessions | Maintained, reviewed code | It doesn't answer the question: you still have to know what gets checked on each request | ✗ as an answer; fine as the implementation later |
-| **G · DB-fresh authorization + `auth_version`** | Tokens say only *who* (`sub`) and *which generation* (`ver`); every request loads the user row and compares | One write revokes every token; authorization is never stale; no client change | Every request reads the user row (one primary-key read; cache it if it ever hurts) | ✓ chosen |
+| **G · DB-fresh authorization + `auth_version`** | Tokens say only *who* (`sub`) and *which generation* (`ver`); every request loads the user row and compares | Requests starting after commit can reject the old generation | Every request reads the user row (use an authoritative read for immediate decisions) | ✓ chosen |
 
 **Why G:**
 - Sam's bug is stale **authorization**, and the only real fix is to stop trusting claims for permissions. Once we load the user row on every request anyway, comparing one [[Programming Fundamentals First Words#Integer|integer]] is free.
@@ -87,12 +87,12 @@ flowchart TD
 
 > [!ai] About options C and F
 > C and G are close cousins: G is "C with one row per user instead of one per token". In an interview, saying C would also work is a good sign. G wins here only because the user row is already needed for authorization.
-> The vault has no Better Auth source yet, so F is kept general on purpose.
+> See [[Auth Concepts Device Sessions and Access Decisions#Start from a desk with two keys|the Better Auth experiment]] for a tested alternative.
 
 ## Thinking it through
 
 1. **We notice** the two incidents look alike, but Sam is *still a valid user*, **which means** logging him out is the wrong tool. **So** we treat "left the restaurant" as an authorization change and "sign out everywhere" as authentication revocation.
-2. **We notice** the API decided Sam's access from a `restaurantId` claim minted up to 10 minutes earlier, **which means** any claim-based permission is stale by up to the token's lifetime. **So** tokens carry only `sub` and `ver`, and permissions come from the DB row on every request. OWASP names exactly this trade: send only the user ID and look up roles, at the cost of "the [[Programming Fundamentals First Words#Latency|latency]] of every request".[^2]
+2. **We notice** the API decided Sam's access from a `restaurantId` claim issued earlier, **which means** any claim-based permission is stale during the verifier’s acceptance window. **So** tokens carry only `sub` and `ver`, and permissions come from the DB row on every request. OWASP names exactly this trade: send only the user ID and look up roles, at the cost of "the [[Programming Fundamentals First Words#Latency|latency]] of every request".[^2]
 3. **We notice** a user holds three kinds of credential (session rows, refresh families, access tokens on devices), **which means** "everywhere" must reach all three. **So** delete the sessions, revoke the families, and make the access tokens stale, all in one [[Programming Fundamentals First Words#Transaction|transaction]]. OWASP wants the IDs of one logical session "revoked together".[^3]
 4. **If we** compared the token's `iat` with a `revoked_at` timestamp instead of a counter, **it would break**, because `iat` is in whole seconds.[^6] A token minted earlier in the same second slips through (run 5a below). **So** we use an integer version: equal or not, no clocks.
 5. **We notice** a refresh can be *in flight* while the revoke runs, **which means** its successor token can land after the `update … where user_id` and escape it. OWASP calls this out: revocation "also applies to IDs issued by renewal … already in progress".[^3] **So** each refresh token stores the `auth_version` it was born under, and `rotate()` only accepts the current one.
@@ -338,7 +338,7 @@ export async function removeFromRestaurant(db: Pool, userId: string, restaurantI
   return r.rowCount === 1
 }
 ```
-The route for the button is a state-changing `POST`, so it sits behind the CSRF guard from [[Auth Concepts CSRF and SameSite]]. OWASP recommends confirmationing users a way "to remotely terminate sessions manually".[^3]
+The route for the button is a state-changing `POST`, so it sits behind the CSRF guard from [[Auth Concepts CSRF and SameSite]]. OWASP recommends giving users a way "to remotely terminate sessions manually".[^3]
 
 **Check:** the run below, step 2. (The snippet is trimmed; the full file also returns the counts shown in run 2b.)
 
@@ -439,19 +439,71 @@ Run against PostgreSQL 19 with the real files (`scripts/scenario.ts` in the scra
 ## If they push further
 
 > [!question]- "The user-row read is now on every request. What if traffic grows 10×?"
-> Measure first: here it added about 0.1 ms on a local database. If it hurts, cache `{ role, restaurant_id, auth_version }` per user in Valkey with a short TTL, and **delete the key** in `signOutEverywhere()` and `removeFromRestaurant()` so revocation stays instant. See [[Caching TTL and Invalidation]].
+> Measure the current read and its pool wait separately. For a next-request guarantee keep an authoritative decision path even when traffic rises. A short cache lifetime still allows old approvals. See [[Auth Concepts Scenario - Revoke Access Immediately#Reproduce a late cache fill|the delayed result experiment]].
 
 > [!question]- "A second service (analytics) starts verifying our tokens. Now what?"
-> It can't afford our DB. Either it accepts up to 10 minutes of staleness for read-only data (document that), or it asks the API, or you move to issuer-driven revocation like a Token Status List.[^1] This is the point where JWTs earn their keep again.
+> If it also promises next-request revocation, ask the authoritative API for a current decision. Offline verification alone permits stale decisions until the verifier stops accepting the token. Document any weaker guarantee explicitly.
 
 > [!question]- "Logout on *one* device only?"
-> Already there: delete that session row, or revoke that one refresh family. The access token on that device lives up to 10 minutes; if that's too long, add B's `jti` deny list just for this case.
+> Already there: delete that session row, or revoke that one refresh family. The access token can remain usable through its lifetime and verifier tolerance; if that's too long, add B's `jti` deny list just for this case.
 
 > [!question]- "Should removing Sam from Acme also renew his session?"
-> OWASP lists "permission changes" among the times to renew the session ID.[^4] Here his privileges only went *down* and are already enforced per request, so it's optional. If policy wants a clean slate, call `signOutEverywhere(sam)` as well.
+> Renew the web session identifier after the privilege change and invalidate the old identifier.[^decision] Preserve the intended signed-in experience only through an authorized replacement session. Check that the removed restaurant remains inaccessible. Signing out every device is a separate policy decision.
 
 > [!question]- "What would you test?"
 > The table above, as [[Programming Fundamentals Testing Basics|integration tests]] against a real database: the 403 after removal, all three credentials dead after sign-out, the legacy token, and the race. The race is the one people skip.
+
+## Reproduce a late cache fill
+
+A cache stores an earlier result for reuse. Sam's cached office says North. Removing North and then deleting the cache entry sounds sufficient. One reader can still be holding the earlier result and write it back after the deletion. A request that starts after the change commits must see the current decision.[^decision]
+
+> [!ai] Predict the failure
+> Sam has generation 6. Removing an assignment leaves generation 6 intact. Global sign-out later advances it to 7. For each change predict the decision made from the old copy and the decision made from the account.
+
+Run the following together in one fresh disposable PostgreSQL session. Temporary tables model the precise order of events. The pending table represents a result already read but delayed before the cache write. No cache service is needed.
+
+
+```sql
+create temp table account (person text primary key, office text, generation int);
+insert into account values ('Sam','North',6);
+create temp table pending as select * from account where person = 'Sam';
+create temp table cached as select * from pending;
+
+begin;
+update account set office = null where person = 'Sam';
+commit;
+delete from cached where person = 'Sam';
+insert into cached select * from pending;
+
+select 'cache' as source, generation, (office = 'North') is true as may_edit
+from cached
+union all
+select 'current', generation, (office = 'North') is true from account;
+
+update account set generation = generation + 1 where person = 'Sam';
+select 'cache' as source, generation = 6 as old_identity_current from cached
+union all
+select 'current', generation = 6 from account;
+```
+
+ > [!tip]- Hint
+> Deleting the cached copy leaves the pending result untouched.
+
+> [!success]- Compare both decisions
+> The first query shows generation 6 twice. The cache still allows North and the current account denies it. The second query accepts the old generation from cache and rejects it from current state. A generation used only for login revocation cannot identify every permission change.
+
+### Decide what counts as immediate
+
+A fresh Read Committed statement on the authoritative database after the removal commits can observe the removal. A request that checked permission before the commit may still be running. If the requirement also covers those writes, serialize the permission check and protected write against the same account row used by revocation. Lock it, recheck the relevant scope and generation, perform the write and commit on one connection. Use a consistent lock order. Trace the waiting writer in [[PostgreSQL Locks and Deadlocks#Trace a blocked writer]].[^decision]
+
+> [!ai] Recovery drill
+> Current access cannot be established because the authority is unavailable. Refuse the protected edit, report temporary unavailability and verify the dish is unchanged. Restore the authority and re-evaluate the request before any retry. When only a bounded delay is acceptable, specify and test that separate policy with [[Caching TTL and Invalidation#Carry a freshness budget across layers|a freshness budget]].
+
+### History
+
+The previous scaling suggestion combined key deletion and a short expiry. The December 29 experiment showed why that combination alone cannot guarantee immediate revocation. A temporary table models the ordering, without measuring a distributed cache.
+
+[^decision]: [[src 2026-12-29 revocation and recovery tests#Current decisions]]
 
 ## Separate a lost role from an expired identity
 

@@ -4,12 +4,12 @@ title: "Next.js Route Handlers"
 description: "Give a phone a public menu record, return a real missing response and test both paths."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 nextjs app router]]"]
+sources: ["[[src 2026-12-29 next quote transport]]", "[[src 2026-12-27 nextjs app router]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [nextjs, saffron, enriched, howto]
@@ -79,6 +79,46 @@ A client treats the missing reply as success. Which default should you inspect?
 > A JSON response can carry a successful default status even when its message describes failure. Explicitly set the status on the missing branch.
 
 Apply this in the running ticket office. [[Next.js POST Requests and Live Receipts#Check the request at the public address|Check the request at the public address]].
+
+## Give a mobile client the same rule
+
+A browser form and a phone client both request two portions. They can share a validation rule while speaking different protocols. Add the following handler under a new `app/check` folder in the [[Next.js Forms and Server Actions#Build a quote that works before hydration|quote project]]. Rebuild and start the server.[^transport]
+
+**`app/check/route.js`**
+
+```jsx
+import { quantity } from '../rule'
+export async function POST(req) {
+  const type = req.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (type !== 'application/json') return new Response(null, { status: 415 })
+  let value
+  try { value = await req.json() }
+  catch { return new Response(null, { status: 400 }) }
+  const n = quantity([value?.qty])
+  if (n === null) return new Response(null, { status: 422 })
+  return Response.json({ href: '/quote/' + n })
+}
+```
+
+Run this from a second terminal. Keep the response headers visible. JSON is the agreed format. This particular API accepts a single digit **as text**, preserving the same spelling as the form.
+
+```sh
+url=http://127.0.0.1:39875/check
+curl -i -H 'Content-Type: text/plain' -d '{}' "$url"
+curl -i -H 'Content-Type: application/json' -d '{' "$url"
+curl -i -H 'Content-Type: application/json' -d '{"qty":2}' "$url"
+curl -i -H 'Content-Type: application/json; charset=utf-8' -d '{"qty":"2"}' "$url"
+```
+
+> [!ai] Four different decisions
+> The first returned 415 before parsing. The second returned 400 for broken JSON. The third was syntactically valid but returned 422 because a number does not meet this contract. The last returned 200 with `{"href":"/quote/2"}`. The client chooses whether to follow the link. The form takes the visitor there itself.
+
+The parser reads the request body once. Only the JSON read is inside the catch. A production service should distinguish transport failures from malformed input and bound body consumption before buffering large requests. This fixture ignores extra keys and creates no records. It is not a complete order service.
+
+> [!question]- The mobile team wants to send a number instead. Should the handler call String on anything it receives?
+> No. That can turn a one-item array into an apparently valid digit. Require an integer in the agreed range before converting it. Add rejection tests for null, arrays and fractional quantities. Keep the existing string contract until its clients migrate.
+
+[^transport]: [[src 2026-12-29 next quote transport]]
 
 ## Check yourself
 

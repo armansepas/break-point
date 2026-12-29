@@ -4,12 +4,12 @@ title: "AI SDK Structured Decisions"
 description: "Build a typed support ticket and separate a valid response shape from a correct business decision."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [ai-sdk, llm, enriched]
@@ -80,6 +80,35 @@ A proposed status lookup uses positive order number 78. The shape permits it, bu
 > Revisit [[AI SDK Structured Decisions#A valid lie|A valid lie]], then [[LangChain Ticket Validation#Test absent and unknown numbers|test absent and unknown numbers]].
 
 [^guide]: [[src 2026-12-27 typescript ai sdk]]
+## A well-shaped response requests the wrong action
+
+A classifier should distinguish checking a booking from requesting a cancellation. An incomplete reference is useful for a search prompt but cannot identify a booking to cancel.[^localcase]
+
+> [!ai] Run this case independently
+> Install `npm install ai@7.1.22 zod@4.6.7` in a new folder. Save as `case.mjs` and run `node case.mjs` on Node 24. The checks run locally with synthetic data. A silent exit means every assertion held.
+
+```js
+import assert from 'node:assert/strict'
+import { z } from 'zod'
+const decision = z.discriminatedUnion('intent', [
+  z.strictObject({intent:z.literal('find'), ref:z.string().nullable()}),
+  z.strictObject({intent:z.literal('cancel'), ref:z.string().trim().min(1)})
+])
+const check = (intent,ref) => decision.safeParse({intent,ref}).success
+assert.deepEqual([check('find',null),check('cancel',null),
+  check('cancel',' '),check('cancel','Q1')],[true,false,false,true])
+assert.equal(decision.safeParse({intent:'cancel',ref:'Q1',approved:true}).success,false)
+```
+
+The intent selects one branch. The model cannot add a trusted approval flag. Use this schema as the application check after model generation, particularly when the provider accepts a smaller schema vocabulary. A valid Q1 still says nothing about ownership or confirmation.
+
+> [!question]- A customer says do not cancel Q1 and the model returns the valid cancellation branch. What should stop the write?
+> Separate proposals from effects. Show the operation and target, obtain explicit confirmation and recheck authorization and current state. Include negated requests in the evaluation set.
+
+Continue with [[AI SDK Evaluation and Release#An improvement that should stop a rollout|An improvement that should stop a rollout]].
+
+[^localcase]: [[src 2026-12-29 ai sdk outcome checks]]
+
 
 [^focus]: [[src 2026-12-27 typescript ai sdk]]
 

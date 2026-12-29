@@ -4,12 +4,12 @@ title: "Next.js Streaming a Menu"
 description: "Keep a slow delivery estimate from holding back a readable restaurant page."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 nextjs app router]]"]
+sources: ["[[src 2026-12-29 next quote transport]]", "[[src 2026-12-27 nextjs app router]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [nextjs, saffron, enriched, howto]
@@ -77,6 +77,47 @@ The first visible content waits 400 ms despite a loading boundary. Where might t
 > The parent may await the estimate before returning the boundary. Move consumption into the slower child and test with the estimate deliberately held open.
 
 Apply this in the running ticket office. [[Next.js POST Requests and Live Receipts#Link to a screen that can arrive in parts|Link to a screen that can arrive in parts]].
+
+## Stream the queue after the price
+
+At three portions the customer can see 1,500 cents immediately. A slower kitchen clock supplies the nine-minute estimate later. Use this file in the [[Next.js Forms and Server Actions#Build a quote that works before hydration|quote project]].[^transport]
+
+**`app/quote/[n]/page.jsx`**
+
+```jsx
+import { Suspense } from 'react'
+import { notFound } from 'next/navigation'
+import { quantity } from '../../rule'
+
+async function Estimate({ n, fail }) {
+  await new Promise(resolve => setTimeout(resolve, 900))
+  if (fail) throw Error('Kitchen clock unavailable')
+  return <p>Wait {n * 3} minutes</p>
+}
+export default async function Page({ params, searchParams }) {
+  const n = quantity([(await params).n])
+  if (n === null) notFound()
+  const { fail } = await searchParams
+  return <main>
+    <h1>Estimate {n * 500} cents</h1>
+    <Suspense fallback={<p>Checking queue</p>}>
+      <Estimate n={n} fail={fail === '1'} />
+    </Suspense>
+  </main>
+}
+```
+
+The first gate checks the path. The second reads a test switch from the URL. The 900-millisecond timer stands in for a slow queue service. It starts in the child. The parent has enough data to show the price before that timer finishes. The fallback is the temporary content visible while the child is waiting.
+
+> [!ai] Compare three runs
+> Open `/quote/3` directly with JavaScript enabled. Observe Checking queue followed by Wait 9 minutes. Next move the timer to the top of Page and remove it from Estimate. Rebuild. Now the parent delays the heading too. Finally restore the original and open it with scripts off. The tested browser showed the price and the temporary message at load. A working native form alone did not guarantee the late panel was visible.
+
+A delivery estimate may be optional for browsing. An allergen warning needed to choose a dish is different. If the late content is required to act, provide a complete blocking path or an ordinary link to a separately rendered result. Keep the critical decision unavailable until its inputs are known.
+
+> [!question]- A trace shows both the heading and estimate appearing together. Does that prove the parent awaited the clock?
+> No. Compare a direct request to the production process with the path through the deployed proxy. Inspect when bytes leave each hop. A buffering intermediary or the client can hide an otherwise progressive response. Use [[Next.js Failure Recovery#A failure after a successful response|the forced failure]] to test a second path.
+
+[^transport]: [[src 2026-12-29 next quote transport]]
 
 ## Check yourself
 

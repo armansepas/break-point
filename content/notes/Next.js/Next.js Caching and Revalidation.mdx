@@ -4,12 +4,12 @@ title: "Next.js Caching and Revalidation"
 description: "Choose what to reuse, who can share a menu and how to refresh changed prices."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 nextjs app router]]"]
+sources: ["[[src 2026-12-29 next quote transport]]", "[[src 2026-12-27 nextjs app router]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [nextjs, saffron, enriched, concept]
@@ -84,6 +84,58 @@ Only the menu changes. What should you compare before shortening every cache lif
 > Inspect the tags attached to the search result and the invalidation performed by the update. A shorter lifetime merely narrows the stale interval.
 
 Apply this in the running ticket office. [[Next.js POST Requests and Live Receipts#Separate four kinds of reuse|Separate four kinds of reuse]].
+
+## Which machine reused the answer
+
+A support engineer adds `cache: 'no-store'` to a client request and keeps seeing the same result. The server may be serving an already generated response. Build a test that can tell the two layers apart. Use the [[Next.js Forms and Server Actions#Build a quote that works before hydration|running quote project]] with Cache Components disabled. Create the two route directories before rebuilding.[^transport]
+
+**`app/snapshot/route.js`**
+
+```jsx
+import { randomUUID } from 'node:crypto'
+export const dynamic = 'force-static'
+export function GET() {
+  return Response.json({ sample: randomUUID() })
+}
+```
+
+**`app/live/route.js`**
+
+```jsx
+import { randomUUID } from 'node:crypto'
+export const dynamic = 'force-dynamic'
+export function GET() {
+  return Response.json({ sample: randomUUID() })
+}
+```
+
+A freshly generated identifier is our marker for running the handler. There is no product data or clock involved. Inspect the build's route summary, then save this as `probe.mjs` and run `node probe.mjs` while the production server is listening.
+
+```js
+import assert from 'node:assert/strict'
+for (const path of ['/snapshot', '/live']) {
+  async function read() {
+    const r = await fetch('http://127.0.0.1:39875' + path, { cache: 'no-store' })
+    if (!r.ok) throw Error(String(r.status))
+    return (await r.json()).sample
+  }
+  const first = await read()
+  const second = await read()
+  assert.equal(first === second, path === '/snapshot')
+}
+```
+
+> [!ai] Interpret the evidence
+> The two snapshot reads matched. The two live reads differed. Both requests used the same client option. The static marker was already part of the generated result. The dynamic route computed a new one per request. Rebuild and compare the snapshot with the previous build to test its lifetime.
+
+### Choose an invalidation boundary #level/senior
+
+A museum's exhibition schedule can ship as a release artifact. A capacity counter needs a different contract. A website can show a cached count as a hint if the reservation transaction remains authoritative. Tag each observation with its producer and revision. When the browser is stale, compare a direct request, a fresh navigation and a known write before evicting unrelated entries.
+
+> [!question]- The live route yields a different marker each time but still quotes yesterday's price. Which layer is cleared by this result?
+> It shows this handler ran again. Its upstream request, database replica or client-side state can still be stale. Attach a revision to the price itself and compare it at each boundary. [[Next.js POST Requests and Live Receipts#Separate four kinds of reuse|Run the application cache comparison]].
+
+[^transport]: [[src 2026-12-29 next quote transport]]
 
 ## Check yourself
 

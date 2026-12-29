@@ -4,12 +4,12 @@ title: "AI SDK First Offline Reply"
 description: "Run an AI SDK request in TypeScript, read each value it returns and make a test fail on purpose."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [ai-sdk, llm, enriched]
@@ -76,6 +76,39 @@ An offline model always returns “Which order?” even if the caller sends an e
 > Revisit [[AI SDK First Offline Reply#Follow one call|Follow one call]], then [[LangChain First Local Conversation#Reconstruct the conversation|reconstruct the conversation]].
 
 [^guide]: [[src 2026-12-27 typescript ai sdk]]
+## Catch a prompt wired to the wrong customer
+
+A canned model says Ready even when the prompt points to a different booking. Make the test look inside the call rather than trusting the visible answer.[^localcase]
+
+> [!ai] Run this case independently
+> Install `npm install ai@7.1.22 zod@4.6.7` in a new folder. Save as `case.mjs` and run `node case.mjs` on Node 24. The checks run locally with synthetic data. A silent exit means every assertion held.
+
+```js
+import assert from 'node:assert/strict'
+import { generateText } from 'ai'
+import { MockLanguageModelV4 } from 'ai/test'
+const seen = []
+const model = new MockLanguageModelV4({doGenerate: async ({ prompt }) => {
+  seen.push(prompt)
+  return { content:[{type:'text', text:'Ready'}], warnings:[],
+    finishReason:{unified:'stop'}, usage:{inputTokens:{total:3},outputTokens:{total:1}} }
+}})
+for (const id of ['A7','B9']) {
+  const r = await generateText({model, prompt:'Check '+id, maxRetries:0})
+  assert.equal(r.text,'Ready')
+}
+assert.deepEqual(seen.map(p=>p.at(-1).content[0].text), ['Check A7','Check B9'])
+```
+
+The output assertions would pass if every request used A7. The captured input check fails on the second invocation. Store synthetic input here. A deployed trace should avoid copying private prompt contents.
+
+> [!question]- The prompt names B9 but includes history from A7. Would the last assertion notice?
+> No. Inspect the entire outbound sequence for unexpected identifiers and roles. Add a separate authorization check at the actual data source.
+
+Continue with [[AI SDK Tools and Ownership#Recheck the permission at execution|Recheck the permission at execution]].
+
+[^localcase]: [[src 2026-12-29 ai sdk outcome checks]]
+
 
 [^focus]: [[src 2026-12-27 typescript ai sdk]]
 
