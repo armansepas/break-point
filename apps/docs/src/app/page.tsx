@@ -1,3 +1,4 @@
+import { GameLink } from "@/components/GameLink";
 import { PinButton, Pinned } from "@/components/Pins";
 import { byTitle } from "@/lib/library-items";
 import { subjects } from "./interviews/catalog";
@@ -128,14 +129,7 @@ export default function HomePage() {
             your first three instructions
           </a>
           , try <a href="/saffron">ordering dinner in Saffron</a>,{" "}
-          <a
-            href={
-              (process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001") +
-              "/world"
-            }
-          >
-            explore Driftline
-          </a>
+          <GameLink href="/world">explore Driftline</GameLink>
           , or <a href="/interviews">browse interviews by subject</a>.
         </p>
         <p>

@@ -1,4 +1,5 @@
 "use client";
+import { GameLink } from "@/components/GameLink";
 import { useEffect, useState, type ReactNode } from "react";
 import { PinButton, Pinned, Pins, useLibraryPins } from "./Pins";
 import { compareLabels, byTitle, noteLabel } from "@/lib/library-items";
@@ -41,7 +42,6 @@ type Topic = {
   lessonCount: number;
   interviewCount?: number;
 };
-const play = process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001";
 const read = (key: string): string[] => {
   try {
     return JSON.parse(localStorage.getItem(key) || "[]");
@@ -303,10 +303,10 @@ export function Library({
             </div>
           ))}
         </div>
-        <a className="portal" href={play}>
+        <GameLink className="portal">
           <Compass size={17} />
           Open Play <ArrowUpRight size={15} />
-        </a>
+        </GameLink>
       </aside>
       <div className="desk">
         <header className="toolbar">

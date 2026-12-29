@@ -1,8 +1,7 @@
+import { GameLink } from "@/components/GameLink";
 import { PinButton } from "@/components/Pins";
 import { notFound } from "next/navigation";
 import { subjects } from "../catalog";
-
-const play = process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001";
 
 export function generateStaticParams() {
   return subjects.map(({ id }) => ({ subject: id }));
@@ -32,8 +31,7 @@ export default async function Subject(props: Props) {
           <li key={set.id}>
             <PinButton id={set.id} title={set.label} />
             <a href={set.docsUrl}>{set.label} <small>{set.count ? `· ${set.count} questions` : "· Flashcards"}</small></a>
-            {set.count > 0 && <a aria-label={"Practise " + set.label}
-              href={play + "/practice?interview=" + encodeURIComponent(set.id)}>Practise ↗</a>}
+            {set.count > 0 && <GameLink aria-label={"Practise " + set.label} href={"/practice?interview=" + encodeURIComponent(set.id)}>Practise ↗</GameLink>}
           </li>
         ))}
       </ul>

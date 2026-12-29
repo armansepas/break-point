@@ -1,10 +1,12 @@
+import { GameLink, PracticeCta } from "@/components/GameLink";
+import { vercelGame } from "@/lib/game";
 import { LessonNavigation } from "@/components/LessonNavigation";
 import { LinkPreview } from "@/components/LinkPreview";
 import { source, references } from "@/lib/source";
 import { headingToSlug, loadContentRegistry } from "@break-point/content-sdk";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { getLessonChallengeCounts } from "@break-point/content-sdk";
-import { LevelBadge, PracticeCta } from "@break-point/ui";
+import { LevelBadge } from "@break-point/ui";
 import { Mermaid } from "@/components/Mermaid";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -57,6 +59,9 @@ for (const note of [...registry.notes, ...registry.sources]) {
   }
 }
 function LessonLink(props: React.ComponentProps<"a">) {
+  if (props.href?.startsWith(vercelGame + "/")) {
+    return <GameLink {...props} href={props.href.slice(vercelGame.length)} />;
+  }
   const href = props.href?.replace(process.env.NEXT_PUBLIC_DOCS_BASE_PATH || "", "");
   const preview = href && (previews.get(href) ?? previews.get(href.split("#")[0]));
   const Anchor = defaultMdxComponents.a;
@@ -116,7 +121,6 @@ export default async function Page(props: {
   const MDX = loaded.body;
   const lessonId = page.data.id;
   const adventure = lessonId?.match(/^(javascript|sql|python)\/(index|game-foundations)$/)?.[1];
-  const play = process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001";
   const count = lessonId ? challengeCounts[lessonId] : undefined;
 
   return (
@@ -155,20 +159,19 @@ export default async function Page(props: {
             Mermaid,
           }}
         />
-        {(lessonId?.startsWith("saffron/") || lessonId==="job-board/index") && <a href={play+"/world?track=map"}>Open the exercise archive ↗</a>}
+        {(lessonId?.startsWith("saffron/") || lessonId==="job-board/index") && <GameLink href="/world?track=map">Open the exercise archive ↗</GameLink>}
         {adventure && (
           <p>
-            <a href={play + "/adventure?quest=" + adventure}>
+            <GameLink href={"/adventure?quest=" + adventure}>
               Play the {adventure === "javascript" ? "JavaScript" : adventure === "sql" ? "SQL" : "Python"} adventure ↗
-            </a>
-            {" · "}<a href={play + "/seedbot?lang=" + adventure}>Program Pip in Seedbot ↗</a>
+            </GameLink>
+            {" · "}<GameLink href={"/seedbot?lang=" + adventure}>Program Pip in Seedbot ↗</GameLink>
           </p>
         )}
         {lessonId && count ? (
           <PracticeCta
             lessonId={lessonId}
             challengeCount={count}
-            gameBaseUrl={process.env.NEXT_PUBLIC_GAME_URL}
           />
         ) : null}
       </div>

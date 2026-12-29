@@ -99,3 +99,10 @@ for (const topicId of new Set(lessons.map(l => l.topicId))) {
     page(href);
   }
 }
+
+if (process.env.VERCEL === "1") {
+  const home = read("../out/index.html");
+  assert.match(home, /class="portal" href="\/open-play"/);
+  assert.match(home, /href="\/open-play\/world"/);
+  assert.match(page("/saffron"), /href="\/open-play\/world\?track=order"/);
+}
