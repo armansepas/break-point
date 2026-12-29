@@ -4,7 +4,7 @@ title: "Programming Fundamentals Requests and Waiting"
 description: "Distinguish sending a request, waiting for a result and knowing whether an order was saved."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 number and text foundations]]"]
+sources: ["[[src 2026-12-29 request execution]]", "[[src 2026-12-27 number and text foundations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -52,12 +52,58 @@ async function receipt() {
 
 `await` pauses this function until the promise settles. The screen can keep responding. A server can respond with an error status, so the first wait can finish even when the receipt is unavailable. The second wait reads and interprets the body. See [[JavaScript Fetch and Cancellation]].
 
+### Trace a pause without a server
+
+A paused function lets its caller continue. If a cook says “I’ll check” and comes back later, the cashier can take the next order in between.[^wait]
+
+Save this as `pause.mjs` and run `node pause.mjs`. The words in quotes are the entire input. Predict where “cashier” appears.
+
+```js
+async function check() {
+  console.log("asked")
+  const answer = await Promise.resolve("ready")
+  console.log(answer)
+}
+const done = check()
+console.log("cashier")
+await done
+```
+
+The call prints `asked` before reaching its first wait. Even though `Promise.resolve` already supplies a successful result, the function resumes later. Its caller prints `cashier`. Then the paused function prints `ready` and finishes. The final wait keeps the example tied to that completion.
+
+Move `await done` just above the cashier line. The caller now waits too. You get `asked`, `ready`, `cashier`. Waiting here is useful if the cashier must announce the actual result. It delays unrelated work if the cashier just wants to greet someone else. Try [[Node Backend Middleware#Run the request chain|logging a request]] where the wrong order records the wrong status.
+
+> [!question]- Replace the word ready with sold out. Does the promise reject?
+> No. It still delivers a value. The kitchen refused the order, but the program successfully obtained that answer. Compare [[JavaScript Promises and Async Await#1. Consuming a promise|a rejected operation]].
+
 ## Timeout
 
 A timeout is the point where a caller stops waiting. The kitchen may have saved the meal just before the connection failed. A missing reply alone cannot settle what happened.
 
 > [!question]- The phone loses the receipt. Does a fresh order number make a safe retry?
 > It can buy dinner twice. Reuse the original attempt identifier under the service’s retry contract. Check the stored result before starting another purchase. Follow [[Saffron Order Journey]] to see both sides.
+
+## The reply that arrived too late
+
+A kitchen saves order 51 at second 2. The phone stops waiting at second 3. Its reply arrives at second 4. Draw separate timelines for the kitchen and phone. What should each display at second 3?
+
+> [!example]- Compare your result
+> The kitchen shows one saved order. The phone knows only that it has no answer yet. Show “Checking order” and look up the original attempt. A missing reply cannot justify “Order failed”.
+
+**Investigate a change.** The retry screen generates a fresh attempt number every time it opens. After one payment the kitchen lists 51 and 52. Where should the original number live?
+
+> [!tip]- Hint
+> Mark when the phone first knows the number. Which screen can disappear before a reply?
+
+> [!success]- Check the diagnosis
+> Create and retain it before sending. Reopen the same attempt after a timeout and have the service recognize a repeat. Give an intentional second dinner its own number. Verify one saved order after a lost reply and two after two deliberate purchases.
+>
+> Review [[Programming Fundamentals Requests and Waiting#Timeout|Timeout]].
+
+> [!ai] Practice case
+> The inputs are invented for this exercise. The underlying rule comes from [[src 2026-12-29 request execution]].
+
+[^wait]: [[src 2026-12-29 request execution#Pausing a function]]
 
 [^guide]: [[src 2026-12-27 number and text foundations]]
 

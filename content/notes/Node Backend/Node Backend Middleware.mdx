@@ -4,7 +4,7 @@ title: "Node Backend Middleware"
 description: "Every dishes request needs timing and an account check. Which step should run first?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 request execution]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -28,14 +28,112 @@ Trace both directions. If logging wraps the route and waits for it, logging can 
 > Start timing before the account check if denied requests also matter. Shared steps wrapping the handler are middleware.
 
 > [!abstract] In one breath
-> Middleware is a list of functions that each get the request plus a `next()` to call the rest of the list. Code before `next()` runs on the way **in**, code after it runs on the way **out** (the *onion*). Order decides everything: who sees errors, who can stop the request, and what gets logged.
+> In the promise-based example below, middleware functions each get the request context plus a `next()` to call the rest of the list. Code before `await next()` runs on the way **in**, code after a successful wait runs on the way **out** (the *onion*). Order decides everything: who sees errors, who can stop the request, and what gets logged.
 
 ## The story
 
 Every delivery app route needs the same chores: give the request an id, log it, turn thrown errors into [[Programming Fundamentals First Words#JSON|JSON]], parse the JSON body.
-Copying those lines into each handler means one forgotten `try/catch` crashes the server.
+Copying those lines into each handler can leave a route without the intended error response.
 Middleware pulls the chores out into small functions that wrap every route, in one place, in a fixed order.
-Express, Koa and [[_Hono|Hono]] all work this way; this note builds the pattern by hand on `node:http`.
+Express, Koa and [[_Hono|Hono]] all support middleware, with different rules for passing control; this note builds the pattern by hand on `node:http`.
+
+## Run the request chain
+
+Middleware is a [[Programming Fundamentals First Words#Function|function]] that can pass a request to another function or stop it. A customer asking for dish 7 gets the dish status. A visitor without a pass gets a refusal before the lookup starts.[^run]
+
+Instead of beginning with the generic composer below, connect three functions by hand. The **context** is a fresh [[Programming Fundamentals First Words#Object|object]] shared by the functions handling one request. The name `next` refers to a [[Programming Fundamentals First Words#Callback|callback]] that starts the next piece of work. In `() => dish(ctx)`, the empty parentheses mean it needs no new arguments. It remembers this request’s context through a [[Programming Fundamentals First Words#Closure|closure]].
+
+Save the file as `guard.mjs` in an empty directory. Run `node guard.mjs` with Node 24.22.3. It starts a private server on this machine, asks the operating system for an available port with `0`, makes three requests and closes. Run it again for a clean record list. No packages or accounts are needed.
+
+> [!warning] Local simulation
+> The caller controls the demo header. Anyone can write “yes”. A real service must establish [[Programming Fundamentals First Words#Authentication|who made the request]] and check [[Programming Fundamentals First Words#Authorization|what they may do]]. The exercise measures control flow only. The lookup is an in-memory comparison and all responses have empty bodies.
+
+```js
+import { createServer } from 'node:http'
+import assert from 'node:assert/strict'
+
+const records = []
+async function log(ctx, next) {
+  await next()
+  records.push([ctx.path, ctx.status, ctx.lookups])
+}
+async function guard(ctx, next) {
+  if (!ctx.member) {
+    ctx.status = 401
+    return
+  }
+  await next()
+}
+async function dish(ctx) {
+  ctx.lookups++
+  await Promise.resolve()
+  ctx.status = ctx.path === '/dishes/7' ? 200 : 404
+}
+const server = createServer(async (req, res) => {
+  const ctx = { path: req.url, member: req.headers['x-demo'] === 'yes',
+                status: 500, lookups: 0 }
+  await log(ctx, () => guard(ctx, () => dish(ctx)))
+  res.writeHead(ctx.status).end()
+})
+server.listen(0, '127.0.0.1')
+await new Promise(resolve => server.once('listening', resolve))
+try {
+  const base = 'http://127.0.0.1:' + server.address().port
+  for (const [path, member, status, count] of [
+    ['/dishes/7', 'yes', 200, 1],
+    ['/dishes/7', 'no', 401, 0],
+    ['/dishes/9', 'yes', 404, 1]
+  ]) {
+    const reply = await fetch(base + path, { headers: { 'x-demo': member } })
+    const row = records.at(-1)
+    console.log(reply.status, ...row)
+    assert.equal(reply.status, status)
+    assert.deepEqual(row, [path, status, count])
+  }
+} finally {
+  server.close()
+}
+```
+
+Read the nested call from the outside. The logger calls the guard. The guard decides whether to call the dish function. Each `await` waits for the [[Programming Fundamentals Requests and Waiting#Promise|promise]] returned by the inner function. The initial 500 is a deliberately visible fallback. The lookup increments its counter before it pauses. Predict the third row before running.
+
+```text
+200 /dishes/7 200 1
+401 /dishes/7 401 0
+404 /dishes/9 404 1
+```
+
+Each row shows the client’s [[Web Platform HTTP Status Codes#1. The five classes|status]], the path, the logged status and the number of lookups. The second request changes 500 to 401, returns to the logger with zero lookups, then sends 401. The third request passes the guard, changes the counter from zero to one, resumes after the wait and sets 404. The logger sees that final choice. This measures completion of the inner function. Sending the reply happens later.
+
+### Break the guard
+
+Insert `await next()` **between** `ctx.status = 401` and `return`. Does setting a status prevent the lookup?
+
+> [!example]- Compare the second row
+> The second row becomes `200 /dishes/7 200 1`. The lookup ran and overwrote 401. The equality check stops the run. Remove the inserted line and rerun all three requests. The zero in the last column matters even if another function later restores 401.
+
+### Change the access rule
+
+Make `/health` public. A visitor must get 200 there with zero lookups. A visitor asking for dish 7 must still get 401. Keep one log entry per request.
+
+> [!tip]- Hint
+> Find the first point inside the logger that still has a choice about calling the lookup.
+
+> [!success]- Worked change
+> At the start of the guard add `if (ctx.path === '/health') { ctx.status = 200; return }`. Add `['/health', 'no', 200, 0],` to the case list. The logger resumes on the early return. Moving the exception outside the logger loses the record. Check all four rows, including the original rejection.
+
+### Diagnose a misleading log
+
+Someone moves `records.push(...)` above the wait in the logger. The client gets 404 for dish 9, yet the log shows 500 and zero lookups. Explain both numbers and repair the logger without changing the route.
+
+> [!tip]- Hint
+> Trace when the array copies the two numbers. Does it keep watching the context?
+
+> [!success]- Worked diagnosis
+> The array captured the initial numbers before the guard or lookup ran. Move the push below `await next()`. The missing dish must now log 404 and one lookup. A rejected promise needs separate handling as shown in [[Node Backend Middleware#5. Error middleware|the error layer]].
+
+> [!ai] Verified
+> Node 24.22.3 on 2026-12-29 produced all three rows. Calling the lookup inside the refusal branch reproduced the 200 versus 401 assertion failure.
 
 ## The picture
 
@@ -177,11 +275,11 @@ Hono goes one step further: it catches errors itself and routes them to `app.onE
 |---|---|---|
 | `next()` returns | nothing useful (callback style) | a promise: `await next()` waits for downstream |
 | "after the handler" code | needs `res.on('finish')` | just code after `await next()` |
-| errors | `next(err)` or a rejected promise (Express 5) → error handler[^3][^4] | `throw`, caught by an outer `try/catch` |
+| errors | `next(err)` or a rejected promise (Express 5) → error handler[^3][^4] | Our stack and Koa allow an outer catch. Hono handles downstream errors before returning to the caller.[^run] |
 | forgotten `next()` | "the request will be left hanging"[^3] | the chain stops; outer layers still finish |
 
 > [!ai] Added context, not from a source
-> The "`res.on('finish')`" row is general Express practice, not from the Express guide: `res` emits `'finish'` when the [[Programming Fundamentals First Words#Response|response]] has been sent (see the `http` docs), which is when an Express logger knows the final status.
+> The "`res.on('finish')`" row is general Express practice, not from the Express guide: `res` emits `'finish'` when the [[Programming Fundamentals First Words#Response|response]] has been sent (see the `http` docs), which lets a logger inspect the selected status. It does not prove the client received the response.[^run]
 
 ## Gotchas
 
@@ -193,6 +291,26 @@ Hono goes one step further: it catches errors itself and routes them to `app.onE
 
 > [!warning] Express: answer *or* call `next()`
 > If an Express middleware does neither, "the request will be left hanging."[^3]
+
+## Put the guard in the right place
+
+Draw a request path that records every attempt but runs the dish lookup only for signed-in customers. Predict the lookup count for one allowed and two denied requests.
+
+> [!example]- Compare your result
+> Start the log, check the account, then run the lookup only on success. Finish the log on the way back. Expect three log entries and one lookup.
+
+**Investigate a change.** All three requests reach the lookup even though two clients see a denial. Which observation would disprove the claim that the guard works?
+
+> [!tip]- Hint
+> Compare the lookup count with the number of allowed requests.
+
+> [!success]- Check the diagnosis
+> A count of three proves the response alone hid the unwanted work. Stop at the denial before calling the next function. Verify both the status and the absence of a lookup for each denied request.
+>
+> Review [[Node Backend Middleware#Run the request chain|Run the request chain]].
+
+> [!ai] Practice case
+> The inputs are invented for this exercise. The underlying rule comes from [[src 2026-12-29 request execution]].
 
 ## Check yourself
 
@@ -218,6 +336,8 @@ Hono goes one step further: it catches errors itself and routes them to `app.onE
 [^3]: [[src 2026-11-29 node-backend docs]]: Express 5 "Writing middleware" and "Using middleware"
 [^4]: [[src 2026-11-29 node-backend docs]]: Express 5 "Error handling"
 [^5]: [[src 2026-11-29 node-backend docs]]: Hono middleware guide (note on errors and `app.onError()`)
+
+[^run]: [[src 2026-12-29 request execution#Observing the result]]
 
 [^focus]: [[src 2026-11-29 node-backend docs]]
 

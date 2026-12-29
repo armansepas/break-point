@@ -79,6 +79,26 @@ WHERE r.id=next.id RETURNING r.id;
 > [!tip] Design exercise
 > In a real worker, commit the claim before external work. Track an expiry and a claim token so a restarted worker can recover abandoned tasks and a stale worker cannot mark a newer attempt complete. Make the external effect [[Programming Fundamentals First Words#Idempotency|idempotent]]. The row lock covers only the claim transaction.[^lab19]
 
+## Draw the waiting cycle
+
+Transaction A holds row 7 and requests 9. B holds 9 and requests 7. Draw an arrow from each waiting transaction to the one it needs. Change the lock order to prevent this cycle.
+
+> [!example]- Compare your result
+> A waits for B and B waits for A. If both take 7 before 9, one waits at 7 while the other can finish. The second transaction holds no row needed by the first.
+
+**Investigate a change.** A trace shows B waiting for A, while A is still working and waits for nobody. A dashboard calls every long wait a deadlock. What evidence is missing?
+
+> [!tip]- Hint
+> Follow the arrows until one ends or returns to its start.
+
+> [!success]- Check the diagnosis
+> The arrow ends at A. This is blocking without a demonstrated cycle. Inspect the holder’s work and transaction lifetime. A detector that only measures elapsed time cannot distinguish these cases.
+>
+> Review [[PostgreSQL Locks and Deadlocks#Trace a blocked writer|Trace a blocked writer]].
+
+> [!ai] Practice case
+> The inputs are invented for this exercise. The underlying rule comes from [[src 2026-12-15 postgresql server and operations]].
+
 ## Check yourself
 
 > [!question]- What distinguishes a deadlock from a long wait?
