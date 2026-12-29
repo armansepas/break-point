@@ -1,0 +1,202 @@
+---
+id: node-backend/interview/requests-and-workers
+title: "Node Backend Interview - Requests and Workers"
+description: "Twelve cases about passing control, observing failures and assigning work to another thread."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 node worker messages]]", "[[src 2026-12-29 request execution]]", "[[src 2026-11-29 node-backend docs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+questions: 12
+aliases: []
+tags: [node, interview]
+---
+
+# Node Backend Interview - Requests and Workers
+
+Write the order of operations before opening an answer. Give each request its own line.
+
+## Easy
+
+### Q1 · easy · A logger wraps a guard that refuses a request without calling the next function. How many times should the dish lookup run?
+
+> [!tip]- Hint
+> Count calls that cross the guard.
+
+> [!success]- Answer
+> **Short answer:** Zero.
+>
+> **Why:** The guard returns to its caller. The outer logger can still record the refusal.
+>
+> **Common wrong answer:** One log entry describes a request, even when no lookup occurred.
+>
+> **Learn it:** [[Node Backend Middleware#Run the request chain]]
+
+### Q2 · easy · A request context begins at 500. The route later chooses 404. What number does a logger copy if it reads the status before starting the route?
+
+> [!tip]- Hint
+> Mark when the read happens.
+
+> [!success]- Answer
+> **Short answer:** 500.
+>
+> **Why:** The number is copied while it still holds the fallback. A later change to the context cannot rewrite the copied number.
+>
+> **Common wrong answer:** 404 is the final reply, which the early read has not observed.
+>
+> **Learn it:** [[Node Backend Middleware#Diagnose a misleading log]]
+
+### Q3 · easy · A worker receives an ordinary copied array containing 800 cents and increases its local first element by 100. What does the parent’s original first element hold?
+
+> [!tip]- Hint
+> Draw a separate box for each array.
+
+> [!success]- Answer
+> **Short answer:** 800 cents.
+>
+> **Why:** The worker changed its own copy to 900. The parent needs an explicit message to obtain the new number.
+>
+> **Common wrong answer:** 900 would require the parent to update its own copy or use a different sharing mechanism.
+>
+> **Learn it:** [[Node Backend Worker Threads#Send a copy]]
+
+## Medium
+
+### Q4 · medium · A public health check and a private dish lookup both need logging. Where can the health check return without bypassing the log? #level/mid
+
+> [!tip]- Hint
+> Identify the first shared operation.
+
+> [!success]- Answer
+> **Short answer:** Inside the logger’s wrapped work, before the private lookup.
+>
+> **Why:** The public path can choose success and return immediately. The logger still resumes for that request.
+>
+> **Common wrong answer:** Putting the health response before the logger loses that observation.
+>
+> **Learn it:** [[Node Backend Middleware#Change the access rule]]
+
+### Q5 · medium · A visitor receives 401, but a private lookup counter increased once. Which two checks should a regression test make? #level/mid
+
+> [!tip]- Hint
+> Separate the reply from the work done to produce it.
+
+> [!success]- Answer
+> **Short answer:** Assert both the refusal status and zero private lookups.
+>
+> **Why:** A later layer can overwrite the status after the protected operation ran. Measure the operation itself with a counter scoped to that request.
+>
+> **Common wrong answer:** Checking only the response would pass the broken implementation.
+>
+> **Learn it:** [[Node Backend Middleware#Break the guard]]
+
+### Q6 · medium · A service spends 180 ms waiting on a remote menu and 1 ms summing three prices. Where would you investigate before adding workers? #level/mid
+
+> [!tip]- Hint
+> Compare the waiting time with the time spent on arithmetic.
+
+> [!success]- Answer
+> **Short answer:** Investigate the remote request and its deadline.
+>
+> **Why:** Moving one millisecond of work cannot remove the 180 ms wait. Trace each part independently before changing the execution model.
+>
+> **Common wrong answer:** A dedicated thread cannot make the remote server reply faster.
+>
+> **Learn it:** [[Node Backend Worker Threads#Choose what to move]]
+
+## Hard
+
+### Q7 · hard · A worker exits with code zero without sending a message. The caller requires one total. What outcome should the caller report? #level/senior
+
+> [!tip]- Hint
+> Compare the process signal with the business contract.
+
+> [!success]- Answer
+> **Short answer:** Report a missing result.
+>
+> **Why:** Exit proves the worker ended. With no message the total is unknown. A listener for exit can reject an unsettled promise.
+>
+> **Common wrong answer:** Returning zero invents a price that the worker never calculated.
+>
+> **Learn it:** [[Node Backend Worker Threads#Lose the result]]
+
+### Q8 · hard · A worker posts a progress string and then 1700. A single-use message handler resolves the job on the first event. What must change? #level/senior
+
+> [!tip]- Hint
+> Trace which message consumes the listener.
+
+> [!success]- Answer
+> **Short answer:** Keep listening until a valid final response arrives.
+>
+> **Why:** Give progress and final messages distinct kinds. Handle errors and exit while waiting and remove the listener at completion.
+>
+> **Common wrong answer:** Ignoring the first message inside a one-use listener still consumes that listener.
+>
+> **Learn it:** [[Node Backend Worker Threads#Repair a progress message]]
+
+### Q9 · hard · Three workers are busy and the two waiting slots are full. The next request is put into an unlimited retry list. What resource limit has the design lost? #level/senior
+
+> [!tip]- Hint
+> Count all places that retain a pending job.
+
+> [!success]- Answer
+> **Short answer:** The bound on total outstanding work.
+>
+> **Why:** A second waiting list continues to consume memory even though the first queue reports a fixed length. Apply admission control before retaining another job.
+>
+> **Common wrong answer:** A fixed worker count bounds active work alone.
+>
+> **Learn it:** [[Node Backend Worker Threads#Bound the waiting line]]
+
+## Expert
+
+### Q10 · expert · A custom promise-based dispatcher sends an error into an outer catch. A Hono logger instead sees a response after a downstream exception. Why might both observations be valid? #level/senior
+
+> [!tip]- Hint
+> Check which layer translates failure into a response.
+
+> [!success]- Answer
+> **Short answer:** The two dispatchers expose different error contracts.
+>
+> **Why:** The custom dispatcher propagates rejection. Hono handles the downstream error before returning control to upstream middleware. Test each documented path separately.
+>
+> **Common wrong answer:** A shared function name cannot establish identical rejection behavior.
+>
+> **Learn it:** [[Node Backend Middleware#6. Express-style vs onion-style]]
+
+### Q11 · expert · A worker sends a valid final message, then exits. Why does a later call to reject fail to replace the successful promise result, and when would this design be unsafe? #level/senior
+
+> [!tip]- Hint
+> Track the first event that settles the promise.
+
+> [!success]- Answer
+> **Short answer:** The first settlement wins. This is safe only when that message really is final.
+>
+> **Why:** A protocol requiring a later durability check must defer success until that check passes. Posting a provisional value too early cannot be undone by rejection.
+>
+> **Common wrong answer:** The last event does not automatically replace the first outcome.
+>
+> **Learn it:** [[Node Backend Worker Threads#Lose the result]]
+
+### Q12 · expert · Two users request the same dish concurrently. A logger stores the current request in a shared variable before waiting. How can you expose incorrect attribution even when both return 200? #level/senior
+
+> [!tip]- Hint
+> Give the requests different identities and control completion order.
+
+> [!success]- Answer
+> **Short answer:** Pause the first request, start the second, then finish the first while the shared slot holds the second identity.
+>
+> **Why:** Check each recorded identity against the request that completed. Keep a fresh context per request and repeat in both completion orders.
+>
+> **Common wrong answer:** Identical status codes can hide the identity swap. Counting two log entries alone misses it.
+>
+> **Learn it:** [[Node Backend Middleware#Run the request chain]]
+
+Return to [[_Node Backend Interview]].
+
+> [!lesson-nav] Node Backend Interview · 1 of 1
+> [[_Node Backend Interview|← Previous]] · [[_Node Backend Interview|Interview map]] · [[_Auth Concepts|Next → Auth Concepts]]

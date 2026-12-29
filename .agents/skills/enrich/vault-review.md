@@ -11,7 +11,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `programming-fundamentals/arrays-lists-stacks-and-queues` · Unread
 - `programming-fundamentals/big-o-and-complexity` · Unread
 - `programming-fundamentals/bits-and-overflow` · Unread
-- `programming-fundamentals/concurrency-and-parallelism` · Unread
+- `programming-fundamentals/concurrency-and-parallelism` · Clarified buffer ownership. Full review open.
 - `programming-fundamentals/conversion-and-coercion` · Unread
 - `programming-fundamentals/error-handling` · Unread
 - `programming-fundamentals/first-words` · Unread
@@ -385,6 +385,10 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `scaling-saffron/index` · Map links added
 
 ## Node Backend
+
+- `node-backend/worker-threads` · Message, error and exit tested. Worker pool implementation open.
+- `node-backend/interview/index` · New bank map
+- `node-backend/interview/requests-and-workers` · Twelve request and worker cases
 
 - `node-backend/error-handling` · Unread
 - `node-backend/event-loop` · Unread

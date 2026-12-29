@@ -1,0 +1,130 @@
+---
+id: node-backend/worker-threads
+title: "Node Backend Worker Threads"
+description: "Move a price calculation off the request thread and distinguish a worker reply from a clean exit."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node worker messages]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, enriched]
+---
+
+# Node Backend Worker Threads
+
+## 80/20
+
+A worker can run a long calculation while the main thread handles other requests. Send the inputs, wait for an explicit result and handle a worker that exits without sending one.[^focus] [Try the failure](#lose-the-result)
+
+A kitchen wants to try a different price for every possible combination on tomorrow’s menu. Meanwhile a customer needs today’s receipt. Why might the receipt wait even when nobody is changing it?
+
+> [!abstract] Separate calculation from waiting
+> A long calculation occupies the thread that runs it. Moving it into a worker gives the request handler a chance to respond. Starting a worker and copying the inputs also cost time. Measure both before moving work.[^worker]
+
+## Choose what to move
+
+A worker thread is another [[Programming Fundamentals First Words#Thread|path of execution]] inside the same [[Programming Fundamentals First Words#Process|running program]]. One path can score menu combinations while another accepts requests. Running calculations on different processor cores at the same time is [[Programming Fundamentals Concurrency and Parallelism#1. The definitions|parallelism]].
+
+Suppose a request does 200 milliseconds of uninterrupted arithmetic. A second request arrives 10 milliseconds into that work. On the same thread it can wait roughly another 190 milliseconds before its handler even starts. Wrapping the arithmetic in an async function still runs that arithmetic on the calling thread. Compare [[Node Backend Event Loop#A two-second calculation delays a tiny reply|a blocked reply]].
+
+Change the first request to spend 200 milliseconds waiting for a network response instead. An asynchronous request can give the thread back while it waits. A worker adds its own setup without shortening the remote wait. Start with [[Node Backend Fetch#2. Timeouts and cancellation|a deadline for the request]]. These timings illustrate the choice and are not benchmark results.[^worker]
+
+## Send a copy
+
+Sending the ordinary array `[800, 200, 600]` as worker data gives the worker its own copy. Adding 100 to its first number leaves the parent’s first number at 800. The worker must send back any result the parent needs.[^copy]
+
+The input is three prices in cents. Try a hypothetical $1 increase on the first dish only. Predict both the trial total and the original list before running. This small calculation makes the data movement visible. For three prices alone, do the addition directly.
+
+Save this as `kitchen.mjs` in an empty folder. Use `node kitchen.mjs` with Node 24.22.3. There are no package installs, external services or saved data. Each run starts afresh.
+
+```js
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
+import assert from 'node:assert/strict'
+
+if (isMainThread) {
+  const prices = [800, 200, 600]
+  const worker = new Worker(new URL(import.meta.url), { workerData: prices })
+  const result = await new Promise((resolve, reject) => {
+    worker.once('message', resolve)
+    worker.once('error', reject)
+    worker.once('exit', code => reject(new Error('No result, exit ' + code)))
+  })
+  console.log(result, prices)
+  assert.equal(result, 1700)
+  assert.deepEqual(prices, [800, 200, 600])
+} else {
+  workerData[0] += 100
+  parentPort.postMessage(workerData.reduce((sum, cents) => sum + cents, 0))
+}
+```
+
+Read `import.meta.url` as “the address of this module”. Both threads open the same file. Only the parent takes the `isMainThread` branch. Without that choice a worker could keep starting more workers.
+
+1. The parent passes a three-element [[Programming Fundamentals First Words#Array|array]] to the worker and waits for a [[Programming Fundamentals Requests and Waiting#Promise|promise]].
+2. The worker’s first element changes from 800 to 900. The expression `+= 100` adds 100 and stores the new value at position zero.
+3. The running sum in `reduce` starts at 0 and becomes 900, 1100 and 1700. The worker sends that number through its channel back to the parent.
+4. The parent prints `1700 [ 800, 200, 600 ]`. The two [[Programming Fundamentals First Words#Assertion|assertions]] check the message and the untouched input separately.
+
+> [!question]- If the worker changes its local copy but sends only the number 1700, can the parent recover which position changed from the total alone?
+> No. Increasing the second price by 100 would produce the same sum. Send the changed position or the new list too if the caller needs that detail.
+
+## Lose the result
+
+A worker can exit normally without delivering a result. For example, deleting the `postMessage` line lets the worker finish its calculation branch silently. The parent must distinguish a finished thread from a completed business task.[^exit]
+
+The three `once` calls install one-time listeners. A message resolves the promise with a value. An uncaught worker error rejects it with the cause. Exit without a previous message or error rejects it with a missing-result error. A promise keeps its first outcome, so the exit listener cannot undo a previous success. This specific protocol expects exactly one final message.
+
+Try each edit on a fresh copy of the file.
+
+| Edit in the worker branch | Observable result | Reason |
+| --- | --- | --- |
+| Remove the entire line calling `postMessage` | `No result, exit 0` | The worker finished without replying. |
+| Replace that line with `throw new Error("bad price")` | `bad price` | The error arrived before exit. |
+| Restore the original line | 1700 and the original three prices | The reply arrived before exit. |
+
+A worker stuck in a loop emits neither a reply nor an exit while it runs. A service also needs a deadline, a way to stop or replace that worker and a policy for unfinished jobs. Avoid blindly repeating external effects. See [[Programming Fundamentals Requests and Waiting#Timeout|what a timeout can prove]].
+
+> [!ai] Verified on 2026-12-29
+> Node 24.22.3 reproduced all three outcomes. No performance comparison was run.
+
+## Bound the waiting line #level/mid
+
+A worker pool keeps a fixed number of workers ready for repeated jobs. If two workers are busy and three jobs may wait, the sixth simultaneous submission must either wait outside that queue or receive a busy result. Starting another worker for every arrival defeats the limit.[^worker]
+
+> [!ai] Design exercise
+> The following capacities are choices for the exercise. The pool is initially empty and no job finishes during the burst.
+
+A pool has three workers and two waiting spaces. Seven requests arrive in order. List the active, waiting and refused numbers. When request 2 finishes, move the oldest waiting job forward.
+
+> [!tip]- Hint
+> Draw one box per worker and one per waiting slot. Fill workers before the line.
+
+> [!success]- Check the admission decisions
+> Requests 1, 2 and 3 run. Requests 4 and 5 wait. Requests 6 and 7 receive a busy response. Finishing 2 moves 4 into service and leaves 5 waiting. Accepting 6 and 7 into a hidden list would increase the true waiting limit. See [[System Design Dinner Rush Capacity#When the line gets longer]].
+
+## Repair a progress message
+
+A new worker sends `"started"` before the numerical result. The parent reports a successful reply but its total assertion fails. Design the smallest repair that preserves progress messages and still rejects a silent exit.
+
+> [!tip]- Hint
+> Write down which event consumes the single message listener. What is left to hear the number?
+
+> [!success]- Check the protocol
+> The first message settles the promise with text. Replace the single message listener with a listener that stays active for progress and resolves only on an explicitly identified final result. Validate the number and remove the listener when the job ends. Keep error and exit handling. Test progress followed by 1700, progress followed by exit and an error before progress. Revisit [[Node Backend Worker Threads#Lose the result]].
+
+## Related
+
+Compare [[Programming Fundamentals Concurrency and Parallelism#4. Parallelism in Node: worker threads]] and [[Node Backend Middleware#Run the request chain]].
+
+[^focus]: [[src 2026-12-29 node worker messages]]
+[^worker]: [[src 2026-12-29 node worker messages#Choosing work]]
+[^copy]: [[src 2026-12-29 node worker messages#Copies]]
+[^exit]: [[src 2026-12-29 node worker messages#Completion]]
+
+> [!lesson-nav] Node Backend · 13 of 13
+> [[Node Backend Testing|← Previous]] · [[_Node Backend|Topic map]] · [[_Node Backend Interview|Next → Node Backend Interview]]
