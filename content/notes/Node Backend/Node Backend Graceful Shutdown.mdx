@@ -140,6 +140,26 @@ router.get('/health', ({ res }) => {
 > [!warning] Long-lived connections never finish
 > WebSockets, server-sent events and streaming downloads keep a request "active", so `close()` waits forever. `closeAllConnections()` doesn't even touch upgraded sockets like WebSocket.[^1] Track and end them yourself in `onClose`.
 
+## Drain a checkout before closing its database
+
+A checkout starts at second 0 and needs its database connection until second 4. Shutdown begins at second 1. Closing the pool immediately could interrupt an order that the server accepted.
+
+> [!ai] Try a different input
+> Draw a shutdown sequence with a five-second allowance from the signal. When should readiness change and when may the pool close?
+
+> [!example]- Compare your result
+> Stop accepting new work and report unavailable at second 1. Allow the checkout to finish at second 4. Close the now-unused pool before the deadline at second 6.
+
+A second request never completes. Why is waiting for every connection forever risky, and what remains uncertain after the cutoff?
+
+> [!tip]- Hint
+> Separate the deadline for stopping the process from evidence of a committed purchase.
+
+> [!success]- Worked diagnosis
+> Bound the drain, record unfinished work and reconcile uncertain orders using their existing attempt IDs. A forced close cannot prove that the database did or did not commit.
+>
+> [[Node Backend Graceful Shutdown#2. Stop accepting, finish what's running|Review the reasoning]].
+
 ## Check yourself
 
 > [!question]- Why is calling `process.exit(0)` at the end of `shutdown()` a bad idea?

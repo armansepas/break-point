@@ -266,16 +266,16 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 ## TanStack Form
 
 - `tanstack-form/capstone-multi-step-job-application` · Unread
-- `tanstack-form/composition` · Unread
-- `tanstack-form/core-concepts` · Unread
-- `tanstack-form/listeners-and-linked-fields` · Unread
+- `tanstack-form/composition` · Applied practice — Reuse one control twice
+- `tanstack-form/core-concepts` · Applied practice — Keep a quantity numeric
+- `tanstack-form/listeners-and-linked-fields` · Applied practice — Recheck a linked field
 - `tanstack-form/options-cheatsheet` · Unread
-- `tanstack-form/overview` · Unread
-- `tanstack-form/project-structure` · Unread
-- `tanstack-form/reactivity` · Unread
+- `tanstack-form/overview` · Applied practice — Trace a controlled input
+- `tanstack-form/project-structure` · Applied practice — Place a policy change
+- `tanstack-form/reactivity` · Applied practice — Watch one total
 - `tanstack-form/scenario-standardize-forms-across-an-app` · Unread
-- `tanstack-form/setup` · Unread
-- `tanstack-form/validation` · Practice added — Keep the right delivery quote
+- `tanstack-form/setup` · Applied practice — Verify the smallest form
+- `tanstack-form/validation` · Applied practice — Choose feedback timing
 - `tanstack-form/index` · Map links added
 
 ## Front-end Interview
@@ -390,22 +390,22 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 - `node-backend/one-ticket-after-a-retry` · Local rollback, duplicate delivery, restart and partial input tested.
 
-- `node-backend/worker-threads` · Message, error and exit tested. Worker pool implementation open.
+- `node-backend/worker-threads` · Applied practice — A delayed result belongs to an earlier job
 - `node-backend/interview/index` · New bank map
 - `node-backend/interview/requests-and-workers` · Twelve request and worker cases
 
-- `node-backend/error-handling` · Links repaired only
-- `node-backend/event-loop` · Unread
-- `node-backend/fetch` · Links repaired only
-- `node-backend/graceful-shutdown` · Unread
-- `node-backend/http-server` · Links repaired only
-- `node-backend/middleware` · Practice added — Put the guard in the right place · Links repaired
-- `node-backend/modules-and-typescript` · Links repaired only
-- `node-backend/overview` · Links repaired only
-- `node-backend/process-and-config` · Unread
-- `node-backend/streams` · Unread
-- `node-backend/structured-logging` · Sentry teaching section and exercises added
-- `node-backend/testing` · Unread
+- `node-backend/error-handling` · Applied practice — Keep a useful cause behind a safe reply
+- `node-backend/event-loop` · Applied practice — Find the pause inside an async handler
+- `node-backend/fetch` · Applied practice — A partner sends headers and then stalls
+- `node-backend/graceful-shutdown` · Applied practice — Drain a checkout before closing its database
+- `node-backend/http-server` · Applied practice — Read a request split across boundaries
+- `node-backend/middleware` · Applied practice — A late error changes the final status
+- `node-backend/modules-and-typescript` · Applied practice — A program runs with the wrong type
+- `node-backend/overview` · Applied practice — Choose a runtime for a reproducible incident
+- `node-backend/process-and-config` · Applied practice — Parse a switch before starting the server
+- `node-backend/streams` · Applied practice — Pause an export without duplicating a row
+- `node-backend/structured-logging` · Applied practice — Match a retry to the original purchase
+- `node-backend/testing` · Applied practice — Prove two tests can run together
 - `node-backend/index` · Map links added · Links repaired
 
 ## Auth Concepts
@@ -510,21 +510,21 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Elasticsearch
 
-- `elasticsearch/aggregations` · Unread
-- `elasticsearch/aliases-and-reindexing` · Unread
-- `elasticsearch/documents-and-indexing` · Unread
-- `elasticsearch/esql` · Unread
-- `elasticsearch/local-setup` · Unread
-- `elasticsearch/mappings` · Practice added — Search a name and group it
-- `elasticsearch/nodejs-client` · Unread
-- `elasticsearch/overview` · Unread
-- `elasticsearch/pagination-sorting-and-highlighting` · Unread
-- `elasticsearch/query-dsl` · Unread
-- `elasticsearch/relevance-tuning` · Unread
-- `elasticsearch/shards-replicas-and-scaling` · Unread
-- `elasticsearch/syncing-from-postgresql` · Unread
-- `elasticsearch/text-analysis` · Unread
-- `elasticsearch/vector-and-hybrid-search` · Unread
+- `elasticsearch/aggregations` · Applied practice — Count the facet before narrowing
+- `elasticsearch/aliases-and-reindexing` · Applied practice — Switch a search name safely
+- `elasticsearch/documents-and-indexing` · Applied practice — Separate a retry from a replacement
+- `elasticsearch/esql` · Applied practice — Trace the table after each stage
+- `elasticsearch/local-setup` · Applied practice — Read a local connection failure
+- `elasticsearch/mappings` · Applied practice — Keep a code and a number distinct
+- `elasticsearch/nodejs-client` · Applied practice — Budget client creation
+- `elasticsearch/overview` · Applied practice — Intersect two term lists
+- `elasticsearch/pagination-sorting-and-highlighting` · Applied practice — Page through identical scores
+- `elasticsearch/query-dsl` · Applied practice — Separate eligibility from scoring
+- `elasticsearch/relevance-tuning` · Applied practice — Track a ranking trade-off
+- `elasticsearch/shards-replicas-and-scaling` · Applied practice — Count shard copies
+- `elasticsearch/syncing-from-postgresql` · Applied practice — Reject a late search update
+- `elasticsearch/text-analysis` · Applied practice — Compare analyzer output
+- `elasticsearch/vector-and-hybrid-search` · Applied practice — Keep unauthorized neighbors out
 - `elasticsearch/index` · Map links added
 
 ## Go
@@ -619,16 +619,16 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Web Scraping
 
-- `web-scraping/css-selectors` · Unread
-- `web-scraping/dynamic-pages-with-playwright` · Unread
-- `web-scraping/fetching-with-httpx` · Unread
-- `web-scraping/overview` · Unread
-- `web-scraping/pagination` · Practice added — Stop a circular catalogue
-- `web-scraping/parsing-html` · Unread
-- `web-scraping/politeness-and-legality` · Unread
-- `web-scraping/retries-and-backoff` · Unread
-- `web-scraping/storing-results` · Unread
-- `web-scraping/use-an-api-instead` · Links repaired only
+- `web-scraping/css-selectors` · Applied practice — Survive a new banner
+- `web-scraping/dynamic-pages-with-playwright` · Applied practice — Wait for a real outcome
+- `web-scraping/fetching-with-httpx` · Applied practice — Reject a plausible error page
+- `web-scraping/overview` · Applied practice — Locate a missing saved row
+- `web-scraping/pagination` · Applied practice — Resolve a next page
+- `web-scraping/parsing-html` · Applied practice — Keep nested title text
+- `web-scraping/politeness-and-legality` · Applied practice — Stay inside a collection budget
+- `web-scraping/retries-and-backoff` · Applied practice — Respect the requested wait
+- `web-scraping/storing-results` · Applied practice — Update one stored dish
+- `web-scraping/use-an-api-instead` · Applied practice — Compare a feed with a page
 - `web-scraping/index` · Map links added
 
 ## pandas
@@ -636,32 +636,32 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `pandas/interview/index` · Unread
 - `pandas/interview/delivery-reports` · Unread
 - `pandas/index` · Map links added
-- `pandas/3-changes-and-copy-on-write` · Unread
-- `pandas/analytics-workflow` · Unread
-- `pandas/cleaning-data` · Unread
-- `pandas/groupby-and-aggregation` · Unread
-- `pandas/merge-join-and-concat` · Practice added — Reconcile two line items
-- `pandas/overview` · Unread
-- `pandas/pivot-and-melt` · Unread
-- `pandas/plotting` · Unread
-- `pandas/reading-and-writing-data` · Unread
-- `pandas/saffron-delivery-times` · Unread
-- `pandas/saffron-receipt-reconciliation` · Unread
-- `pandas/selecting-data` · Unread
-- `pandas/series-and-dataframe` · Unread
-- `pandas/text-and-dates` · Unread
-- `pandas/time-series-basics` · Unread
-- `pandas/what-is-new` · Unread
+- `pandas/3-changes-and-copy-on-write` · Applied practice — Update a selected price
+- `pandas/analytics-workflow` · Applied practice — Stop before publishing
+- `pandas/cleaning-data` · Applied practice — Choose between duplicate records
+- `pandas/groupby-and-aggregation` · Applied practice — Distinguish unknown from zero
+- `pandas/merge-join-and-concat` · Applied practice — Find an unmatched kitchen
+- `pandas/overview` · Applied practice — Choose the unit of a report
+- `pandas/pivot-and-melt` · Applied practice — Resolve a repeated cell
+- `pandas/plotting` · Applied practice — Plot a quiet period honestly
+- `pandas/reading-and-writing-data` · Applied practice — Keep an identifier intact
+- `pandas/saffron-delivery-times` · Applied practice — Separate waiting and travel time
+- `pandas/saffron-receipt-reconciliation` · Applied practice — Reconcile repeated updates
+- `pandas/selecting-data` · Applied practice — Read a reordered table
+- `pandas/series-and-dataframe` · Applied practice — Align a surcharge
+- `pandas/text-and-dates` · Applied practice — Group the same instant
+- `pandas/time-series-basics` · Applied practice — Assign the reporting day
+- `pandas/what-is-new` · Applied practice — Keep a multi-level header
 
 ## Pydantic
 
 - `pydantic/interview/interview-validation-and-settings` · Unread
 - `pydantic/interview/index` · Unread
-- `pydantic/models-and-constraints` · Unread
-- `pydantic/partial-updates-and-serialization` · Practice added — Preserve an omitted field
-- `pydantic/settings-and-environment` · Unread
-- `pydantic/validators-and-strictness` · Unread
-- `pydantic/what-is-new` · Unread
+- `pydantic/models-and-constraints` · Applied practice — Validate after trimming
+- `pydantic/partial-updates-and-serialization` · Applied practice — Preserve a deliberate zero
+- `pydantic/settings-and-environment` · Applied practice — Fail before serving requests
+- `pydantic/validators-and-strictness` · Applied practice — Check two valid numbers together
+- `pydantic/what-is-new` · Applied practice — Separate required from nullable
 - `pydantic/index` · Map links added
 
 ## SQLAlchemy
@@ -669,15 +669,15 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `sqlalchemy/interview/interview-mapping-and-transactions` · Unread
 - `sqlalchemy/interview/interview-queries-and-concurrency` · Unread
 - `sqlalchemy/interview/index` · Unread
-- `sqlalchemy/alembic-migrations` · Unread
-- `sqlalchemy/conflict-handling` · Unread
-- `sqlalchemy/engines-and-sessions` · Unread
-- `sqlalchemy/mapping-tables` · Unread
-- `sqlalchemy/queries-and-aggregation` · Unread
-- `sqlalchemy/relationship-loading` · Unread
-- `sqlalchemy/row-locks-and-workers` · Unread
-- `sqlalchemy/transactions-and-flush` · Practice added — Trace a provisional receipt
-- `sqlalchemy/what-is-new` · Unread
+- `sqlalchemy/alembic-migrations` · Applied practice — Protect a renamed field
+- `sqlalchemy/conflict-handling` · Applied practice — Separate two kinds of conflict
+- `sqlalchemy/engines-and-sessions` · Applied practice — Keep pending changes private
+- `sqlalchemy/mapping-tables` · Applied practice — Follow the stored reference
+- `sqlalchemy/queries-and-aggregation` · Applied practice — Count zero correctly
+- `sqlalchemy/relationship-loading` · Applied practice — Count hidden reads
+- `sqlalchemy/row-locks-and-workers` · Applied practice — Claim the next unlocked row
+- `sqlalchemy/transactions-and-flush` · Applied practice — Compare two sessions
+- `sqlalchemy/what-is-new` · Applied practice — Exercise the asynchronous path
 - `sqlalchemy/index` · Map links added
 
 ## AI Fundamentals
@@ -714,31 +714,31 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## FastAPI
 
-- `fastapi/authentication-and-roles` · Unread
-- `fastapi/create-and-response-models` · Unread
-- `fastapi/cursor-pagination` · Practice added — Continue a changing list
-- `fastapi/deployment-and-rollouts` · Unread
-- `fastapi/errors-and-openapi` · Unread
-- `fastapi/first-route` · Unread
-- `fastapi/integration-tests` · Unread
-- `fastapi/lifespan-and-dependencies` · Unread
-- `fastapi/local-lab` · Unread
-- `fastapi/middleware-and-cors` · Unread
-- `fastapi/application-workflow` · Unread
-- `fastapi/outbox-worker` · Unread
-- `fastapi/patch-semantics` · Unread
-- `fastapi/rag-evaluation` · Unread
-- `fastapi/rag-ingestion-and-migrations` · Unread
-- `fastapi/rag-local-lab` · Links repaired only
-- `fastapi/rag-quotas-and-deadlines` · Unread
-- `fastapi/rag-request-contracts` · Unread
-- `fastapi/rag-service-calls` · Unread
-- `fastapi/request-parameters` · Unread
-- `fastapi/review-endpoint` · Unread
-- `fastapi/routers-and-project-layout` · Unread
-- `fastapi/streaming-responses` · Unread
-- `fastapi/tenant-isolation` · Unread
-- `fastapi/what-is-new` · Unread
+- `fastapi/authentication-and-roles` · Applied practice — Test an authenticated refusal
+- `fastapi/create-and-response-models` · Applied practice — Protect the response shape
+- `fastapi/cursor-pagination` · Applied practice — Handle a new leading row
+- `fastapi/deployment-and-rollouts` · Applied practice — Plan a launch window
+- `fastapi/errors-and-openapi` · Applied practice — Separate invalid input from a conflict
+- `fastapi/first-route` · Applied practice — Distinguish conversion from lookup
+- `fastapi/integration-tests` · Applied practice — Make competing orders meet
+- `fastapi/lifespan-and-dependencies` · Applied practice — Count lifetimes across three requests
+- `fastapi/local-lab` · Applied practice — Explain an unexpected first event
+- `fastapi/middleware-and-cors` · Applied practice — Trace both header directions
+- `fastapi/application-workflow` · Applied practice — Fail between two writes
+- `fastapi/outbox-worker` · Applied practice — Replay an accepted delivery
+- `fastapi/patch-semantics` · Applied practice — Distinguish three edits
+- `fastapi/rag-evaluation` · Applied practice — Locate a mistaken source
+- `fastapi/rag-ingestion-and-migrations` · Applied practice — Distinguish duplicate fragments
+- `fastapi/rag-local-lab` · Applied practice — Test public and private evidence
+- `fastapi/rag-quotas-and-deadlines` · Applied practice — Spend one deadline
+- `fastapi/rag-request-contracts` · Applied practice — Keep ownership out of the body
+- `fastapi/rag-service-calls` · Applied practice — Handle an incomplete status response
+- `fastapi/request-parameters` · Applied practice — Probe the upper limit
+- `fastapi/review-endpoint` · Applied practice — Read the client’s keys
+- `fastapi/routers-and-project-layout` · Applied practice — Compose the public path
+- `fastapi/streaming-responses` · Applied practice — Split a record across chunks
+- `fastapi/tenant-isolation` · Applied practice — Test equal roles across tenants
+- `fastapi/what-is-new` · Applied practice — Check the lifecycle after an upgrade
 - `fastapi/interview/interview-job-operations` · Unread
 - `fastapi/interview/interview-http-contracts` · Unread
 - `fastapi/interview/interview-rag-services` · Unread
@@ -922,16 +922,16 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 - `nextjs/interview/olive-kitchen` · Unread
 - `nextjs/interview/index` · Unread
-- `nextjs/caching-and-revalidation` · Unread
+- `nextjs/caching-and-revalidation` · Applied practice — Refresh a price everywhere
 - `nextjs/capstone-olive-kitchen` · Unread
-- `nextjs/failure-recovery` · Unread
-- `nextjs/first-page` · Unread
-- `nextjs/forms-and-server-actions` · Unread
-- `nextjs/route-handlers` · Unread
-- `nextjs/routes-and-links` · Unread
-- `nextjs/server-and-client-components` · Practice added — Send a menu to a button
-- `nextjs/static-and-live-deployments` · Unread
-- `nextjs/streaming-a-menu` · Unread
+- `nextjs/failure-recovery` · Applied practice — Keep uncertainty visible
+- `nextjs/first-page` · Applied practice — Move a shared footer
+- `nextjs/forms-and-server-actions` · Applied practice — Ignore a submitted total
+- `nextjs/route-handlers` · Applied practice — Return a useful status
+- `nextjs/routes-and-links` · Applied practice — Keep two addresses distinct
+- `nextjs/server-and-client-components` · Applied practice — Keep the button small
+- `nextjs/static-and-live-deployments` · Applied practice — Place the checkout write
+- `nextjs/streaming-a-menu` · Applied practice — Remove an early wait
 - `nextjs/what-is-new` · Unread
 - `nextjs/index` · Map links added
 
@@ -994,10 +994,10 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 - `mongodb/interview/kitchen-documents` · Unread
 - `mongodb/interview/index` · Unread
-- `mongodb/conditional-kitchen-updates` · Practice added — Reject a stale edit
-- `mongodb/documents-and-receipts` · Unread
-- `mongodb/indexes-for-the-kitchen` · Unread
-- `mongodb/sales-pipelines` · Unread
+- `mongodb/conditional-kitchen-updates` · Applied practice — Interpret a failed match
+- `mongodb/documents-and-receipts` · Applied practice — Freeze a purchase price
+- `mongodb/indexes-for-the-kitchen` · Applied practice — Change the kitchen screen
+- `mongodb/sales-pipelines` · Applied practice — Count portions and tickets separately
 - `mongodb/what-is-new` · Unread
 - `mongodb/index` · Map links added
 
@@ -1005,23 +1005,23 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 - `rabbitmq/interview/kitchen-work` · Unread
 - `rabbitmq/interview/index` · Unread
-- `rabbitmq/acknowledgements-and-retries` · Practice added — Survive a second delivery
-- `rabbitmq/exchanges-and-routes` · Unread
-- `rabbitmq/first-kitchen-ticket` · Unread
+- `rabbitmq/acknowledgements-and-retries` · Applied practice — Distinguish a duplicate from a second meal
+- `rabbitmq/exchanges-and-routes` · Applied practice — Count destinations before consumers
+- `rabbitmq/first-kitchen-ticket` · Applied practice — Separate acceptance from preparation
 - `rabbitmq/what-is-new` · Unread
-- `rabbitmq/worker-capacity-and-recovery` · Unread
+- `rabbitmq/worker-capacity-and-recovery` · Applied practice — Count invisible work
 - `rabbitmq/index` · Map links added
 
 ## Kafka
 
-- `kafka/replication-and-acknowledgements` · Single-broker lab run. Multi-broker test open.
-- `kafka/compaction-and-tombstones` · Initial read run. Cleaner timing and offline restoration open.
+- `kafka/replication-and-acknowledgements` · Applied practice — Count availability across two partitions
+- `kafka/compaction-and-tombstones` · Applied practice — Rebuild from snapshots or changes
 
 - `kafka/interview/order-streams` · Added Q13 through Q16. Earlier questions await full review.
 - `kafka/interview/index` · Unread
-- `kafka/consumer-groups-and-offsets` · Practice added — Restart two partitions
-- `kafka/first-order-stream` · Unread
-- `kafka/keys-and-partitions` · Unread
-- `kafka/replay-and-delivery-guarantees` · Unread
+- `kafka/consumer-groups-and-offsets` · Applied practice — Measure lag when arrivals continue
+- `kafka/first-order-stream` · Applied practice — Distinguish a second reader from a restart
+- `kafka/keys-and-partitions` · Applied practice — Choose the ordering boundary before the key
+- `kafka/replay-and-delivery-guarantees` · Applied practice — Separate a replay from a second side effect
 - `kafka/what-is-new` · Unread
 - `kafka/index` · Map links added

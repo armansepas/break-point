@@ -117,6 +117,26 @@ A new worker sends `"started"` before the numerical result. The parent reports a
 > [!success]- Check the protocol
 > The first message settles the promise with text. Replace the single message listener with a listener that stays active for progress and resolves only on an explicitly identified final result. Validate the number and remove the listener when the job ends. Keep error and exit handling. Test progress followed by 1700, progress followed by exit and an error before progress. Revisit [[Node Backend Worker Threads#Lose the result]].
 
+## A delayed result belongs to an earlier job
+
+A reused worker sends progress and then a total. Job A times out and job B starts. A’s late message arrives while B is waiting. A valid number can still belong to the wrong request.
+
+> [!ai] Try a different input
+> Design the smallest message contract to distinguish progress, final answers and the job each belongs to.
+
+> [!example]- Compare your result
+> Include a job identifier and a message kind. Associate each active job with its own completion handler. Accept a final numeric result only for the corresponding active job.
+
+A late total for A resolves B because the pool gives every worker a single “next reply” callback. What order should a regression test force?
+
+> [!tip]- Hint
+> Place the expiry of A between its progress and final messages.
+
+> [!success]- Worked diagnosis
+> Send A progress, expire A, start B, send the old A total, then B’s total. The old reply must leave B pending. Resolve B once and clean up both registrations.
+>
+> [[Node Backend Worker Threads#Repair a progress message|Review the reasoning]].
+
 ## Related
 
 Compare [[Programming Fundamentals Concurrency and Parallelism#4. Parallelism in Node: worker threads]] and [[Node Backend Middleware#Run the request chain]].

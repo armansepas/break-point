@@ -121,6 +121,26 @@ router.get('/dishes/export.ndjson', async ({ res }) => {
 > [!warning] Object mode counts objects, not bytes
 > In object mode `highWaterMark` is a number of objects (default 16). A stream of 16 huge objects can still use a lot of memory.[^1]
 
+## Pause an export without duplicating a row
+
+The writer accepts row A and returns true. It accepts B and returns false. The return value asks the producer to pause before C. It has already taken B.
+
+> [!ai] Try a different input
+> Trace the next action after the drain signal. List the final rows when the connection remains open.
+
+> [!example]- Compare your result
+> Resume with C. The output must contain A, B and C exactly once. Keep the next unread row as the producer’s position.
+
+The file contains A, B, B, C only under load. How could a test reproduce the failure without a real slow client?
+
+> [!tip]- Hint
+> Make a test writer return false on a chosen row and signal readiness later.
+
+> [!success]- Worked diagnosis
+> Record every write, return false for B and delay the drain signal. Assert no C before drain and no repeated B afterwards. Also test a close before drain so waiting cannot continue indefinitely.
+>
+> [[Node Backend Streams#2. Backpressure and `highWaterMark`|Review the reasoning]].
+
 ## Check yourself
 
 > [!question]- What does `false` from `writable.write()` mean, and what should the producer do?

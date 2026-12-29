@@ -39,3 +39,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Node, SQLite and Kafka capstone → tested rollback, duplicate publication, replay and recovery with a disposable broker and local file.
 - [2026-12-29] enrich | Added practice and diagnostic cases with worked answers to 229 concept and how-to lessons across 15 subjects. Linked each new exercise from its subject map.
 - [2026-12-29] enrich | Added paired exercises and links for 251 more lessons across 15 subjects, including Python, databases, networking and the Saffron workshops.
+- [2026-12-29] enrich | Added the remaining 124 lesson exercises with linked answers, bringing practice routes to all 604 concept and how-to pages across 42 subjects. Extended earlier data and AI cases with cross-lesson links.
