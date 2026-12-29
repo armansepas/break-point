@@ -1,0 +1,217 @@
+---
+id: node-backend/one-ticket-after-a-retry
+title: "Node Backend Capstone - One Ticket After a Retry"
+description: "Run Node, SQLite and Kafka locally, interrupt two writes and recover one kitchen ticket from four delivery attempts."
+type: capstone
+topics: [Node Backend, SQLite, Kafka]
+uses: ["[[_SQLite]]", "[[_Kafka]]"]
+status: draft
+sources: ["[[src 2026-12-29 receipt recovery]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, sqlite, kafka, capstone, enriched]
+---
+
+# Node Backend Capstone - One Ticket After a Retry
+
+One customer orders a tofu bowl for 1,000 cents. The first attempt fails halfway through checkout. A retry succeeds, but a message gets sent twice. Can you finish with exactly one receipt and one kitchen ticket?
+
+> [!abstract] What you will build
+> A local Node program saves an order in SQLite. Two separate producer runs send the same event through Kafka. A second run of the kitchen reader tests whether previously saved work survives a restart. No payments, accounts or external services are involved.
+
+## Draw the two failure points
+
+An **outbox** is a table of messages waiting to be sent. Saving receipt 7 and the message `7:placed` in one [[Programming Fundamentals First Words#Transaction|transaction]] means a failure before commit can undo both. It cannot undo a message already delivered to another system.[^local]
+
+```mermaid
+flowchart LR
+  A["Buy 7"] --> B["Receipt and outbox in one transaction"]
+  B --> C["Publisher reads pending work"]
+  C --> D["Kafka records"]
+  D --> E["Unique ticket per event"]
+  C -. "After sending, mark sent" .-> B
+```
+
+The first interruption occurs inside the transaction. The second occurs after Kafka receives a message and before the publisher records that success. Trace both windows in [[Saffron Kafka Events#Two ways to lose lunch]].[^events]
+
+| Piece | Why it exists | Review |
+| --- | --- | --- |
+| Receipt | Remember what the customer bought | [[SQLite Reservations and Rollback#Keep the receipt in step]] |
+| Outbox | Retain an unsent fact after a restart | [[Saffron Kafka Events#Read an event]] |
+| Stream | Make a repeated delivery observable | [[Kafka First Order Stream#Keep the record]] |
+| Ticket | Keep one effect for the same event | [[SQL Constraints#3. UNIQUE: no duplicates]] |
+
+## Create the local program
+
+Use Node 24.22.3, Docker with the `apache/kafka:4.1.1` image and a shell such as Bash. Work in a new empty directory. Save this file as `shop.mjs`. Each invocation opens the same local `study.sqlite` file. To reset, start in another empty directory with a fresh copy of the script.
+
+Read one branch at a time. The name after `shop.mjs` selects an action. In `buy 7`, the text `7` is the stable order identifier. The question marks stand for values supplied to a prepared database statement. The program keeps all prices fixed, so repeating this identifier always means the same purchase. A real checkout must reject conflicting contents under an existing identifier.
+
+```js
+import { DatabaseSync } from 'node:sqlite'
+import { readFileSync } from 'node:fs'
+
+const db = new DatabaseSync('study.sqlite')
+db.exec(`
+  CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, cents INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS outbox (event TEXT PRIMARY KEY, sent INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS tickets (event TEXT PRIMARY KEY);
+`)
+const [action, id] = process.argv.slice(2)
+try {
+  if (action === 'buy' || action === 'fail') {
+    if (!/^[0-9]+$/.test(id ?? '')) throw Error('Use a numeric order ID')
+    db.exec('BEGIN')
+    try {
+      db.prepare('INSERT INTO receipts VALUES (?, 1000) ON CONFLICT(id) DO NOTHING').run(id)
+      if (action === 'fail') throw Error('stop before outbox')
+      db.prepare('INSERT INTO outbox VALUES (?, 0) ON CONFLICT(event) DO NOTHING')
+        .run(id + ':placed')
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  } else if (action === 'pending') {
+    for (const row of db.prepare('SELECT event FROM outbox WHERE sent=0 ORDER BY event').all())
+      console.log(row.event)
+  } else if (action === 'confirm') {
+    db.prepare('UPDATE outbox SET sent=1 WHERE event=?').run(id + ':placed')
+  } else if (action === 'consume') {
+    const insert = db.prepare('INSERT INTO tickets VALUES (?) ON CONFLICT(event) DO NOTHING')
+    for (const event of readFileSync(0, 'utf8').split(/\r?\n/).filter(Boolean)) {
+      if (!/^[0-9]+:placed$/.test(event)) throw Error('Unexpected event')
+      console.log(event, insert.run(event).changes ? 'created' : 'already saved')
+    }
+  } else if (action === 'count') {
+    for (const table of ['receipts', 'outbox', 'tickets'])
+      console.log(table, db.prepare('SELECT count(*) AS n FROM ' + table).get().n)
+  } else {
+    throw Error('Unknown action')
+  }
+} finally {
+  db.close()
+}
+```
+
+The program uses synchronous database calls, so each call occupies the calling thread until it finishes. This makes the command order easy to inspect. For a busy HTTP service, measure how long other requests wait. Read [[Node Backend Worker Threads#Choose what to move]] before relocating work.[^local]
+
+### Read the safeguards
+
+- The [[Programming Fundamentals First Words#Primary key|primary key]] on the receipt makes the second `buy 7` encounter the existing row. `ON CONFLICT(id) DO NOTHING` leaves that row alone. The outbox independently protects the event name.
+- In `pending`, zero means the publisher has not recorded confirmation. Changing the flag to one preserves the row. Counting outbox rows alone cannot tell you how much work remains.
+- In `consume`, input number zero is the program’s standard input. Each line carries one event. The pattern accepts digits followed by `:placed`. The insert reports how many rows changed. One means a new ticket, zero means that identifier already exists.[^local]
+
+## Interrupt checkout
+
+Run each line separately. The first intentionally fails. Predict all three counts before continuing.
+
+```sh
+node shop.mjs fail 7
+node shop.mjs count
+node shop.mjs buy 7
+node shop.mjs buy 7
+node shop.mjs pending
+```
+
+> [!example]- Follow the file across restarts
+> The first run prints `stop before outbox`. The next run sees zero receipts, zero outbox rows and zero tickets. The failed run reached the receipt insert, but rollback undid it. The two successful calls together leave one receipt and one pending line, `7:placed`. If the first count is already positive, check that the working directory was empty.
+
+## Interrupt the publisher
+
+The **publisher** reads unsent rows and sends them to the [[Kafka First Order Stream#Keep the record|broker]]. Simulate its failure by ending the first send without recording success. Stay in the host shell in the directory containing the program.
+
+```sh
+net=bp-ticket-$$
+docker network create --internal "$net"
+docker run --rm -d --name "$net" --network "$net" apache/kafka:4.1.1
+```
+
+The shell substitutes its process number for `$$` to distinguish this lab. Wait for the broker to start. The following commands run Kafka tools inside that disposable container. If creation fails during startup, wait until the broker is ready and retry the creation step. Do not send until the new topic exists.
+
+```sh
+docker exec "$net" /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 --create --topic purchases \
+  --partitions 1 --replication-factor 1
+for attempt in 1 2; do
+  node shop.mjs pending | docker exec -i "$net" \
+    /opt/kafka/bin/kafka-console-producer.sh \
+    --bootstrap-server localhost:9092 --topic purchases \
+    --producer-property acks=all
+done
+```
+
+The vertical bar connects the pending output to the producer. Both runs see the same row because neither has changed its flag. Each sends the entire line as the record value. Here the colon is part of the value. There is no Kafka key parser. Compare [[Kafka First Order Stream#Separate the key from the value]].
+
+```sh
+docker exec "$net" /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic purchases \
+  --from-beginning --max-messages 2 --timeout-ms 8000 > deliveries.txt
+cat deliveries.txt
+```
+
+The file must contain two lines, both `7:placed`. If it does not, stop and inspect the producer output. Only after observing the records, mark the event sent. This manual confirmation exposes the interruption point. In a service the publisher would use a successful delivery acknowledgement. See [[Kafka Replication and Acknowledgements#Predict a write]].[^events]
+
+## Restart the kitchen
+
+Two deliveries share one business identity. Reading them twice gives four attempts to create the ticket. Predict the final counts and what the pending command should print.
+
+```sh
+node shop.mjs confirm 7
+node shop.mjs consume < deliveries.txt
+node shop.mjs consume < deliveries.txt
+node shop.mjs count
+node shop.mjs pending
+```
+
+> [!example]- Check the durable effects
+> The first line creates the ticket. The next three attempts report `already saved`. Each table contains one row. Nothing is pending. The second process had no memory of the first one. The file’s uniqueness rule protected the ticket.
+
+Clean up the broker and network in the same shell, including after a failed exercise. Keep the local file for the next tasks.
+
+```sh
+docker stop "$net"
+docker network rm "$net"
+```
+
+## Distinguish another dinner
+
+The customer buys another identical bowl under order 8. Use the local commands to create it and send the pending line straight to the kitchen, bypassing Kafka. Predict all three counts and which event is still pending.
+
+> [!tip]- Hint
+> The receiver and publisher store different facts. Which command changes the sender’s flag?
+
+> [!success]- Check the second purchase
+> Run `node shop.mjs buy 8`, then `node shop.mjs pending | node shop.mjs consume`. The counts are 2, 2 and 2. Event `8:placed` remains pending because nothing ran confirm. Matching by price would incorrectly suppress this second ticket. Compare [[Saffron Order Journey#The second tap]].
+
+## Repair a partial import #level/mid
+
+In this local test the kitchen accepts a line for order 9 and then encounters damaged text. The input is simulated. No receipt for 9 exists here. Predict which ticket remains and recover without making a second one.
+
+```sh
+printf '9:placed\nbad\n' | node shop.mjs consume
+```
+
+> [!tip]- Hint
+> Look for a transaction around the entire input loop. Compare it with the purchase branch.
+
+> [!success]- Replay a corrected file
+> The first insert completed before the error. Try `printf '9:placed\n10:placed\n' | node shop.mjs consume`. The reader reports 9 already saved and 10 created. The application must still check whether an incoming event is trustworthy. A pattern check alone cannot prove a receipt exists. See [[Kafka Consumer Groups and Offsets#Protect the unfinished prefix|when it is safe to advance progress]].
+
+> [!ai] Verified on 2026-12-29
+> Node 24.22.3 with SQLite 3.54.1 and a disposable Kafka 4.1.1 broker produced two deliveries, one receipt and one ticket for order 7. The second purchase and damaged input were tested locally. The file models one durable kitchen effect. It does not test an external printer, automatic offset commits or replicated broker failure.
+
+## Related
+
+Try [[Kafka Replay and Delivery Guarantees#Walk both crash windows]] and [[SQLite Reservations and Rollback#Roll back a missing receipt]].
+
+[^local]: [[src 2026-12-29 receipt recovery#Local writes]]
+[^events]: [[src 2026-12-29 receipt recovery#Message delivery]]
+
+> [!lesson-nav] Node Backend · 14 of 14
+> [[Node Backend Worker Threads|← Previous]] · [[_Node Backend|Topic map]] · [[_Node Backend Interview|Next → Node Backend Interview]]

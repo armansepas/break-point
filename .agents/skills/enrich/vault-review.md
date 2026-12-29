@@ -386,6 +386,8 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Node Backend
 
+- `node-backend/one-ticket-after-a-retry` · Local rollback, duplicate delivery, restart and partial input tested.
+
 - `node-backend/worker-threads` · Message, error and exit tested. Worker pool implementation open.
 - `node-backend/interview/index` · New bank map
 - `node-backend/interview/requests-and-workers` · Twelve request and worker cases

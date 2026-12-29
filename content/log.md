@@ -36,3 +36,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Kafka 4.4 reference and 4.1.1 lab → +2 lessons on replication, compaction and recovery, +4 interview questions.
 - [2026-12-29] enrich | Node Backend → added worker thread lab on 24.22.3, connected shared concurrency prerequisites and opened a 12-question interview bank.
 - [2026-12-29] enrich | Repaired missing cross-topic links with seven sourced teaching sections and paired exercises, plus four broken local or source references.
+- [2026-12-29] enrich | Node, SQLite and Kafka capstone → tested rollback, duplicate publication, replay and recovery with a disposable broker and local file.
