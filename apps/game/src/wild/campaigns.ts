@@ -1,3 +1,4 @@
+import { driftMarks } from "../drift/atlas.ts";
 import { arcadeMarks } from "../app/arcade/rules.ts";
 import { stamps } from "../city/stamps.ts";
 import { roadExercise } from "../city/roads.ts";
@@ -1576,5 +1577,6 @@ export const marks = quests
     cityMarks,
     arcadeMarks,
     stamps,
+    driftMarks,
     Object.keys(roads).flatMap((id) => roadTrials(id).map((t) => t.mark)),
   );

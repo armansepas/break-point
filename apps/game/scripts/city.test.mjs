@@ -1,3 +1,4 @@
+import { driftMarks } from "../src/drift/atlas.ts";
 import { arcadeMarks } from "../src/app/arcade/rules.ts";
 import { workshops } from "../src/city/workshops.ts";
 import test from "node:test";
@@ -137,7 +138,7 @@ test("each encounter has its own exercise across stages, patrols and city roads"
     assert.ok(marks.includes(s.id));
     check({ id: s.id, prompt: s.question });
   }
-  assert.equal(seen.size + arcadeMarks.length, marks.length);
+  assert.equal(seen.size + arcadeMarks.length + driftMarks.length, marks.length);
 });
 test("the expanded world preserves old districts and all workshop arrivals", () => {
   for (let i = 0; i < 12; i++) {
