@@ -28,3 +28,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-27] enrich | Nine additional tracks, 79 lesson pages, 12 interview sets with 144 cases, 19 maps, offline exercises and link previews.
 - [2026-12-27] enrich | First-use links across 41 subjects, 92 glossary decisions, 28 guided failure cases, corrected pricing and numeric traces, desktop and mobile preview checks.
 - [2026-12-28] organize | Add 80/20 Start Here maps for Programming Fundamentals, AI Fundamentals, SQL, System Design, Project Architectures, Caching, Data Analysis, Data Science, Machine Learning, Networking.
+- [2026-12-29] lesson | Add 80/20 explanations to 589 concept and how-to lessons across 41 topics, expand ten starter guides and align the Rust filter example.
