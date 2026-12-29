@@ -4,7 +4,7 @@ title: "JavaScript P Limit and Task Queues"
 description: "The dashboard requests one summary per owner. Use a shared limit across independent callers without exposing the queue implementation."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -96,6 +96,49 @@ All five requests hit the server immediately. What argument might the caller hav
 
 > [!success]- Worked answer
 > Starting each request before submitting its wrapper bypasses admission. Give the limiter a function that starts work only when invoked.
+
+## Clear a backlog without claiming active work stopped
+
+A concurrency limit controls how many jobs start. Clearing waiting jobs leaves an already running job responsible for finishing or handling its own cancellation.[^trial]
+
+#level/senior
+
+> [!ai] One occupied slot holds a second request in line. Release the first manually so the result is independent of timer speed.
+
+Use an empty directory outside any project with Node 24.22.3. Run `npm install --save-exact p-limit@7.3.3` there. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+import pLimit from 'p-limit'
+const limit = pLimit({ concurrency: 1, rejectOnClear: true })
+const gate = Promise.withResolvers()
+const started = Promise.withResolvers()
+const active = limit(async () => {
+  started.resolve(true)
+  await gate.promise
+  return 'printed'
+})
+const pending = limit(() => 'never started')
+const outcomes = Promise.allSettled([active, pending])
+await started.promise
+console.log(limit.activeCount, limit.pendingCount)
+limit.clearQueue()
+console.log(limit.activeCount, limit.pendingCount)
+gate.resolve(true)
+for (const result of await outcomes) {
+  console.log(result.status === 'fulfilled' ? result.value : result.reason.name)
+}
+```
+
+The two promise controls each provide a promise and a way to settle it. Started proves the first task entered the worker. Gate keeps it there. AllSettled attaches a handler to both outcomes before the queue is cleared. The observed counts moved from one active and one waiting to one active and zero waiting. The results were printed and AbortError.
+
+The explicit rejectOnClear option lets the discarded request settle. With the documented default, a pending promise for discarded work can stay unresolved. An owner waiting for every outcome could then wait indefinitely.
+
+A screen closes while a second screen shares this limiter. Should the first screen call clearQueue on navigation?
+
+> [!success]- Work through the change
+> Doing so drops both screens’ queued work. Keep a global capacity budget but check each task’s owner before starting its expensive operation. Give active work an independent cancellation signal where supported. Test closing the first screen while a second owner still has a legitimate waiting request.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Queue ownership]]
 
 ## Check yourself
 

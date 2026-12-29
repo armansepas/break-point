@@ -4,7 +4,7 @@ title: "JavaScript Scenario - Importing Sparse Prices"
 description: "An import shows the right total but the wrong average. Some rows have no price and zero is legal."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -80,6 +80,40 @@ The total stays 12 while the mean becomes 6. What single observation probably va
 
 > [!success]- Worked answer
 > A truthiness filter may have excluded zero. Use a one-element array containing zero. Its average must be 0. An array with only a missing position must instead produce the no-data result.
+
+## Report missing rows without changing their meaning
+
+An empty slot and an explicit undefined can both read as undefined. Counting which positions actually exist lets an importer separate an absent source column from a value the sender explicitly supplied.[^trial]
+
+#level/senior
+
+> [!ai] The first position is missing. The other positions carry zero, an explicit undefined and twelve cents. Preserve the original one-based row number in diagnostics.
+
+Use an empty directory outside any project with Node 24.22.3. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+const entries = [, 0, undefined, 12]
+let total = 0, observed = 0
+for (let i = 0; i < entries.length; i++) {
+  const v = entries[i]
+  if (!Object.hasOwn(entries, i)) console.log(i + 1, 'hole')
+  else if (v === undefined) console.log(i + 1, 'unknown')
+  else { total += v; observed++ }
+}
+console.log(total, observed, observed ? total / observed : 'no data')
+console.log(JSON.stringify(entries))
+```
+
+The first line identifies a hole at one. The second reports unknown at three. The zero contributes an observation even though it changes no total. The verified result is twelve cents across two observed entries, averaging six. The final serialized array contains null in both missing positions.
+
+If the input is already ordinary JSON from another program, this distinction may be gone before the loop begins. Record explicit status fields before transmission when those two meanings drive different actions. Compare [[Programming Fundamentals Missing Values and Defaults#Preserve intent in an edit|an omitted object property]].
+
+Every position is empty except one explicit zero. What must the report display before and after removing that zero?
+
+> [!success]- Work through the change
+> With the zero present, show one observation and a measured mean of zero. Without it, show no data. Testing the total itself before division would produce the wrong answer for the first input.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Collections and order]]
 
 ## Check yourself
 

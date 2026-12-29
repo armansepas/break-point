@@ -3,7 +3,7 @@ id: fastapi/rag-ingestion-and-migrations
 title: "FastAPI RAG Ingestion and Migrations"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -89,6 +89,42 @@ A document contains the identical sentence at positions 1 and 4. A repeat upload
 >
 > Revisit [[FastAPI RAG Ingestion and Migrations#Follow one request|Follow one request]], then [[LangChain Splitting and Embeddings#Keep a condition with its rule|keep a condition with its rule]].
 
+## Reject a mixed publication
+
+A document replacement has two fragments. The second fails. Should the first new fragment become searchable?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Observe what happens when an exception leaves a transaction block.
+
+```python
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.execute("create table part (n integer primary key, body text not null)")
+with db:
+    db.execute("insert into part values (1, 'old')")
+for end in [None, "second"]:
+    try:
+        with db:
+            db.execute("delete from part")
+            db.executemany("insert into part values (?,?)",
+                           [(1,"first"), (2,end)])
+    except sqlite3.IntegrityError:
+        print("rejected")
+    print(db.execute("select body from part order by n").fetchall())
+db.close()
+```
+
+> [!success]- Check the trace
+> The constraint rejected the second fragment. The previous generation remained visible because the deletion and replacement rolled back together. The successful run then replaced both rows.
+
+> [!ai] Apply it elsewhere
+> This isolated SQLite probe models atomic publication only. For large vector loads stage a separate generation, verify completeness and switch one active pointer. Rehearse migrations on the actual backend. Follow [[FastAPI RAG Evaluation#Distinguish a valid source from a supported claim]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why is chunk position part of uniqueness?
@@ -107,5 +143,5 @@ A document contains the identical sentence at positions 1 and 4. A repeat upload
 
 [^transfercase]: [[src 2026-12-16 langchain and langgraph]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 4 of 25
+> [!lesson-nav] FastAPI · 4 of 29
 > [[FastAPI RAG Request Contracts|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI RAG Service Calls|Next → RAG Service Calls]]

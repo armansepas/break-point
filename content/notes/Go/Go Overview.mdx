@@ -4,13 +4,13 @@ title: "Go Overview"
 description: "What should a first dishes service do before we make it concurrent?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Golang, Why Go]
 tags: [enriched, go, golang, backend]
 ---
@@ -133,6 +133,53 @@ The assignment also disappears between requests without a restart. What smaller 
 
 > [!success]- Worked answer
 > Check whether the handler constructs a fresh store per request. Create one shared store for the process and test two consecutive requests before testing restart.
+
+## Tell a closed dish from a missing dish
+
+A caller asks for dish 8. The menu contains it but the stock count is zero. Another caller asks for 9, which the restaurant has never sold. Can a program tell the callers apart if it reads only the count?
+
+The map pairs dish numbers with portions. The names before `:=` receive two answers from one lookup. The second answer says whether the key existed. `range` visits the three requests in order and the blank identifier discards their positions.
+
+With Go 1.27.5 save `case_1.go` in an empty directory and run `go run case_1.go`. Each start creates fresh state.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	stock := map[int]int{7: 2, 8: 0}
+	for _, id := range []int{7, 8, 9} {
+		left, known := stock[id]
+		fmt.Println(id, left, known)
+		if !known {
+			fmt.Println("unknown")
+			continue
+		}
+		if left == 0 {
+			fmt.Println("sold out")
+			continue
+		}
+		fmt.Println("available")
+	}
+}
+```
+
+The three lookups give two and true, zero and true, then zero and false. A missing integer value gets the zero value. Checking the count first would classify the third request as sold out. The actual dispatch board in [[Go Saffron Dispatch Board#Two questions, two maps|the project]] faces a similar problem. An empty owner can describe a legitimate open order.
+
+This executable embeds the opening stock. Restart it and the same numbers return. A static catalogue preview can work that way. A shop accepting purchases needs a persistent record and a decision shared by every running copy. #level/senior[^trial]
+
+The cook adds dish 9 with zero portions between two requests. Predict exactly which observation must change. What would a test checking only the integer miss?
+
+> [!tip]- Hint
+> Write the pair returned before and after inserting the new key.
+
+> [!success]- Worked answer
+> The pair changes from zero and false to zero and true. The public message changes from unknown to sold out. A count-only assertion fails to detect both a missing update and an incorrect new classification.
+>
+> [[Go Overview#Tell a closed dish from a missing dish|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Language and identity]].
 
 ## Check yourself
 

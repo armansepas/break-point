@@ -3,7 +3,7 @@ id: fastapi/tenant-isolation
 title: "FastAPI Tenant Isolation"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -79,6 +79,47 @@ Two managers have identical roles but belong to separate kitchens. Both kitchens
 >
 > Revisit [[FastAPI Tenant Isolation#The pattern|The pattern]], then [[Drizzle Row Level Security#Test old and new ownership|test old and new ownership]].
 
+## Reuse the same local identifier
+
+Two shops both own voucher 7. Can an identifier-only cache serve the right customer twice?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Compare the identity used for storage with the identity used for reuse.
+
+```python
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from fastapi import Depends
+
+def shop():
+    raise HTTPException(401)
+
+rows = {("a",7):"tea", ("b",7):"cake"}
+app = FastAPI()
+@app.get("/voucher/{n}")
+def voucher(n: int, owner=Depends(shop)):
+    if (owner,n) not in rows:
+        raise HTTPException(404)
+    return rows[owner,n]
+
+with TestClient(app) as c:
+    for key in ["a", "b"]:
+        app.dependency_overrides[shop] = lambda: key
+        print(c.get("/voucher/7").json(), c.get("/voucher/8").status_code)
+    app.dependency_overrides.clear()
+```
+
+> [!success]- Check the trace
+> Both calls use the same route and request number. The verified shop changes from a to b. The response changes from tea to cake. A cache keyed only by 7 would let the first answer cross that boundary.
+
+> [!ai] Apply it elsewhere
+> Test warm and cold caches in both orders. Include the authorized scope and any permission-dependent representation in reuse decisions. Here an override simulates trusted authentication. Follow [[FastAPI Authentication and Roles#Check the challenge and the refusal]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why use another editor for the negative test?
@@ -97,5 +138,5 @@ Two managers have identical roles but belong to separate kitchens. Both kitchens
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 13 of 25
+> [!lesson-nav] FastAPI · 13 of 29
 > [[FastAPI Authentication and Roles|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Create and Response Models|Next → Create and Response Models]]

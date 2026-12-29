@@ -4,12 +4,12 @@ title: "Go What Is New"
 description: "Move from the November Go checkpoint to the tested dispatch package without confusing a patch and a rewrite."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [go, saffron-study, enriched]
@@ -53,6 +53,61 @@ Only the newer build reports missing data. What must be held constant before bla
 
 > [!success]- Worked answer
 > Align dependencies, configuration and initial storage. Compare the recorded toolchain versions and rerun the same request sequence.
+
+## Record the toolchain beside an HTTP contract
+
+A package says go 1.22 and the installed compiler says 1.27.5. A developer treats that difference as proof the router changed. Record the actual toolchain and one observable claim contract together so another build can be compared on equal terms.
+
+Copy the entire [dispatch module](https://github.com/armansepas/break-point/tree/825e58a/labs/saffron-study/dispatch) to an empty directory. Save `case_16_test.go` beside `dispatch.go`. In that copy run `go test -race -count=10 ./...` with Go 1.27.5 and Linux race detector support. The board starts fresh for each test.
+
+```go
+package dispatch
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"testing"
+)
+
+func TestRouteProbe(t *testing.T) {
+	t.Log(runtime.Version())
+	b := NewBoard("42")
+	hits := 0
+	h := Handler(b, func(*http.Request) string { hits++; return "A" })
+	for _, p := range []struct {
+		method        string
+		status, calls int
+	}{
+		{"GET", 405, 0}, {"POST", 204, 1}, {"POST", 204, 2},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(p.method, "/orders/42/claim", nil))
+		if w.Code != p.status || hits != p.calls {
+			t.Fatal(w.Code, hits)
+		}
+		if p.method == "GET" && w.Header().Get("Allow") != "POST" {
+			t.Fatal(w.Header())
+		}
+	}
+}
+```
+
+Run `go test -v -run TestRouteProbe` to see the version. On the measured Go 1.27.5 build, GET stopped before identity lookup, while both POSTs reached it. The second success was a replay. Identical statuses would have hidden an extra identity lookup on a rejected method. A toolchain string may include distribution-specific build options.
+
+When evaluating another patch, keep the module directive, environment, source revision and request sequence fixed. Repeat on the candidate toolchain before drawing any compatibility conclusion. This is a single-build baseline. #level/senior[^trial]
+
+An upgrade comparison also changed the route from POST-only to method-independent. Which additional run separates the two changes?
+
+> [!tip]- Hint
+> Change one dimension while holding the other at its old value.
+
+> [!success]- Worked answer
+> Run the original route with the candidate compiler. Then compare both route versions under that compiler. A GET newly reaching identity lookup can arise from the registration change even when the compiler behaves identically.
+>
+> [[Go What Is New#Record the toolchain beside an HTTP contract|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Requests and ownership]].
 
 ## Check yourself
 

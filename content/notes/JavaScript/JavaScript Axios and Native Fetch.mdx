@@ -4,7 +4,7 @@ title: "JavaScript Axios and Native Fetch"
 description: "Switching clients changes which errors reach catch. Keep the dish service contract stable during the migration."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -107,6 +107,57 @@ A stub now rejects without a response. Where should the field decoder run?
 
 > [!success]- Worked answer
 > Skip it. A network failure supplies no HTTP body. Keep separate tests for the rejected request and the fulfilled 422.
+
+## Separate an HTTP error from a broken success
+
+A request can receive a successful status and still contain unreadable data. A missing menu and a broken menu file require different responses. Fetch and Axios can both enforce this distinction if you choose where to check the status and decode the body.[^trial]
+
+#level/senior
+
+> [!ai] A server on the loopback address returns three canned responses. It closes even if a comparison fails. No public service is involved.
+
+Use an empty directory outside any project with Node 24.22.3. Run `npm install --save-exact axios@1.23.0` there. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+import axios from 'axios'
+import { createServer } from 'node:http'
+const server = createServer((req, res) => {
+  res.statusCode = req.url === '/missing' ? 404 : 200
+  res.end(req.url === '/ready' ? '["tea"]' : 'unavailable')
+})
+await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(true)))
+try {
+  const address = server.address()
+  if (!address || typeof address === 'string') throw Error('no port')
+  for (const name of ['ready', 'missing', 'broken']) {
+    const url = 'http://127.0.0.1:' + address.port + '/' + name
+    const f = await fetch(url)
+    const a = await axios.get(url, {
+      validateStatus: () => true, responseType: 'text', proxy: false
+    })
+    console.log(name, read(f.status, await f.text()), read(a.status, a.data))
+  }
+} finally {
+  server.close()
+}
+/** @param {number} status @param {string} text */
+function read(status, text) {
+  if (status !== 200) return 'status-' + status
+  try { return Array.isArray(JSON.parse(text)) ? 'list' : 'shape' }
+  catch { return 'syntax' }
+}
+```
+
+The server chooses an unused port. Axios explicitly accepts all statuses here and returns text. Fetch already returns a response on 404. The shared reader can therefore decide on status before attempting to interpret the body. Both clients produced list, status-404 and syntax in that order on Node 24.22.3. Checking JSON first would report both error bodies as syntax failures.
+
+A connection failure still rejects before read runs. Label that separately. The list check also says nothing about the entries. Follow [[JavaScript Zod and Runtime Validation#Detect an unexpected contract change|the schema check]] before treating a recognized array as a valid menu.
+
+Change the successful response to a valid empty object. Which branch runs, and should a blank menu appear?
+
+> [!success]- Work through the change
+> The text parses but the array check fails, so both clients report shape. Keep the previous known result separately labelled or display a data error. An empty list would falsely assert a successful search with zero matches.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Responses and shape]]
 
 ## Check yourself
 

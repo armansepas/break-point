@@ -1,0 +1,75 @@
+---
+id: fastapi/scenario-diagnose-a-broken-download
+title: "FastAPI Scenario - Diagnose a Broken Download"
+description: "Explain why a successful export status can accompany an incomplete file."
+type: scenario
+status: draft
+topics: ["[[_FastAPI]]"]
+level: senior
+sources: ["[[src 2026-12-29 fastapi production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [fastapi, enriched, scenario]
+---
+
+# FastAPI Scenario - Diagnose a Broken Download
+
+A buyer's export contains tea but no rice. The application log reports 200. A missing source row, an interrupted stream and a client parsing error call for different fixes. Start with the known two-row input and inspect the response before decoding it.[^focus]
+
+## Compare bytes with the advertised length
+
+The body should contain tea plus a newline and rice plus a newline. That is four bytes plus five. Content-Length tells a client how many bytes to expect for this uncompressed response.
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages. This deliberately inconsistent test application announces the full size and optionally yields only the first row. Do not deploy it.
+
+
+```python
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+rows = [b"tea\n", b"rice\n"]
+expected = sum(map(len, rows))
+
+@app.get("/download")
+def download(broken: bool = True):
+    parts = rows[:1] if broken else rows
+    return StreamingResponse(iter(parts), media_type="text/plain",
+                             headers={"Content-Length":str(expected)})
+
+with TestClient(app) as c:
+    for flag in ["true","false"]:
+        r = c.get("/download?broken=" + flag)
+        print(r.status_code, r.headers["content-length"],
+              len(r.content), r.content == b"".join(rows))
+```
+
+The in-process client recorded 200, 9, 4 and False on the broken path. The corrected path recorded 200, 9, 9 and True. The first number indicates the initial status. The mismatch appears only when comparing the actual bytes with what was promised. A network server or client may instead raise a protocol error for the short body.
+
+## Separate three possible repairs #level/mid
+
+| Observation | Next check | Repair for this case |
+| --- | --- | --- |
+| One record before streaming | Inspect source selection under the caller's identity | Correct the source filter |
+| Two records prepared, four bytes received | Compare emitted bytes and transport errors | Finish the generator or regenerate the failed artifact |
+| Nine bytes received, one row displayed | Feed the decoder split records | Retain incomplete data until a full record arrives |
+
+See [[FastAPI Streaming Responses#Decode text across a byte boundary|the split character test]]. For small files prepare and verify the full body before sending. For large files publish a completed immutable export for retry or use a format with explicit completion checks. Avoid advertising a guessed size.
+
+## Check yourself
+
+A regression replaces rice with cake. Will the byte-count check catch it?
+
+> [!success]- Trace the change
+> The lengths are equal. The equality comparison still fails. For a large report verify record identities and content against a controlled input. Keep partial files separate until validation passes and discard them on interruption.
+
+[^focus]: [[src 2026-12-29 fastapi production workflows#Uploads and streaming]]
+
+> [!lesson-nav] FastAPI · 27 of 29
+> [[FastAPI WebSocket Sessions|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Capstone - Track an Import|Next → Capstone - Track an Import]]

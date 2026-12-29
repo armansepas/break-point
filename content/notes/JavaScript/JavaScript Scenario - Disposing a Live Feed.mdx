@@ -4,7 +4,7 @@ title: "JavaScript Scenario - Disposing a Live Feed"
 description: "Repeated navigation multiplies event handlers. Closing one panel must leave its neighbor subscribed."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -83,6 +83,56 @@ Closing C also silences B. Which shared resource would explain it and how would 
 
 > [!success]- Worked answer
 > A shared abort controller can cancel both subscriptions. Give each mount its own controller, close C, then dispatch again. Only B should advance to three. Shut B down and require the next event to have no effect.
+
+## Clean up a setup that fails halfway
+
+A panel can acquire its first subscription and then fail before acquiring its second. Cleanup has to cover partial construction as well as normal navigation.[^trial]
+
+#level/senior
+
+> [!ai] One neighbouring panel stays open. The new panel acquires a listener and a timer placeholder before a simulated startup failure. Keep the resource list private to that attempt.
+
+Use an empty directory outside any project with Node 24.22.3. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+import { EventEmitter } from 'node:events'
+const feed = new EventEmitter()
+feed.on('news', () => console.log('neighbour'))
+function open(fail = false) {
+  const resources = new DisposableStack()
+  const own = () => console.log('panel')
+  try {
+    feed.on('news', own)
+    resources.defer(() => { feed.off('news', own); console.log('listener off') })
+    resources.defer(() => console.log('timer off'))
+    if (fail) throw Error('missing channel')
+    return resources
+  } catch (error) {
+    resources.dispose()
+    throw error
+  }
+}
+try { open(true) } catch (error) {
+  if (error instanceof Error) console.log(error.message)
+}
+feed.emit('news')
+const current = open()
+feed.emit('news')
+current.dispose()
+current.dispose()
+console.log(feed.listenerCount('news'))
+```
+
+Defer records work to perform later. The most recently registered action runs first, so the simulated timer stops before the listener is removed. After the failed setup the program prints missing channel and only the neighbour reacts. With both panels open one event prints neighbour then panel. Repeated disposal leaves one listener. The run uses Node’s event emitter and a simulated timer, without waiting on a real clock.
+
+Register each reversal immediately after its matching acquisition. A shared remove-all action would also erase the neighbour. Check [[JavaScript Scenario - Disposing a Live Feed#Reopen a live panel|normal reopen behaviour]] alongside this partial case.
+
+The second acquisition now throws before it creates any timer. Where should its cleanup registration go?
+
+> [!success]- Work through the change
+> Register it immediately after a successful timer acquisition. If acquisition itself fails, the stack should contain only the listener reversal. Have the acquisition function clean up any private work it began before throwing. Test that the neighbour still receives exactly one event.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Queue ownership]]
 
 ## Check yourself
 

@@ -797,6 +797,11 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## FastAPI
 
+- `fastapi/capstone-track-an-import` · Draft added — FastAPI Capstone - Track an Import · Independent review pending.
+- `fastapi/multipart-uploads` · Draft added — FastAPI Multipart Uploads · Independent review pending.
+- `fastapi/scenario-diagnose-a-broken-download` · Draft added — FastAPI Scenario - Diagnose a Broken Download · Independent review pending.
+- `fastapi/websocket-sessions` · Draft added — FastAPI WebSocket Sessions · Independent review pending.
+
 - `fastapi/authentication-and-roles` · Applied practice — Test an authenticated refusal
 - `fastapi/create-and-response-models` · Applied practice — Protect the response shape
 - `fastapi/cursor-pagination` · Applied practice — Handle a new leading row

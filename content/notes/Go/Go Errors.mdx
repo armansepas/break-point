@@ -4,13 +4,13 @@ title: "Go Errors"
 description: "A lookup fails. How can the caller distinguish a missing dish from a broken connection?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Go error handling, errors.Is, errors.As, errors.AsType, error wrapping, "%w", errors.Join, sentinel error]
 tags: [enriched, go, golang, errors]
 ---
@@ -188,6 +188,55 @@ A change to `%v` produces the same visible message. What assertion catches the d
 
 > [!success]- Worked answer
 > Check the wrapped error with `errors.Is` and verify the resulting missing-dish response. Matching the string alone cannot demonstrate a preserved cause.
+
+## Classify a wrapped failure without parsing its sentence
+
+Two dispatch attempts both report “busy”. One is the known rider-conflict value. The other is an unrelated error with the same text. Returning a conflict for both could hide a broken dependency. Compare the machine-readable cause with the sentence sent to an operator.
+
+With Go 1.27.5 save `case_6.go` in an empty directory and run `go run case_6.go`. Each start creates fresh state.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var busy = errors.New("busy")
+
+func classify(err error) int {
+	if errors.Is(err, busy) {
+		return 409
+	}
+	return 503
+}
+func main() {
+	for _, e := range []error{
+		fmt.Errorf("desk: %w", busy),
+		fmt.Errorf("desk: %v", busy),
+		fmt.Errorf("desk: %w", errors.New("busy")),
+	} {
+		fmt.Println(e, classify(e))
+	}
+}
+```
+
+All three descriptions look identical. Only the first preserves the specific busy value in its error chain. The second records text alone. The third wraps a different value with matching text. The results are 409, 503 and 503. This classifier is deliberately limited to a known conflict and a generic unavailable response.
+
+Wrapping exposes a cause to callers. When a storage implementation can change, map its internal failures to stable application categories before returning them. Log only approved diagnostic fields. In [[Go Saffron Dispatch Board#Connect the request|the dispatch handler]], two kinds of conflict share a public code but retain distinct causes internally. #level/senior[^trial]
+
+A user-facing translation changes busy to occupied. Design checks that survive translation while detecting the lost cause.
+
+> [!tip]- Hint
+> Separate what an operator reads from what the caller branches on.
+
+> [!success]- Worked answer
+> Wrap the same sentinel under a different message and still require 409. Replace the wrapper with plain formatting and require the negative control to stop matching. A text snapshot alone cannot distinguish the three cases.
+>
+> [[Go Errors#Classify a wrapped failure without parsing its sentence|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Language and identity]].
 
 ## Check yourself
 

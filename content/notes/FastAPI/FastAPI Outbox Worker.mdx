@@ -3,7 +3,7 @@ id: fastapi/outbox-worker
 title: "FastAPI Outbox Worker"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -138,6 +138,44 @@ A relay sends event 22. The kitchen stores it. The relay stops before marking it
 >
 > Revisit [[FastAPI Outbox Worker#In Saffron|In Saffron]], then [[RabbitMQ Acknowledgements and Retries#Distinguish a duplicate from a second meal|distinguish a duplicate from a second meal]].
 
+## Separate an accepted response from a delivered task
+
+A route returns accepted, then a task fails. Can the status alone establish delivery?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Let the test client observe the HTTP response even on server exceptions.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from fastapi import BackgroundTasks
+
+events = []
+def send():
+    events.append("started")
+    raise RuntimeError("offline")
+
+app = FastAPI()
+@app.post("/dispatch", status_code=202)
+def dispatch(tasks: BackgroundTasks):
+    tasks.add_task(send)
+    return {"accepted":True}
+
+with TestClient(app, raise_server_exceptions=False) as c:
+    print(c.post("/dispatch").status_code, events)
+```
+
+> [!success]- Check the trace
+> The client received 202. The trace contained started and no successful delivery. The response had already been sent before the task failed. Suppressing the test exception only exposes the response for inspection.
+
+> [!ai] Apply it elsewhere
+> For essential work save intent in the same transaction as business state, retry from a durable worker and deduplicate the destination effect. A local task is suitable for optional work. Follow [[FastAPI Order Workflow#Bind a reference to its contents]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why is an in-process background task insufficient for this requirement?
@@ -156,5 +194,5 @@ A relay sends event 22. The kitchen stores it. The relay stops before marking it
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 21 of 25
+> [!lesson-nav] FastAPI · 21 of 29
 > [[FastAPI Integration Tests|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Middleware and CORS|Next → Middleware and CORS]]

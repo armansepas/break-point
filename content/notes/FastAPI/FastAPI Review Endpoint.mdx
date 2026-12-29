@@ -3,7 +3,7 @@ id: fastapi/review-endpoint
 title: "FastAPI Review Endpoint"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -159,6 +159,41 @@ A Python review map uses integer dish ID 7. The JSON response exposes the object
 >
 > Revisit [[FastAPI Review Endpoint#In Saffron|In Saffron]], then [[FastAPI Create and Response Models#Protect the response shape|protect the response shape]].
 
+## Count distinct people after a join
+
+One customer leaves two ratings and a second leaves one. What should the review card count?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Distinguish ratings, people and dishes.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+ratings = [(1,"ana"), (1,"ana"), (1,"lee")]
+@app.get("/cards")
+def cards():
+    result = []
+    for dish in [1,2]:
+        people = [person for item,person in ratings if item == dish]
+        result.append([dish,len(people),len(set(people))])
+    return result
+
+with TestClient(app) as c:
+    print(c.get("/cards").json())
+```
+
+> [!success]- Check the trace
+> The first dish had three ratings and two people. The second had neither and still appeared. Counting joined rows as customers would inflate the first number and can count empty join placeholders.
+
+> [!ai] Apply it elsewhere
+> For a paged report select the parent dish IDs before joining detail rows. Enforce the same tenant boundary on both inputs. Follow [[FastAPI Cursor Pagination#Break a tie at the boundary]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why use str(jid) in the assertion?
@@ -177,5 +212,5 @@ A Python review map uses integer dish ID 7. The JSON response exposes the object
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 18 of 25
+> [!lesson-nav] FastAPI · 18 of 29
 > [[FastAPI Order Workflow|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Errors and OpenAPI|Next → Errors and OpenAPI]]

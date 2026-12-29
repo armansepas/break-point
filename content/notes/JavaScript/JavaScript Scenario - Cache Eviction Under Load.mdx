@@ -4,7 +4,7 @@ title: "JavaScript Scenario - Cache Eviction Under Load"
 description: "A query cache with a capacity of two must retain the two most recently used searches."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -83,6 +83,49 @@ Change the read to an absent key W. Which entry should leave now, and which mist
 
 > [!success]- Worked answer
 > A miss leaves X, Y unchanged. Inserting Z now removes X. A truthiness check would treat the original zero as a miss too. Check key presence separately from the cached value.
+
+## Stop an old completion from evicting a newer request
+
+An in-flight cache can store the promise for a request so later callers reuse it. When the old promise fails after replacement, unconditional cleanup can remove a newer entry under the same key.[^trial]
+
+#level/senior
+
+> [!ai] A map search starts twice for the same neighbourhood after an explicit refresh. The older lookup fails after the new one is already registered.
+
+Use an empty directory outside any project with Node 24.22.3. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+const pending = new Map()
+const old = Promise.withResolvers()
+const fresh = Promise.withResolvers()
+/** @param {string} key @param {Promise<unknown>} job */
+function remember(key, job) {
+  pending.set(key, job)
+  const remove = () => {
+    if (pending.get(key) === job) pending.delete(key)
+  }
+  return job.then(remove, remove)
+}
+const firstCleanup = remember('east', old.promise)
+const secondCleanup = remember('east', fresh.promise)
+old.reject(Error('offline'))
+await firstCleanup
+console.log(pending.get('east') === fresh.promise)
+fresh.resolve(['station'])
+await secondCleanup
+console.log(pending.size)
+```
+
+Each cleanup closes over the particular promise it registered. The first comparison fails because the key now points elsewhere. The fresh request remains reachable, giving true. Once it finishes its own comparison succeeds and the pending count becomes zero. The two handlers clean up both fulfilment and rejection. They return cleanup promises for the test. A caller needing actual data must still receive the original job.
+
+Pending work and completed cached values have different lifetimes. An eviction policy for saved responses need not cancel a request that several screens are awaiting.
+
+The cache now has room for one completed response and two callers await the same search. One caller closes. Should you cancel the shared request just because its screen departed?
+
+> [!success]- Work through the change
+> Keep the second caller’s interest. Track subscribers or give the request to a longer-lived owner. Stop work only when nobody still needs it and cancellation is supported. Repeat the test in reverse completion order. The old cleanup must never delete a different promise.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Queue ownership]]
 
 ## Check yourself
 

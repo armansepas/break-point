@@ -4,7 +4,7 @@ title: "JavaScript Scenario - Unicode Search Highlights"
 description: "A normalized search finds a title but the highlight selects the wrong characters after an accent."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -76,6 +76,47 @@ The highlight selects the space. What offset did the implementation probably reu
 
 > [!success]- Worked answer
 > Normalizing the first two units into one shifts the second letter to position 2 in the normalized string. Mapping that position directly into the original selects the space. Slice the original using its own segment bounds.
+
+## Map a whole phrase back to its original spelling
+
+A normalized query may span several grapheme clusters. To highlight the original spelling, keep the starting and ending positions of each complete source cluster rather than applying normalized offsets to the original string.[^trial]
+
+#level/senior
+
+> [!ai] A library title contains a decomposed accent followed by a flag. The reader searches for the composed accent and flag together. Return the exact original substring.
+
+Use an empty directory outside any project with Node 24.22.3. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+const source = 'A e\u0301🇨🇦 Z'
+const query = 'é🇨🇦'
+const parts = [...new Intl.Segmenter('en', { granularity: 'grapheme' })
+  .segment(source)]
+const wanted = query.normalize('NFC')
+for (let start = 0; start < parts.length; start++) {
+  let text = ''
+  for (let end = start; end < parts.length; end++) {
+    text += parts[end].segment.normalize('NFC')
+    if (text === wanted) {
+      const from = parts[start].index
+      const to = parts[end].index + parts[end].segment.length
+      console.log(from, to, source.slice(from, to) === 'e\u0301🇨🇦')
+    }
+    if (text.length >= wanted.length) break
+  }
+}
+```
+
+The matching span starts at position two. The decomposed letter uses two JavaScript string units and the flag uses four. The exclusive end is eight. The output 2 8 true confirms the slice kept the original spelling. Adding the normalized query length to two would stop after only five more units, inside the flag.
+
+This is a short-label reference implementation. It restarts a candidate at each cluster and performs repeated concatenation. For long documents build a normalized search index with offsets back to the source. See [[Programming Fundamentals Text and Bytes#Keep a displayed symbol intact|three ways to count text]].
+
+What should happen if the query is just one of the regional indicators inside the flag?
+
+> [!success]- Work through the change
+> The whole-cluster policy should produce no partial highlight. The loop considers only complete clusters. Test an empty query separately and decide whether it clears existing highlights. If matching also changes case, preserve the source mapping through that transformation too.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Time and text]]
 
 ## Check yourself
 

@@ -3,7 +3,7 @@ id: fastapi/what-is-new
 title: "FastAPI What Is New"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -54,6 +54,47 @@ A service opens one pool when the application starts. Two requests should reuse 
 >
 > Revisit [[FastAPI What Is New#What changed|What changed]], then [[FastAPI Lifespan and Dependencies#Count lifetimes across three requests|count lifetimes across three requests]].
 
+## December 29 release check
+
+FastAPI 0.170.2 fixes streaming return annotations using bare collections.abc types. The 0.170.1 patch addressed the length header on 205 responses. Version 0.170.0 introduced automatic HEAD for GET routes and 0.169.0 added support for the Model Context Protocol through `app.mcp()`. The test below covers HEAD. The original projects remain pinned to 0.168.1.[^release]
+
+[^release]: [[src 2026-12-29 fastapi production workflows#Release changes]]
+
+## Test the automatic HEAD route
+
+A deployment monitor requests metadata for a GET resource. Does an empty body imply that the handler did no work?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Record each handler call separately from the body.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+visits = []
+@app.get("/badge")
+def badge():
+    visits.append("called")
+    return "tea"
+
+with TestClient(app) as c:
+    for method in ["GET", "HEAD"]:
+        r = c.request(method, "/badge")
+        print(r.status_code, r.content)
+    print(visits)
+```
+
+> [!success]- Check the trace
+> On 0.170.2 both calls returned 200. GET contained the serialized value and HEAD had an empty body. The handler recorded two visits. The 0.170.0 release added automatic HEAD handling for GET routes.
+
+> [!ai] Apply it elsewhere
+> Measure the cost and side effects of existing GET handlers before directing health probes to them. An explicit readiness route can avoid a costly export. Check routes that already register HEAD separately. Follow [[FastAPI Local Lab#Prove the client entered startup]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## History
 
 - 2026-12-16 · First comparison point 0.168.1. Revisit [[FastAPI Lifespan and Dependencies]] and rerun [[FastAPI Local Lab]] against the next lockfile.
@@ -76,5 +117,5 @@ A service opens one pool when the application starts. Two requests should reuse 
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 25 of 25
-> [[FastAPI Deployment and Rollouts|← Previous]] · [[_FastAPI|Topic map]] · [[_FastAPI Interview|Next → FastAPI Interview]]
+> [!lesson-nav] FastAPI · 29 of 29
+> [[FastAPI Capstone - Track an Import|← Previous]] · [[_FastAPI|Topic map]] · [[_FastAPI Interview|Next → FastAPI Interview]]

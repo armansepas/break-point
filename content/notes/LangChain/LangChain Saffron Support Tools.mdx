@@ -4,12 +4,12 @@ title: "LangChain Saffron Support Tools"
 description: "Let a support assistant read the signed-in shopper’s order while keeping identity outside the model’s arguments."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron support tools]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-27 saffron support tools]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [langchain, saffron-study, enriched]
@@ -106,6 +106,38 @@ A support tool accepts an order number. Caller A owns 11 and caller B owns 12. A
 > Warm the cache as A, switch to B and repeat. Check access before reuse and keep cached results inside their authorized scope.
 >
 > Revisit [[LangChain Saffron Support Tools#Bind the caller once|Bind the caller once]], then [[FastAPI Tenant Isolation#Test equal roles across tenants|test equal roles across tenants]].
+
+## A lookup must respect the active account
+
+Two restaurants both have ticket 11. The assistant should supply a ticket number. The application owns the account context.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from langchain_core.tools import tool
+records = {("A",11):"ready", ("B",11):"delayed"}
+def for_shop(shop):
+    @tool
+    def lookup(ticket: int) -> str:
+        """Read a ticket for the current shop."""
+        return records.get((shop,ticket), "unknown")
+    return lookup
+a, b = for_shop("A"), for_shop("B")
+assert set(a.args) == {"ticket"}
+assert a.invoke({"ticket":11}) == "ready"
+assert b.invoke({"ticket":11}) == "delayed"
+assert a.invoke({"ticket":12}) == "unknown"
+```
+
+The tool schema exposes a number only. Each closure captures a different shop. The setup assumes the application already checked access. Caching the first closure globally would make subsequent requests read the first shop.
+
+> [!question]- Access is revoked between model selection and execution. Does a captured shop prevent the read?
+> No. Recheck current permissions at the actual service operation. Test delayed execution and cache keys as well as direct calls. Keep authorization independent of the natural-language prompt.
+
+Continue with [[LangChain Ticket Validation#A Boolean slips into a numeric field|A Boolean slips into a numeric field]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
 
 ## Check yourself
 

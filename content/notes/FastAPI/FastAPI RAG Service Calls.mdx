@@ -3,7 +3,7 @@ id: fastapi/rag-service-calls
 title: "FastAPI RAG Service Calls"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -107,6 +107,54 @@ A status service returns success but its body lacks the expected state. Connecti
 >
 > Revisit [[FastAPI RAG Service Calls#Follow one request|Follow one request]], then [[LangGraph Answer Assembly#Assemble only supported fields|assemble only supported fields]].
 
+## Distinguish a bad reply from a timeout
+
+A monitor answers with an unknown state and then times out. Should either response become healthy by default?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Separate transport failure from validation.
+
+```python
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from typing import Literal
+from pydantic import BaseModel, ValidationError
+
+class Status(BaseModel):
+    state: Literal["healthy", "degraded"]
+
+def monitor(mode):
+    if mode == "late":
+        raise TimeoutError()
+    return {"state": mode}
+
+app = FastAPI()
+@app.get("/status")
+def status(mode: str):
+    try:
+        return Status.model_validate(monitor(mode))
+    except TimeoutError:
+        raise HTTPException(504, "monitor late")
+    except ValidationError:
+        raise HTTPException(502, "bad state")
+
+with TestClient(app) as c:
+    for mode in ["healthy", "new", "late"]:
+        r = c.get("/status", params={"mode":mode})
+        print(r.status_code, r.json())
+```
+
+> [!success]- Check the trace
+> The good reply yielded healthy. The unfamiliar value produced a controlled 502. The simulated timeout produced 504. Both errors avoid inventing an observation.
+
+> [!ai] Apply it elsewhere
+> A partial-answer policy could keep independent document evidence. Preserve the reason for the missing status. This local function raises a timeout on demand without using a network. Follow [[FastAPI RAG Quotas and Deadlines#Observe cancellation cleanup]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Does a timeout mean the monitored service is down?
@@ -125,5 +173,5 @@ A status service returns success but its body lacks the expected state. Connecti
 
 [^transfercase]: [[src 2026-12-16 langchain and langgraph]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 5 of 25
+> [!lesson-nav] FastAPI · 5 of 29
 > [[FastAPI RAG Ingestion and Migrations|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI RAG Quotas and Deadlines|Next → RAG Quotas and Deadlines]]

@@ -3,7 +3,7 @@ id: fastapi/local-lab
 title: "FastAPI Local Lab"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -127,6 +127,51 @@ The lab starts with pending order 4. A new test submits order 9. Processing one 
 >
 > Revisit [[FastAPI Local Lab#First run|First run]], then [[Drizzle PostgreSQL Setup#Prove the connection target|prove the connection target]].
 
+## Prove the client entered startup
+
+A health check returns unavailable even though the route is registered. Does constructing a client automatically prepare application resources?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Compare code before and inside the with block.
+
+```python
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def life(app):
+    app.state.ready = True
+    try:
+        yield
+    finally:
+        app.state.ready = False
+
+app = FastAPI(lifespan=life)
+@app.get("/ready")
+def ready():
+    if not getattr(app.state, "ready", False):
+        raise HTTPException(503)
+    return True
+
+client = TestClient(app)
+print(client.get("/ready").status_code)
+with client:
+    print(client.get("/ready").status_code)
+print(app.state.ready)
+```
+
+> [!success]- Check the trace
+> The standalone client returned 503. Entering the context prepared the resource and returned 200. Exiting restored False. A failed readiness check can reflect lifecycle setup even when route matching works.
+
+> [!ai] Apply it elsewhere
+> Keep a cheap liveness check separate from readiness when dependencies can fail. Exercise startup failure and cleanup with disposable resources. Follow [[FastAPI Lifespan and Dependencies#Count calls through two branches]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why run tests before manual requests?
@@ -145,5 +190,5 @@ The lab starts with pending order 4. A new test submits order 9. Processing one 
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 8 of 25
+> [!lesson-nav] FastAPI · 8 of 29
 > [[FastAPI RAG Evaluation|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Request Parameters|Next → Request Parameters]]

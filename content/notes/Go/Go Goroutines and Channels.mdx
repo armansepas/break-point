@@ -4,13 +4,13 @@ title: "Go Goroutines and Channels"
 description: "Three feeds finish in a different order every day. How can we tell which result is which?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [goroutine, Go channels, select, fan-out, buffered channel, goroutine leak]
 tags: [enriched, go, golang, concurrency]
 ---
@@ -227,6 +227,60 @@ A consumer waits forever after receiving both messages. Which termination condit
 
 > [!success]- Worked answer
 > A range over a channel waits for closure. Either receive a known count or close the channel from the sending side after every sender finishes.
+
+## Stop a sender when the preview closes
+
+A dispatcher reads only the first available order. A producer tries to send the second on a channel without a waiting receiver. The screen has already closed, yet the goroutine can stay blocked. Add a cancellation path to the send itself and observe the producer’s exit separately.
+
+With Go 1.27.5 save `case_8.go` in an empty directory and run `go run case_8.go`. Each start creates fresh state.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := make(chan int)
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		defer close(out)
+		for _, id := range []int{42, 43} {
+			select {
+			case out <- id:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	fmt.Println(<-out)
+	cancel()
+	<-exited
+	n, ok := <-out
+	fmt.Println(n, ok)
+}
+```
+
+The first receive transfers 42. Nobody receives again until the producer exits. Its second send cannot proceed, so cancellation lets it return. Deferred calls run in reverse order, closing output before announcing exit. The final receive returns zero and false, distinguishing a closed channel from an ordinary zero value.
+
+A buffer of one can let 43 enter the channel before cancellation. Even a closed buffered channel can still yield accepted work. This example relies on the unbuffered handoff to make its test deterministic. A queue with real deliveries needs a policy for accepted but unprocessed items, such as [[Python Async Queues and Backpressure#Account for a worker cancelled after pickup|recording them for review]]. #level/senior[^trial]
+
+Change the channel capacity to one. Which results after the exit gate must a valid test allow?
+
+> [!tip]- Hint
+> Compare cancellation arriving before and after 43 enters the buffer.
+
+> [!success]- Worked answer
+> The first post-exit receive may return 43 and true or zero and false. After reading any queued 43, the next receive must report closed. Do not assume cancellation wins when both select cases can proceed.
+>
+> [[Go Goroutines and Channels#Stop a sender when the preview closes|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Requests and ownership]].
 
 ## Check yourself
 

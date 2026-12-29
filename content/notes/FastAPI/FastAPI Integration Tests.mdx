@@ -3,7 +3,7 @@ id: fastapi/integration-tests
 title: "FastAPI Integration Tests"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -175,6 +175,48 @@ Two clients each request the last portion. Two separate empty fixtures cannot de
 >
 > Revisit [[FastAPI Integration Tests#In Saffron|In Saffron]], then [[PostgreSQL Serializable Transactions and Retries#Retry the decision|retry the decision]].
 
+## Undo a dependency override
+
+A temporary provider fails with 503. Why should the next test repeat the healthy request?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Use a finally block even if the probe fails.
+
+```python
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from fastapi import Depends
+
+def amount():
+    return 7
+def outage():
+    raise HTTPException(503)
+
+app = FastAPI()
+@app.get("/stock")
+def stock(n=Depends(amount)):
+    return n
+
+with TestClient(app) as c:
+    app.dependency_overrides[amount] = outage
+    try:
+        print(c.get("/stock").status_code)
+    finally:
+        del app.dependency_overrides[amount]
+    print(c.get("/stock").json())
+```
+
+> [!success]- Check the trace
+> The override returned 503. Removing it restored the real local value 7. A test that retained the override would change every later caller of the same application.
+
+> [!ai] Apply it elsewhere
+> Use a fresh app per parallel test or isolate fixtures. Mutating one shared override table during concurrent requests makes outcomes depend on scheduling. Follow [[FastAPI Lifespan and Dependencies#Count calls through two branches]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why enter TestClient as a context manager?
@@ -193,5 +235,5 @@ Two clients each request the last portion. Two separate empty fixtures cannot de
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 20 of 25
+> [!lesson-nav] FastAPI · 20 of 29
 > [[FastAPI Errors and OpenAPI|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Outbox Worker|Next → Outbox Worker]]

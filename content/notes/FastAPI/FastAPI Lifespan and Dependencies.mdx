@@ -3,7 +3,7 @@ id: fastapi/lifespan-and-dependencies
 title: "FastAPI Lifespan and Dependencies"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -163,6 +163,47 @@ One application starts, serves three requests and stops. The shared pool belongs
 >
 > Revisit [[FastAPI Lifespan and Dependencies#The pattern|The pattern]], then [[SQLAlchemy Engines and Sessions#Keep pending changes private|keep pending changes private]].
 
+## Count calls through two branches
+
+Two route arguments ask for one dependency. What changes if the second explicitly requests a fresh value?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Compare calls within one request and then across requests.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from fastapi import Depends
+from itertools import count
+
+calls = count(1)
+def stamp():
+    return next(calls)
+
+app = FastAPI()
+@app.get("/once")
+def once(a=Depends(stamp), b=Depends(stamp)):
+    return [a, b]
+
+@app.get("/twice")
+def twice(a=Depends(stamp), b=Depends(stamp, use_cache=False)):
+    return [a, b]
+
+with TestClient(app) as c:
+    print(c.get("/once").json(), c.get("/twice").json())
+```
+
+> [!success]- Check the trace
+> The first request returned 1, 1. The second returned 2, 3. A repeated dependency can reuse a value in one request. The new request started a new dependency cache and its second branch bypassed reuse.
+
+> [!ai] Apply it elsewhere
+> Here the global counter only records a serial test. Do not use it to issue identifiers or coordinate workers. Decide whether two fresh database sessions would accidentally split one transaction. Follow [[FastAPI Deployment and Rollouts#Observe isolated application state]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why avoid a lifespan AsyncSession?
@@ -181,5 +222,5 @@ One application starts, serves three requests and stops. The shared pool belongs
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 11 of 25
+> [!lesson-nav] FastAPI · 11 of 29
 > [[FastAPI Routers and Project Layout|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Authentication and Roles|Next → Authentication and Roles]]

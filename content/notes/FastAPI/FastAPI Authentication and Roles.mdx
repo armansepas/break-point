@@ -3,7 +3,7 @@ id: fastapi/authentication-and-roles
 title: "FastAPI Authentication and Roles"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -86,6 +86,48 @@ A customer may read a menu. Only a manager may edit it. A valid customer session
 >
 > Revisit [[FastAPI Authentication and Roles#The pattern|The pattern]], then [[FastAPI Tenant Isolation#Test equal roles across tenants|test equal roles across tenants]].
 
+## Check the challenge and the refusal
+
+A client needs to know whether fresh authentication could help. Can we test both failure paths without issuing credentials?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Supply an already verified test identity through a dependency override.
+
+```python
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from fastapi import Depends
+
+def identity():
+    raise HTTPException(401, headers={"WWW-Authenticate":"Bearer"})
+
+app = FastAPI()
+@app.post("/publish")
+def publish(role=Depends(identity)):
+    if role != "editor":
+        raise HTTPException(403)
+    return "done"
+
+with TestClient(app) as c:
+    r = c.post("/publish")
+    print(r.status_code, r.headers["www-authenticate"])
+    for role in ["viewer", "editor"]:
+        app.dependency_overrides[identity] = lambda: role
+        print(c.post("/publish").status_code)
+    app.dependency_overrides.clear()
+```
+
+> [!success]- Check the trace
+> Missing identity produced 401 and a Bearer challenge. A verified viewer received 403. An editor reached the operation. This tests decisions after identity resolution, leaving actual credential checks to a separate integration test.
+
+> [!ai] Apply it elsewhere
+> A real application must verify credentials before assigning a role. The override is test wiring. Never accept a caller-supplied role as evidence of identity. Follow [[FastAPI Integration Tests#Undo a dependency override]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Does HTTPBearer verify who owns a token?
@@ -104,5 +146,5 @@ A customer may read a menu. Only a manager may edit it. A valid customer session
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 12 of 25
+> [!lesson-nav] FastAPI · 12 of 29
 > [[FastAPI Lifespan and Dependencies|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Tenant Isolation|Next → Tenant Isolation]]

@@ -4,7 +4,7 @@ title: "JavaScript Vitest and Native Testing"
 description: "A debounce test sometimes passes on a laptop and fails in CI. Control time instead of sleeping for the guessed delay."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -100,6 +100,45 @@ Only checking the last payload passes even when the first timer also ran. What w
 
 > [!success]- Worked answer
 > Record the call count and arguments at every boundary. Assert exactly one call overall and restore real timers after the test.
+
+## Observe cleanup before advancing time
+
+A debounce timer can be replaced correctly yet still fire after the owner closes. A controlled clock can test both the boundary just before firing and the absence of work after disposal.[^trial]
+
+#level/senior
+
+> [!ai] A preview waits 100 milliseconds. One test closes at 99 milliseconds. A second test allows the same operation to finish. The clock returns to normal after each test.
+
+Use an empty directory outside any project with Node 24.22.3. Run `npm install --save-exact vitest@5.1.2` there. Save as `lab.test.mjs` and run `npx vitest run lab.test.mjs --maxWorkers=1`. Start the program again to reset.
+
+```js
+import { afterEach, expect, test, vi } from 'vitest'
+afterEach(() => { vi.useRealTimers() })
+for (const closed of [true, false]) {
+  test('closed=' + closed, async () => {
+    vi.useFakeTimers()
+    const render = vi.fn()
+    const timer = setTimeout(() => render('preview'), 100)
+    await vi.advanceTimersByTimeAsync(99)
+    expect(render).not.toHaveBeenCalled()
+    if (closed) clearTimeout(timer)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(render).toHaveBeenCalledTimes(closed ? 0 : 1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+}
+```
+
+The first 99 milliseconds prove the callback was not immediate. The final millisecond crosses the deadline. Both tests passed. Closing prevents the call while leaving the preview open produces exactly one. Each test also checks that no timer is left behind. The open case matters because an implementation that never schedules a callback would otherwise look safe.
+
+In product code, obtain the cancellation action from the component or function under test. This isolated clock fixture establishes the ordering. It does not prove a real screen calls its cleanup when removed.
+
+The timer now starts a request and the owner closes after the timer fires but before the response arrives. Is the zero timer count sufficient?
+
+> [!success]- Work through the change
+> No. The request has already started. Control that request independently, close the owner, then resolve it and check that no stale result is committed. Use [[JavaScript Scenario - Stale Search Results#Survive a repeated query|an explicit owner token]] and keep the open control case.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Queue ownership]]
 
 ## Check yourself
 

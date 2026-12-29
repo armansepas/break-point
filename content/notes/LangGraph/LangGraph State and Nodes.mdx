@@ -3,12 +3,12 @@ id: langgraph/state-and-nodes
 title: "LangGraph State and Nodes"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, langgraph]
@@ -182,6 +182,37 @@ State starts with a question about order 7. A lookup adds a status of ready. Ass
 > Ask the final step to identify the order. Return an update to the status field while preserving the original question.
 >
 > Revisit [[LangGraph State and Nodes#Follow one request|Follow one request]], then [[LangChain Agents and Tool Messages#Join two tool replies|join two tool replies]].
+
+## The second message replaces the first
+
+A dispatcher appends a note to a case. The first version of the graph returns just the new note. The old note disappears even though every node ran successfully.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from typing import Annotated, TypedDict
+from operator import add
+from langgraph.graph import StateGraph, START, END
+class Case(TypedDict):
+    notes: Annotated[list[str], add]
+    status: str
+g = StateGraph(Case)
+g.add_node("assign", lambda s: {"notes":["assigned"], "status":"open"})
+g.add_edge(START,"assign")
+g.add_edge("assign",END)
+result = g.compile().invoke({"notes":["received"],"status":"new"})
+assert result == {"notes":["received","assigned"], "status":"open"}
+```
+
+A reducer combines an existing value with an update. Here list addition preserves the old note. The ordinary status field instead takes the new value. Change the notes annotation to a plain list and observe the failed assertion.
+
+> [!question]- With addition enabled a node returns the entire old list plus its new item. Why do old notes repeat?
+> The reducer adds the old history to the supplied history a second time. Return the new items only. When the same event can be replayed, use stable event identities and define duplicate handling.
+
+Continue with [[LangGraph Parallel Specialists#Two opinions and one decision|Two opinions and one decision]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
 
 ## Check yourself
 

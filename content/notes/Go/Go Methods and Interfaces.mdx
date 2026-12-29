@@ -4,13 +4,13 @@ title: "Go Methods and Interfaces"
 description: "The service should send alerts by email or through a fake sender in tests. What must both provide?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Go methods, Go interfaces, pointer receiver, type switch, type assertion, any]
 tags: [enriched, go, golang, types]
 ---
@@ -172,6 +172,51 @@ A fake implements lookup on a pointer receiver but a value fails assignment. Whi
 
 > [!success]- Worked answer
 > Pass a pointer to the fake. Its method set includes the pointer-receiver method. Avoid broadening the interface to solve a receiver issue.
+
+## Find a nonempty interface holding a nil pointer
+
+An optional receipt printer is absent. The kiosk checks the printer interface against nil and tries to print anyway. A Go interface can contain a concrete pointer type even when the pointer value is nil. Examine both pieces before debugging the printer.
+
+With Go 1.27.5 save `case_5.go` in an empty directory and run `go run case_5.go`. Each start creates fresh state.
+
+```go
+package main
+
+import "fmt"
+
+type Printer interface{ Ready() bool }
+type Desk struct{ Paper int }
+
+func (d *Desk) Ready() bool { return d != nil && d.Paper > 0 }
+func choose(enabled bool) Printer {
+	if !enabled {
+		return nil
+	}
+	return &Desk{Paper: 2}
+}
+func main() {
+	var desk *Desk
+	var wrapped Printer = desk
+	fmt.Println(desk == nil, wrapped == nil, wrapped.Ready())
+	fmt.Println(choose(false) == nil, choose(true).Ready())
+}
+```
+
+The pointer compares equal to nil. The wrapped value compares unequal because it carries the type *Desk. Its method safely returns false because the first comparison prevents a field read through nil. The disabled constructor returns an empty interface value and the enabled one returns a usable desk.
+
+Choose the meaning of absence deliberately. An optional printer may be missing. A configured printer can exist but be out of paper. If the caller must tell those cases apart, retain both the existence check and readiness check. For mandatory equipment return an explicit error from setup. #level/senior[^trial]
+
+Set Paper to zero. Predict the interface comparison and readiness result. Which code change would turn the earlier nil receiver into a crash?
+
+> [!tip]- Hint
+> Compare a pointer to an existing empty desk with a pointer to no desk.
+
+> [!success]- Worked answer
+> The enabled interface remains non-nil and Ready returns false. Accessing Paper before checking the receiver would panic on the original typed nil. Keep the guard first or refuse nil receivers at the boundary.
+>
+> [[Go Methods and Interfaces#Find a nonempty interface holding a nil pointer|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Language and identity]].
 
 ## Check yourself
 

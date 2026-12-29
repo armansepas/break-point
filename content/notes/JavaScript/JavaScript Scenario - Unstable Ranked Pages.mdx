@@ -4,7 +4,7 @@ title: "JavaScript Scenario - Unstable Ranked Pages"
 description: "Two equally scored dishes switch pages whenever the backend changes their input order."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -77,6 +77,40 @@ A new dish e at score 11 appears between page reads. Why can a repeated dish app
 
 > [!success]- Worked answer
 > The new order is e, b, a, c, d. Reading the second page by position now returns a and c, repeating a from the old first page. Pin a dataset revision or define a continuation rule for live changes. Sorting alone cannot freeze the data.
+
+## Keep a cursor tied to one ranking
+
+A cursor tells the next request where the previous page ended. Even with a unique tie-breaker, a changed score can move an unseen result behind an already consumed boundary.[^trial]
+
+#level/senior
+
+> [!ai] The feed ranks larger scores first and uses a unique numeric ID ascending for ties. Page one contains only item one. Then item two gains enough points to pass it.
+
+Use an empty directory outside any project with Node 24.22.3. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+const old = [{ id: 1, score: 9 }, { id: 2, score: 8 }, { id: 3, score: 7 }]
+const changed = [{ id: 2, score: 10 }, old[0], old[2]]
+const last = old[0]
+/** @param {typeof old} rows */
+function after(rows) {
+  return rows.filter(row => row.score < last.score ||
+    (row.score === last.score && row.id > last.id)).map(x => x.id)
+}
+console.log(after(old).join(','))
+console.log(after(changed).join(','))
+```
+
+Reading after the original boundary returns two and three. Applying the same boundary to the changed ranking returns only three. Item two has not been seen but no longer falls after the cursor. A secondary order helps ties. It cannot freeze the underlying records.
+
+For an export requiring complete coverage, include a snapshot version in the cursor and keep that version queryable. If it expires, restart explicitly and remove any partial export. A live leaderboard can instead notify readers that newer results are available and refresh from the top.
+
+The first item falls from nine points to six. Predict a second failure when the cursor still says nine and ID one.
+
+> [!success]- Work through the change
+> The first item now satisfies the lower-score test and can appear again. A set of seen IDs hides that duplicate but cannot recover the missing item from the previous case. Verify both upward and downward moves, plus two equal scores within one fixed snapshot.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Collections and order]]
 
 ## Check yourself
 

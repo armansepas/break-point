@@ -4,7 +4,7 @@ title: "JavaScript Capstone - Searchable Menu"
 description: "Two searches overlap. Pages disagree about an edited dish. Build a feed that shows only current, validated results, sorts ties consistently and never starts more than two page reads at once."
 type: capstone
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -253,6 +253,53 @@ The retry instead displays both A and B as rice. Which intermediate output shoul
 
 > [!success]- Worked answer
 > Inspect the reconciled records before filtering. If A is still Rice, check revision comparison and stale cached pages. If only matching rows reached reconciliation, the filter discarded the correction. Swap the revision arrival order and require B alone in both runs.
+
+## Publish one coherent menu revision
+
+A complete menu can still be wrong when page one came from yesterday’s catalogue and page two came from today’s. A snapshot identifier tells the client which pages belong together.[^trial]
+
+#level/senior
+
+> [!ai] Two page readers share a limit of two. The kitchen changes its catalogue between page reads. Reject that refresh without clearing the last good result.
+
+Use an empty directory outside any project with Node 24.22.3. Run `npm install --save-exact zod@4.6.7 p-limit@7.3.3` there. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+import { z } from 'zod'
+import pLimit from 'p-limit'
+const Page = z.object({
+  revision: z.number().int(),
+  dishes: z.array(z.object({ id: z.string(), open: z.boolean() }))
+})
+const limit = pLimit(2)
+let visible = ['previous']
+/** @param {unknown[]} inputs */
+async function refresh(inputs) {
+  if (inputs.length !== 2) return 'incomplete'
+  const pages = await Promise.all(inputs.map(row => limit(() => Page.parse(row))))
+  if (pages[0].revision !== pages[1].revision) return 'mixed'
+  const rows = pages.flatMap(p => p.dishes)
+  if (new Set(rows.map(row => row.id)).size !== rows.length) return 'overlap'
+  visible = rows.filter(row => row.open).map(row => row.id)
+  return 'published'
+}
+const one = { revision: 7, dishes: [{ id: 'rice', open: true }] }
+const two = { revision: 8, dishes: [{ id: 'soup', open: false }] }
+for (const pair of [[one, two], [two, two], [{ ...one, revision: 8 }, two]]) {
+  console.log(await refresh(pair), visible.join(','))
+}
+```
+
+The first attempt returns mixed and preserves previous. The second has matching revisions but repeats the same page. The overlap check catches the repeated soup record even though it is closed. Filtering first would hide that evidence. The last attempt publishes rice and excludes soup.
+
+This adds a stronger provider agreement for this exercise. The server promises disjoint slices of one revision. The earlier capstone accepts edits repeated across pages and reconciles versions. Rejecting overlap is appropriate only for the stronger promise. The example checks publication of an already current request. Keep the original [[JavaScript Scenario - Stale Search Results#Protect the busy indicator|request owner check]] around asynchronous refreshes.
+
+Two different empty pages have revision eight. You accidentally fetch page one twice. Will the overlap check catch it?
+
+> [!success]- Work through the change
+> No dish identity appears twice because there are no dishes. Validate page identities or continuation tokens as well as revision and expected coverage. Test a valid empty second page and a repeated empty first page separately. Publish only after all checks pass.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Responses and shape]]
 
 ## Check yourself
 

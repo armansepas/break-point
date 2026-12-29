@@ -3,12 +3,12 @@ id: langchain/evidence-and-structured-output
 title: "LangChain Evidence and Structured Output"
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron support tools]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-27 saffron support tools]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, langchain]
@@ -160,6 +160,36 @@ A structured answer names policy P and promises a free replacement. P says only 
 > Use the same valid ID for a supported complaint statement and an invented replacement promise. Only the first should pass evidence review.
 >
 > Revisit [[LangChain Evidence and Structured Output#A valid object can contain a false promise|A valid object can contain a false promise]], then [[LangChain Retrieval and Generation#Separate pickup from payment|separate pickup from payment]].
+
+## A valid citation that proves nothing
+
+A model returns a list of document identifiers alongside an answer. The shape is correct but one identifier was never retrieved.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from pydantic import BaseModel, ConfigDict, Field
+class Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str
+    citations: list[str] = Field(min_length=1)
+available = {"faq-2":"Closes at seven"}
+answer = Answer.model_validate({"text":"Closes at eight","citations":["faq-8"]})
+assert set(answer.citations) - available.keys() == {"faq-8"}
+second = Answer(text=answer.text, citations=["faq-2"])
+assert set(second.citations) <= available.keys()
+assert second.text != available["faq-2"]
+```
+
+The first check tests provenance. The second answer passes that test but contradicts the only evidence. Literal comparison is useful here because this fixture permits only a copied sentence. It cannot generally judge paraphrases.
+
+> [!question]- Would requiring two citations fix the contradiction?
+> No. Two irrelevant or duplicated passages still fail to support a claim. Bind each claim to accessible evidence and test known contradictions, ambiguous text and a missing source.
+
+Continue with [[LangChain Evidence and Evaluation Lab#Separate a retrieval miss from an unsupported answer|Separate a retrieval miss from an unsupported answer]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
 
 ## Check yourself
 

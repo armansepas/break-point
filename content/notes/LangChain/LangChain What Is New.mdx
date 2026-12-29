@@ -3,12 +3,12 @@ id: langchain/what-is-new
 title: "LangChain What Is New"
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 langchain conversations]]", "[[src 2026-12-27 saffron support tools]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-27 langchain conversations]]", "[[src 2026-12-27 saffron support tools]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-01-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior]
 aliases: []
 tags: [enriched, langchain]
@@ -81,6 +81,33 @@ The earlier runbook used 1.7.0. The separate study exercise ran LangChain 1.7.1.
 > Use synthetic sensitive fields in new and edited messages. Inspect recorded traces as well as displayed answers. Keep identity checks inside the service even if a filter masks text.
 
 [[LangChain Saffron Support Tools|Work through the Saffron example]] · [[src 2026-12-27 saffron support tools|Evidence and scope]]
+
+## A version check cannot catch a message regression
+
+The dependency resolver installed the intended package. A transcript exporter still drops the tool reference when a reply is reloaded.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from importlib.metadata import version
+from langchain.messages import ToolMessage
+from langchain_core.messages import messages_from_dict, messages_to_dict
+assert version("langchain") == "1.7.1"
+original = ToolMessage(content="ready", tool_call_id="lookup-7")
+wire = messages_to_dict([original])
+restored = messages_from_dict(wire)[0]
+assert (restored.type, restored.content, restored.tool_call_id) == ("tool","ready","lookup-7")
+```
+
+A text-only exporter passes a check for ready while silently losing who answered which call. This local round trip verifies today's reader and writer together. Save a sanitized older fixture to test a real migration across versions.
+
+> [!question]- The new reader understands old records. Can a rolling deployment safely write the new format immediately?
+> Check the reverse direction. Older instances may still consume records written by newer instances. Keep a compatible writer or stage the reader change first and test rollback.
+
+Continue with [[LangChain Agents and Tool Messages#Two results arrive in reverse order|Two results arrive in reverse order]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
 
 ## Check yourself
 

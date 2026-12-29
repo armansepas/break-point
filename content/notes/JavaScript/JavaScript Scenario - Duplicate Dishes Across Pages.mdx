@@ -4,7 +4,7 @@ title: "JavaScript Scenario - Duplicate Dishes Across Pages"
 description: "Two pages contain j1. Page two changes the title and the user expects the first position to stay fixed."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -76,6 +76,49 @@ A slow page changes the winning name for A between runs. What must “first” m
 
 > [!success]- Worked answer
 > Reassemble results in requested page order before choosing winners. Arrival order can differ. Reverse the completion schedule while keeping the page numbers fixed and check that Soup still wins.
+
+## Preserve a deletion across page replay
+
+A deletion marker is a versioned record saying an item was removed. Erasing that marker too soon lets an older page restore a deleted dish.[^trial]
+
+#level/senior
+
+> [!ai] The restaurant closes item A at revision five. An earlier edit from a delayed page arrives after the closure. B remains open. The original first-seen position matters if A later reopens.
+
+Use an empty directory outside any project with Node 24.22.3. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+const changes = [
+  { id: 'A', revision: 3, removed: false },
+  { id: 'B', revision: 1, removed: false },
+  { id: 'A', revision: 5, removed: true },
+  { id: 'A', revision: 4, removed: false }
+]
+const latest = new Map()
+/** @param {typeof changes[number]} row */
+function apply(row) {
+  const old = latest.get(row.id)
+  if (!old || row.revision > old.revision) latest.set(row.id, row)
+}
+function shown() {
+  return [...latest.values()].filter(x => !x.removed).map(x => x.id)
+}
+changes.forEach(apply)
+console.log(shown().join(','))
+apply({ id: 'A', revision: 6, removed: false })
+console.log(shown().join(','))
+```
+
+At revision five A remains in the map but drops out of the display. Revision four cannot replace it. The observed result is B. At revision six the later record updates the existing key, preserving its position. The result becomes A,B. Deleting the key at five would both lose the version guard and change the eventual insertion position.
+
+The strict greater-than comparison still keeps the first equal revision. Conflicting facts at one revision should be surfaced if the producer promises that versions are unique.
+
+A system has many old deletion records. When can it remove them safely?
+
+> [!success]- Work through the change
+> Require evidence that no accepted input can still replay an earlier version. One option is a full replacement snapshot with a lower bound on subsequent revisions and rejection of older pages. Test a delayed pre-snapshot page after cleanup. Expiring markers solely because a day has passed is unsafe when devices can reconnect later.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Collections and order]]
 
 ## Check yourself
 

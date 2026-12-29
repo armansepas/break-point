@@ -4,13 +4,13 @@ title: "Go Types and Structs"
 description: "A title, price and open flag travel together. How can we avoid mixing up their positions?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Go structs, Go zero values, Go pointers, struct embedding, defined types]
 tags: [enriched, go, golang, types]
 ---
@@ -179,6 +179,56 @@ Both parameters are now type aliases for int and the swap compiles. Why?
 
 > [!success]- Worked answer
 > An alias preserves the same underlying identity as int. A distinct defined type gives the checker a boundary between the two roles.
+
+## Keep a copied route from changing the original
+
+A courier previews a detour and overwrites the original route’s first stop. The assignment copied a struct. Which part was independent? Compare an integer field with a slice field, then create a separate backing array.
+
+With Go 1.27.5 save `case_3.go` in an empty directory and run `go run case_3.go`. Each start creates fresh state.
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Route struct {
+	Minutes int
+	Stops   []string
+}
+
+func main() {
+	base := Route{Minutes: 12, Stops: []string{"market", "gate"}}
+	trial := base
+	trial.Minutes = 18
+	trial.Stops[0] = "bridge"
+	fmt.Println(base, trial)
+	fixed := Route{Minutes: 20, Stops: slices.Clone(base.Stops)}
+	fixed.Stops[1] = "west"
+	fmt.Println(base, fixed)
+	if base.Stops[1] != "gate" {
+		panic("shared route")
+	}
+}
+```
+
+The first output shows 12 minutes and 18 minutes, but both lists begin at bridge. The copied slice still describes the same underlying elements. Cloning before changing the second stop leaves gate on the original. The clone happened after the first mutation, so it cannot restore market retroactively.
+
+Cloning a list of strings is sufficient here. A slice of pointers to mutable stops would still point at the same records after cloning. For a dispatch audit capture immutable identifiers and times before editing, or copy each mutable layer intentionally. #level/senior[^trial]
+
+Replace the slice with a fixed two-element array of strings. Which first mutation now stays private, and when would that representation become inconvenient?
+
+> [!tip]- Hint
+> The array elements are part of the struct value. Can a third stop fit?
+
+> [!success]- Worked answer
+> The copied array owns its two entries, so changing bridge on the copy leaves market on the original. A variable-length route needs a slice or another representation. Recheck copy depth whenever the element type changes.
+>
+> [[Go Types and Structs#Keep a copied route from changing the original|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Language and identity]].
 
 ## Check yourself
 

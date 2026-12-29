@@ -1,0 +1,142 @@
+---
+id: fastapi/capstone-track-an-import
+title: "FastAPI Capstone - Track an Import"
+description: "Accept a repeatable small import, recreate the app and resume its audit history without duplicating the job."
+type: capstone
+status: draft
+topics: ["[[_FastAPI]]"]
+level: senior
+sources: ["[[src 2026-12-29 fastapi production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [fastapi, enriched, capstone]
+---
+
+# FastAPI Capstone - Track an Import
+
+## 80/20
+
+Accept a repeatable small import, recreate the app and resume its audit history without duplicating the job.[^focus] [Check yourself](#check-yourself)
+
+## Define the acceptance test
+
+An operator submits file tea for job 7 twice after a lost response. The system should store one copy and two progress messages, received and accepted. Reusing 7 with coffee should fail. Recreating the application must keep the file and both messages.
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages. Combine both blocks in one file. Work through [[FastAPI Multipart Uploads#Read one extra byte|the byte limit]], [[FastAPI Order Workflow#Bind a reference to its contents|request identity]] and [[FastAPI WebSocket Sessions#Reconnect from an explicit position|a replay position]] first. The fixture is for one trusted local operator. It performs intake and records acceptance only.
+
+## Create the intake record
+
+The primary key identifies one job. A second unique pair identifies each event by job and sequence. A database transaction keeps the new job and both events together. In a transaction block, an exception rolls pending changes back. A separate closing context releases the connection. The synchronous upload handler reads up to 65 bytes for a 64-byte limit.
+
+> [!ai] Build first
+> Make an exact retry return the original identity. Reject a changed file. Load event history in sequence order and close the database before sending messages. Avoid blocking the asynchronous handler with a synchronous database call.
+
+
+```python
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sqlite3
+import asyncio
+
+from fastapi import FastAPI, HTTPException, UploadFile, WebSocket
+from fastapi.testclient import TestClient
+
+def make(path):
+    app = FastAPI()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("create table if not exists job (id integer primary key, body blob)")
+        db.execute("""create table if not exists event
+            (job integer, seq integer, state text, primary key(job, seq))""")
+
+    @app.post("/import/{key}")
+    def submit(key: int, sheet: UploadFile):
+        data = sheet.file.read(65)
+        if len(data) > 64:
+            raise HTTPException(413)
+        if not data.strip():
+            raise HTTPException(422)
+        with closing(sqlite3.connect(path)) as db, db:
+            added = db.execute(
+                "insert into job values (?,?) on conflict(id) do nothing",
+                (key,data))
+            if added.rowcount:
+                db.executemany("insert into event values (?,?,?)",
+                               [(key,1,"received"), (key,2,"accepted")])
+            elif db.execute("select body from job where id=?", (key,)).fetchone()[0] != data:
+                raise HTTPException(409)
+        return {"job":key}
+
+    def history(key):
+        with closing(sqlite3.connect(path)) as db:
+            return db.execute(
+                "select seq,state from event where job=? order by seq", (key,)
+            ).fetchall()
+
+    @app.websocket("/log/{key}")
+    async def replay(ws: WebSocket, key: int, after: int = 0):
+        await ws.accept()
+        events = await asyncio.to_thread(history, key)
+        if not events or not 0 <= after <= events[-1][0]:
+            await ws.close(code=1008)
+            return
+        for seq,state in events:
+            if seq > after:
+                await ws.send_json({"seq":seq, "state":state})
+        await ws.close()
+    return app
+```
+
+The insert reports whether it created a job. A repeat compares the original bytes. The history function opens and closes its own connection in a worker thread. Only the small returned list crosses back to the asynchronous handler.[^socket]
+
+## Reconnect after application recreation
+
+Keep the same temporary database file while constructing a new app. Read one message before the change and the remainder after it.
+
+
+```python
+with TemporaryDirectory() as folder:
+    path = Path(folder) / "jobs.db"
+    with TestClient(make(path)) as c:
+        for data in [b"tea",b"tea",b"coffee",b"x"*65,b""]:
+            r = c.post("/import/7", files={"sheet":("list",data)})
+            print(r.status_code)
+        with c.websocket_connect("/log/7") as ws:
+            saved = ws.receive_json()
+            print(saved)
+
+    with TestClient(make(path)) as c:
+        with c.websocket_connect(f"/log/7?after={saved['seq']}") as ws:
+            print(ws.receive_json())
+    with closing(sqlite3.connect(path)) as db:
+        print(db.execute("select id,body from job").fetchall())
+        print(db.execute("select count(*) from event").fetchone()[0])
+```
+
+Expect 200, 200, 409, 413 and 422. The first connection sees received at 1. The next sees accepted at 2. The database contains job 7 with the bytes for tea and exactly two events. The temporary directory disappears when the test ends. This recreates an app in one process and does not test a physical storage outage.
+
+## Review the design #level/senior
+
+For a real shared service, enforce [[FastAPI Tenant Isolation#Reuse the same local identifier|authorized scope]] in both routes and both keys. Add bounded identifiers, file validation, ingress limits, history retention, conflict handling and explicit overload behavior. A small finite import could use a GET status resource instead of a socket. For external processing, persist a dispatch record in the transaction and let [[FastAPI Outbox Worker#Separate an accepted response from a delivered task|a durable worker]] publish the outcome later.
+
+## Check yourself
+
+Force an exception after the job insert but before the event insert. What must a recovery test check?
+
+> [!tip]- Hint
+> Inspect both tables before trying again.
+
+> [!success]- Answer
+> The failed transaction should leave neither the job nor its events. A clean retry should insert exactly one job and both events. An exception after commit presents a different case. Retrying the same bytes should find the saved job without appending messages.
+
+[^socket]: [[src 2026-12-29 fastapi production workflows#Connection state]]
+
+[^focus]: [[src 2026-12-29 fastapi production workflows#Import storage]]
+
+> [!lesson-nav] FastAPI · 28 of 29
+> [[FastAPI Scenario - Diagnose a Broken Download|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI What Is New|Next → What Is New]]

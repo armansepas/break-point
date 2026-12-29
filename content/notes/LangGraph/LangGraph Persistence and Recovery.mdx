@@ -3,12 +3,12 @@ id: langgraph/persistence-and-recovery
 title: "LangGraph Persistence and Recovery"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, langgraph]
@@ -92,6 +92,39 @@ A saved checkpoint says “send notice 19”. The sender accepts it, but the pro
 > The sender sees a new operation. Save the stable notice identity before the first attempt and reuse it after recovery.
 >
 > Revisit [[LangGraph Persistence and Recovery#Resume after a ticket was already printed|Resume after a ticket was already printed]], then [[FastAPI Outbox Worker#Replay an accepted delivery|replay an accepted delivery]].
+
+## A second thread starts at zero
+
+A seller revisits a saved case. A different seller opens a case with a similar label. The graph should recover the first counter without borrowing it for the second.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from typing import TypedDict
+from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import InMemorySaver
+class Visits(TypedDict, total=False):
+    visits: int
+    action: str
+g = StateGraph(Visits)
+g.add_node("visit",lambda s: {"visits":s.get("visits",0)+1})
+g.add_edge(START,"visit")
+g.add_edge("visit",END)
+app = g.compile(checkpointer=InMemorySaver())
+def visit(key):
+    return app.invoke({"action":"open"},{"configurable":{"thread_id":key}})["visits"]
+assert [visit(k) for k in ["A/1","B/1","A/1"]] == [1,1,2]
+```
+
+A thread identifier chooses a checkpoint history. It does not authenticate a person. The server must derive an unambiguous authorized key. This demonstration stores state in this process only. Rebuilding with a new empty saver loses it.
+
+> [!question]- A network retry submits the same visit twice. Does a saved checkpoint suppress the duplicate?
+> No. The second invocation represents another operation to this graph. Decide whether the metric counts attempts or distinct visits. For distinct visits add an operation identifier and a durable uniqueness rule at the write.
+
+Continue with [[LangGraph What Is New#Test a saved state after a field is added|Test a saved state after a field is added]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
 
 ## Check yourself
 

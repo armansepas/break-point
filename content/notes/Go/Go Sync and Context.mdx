@@ -4,13 +4,13 @@ title: "Go Sync and Context"
 description: "Mina leaves the page while three lookups are running. Who tells them to stop?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [sync.WaitGroup, sync.Mutex, RWMutex, context.Context, WithTimeout, cancellation, data race]
 tags: [enriched, go, golang, concurrency]
 ---
@@ -196,6 +196,65 @@ The database call still runs after the request ends. What value should you follo
 
 > [!success]- Worked answer
 > Trace the context supplied to the actual operation. A new background context breaks the parent chain. Verify that the called operation observes cancellation too.
+
+## Cancel a claim while it waits for a lock
+
+A courier leaves the screen while another request owns the board lock. The lock eventually opens. Should the old claim still change ownership? The program announces when work has reached the lock boundary, cancels it, then lets it enter the protected section.
+
+With Go 1.27.5 save `case_9.go` in an empty directory and run `go run case_9.go`. Each start creates fresh state.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"sync"
+)
+
+func main() {
+	var mu sync.Mutex
+	owner := ""
+	ctx, cancel := context.WithCancel(context.Background())
+	reached := make(chan struct{})
+	done := make(chan error, 1)
+	mu.Lock()
+	go func() {
+		close(reached)
+		mu.Lock()
+		defer mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			done <- err
+			return
+		}
+		owner = "A"
+		done <- nil
+	}()
+	<-reached
+	cancel()
+	mu.Unlock()
+	fmt.Println(<-done)
+	mu.Lock()
+	fmt.Println(owner == "")
+	mu.Unlock()
+}
+```
+
+The result is context canceled followed by true. The first lock prevents the pending claim from entering before cancellation. The signal proves the worker reached that boundary without relying on sleeps. Cancellation does not unlock a mutex. The worker examines the current context after acquiring it and leaves the owner unchanged.
+
+A cancellation just after the check can still race with a successful write. A client that lost the response must read the assignment or retry with the same identity. Keep slow network calls outside the lock. For a durable operation combine ownership and version checks in the authoritative store. #level/senior[^trial]
+
+Remove the check after acquiring the lock and rely on a check before waiting. Which schedule exposes the mistake?
+
+> [!tip]- Hint
+> Allow the caller to pass its first check. Hold the lock until cancellation is known.
+
+> [!success]- Worked answer
+> Place the first check before the reached signal. After that signal cancel and release the lock. The old decision now writes A. Require both a cancellation error and an unchanged owner. Testing the error alone cannot detect an illicit write.
+>
+> [[Go Sync and Context#Cancel a claim while it waits for a lock|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Requests and ownership]].
 
 ## Check yourself
 

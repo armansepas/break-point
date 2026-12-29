@@ -4,12 +4,12 @@ title: "LangChain Choosing a Chain or Agent"
 description: "Decide whether a fixed sequence or a model-directed loop belongs in a support workflow."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 langchain conversations]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-27 langchain conversations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [langchain, llm, enriched]
@@ -68,6 +68,32 @@ A refund form always checks identity, reads the receipt and applies one rule. Th
 > Revisit [[LangChain Choosing a Chain or Agent#Choose by failure cost|Choose by failure cost]], then [[LangGraph State and Nodes#Preserve the question through a branch|preserve the question through a branch]].
 
 [^guide]: [[src 2026-12-27 langchain conversations]]
+## Route a known workflow without another model
+
+A help desk receives either a booking lookup or a policy question. Both already have an explicit category. A third input is unrecognized and should request clarification.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from langchain_core.runnables import RunnableBranch, RunnableLambda
+route = RunnableBranch(
+    (lambda x: x["kind"] == "trip", RunnableLambda(lambda x: "lookup")),
+    (lambda x: x["kind"] == "policy", RunnableLambda(lambda x: "retrieve")),
+    RunnableLambda(lambda x: "clarify"))
+assert route.batch([{"kind": k} for k in ["trip","other","policy"]]) == [
+    "lookup","clarify","retrieve"]
+```
+
+Only the selected path should act. These branches return labels so you can test the routing policy without side effects. Replace them with real operations only after testing the fallback. Validate the input envelope before indexing kind.
+
+> [!question]- A customer asks for both the policy and a booking correction. Does adding a catch-all route solve it?
+> No. Explicitly represent both steps, establish ordering and obtain permission for edits. Use dynamic planning only where the next operation genuinely depends on a result that cannot be determined up front.
+
+Continue with [[LangChain Agents and Tool Messages#Two results arrive in reverse order|Two results arrive in reverse order]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
+
 
 [^focus]: [[src 2026-12-27 langchain conversations]]
 

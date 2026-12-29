@@ -4,12 +4,12 @@ title: "LangChain Conversation Memory"
 description: "Watch two conversations share a Python process while keeping their histories separate."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 langchain conversations]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-27 langchain conversations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [langchain, llm, enriched]
@@ -78,6 +78,39 @@ Mina asks about soup in thread A and rice in thread B. A single account-wide tra
 > Revisit [[LangChain Conversation Memory#Break isolation deliberately|Break isolation deliberately]], then [[LangChain What Is New#Protect behavior across an upgrade|protect behavior across an upgrade]].
 
 [^guide]: [[src 2026-12-27 langchain conversations]]
+## Separate the customer from the conversation
+
+One customer opens two cases. Storing all messages under the customer ID alone mixes a damaged order with a job enquiry.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from langgraph.graph import StateGraph, MessagesState, START, END
+from langgraph.checkpoint.memory import InMemorySaver
+g = StateGraph(MessagesState)
+g.add_node("receipt", lambda s: {"messages":[("ai","noted")]})
+g.add_edge(START,"receipt")
+g.add_edge("receipt",END)
+app = g.compile(checkpointer=InMemorySaver())
+def send(key, text):
+    result = app.invoke({"messages":[("user",text)]},{"configurable":{"thread_id":key}})
+    return [m.content for m in result["messages"] if m.type=="human"]
+assert send("u1/a","cup broken") == ["cup broken"]
+assert send("u1/b","hiring?") == ["hiring?"]
+assert send("u2/a","refund") == ["refund"]
+assert send("u1/a","any news?") == ["cup broken","any news?"]
+```
+
+The thread key separates both the customer and the case. A checkpointer saves the conversation between graph calls. Each node appends a fixed acknowledgment, so the test isolates message history from answer quality. The example assumes the server generated these keys after checking ownership.
+
+> [!question]- What happens if the application uses an untrusted owner field from the request?
+> Correctly keyed storage can still return the wrong person's thread. Derive the owner from authenticated context, check case membership and scope every read and write. Test a restart separately because this store is in memory.
+
+Continue with [[LangChain Agents and Tool Messages#Two results arrive in reverse order|Two results arrive in reverse order]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
+
 
 [^focus]: [[src 2026-12-27 langchain conversations]]
 

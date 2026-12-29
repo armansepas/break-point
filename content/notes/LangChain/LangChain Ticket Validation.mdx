@@ -4,12 +4,12 @@ title: "LangChain Ticket Validation"
 description: "Detect invalid model output, ask for missing information and avoid leaking another shopper’s receipt."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 langchain conversations]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-27 langchain conversations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [langchain, llm, enriched]
@@ -80,6 +80,37 @@ A strict ticket needs an order field. An explicit null conveys “unknown”, wh
 > Revisit [[LangChain Ticket Validation#Parse a ticket|Parse a ticket]], then [[Pydantic What Is New#Separate required from nullable|separate required from nullable]].
 
 [^guide]: [[src 2026-12-27 langchain conversations]]
+## A Boolean slips into a numeric field
+
+A ticket identifier must be a positive integer. One integration accidentally maps a checkbox into it. A permissive conversion could select ticket one.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+class Ticket(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    number: int = Field(gt=0)
+assert Ticket(number=7).number == 7
+for bad in [True, "7", 0, -1, 7.5]:
+    try:
+        Ticket(number=bad)
+    except ValidationError as exc:
+        assert exc.errors()[0]["loc"] == ("number",)
+    else:
+        raise AssertionError(bad)
+```
+
+Strict validation rejects a textual seven as well as the checkbox. If a web form sends text, define a separate input adapter for accepted spellings. Avoid silently weakening every internal call to support one external format.
+
+> [!question]- A partner insists that 007 and 7 identify different tickets. Where should you change the contract?
+> Model the identifier as text across the entire path. Do not parse it as an integer and add zeros back later. Test distinct lookup results for both spellings.
+
+Continue with [[LangChain Saffron Support Tools#A lookup must respect the active account|A lookup must respect the active account]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
+
 
 [^focus]: [[src 2026-12-27 langchain conversations]]
 

@@ -3,7 +3,7 @@ id: fastapi/deployment-and-rollouts
 title: "FastAPI Deployment and Rollouts"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -75,6 +75,40 @@ Three workers each allow six connections. A rolling deployment keeps two old wor
 >
 > Revisit [[FastAPI Deployment and Rollouts#In Saffron|In Saffron]], then [[PostgreSQL Connection Pools and Session State#Budget the overlap|budget the overlap]].
 
+## Observe isolated application state
+
+Two application instances each count requests. Can you recover the service-wide total from the second counter?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Alternate between the instances, then return to the first.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+def make():
+    app = FastAPI()
+    app.state.count = 0
+    @app.get("/tick")
+    def tick():
+        app.state.count += 1
+        return app.state.count
+    return app
+
+with TestClient(make()) as a, TestClient(make()) as b:
+    print([client.get("/tick").json() for client in [a,b,a]])
+```
+
+> [!success]- Check the trace
+> The outputs are 1, 1, 2. The two apps have independent counters even in this single test process. A fresh instance would start at zero.
+
+> [!ai] Apply it elsewhere
+> Use shared storage for quotas or job ownership across workers. Size resources across old and new instances during a rollout. This experiment models isolation without starting worker processes. Follow [[FastAPI WebSocket Sessions#Reconnect from an explicit position]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why might adding workers make requests slower?
@@ -93,5 +127,5 @@ Three workers each allow six connections. A rolling deployment keeps two old wor
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 24 of 25
-> [[FastAPI Streaming Responses|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI What Is New|Next → What Is New]]
+> [!lesson-nav] FastAPI · 24 of 29
+> [[FastAPI Streaming Responses|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Multipart Uploads|Next → Multipart Uploads]]

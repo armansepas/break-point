@@ -3,7 +3,7 @@ id: fastapi/first-route
 title: "FastAPI First Route"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -95,6 +95,60 @@ A route expects an integer dish number. The path ending in 12 reaches the lookup
 >
 > Revisit [[FastAPI First Route#The pattern|The pattern]], then [[FastAPI Routers and Project Layout#Compose the public path|compose the public path]].
 
+## Run a standalone experiment
+
+An in-process test sends a request through the app without opening a network port. For example, the test client can ask for notice 7 and read the status. A `with` block also runs application startup and shutdown.[^standalone]
+
+Use [[Python Setup with uv]] first. In an empty folder away from either course project, create a disposable environment and put **one** standalone example in probe.py. Run the last command after each edit. These Linux commands use Python 3.13.3.
+
+```bash
+uv venv --python 3.13.3
+uv pip install fastapi==0.170.2 starlette==1.11.2 pydantic==2.14.4 httpx2==2.18.4 python-multipart==0.0.37
+.venv/bin/python probe.py
+```
+
+A decorator such as `@app.get("/notice")` registers the function below it. Calling `c.get("/notice")` dispatches a GET to that function. Use `r.status_code` to inspect the result category and `r.json()` to decode a JSON body. If an import fails, check the interpreter path before editing the course project.
+
+[^standalone]: [[src 2026-12-29 fastapi production workflows#Lifecycle and testing]]
+
+## Catch a shadowed path
+
+A client asks for the latest notice by name. Why does an integer error mention latest when a named route exists?
+
+Use the standalone setup above.[^probe]
+
+> [!tip]- Hint
+> Trace registrations from top to bottom. Does validation restart the search?
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+def make(named_first):
+    app = FastAPI()
+    def latest():
+        return "new"
+    def by_id(n: int):
+        return n
+    routes = [("/notice/latest", latest), ("/notice/{n}", by_id)]
+    for path, fn in routes if named_first else reversed(routes):
+        app.add_api_route(path, fn)
+    return app
+
+for named_first in [False, True]:
+    with TestClient(make(named_first)) as client:
+        print(client.get("/notice/latest").status_code,
+              client.get("/notice/no").status_code)
+```
+
+> [!success]- Check the trace
+> The variable route accepts the path shape first. Integer conversion then fails with 422. Moving the fixed path earlier returns 200. Repeat with an unrelated word to prove other bad identifiers still fail.
+
+> [!ai] Apply it elsewhere
+> A generic route added to a shared router can break a named path. Exercise both after composing the entire application. Follow [[FastAPI Routers and Project Layout#Check registration order]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- What does first:app mean?
@@ -113,5 +167,5 @@ A route expects an integer dish number. The path ending in 12 reaches the lookup
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 1 of 25
+> [!lesson-nav] FastAPI · 1 of 29
 > [[_FastAPI|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI RAG Local Lab|Next → RAG Local Lab]]

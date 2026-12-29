@@ -3,7 +3,7 @@ id: fastapi/cursor-pagination
 title: "FastAPI Cursor Pagination"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -108,6 +108,40 @@ A list ordered by ID contains 5, 10, 15 and 20. The first page displays 5 and 10
 >
 > Revisit [[FastAPI Cursor Pagination#The pattern|The pattern]], then [[SQL Ordering and Pagination#Continue after a tied time|continue after a tied time]].
 
+## Break a tie at the boundary
+
+Two records share the same time. A page ends at the first one. What does a time-only continuation skip?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Compare pairs in ascending order, first by minute and then by identifier.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+rows = [(9,1), (9,2), (10,3)]
+app = FastAPI()
+@app.get("/history")
+def history(minute: int, key: int | None = None):
+    if key is None:
+        return [i for t,i in rows if t > minute]
+    return [i for t,i in rows if (t,i) > (minute,key)]
+
+with TestClient(app) as c:
+    print(c.get("/history?minute=9").json())
+    print(c.get("/history?minute=9&key=1").json())
+```
+
+> [!success]- Check the trace
+> Minute alone returned only record 3. The pair recovered record 2 as well. The cursor must carry every sorting field and the query must use that order.
+
+> [!ai] Apply it elsewhere
+> This small list assumes a fixed snapshot and stable values. If timestamps can change, decide whether skipped or repeated results are acceptable. Keep filters and scope bound to each continuation. Follow [[FastAPI Tenant Isolation#Reuse the same local identifier]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why include org in the index before id?
@@ -126,5 +160,5 @@ A list ordered by ID contains 5, 10, 15 and 20. The first page displays 5 and 10
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 15 of 25
+> [!lesson-nav] FastAPI · 15 of 29
 > [[FastAPI Create and Response Models|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Patch Semantics|Next → Patch Semantics]]

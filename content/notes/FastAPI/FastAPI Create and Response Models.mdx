@@ -3,7 +3,7 @@ id: fastapi/create-and-response-models
 title: "FastAPI Create and Response Models"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -83,6 +83,44 @@ The caller supplies a dish name. Storage adds an ID and private supplier cost. T
 >
 > Revisit [[FastAPI Create and Response Models#The pattern|The pattern]], then [[Drizzle Select and Projections#Keep a public card small|keep a public card small]].
 
+## Spot the direct response bypass
+
+A handler returns an extra internal field. Does the same response model protect a handler that builds its own response?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Look at what reaches the client in each branch.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+class Public(BaseModel):
+    name: str
+
+app = FastAPI()
+@app.get("/preview", response_model=Public)
+def preview(raw: bool = False):
+    row = {"name":"tea", "cost":8}
+    return JSONResponse(row) if raw else row
+
+with TestClient(app) as c:
+    for flag in ["false", "true"]:
+        print(c.get("/preview?raw=" + flag).json())
+```
+
+> [!success]- Check the trace
+> The ordinary object exposed only name. The direct JSON response also exposed cost. Returning a completed response bypassed normal filtering. Both advertised the same public model.
+
+> [!ai] Apply it elsewhere
+> Build the public representation before constructing a custom response. Check the exact key set on all paths, including errors and exports. Follow [[FastAPI Errors and OpenAPI#Compare documented and observed failures]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why is the input model missing an ID?
@@ -101,5 +139,5 @@ The caller supplies a dish name. Storage adds an ID and private supplier cost. T
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 14 of 25
+> [!lesson-nav] FastAPI · 14 of 29
 > [[FastAPI Tenant Isolation|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Cursor Pagination|Next → Cursor Pagination]]

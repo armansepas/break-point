@@ -4,12 +4,12 @@ title: "Go Saffron Dispatch Board"
 description: "Build an in-memory courier board and find the exact line where two requests could win."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [go, saffron-study, enriched]
@@ -110,6 +110,55 @@ B succeeds but A still appears busy. Which stale entry explains this?
 
 > [!success]- Worked answer
 > The reverse map still associates A with 7. Check both lookups after cancellation and reject a stale cancellation that targets another rider’s new assignment.
+
+## Catch an inconsistent return after a replay
+
+Courier A accepts order 42. A network retry returns success, but a faulty implementation could quietly drop the reverse lookup that protects the rider’s time. Test the two promises through their public behavior. Avoid peeking into either private map.
+
+Copy the entire [dispatch module](https://github.com/armansepas/break-point/tree/825e58a/labs/saffron-study/dispatch) to an empty directory. Save `case_14_test.go` beside `dispatch.go`. In that copy run `go test -race -count=10 ./...` with Go 1.27.5 and Linux race detector support. The board starts fresh for each test.
+
+```go
+package dispatch
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestReplayPreservesBothDirections(t *testing.T) {
+	ctx := context.Background()
+	b := NewBoard("42", "43")
+	for _, step := range []struct {
+		order, who string
+		want       error
+	}{
+		{"42", "A", nil}, {"42", "A", nil}, {"43", "A", ErrBusy},
+		{"42", "B", ErrTaken}, {"43", "B", nil}, {"43", "B", nil},
+	} {
+		got := b.Claim(ctx, step.order, step.who)
+		if !errors.Is(got, step.want) {
+			t.Fatalf("%+v returned %v", step, got)
+		}
+	}
+}
+```
+
+A’s second success proves replay is allowed. The attempt on 43 tests the rider-to-order direction. B’s rejection on 42 tests the order-to-rider direction. B can still take 43, so the failed attempts did not accidentally occupy it. Recreating the board inside the loop would erase every earlier fact.
+
+In the scratch copy remove the assignment to the active rider map and rerun. A now obtains 43, violating the third expectation even though the first two calls still work. Restore the line. A real [[Saffron Courier Offers and Reassignment#Reassign without resurrecting an old offer|reassignment]] needs a version as well as a current owner. These tests do not add a release operation to the board. #level/senior[^trial]
+
+Phone B retries 42 after it already owns 43. Which error does this implementation return and which alternative would change that answer?
+
+> [!tip]- Hint
+> Read the order ownership check and rider availability check in execution order.
+
+> [!success]- Worked answer
+> The existing code checks whether someone else owns 42 before checking whether B is busy. It returns ErrTaken. Reversing those checks would produce ErrBusy. The HTTP handler maps both to 409, so only a board-level check exposes this policy.
+>
+> [[Go Saffron Dispatch Board#Catch an inconsistent return after a replay|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Requests and ownership]].
 
 ## Check yourself
 

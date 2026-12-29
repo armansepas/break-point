@@ -3,7 +3,7 @@ id: fastapi/request-parameters
 title: "FastAPI Request Parameters"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -81,6 +81,41 @@ A list endpoint defaults to 20 and accepts at most 50. Omitting the query parame
 >
 > Revisit [[FastAPI Request Parameters#The pattern|The pattern]], then [[FastAPI First Route#Distinguish conversion from lookup|distinguish conversion from lookup]].
 
+## Keep every repeated filter
+
+A customer filters for tea and rice. Which declaration receives both values when the same query key appears twice?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> A list can be read from different parts of a request. Identify the part explicitly.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from typing import Annotated
+from fastapi import Query
+
+app = FastAPI()
+@app.get("/filter")
+def filters(tag: Annotated[list[str], Query()]):
+    return tag
+
+with TestClient(app) as c:
+    print(c.get("/filter?tag=tea&tag=rice").json())
+    print(c.get("/filter").status_code)
+    print(c.get("/filter?tag=").json())
+```
+
+> [!success]- Check the trace
+> The first call returned both values in order. The second returned 422 because this list is required. The third returned a list containing an empty string. Presence alone cannot reject blanks.
+
+> [!ai] Apply it elsewhere
+> Decide whether repeats combine with AND or OR. Limit the number and length of values before building an expensive search. Follow [[FastAPI RAG Request Contracts#Reject empty and unknown fields]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why is limit optional?
@@ -99,5 +134,5 @@ A list endpoint defaults to 20 and accepts at most 50. Omitting the query parame
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 9 of 25
+> [!lesson-nav] FastAPI · 9 of 29
 > [[FastAPI Local Lab|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Routers and Project Layout|Next → Routers and Project Layout]]

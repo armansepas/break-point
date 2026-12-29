@@ -4,12 +4,12 @@ title: "LangChain First Local Conversation"
 description: "Build a Python conversation without an API key and separate the person’s question from the model’s reply."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 langchain conversations]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-27 langchain conversations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [langchain, llm, enriched]
@@ -72,6 +72,33 @@ A customer says “rice” and the assistant asks “How many?” The next custo
 > Revisit [[LangChain First Local Conversation#Message|Message]], then [[LangChain Conversation Memory#Reopen two conversations|reopen two conversations]].
 
 [^guide]: [[src 2026-12-27 langchain conversations]]
+## A reply is not a history
+
+The desk asks a customer for a reference. A second visitor asks the same question. Can an offline reply fixture prove that the right visitor's conversation was used?[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain.messages import HumanMessage
+model = FakeListChatModel(responses=["Which booking?", "A7"])
+first = HumanMessage(content="Find my trip")
+reply = model.invoke([first])
+turns = [first, reply, HumanMessage(content="A7")]
+assert [m.type for m in turns] == ["human", "ai", "human"]
+assert model.invoke([HumanMessage(content="Unrelated")]).content == "A7"
+```
+
+The canned model returned A7 even to an unrelated request. Its next output proves ordering of the fixture only. Capture the actual list supplied to the model and check roles, order and scope separately.
+
+> [!question]- Change the first message to a second visitor's request. Would checking only the final text catch it?
+> No. Assert the input history as well as the reply. Keep conversations isolated and include a negative assertion that the earlier visitor's reference is absent.
+
+Continue with [[LangChain Conversation Memory#Separate the customer from the conversation|Separate the customer from the conversation]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
+
 
 [^focus]: [[src 2026-12-27 langchain conversations]]
 

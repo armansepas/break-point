@@ -4,7 +4,7 @@ title: "JavaScript Scenario - A Failing Restaurant Batch"
 description: "One restaurant is unavailable. The page should still show the other restaurants with their matching dishes."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -76,6 +76,44 @@ The retry finishes D before B and D’s menu appears in B’s row. How can an of
 
 > [!success]- Worked answer
 > Control completion with separate promises. Complete D first and verify slot 3 belongs to D. Preserve each input’s original identity across the retry. Counting successful responses alone would miss the swap.
+
+## Retry from the same request snapshot
+
+A partial retry should repeat the failed request’s original meaning. A restaurant selected for lunch can otherwise return dinner results if the person changes filters while the retry is pending.[^trial]
+
+#level/senior
+
+> [!ai] The lunch search has two restaurants. The second fails. The user selects dinner before recovery starts. Keep the original lunch tab available while its results are repaired.
+
+Use an empty directory outside any project with Node 24.22.3. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+let filter = 'lunch'
+const requests = ['A', 'B'].map(shop => ({ shop, meal: filter }))
+/** @param {{shop:string, meal:string}} request */
+async function load(request, retry = false) {
+  if (request.shop === 'B' && !retry) throw Error('busy')
+  return request.shop + '-' + request.meal
+}
+const first = await Promise.allSettled(requests.map(r => load(r)))
+filter = 'dinner'
+const fixed = await Promise.all(first.map((row, index) =>
+  row.status === 'fulfilled' ? row.value : load(requests[index], true)
+))
+console.log(first.map(r => r.status).join(','))
+console.log(filter, fixed.join(','))
+```
+
+The local run returned fulfilled,rejected, then dinner alongside A-lunch and B-lunch. Each request copied the selected meal before work started. AllSettled preserves the input positions. A successful row is reused, and only the rejected position indexes back into the saved requests.
+
+The sample allows one retry. If that attempt also fails, Promise.all rejects. If the product still promises partial results, settle the second pass individually and retain the successful rows. Never paint the repaired lunch list into a dinner tab merely because the retry finished last.
+
+A diner removes the lunch tab before the retry finishes. Which record can be retained and which screen should change?
+
+> [!success]- Work through the change
+> If policy permits caching, store complete lunch data under its original filter and owner. Leave the active dinner screen alone. If the departed tab was the only permitted owner, discard the result. Compare [[JavaScript Scenario - Stale Search Results#Survive a repeated query|a query made twice]].
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Queue ownership]]
 
 ## Check yourself
 

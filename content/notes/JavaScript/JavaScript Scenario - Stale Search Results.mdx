@@ -4,7 +4,7 @@ title: "JavaScript Scenario - Stale Search Results"
 description: "A search for js finishes after javascript and replaces its results. Reproduce this without timers."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -82,6 +82,55 @@ The result remains correct but the busy indicator disappears early. Which branch
 
 > [!success]- Worked answer
 > The older request may be clearing state in its finally block. Keep B unresolved while rejecting A and check the busy state before releasing B. Require the current generation to own every state write, including cleanup.
+
+## Survive a repeated query
+
+Two searches with the same text can be different requests. A user can type tea, then soup and then tea again before the original tea response arrives. Comparing the text alone would let old tea results overwrite new ones.[^trial]
+
+#level/senior
+
+> [!ai] The latest lookup succeeds, a superseded lookup fails and the earliest one returns last. No network or timer is needed.
+
+Use an empty directory outside any project with Node 24.22.3. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+let current = 0
+let view = 'idle'
+/** @param {Promise<unknown>} result */
+async function search(result) {
+  const mine = ++current
+  view = 'busy'
+  try {
+    const value = await result
+    if (mine === current) view = String(value)
+  } catch {
+    if (mine === current) view = 'unavailable'
+  }
+}
+const tea1 = Promise.withResolvers()
+const soup = Promise.withResolvers()
+const tea2 = Promise.withResolvers()
+const a = search(tea1.promise)
+const b = search(soup.promise)
+const c = search(tea2.promise)
+tea2.resolve('fresh tea'); await c
+console.log(view)
+soup.reject(Error('late')); await b
+console.log(view)
+tea1.resolve('old tea'); await a
+console.log(view)
+```
+
+The leading double plus increments the sequence before assigning it. Each call keeps its own number. Only number three can replace the visible value. The three observed lines were fresh tea. Checking just the successful branch would let the delayed soup error erase the current result.
+
+A separate busy flag needs the same ownership rule in its cleanup path. Test by finishing the first request while the third still waits. The screen should remain busy. Compare [[JavaScript Scenario - Cache Eviction Under Load#Stop an old completion from evicting a newer request|ownership of a cache entry]].
+
+The user clears the input without starting another request. What action must the clear handler take?
+
+> [!success]- Work through the change
+> Advance the current generation and set the view to its empty state. Clearing the visible text alone leaves the previous request authorized to repaint. Resolve that earlier request after clearing and assert the view remains empty. Separate panels need separate ownership counters.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Queue ownership]]
 
 ## Check yourself
 

@@ -4,7 +4,7 @@ title: "JavaScript Lodash and Native Utilities"
 description: "A user types six letters. Start one trailing search after a pause, but keep a continuously scrolling status indicator updating periodically."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -93,6 +93,45 @@ Three requests appear even though each key handler calls a debounced function. W
 
 > [!success]- Worked answer
 > Creating a fresh wrapper per key gives each timer independent state. Reuse one wrapper and advance the test clock beyond all deadlines.
+
+## Decide whether to flush or cancel
+
+Debouncing postpones a function while new calls replace the pending input. A Save button may need to run the latest pending edit immediately. A Discard button must prevent that same edit from running.[^trial]
+
+#level/senior
+
+> [!ai] An editor types two names, saves, starts another edit and discards it. Trigger both outcomes synchronously rather than guessing a delay.
+
+Use an empty directory outside any project with Node 24.22.3. Run `npm install --save-exact lodash@4.18.1` there. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+import lodash from 'lodash'
+/** @type {string[]} */
+const saved = []
+const save = lodash.debounce(
+  /** @param {string} title */ title => saved.push(title), 100
+)
+save('Po')
+save('Poem')
+console.log(saved.length)
+save.flush()
+console.log(saved.join(','))
+save('Old draft')
+save.cancel()
+save.flush()
+console.log(saved.join(','))
+```
+
+The first two calls share one pending action. The initial count is zero. Flush immediately invokes the latest one and the record becomes Poem. Cancel discards the third edit. Flushing again leaves Poem as the only saved title. These are the observed Node results. The comment above saved declares that this example stores strings.
+
+A button that starts a separate save and leaves the pending timer intact can submit the same edit twice. A cancel action cannot recall an earlier invocation already sent to a remote system. Model that as a separate outstanding request.
+
+Two documents share this one debounced function. Document B is edited before A’s timer expires. How could A vanish, and what test exposes it?
+
+> [!success]- Work through the change
+> B can replace A’s pending arguments. Keep one debounced operation per document or explicitly settle A before switching. Type in A, switch to B, discard only B and verify A persists under its own identifier. Check [[JavaScript Vitest and Native Testing#Observe cleanup before advancing time|the pending timers]] as well as the visible text.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Queue ownership]]
 
 ## Check yourself
 

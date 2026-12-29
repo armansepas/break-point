@@ -4,13 +4,13 @@ title: "Go Packages and Modules"
 description: "Two commands format dish titles the same way. Where should that code live?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [go.mod, Go modules, Go packages, internal directory]
 tags: [enriched, go, golang, tooling]
 ---
@@ -165,6 +165,37 @@ The library now imports a command to read a setting and the build reports a cycl
 
 > [!success]- Worked answer
 > Pass the setting from the command into the library. The library no longer needs to import its caller. Test the package independently.
+
+## Build the package instead of one file
+
+A teammate adds a helper in the same folder. The editor finds it but running the old command reports undefined. Go can build named files or select the package. Give both commands exactly the same directory to isolate the difference.
+
+Use an empty folder with a POSIX shell and Go 1.27.5. Run each command separately. One failure is intentional. Use a fresh directory to repeat.
+
+```sh
+go mod init example.com/kiosk
+printf 'package main\nfunc price(n int) int { return n * 800 }\n' > price.go
+printf 'package main\nimport "fmt"\nfunc main() { fmt.Println(price(2)) }\n' > main.go
+go run main.go
+go run .
+go list -f '{{.ImportPath}} {{.GoFiles}}' .
+```
+
+The named file fails with undefined: price. Building the directory includes both files and prints 1600. The final line names the module’s root package and its selected source files. The dot means the current package. A directory can be one package inside a much larger module.
+
+A helper needed by several commands belongs in a separate package with an exported name. Moving it to another directory without updating imports changes which files compile together. A folder called internal can constrain reuse across module boundaries. Verify the actual import path with go list before changing dependency versions. #level/senior[^trial]
+
+Rename the helper file to price_test.go. Predict the ordinary build result. Would seeing the function inside the editor settle this?
+
+> [!tip]- Hint
+> Inspect the list of files selected for an ordinary build. Compare the test-only suffix.
+
+> [!success]- Worked answer
+> The ordinary build loses price again. Restore the production helper to a regular source file. Place only test-specific helpers in test files. Verify both go run and go test after the move.
+>
+> [[Go Packages and Modules#Build the package instead of one file|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Language and identity]].
 
 ## Check yourself
 

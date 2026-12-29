@@ -4,13 +4,13 @@ title: "Go JSON"
 description: "The API reply omits the price even though the Go record contains it. Where should we look?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [encoding/json, json/v2, struct tags, omitempty, omitzero, DisallowUnknownFields]
 tags: [enriched, go, golang, json, serialization]
 ---
@@ -174,6 +174,65 @@ The API must now distinguish unknown price from free. How can the representation
 
 > [!success]- Worked answer
 > Use a nullable representation such as a pointer. A non-nil pointer to zero carries a real price while nil can represent absence. Test both serialized shapes.
+
+## Reject a second document behind a valid ticket
+
+An upload contains a valid order followed by another JSON document. The route expects exactly one. A successful first decode leaves unread input. Compare that case with a misspelled field, a deliberate zero and an absent quantity.
+
+With Go 1.27.5 save `case_10.go` in an empty directory and run `go run case_10.go`. Each start creates fresh state.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+)
+
+type Edit struct{ Stock *int }
+
+func classify(raw string) string {
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.DisallowUnknownFields()
+	var edit Edit
+	if err := d.Decode(&edit); err != nil {
+		return "invalid"
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return "extra"
+	}
+	if edit.Stock == nil {
+		return "unspecified"
+	}
+	if *edit.Stock < 0 {
+		return "negative"
+	}
+	return fmt.Sprint(*edit.Stock)
+}
+func main() {
+	for _, raw := range []string{`{"Stock":0}`, `{}`, `{"Stock":null}`, `{"Stok":2}`, `{"Stock":2} {}`, `{"Stock":1,"Stock":2}`} {
+		fmt.Println(classify(raw))
+	}
+}
+```
+
+The outputs are 0, unspecified, unspecified, invalid, extra and 2. A pointer can distinguish supplied zero from an absent field in this fresh struct. It cannot distinguish absent from explicit null here. The second decode expects end of input after optional whitespace. Any other result violates this route’s one-document rule.
+
+The final case contains duplicate names inside one object. The legacy decoder keeps the later integer despite unknown-field rejection. A second decode cannot detect that collision. Choose a decoder or explicit member check that rejects duplicates when an ambiguous update must fail. For a deliberately multi-record stream use a loop with per-record validation instead. #level/senior[^trial]
+
+An edit contract says omission keeps stock, null clears it and zero means sold out. Which two tests must differ, and how would you preserve the evidence?
+
+> [!tip]- Hint
+> Inspect member presence before converting the value into a pointer.
+
+> [!success]- Worked answer
+> Decode into a map of raw JSON messages first and test key presence. Handle explicit null separately before decoding a numeric value. Require three independent outcomes and reject unknown keys deliberately. A map alone still loses duplicate member names.
+>
+> [[Go JSON#Reject a second document behind a valid ticket|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Requests and ownership]].
 
 ## Check yourself
 

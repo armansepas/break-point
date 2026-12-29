@@ -3,12 +3,12 @@ id: langchain/retrieval-and-generation
 title: "LangChain Retrieval and Generation"
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron support tools]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-27 saffron support tools]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, langchain]
@@ -120,6 +120,37 @@ One passage says “Collect at door B”. Another says “Payment received”. T
 > Hold the payment passage fixed while adding two alternative closing times. The answer must follow the applicable hours, not the receipt.
 >
 > Revisit [[LangChain Retrieval and Generation#Separate a fact from a sentence|Separate a fact from a sentence]], then [[LangGraph Answer Assembly#Assemble only supported fields|assemble only supported fields]].
+
+## An empty search should take a different path
+
+A retrieval service returns no documents for an unfamiliar branch. An answer generator accustomed to always receiving context might invent a closing time.[^localcase]
+
+> [!ai] Run this case independently
+> In an isolated Python environment install `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6 pydantic==2.14.4`. Run the script locally. A failed assertion identifies an unexpected result. No provider credentials are needed.
+
+```python
+from langchain_core.documents import Document
+from langchain_core.runnables import RunnableLambda
+calls = []
+def answer(docs):
+    if not docs: return "ask for branch"
+    calls.append("compose")
+    return docs[0].page_content
+chain = RunnableLambda(answer)
+assert chain.invoke([]) == "ask for branch"
+assert calls == []
+assert chain.invoke([Document(page_content="Seven")]) == "Seven"
+assert calls == ["compose"]
+```
+
+Copying the first passage makes the decision observable. The empty case did not call the composing path. A retrieval outage, a permission denial and a genuine empty result can require different user messages. Preserve the cause internally.
+
+> [!question]- The only retrieved result is for a neighboring branch. Should the caller treat the list as nonempty?
+> Filter for applicable evidence before this branch. If nothing survives, take the unsupported path. Also test a result whose branch matches but whose effective date has passed.
+
+Continue with [[LangChain Restaurant Policy Evidence#Resolve two conflicting menus|Resolve two conflicting menus]].
+
+[^localcase]: [[src 2026-12-29 conversation and graph cases]]
 
 ## Check yourself
 

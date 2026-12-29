@@ -4,13 +4,13 @@ title: "Go Generics"
 description: "A helper takes the first item from dishes or owners. What stays the same?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Go type parameters, Go constraints, generic methods, comparable, cmp.Ordered]
 tags: [enriched, go, golang, generics, types]
 ---
@@ -178,6 +178,63 @@ The page helper now rejects slices of maps after sharing the second constraint. 
 
 > [!success]- Worked answer
 > Remove the unnecessary comparison constraint from pagination. Test a page containing maps and test equality separately with supported keys.
+
+## Deduplicate work by a caller supplied key
+
+Two printers send purchase notices. A repeated notice from one shop must collapse. A second shop may independently use the same receipt number. Build one reusable filter and let its caller define identity. The row type need not itself be comparable.
+
+With Go 1.27.5 save `case_7.go` in an empty directory and run `go run case_7.go`. Each start creates fresh state.
+
+```go
+package main
+
+import "fmt"
+
+type Row struct {
+	Shop   string
+	Number int
+	Lines  []string
+}
+type Key struct {
+	Shop   string
+	Number int
+}
+
+func unique[T any, K comparable](rows []T, key func(T) K) []T {
+	seen := make(map[K]bool)
+	var out []T
+	for _, row := range rows {
+		k := key(row)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, row)
+		}
+	}
+	return out
+}
+func main() {
+	rows := []Row{{"A", 7, []string{"rice"}}, {"A", 7, nil}, {"B", 7, nil}}
+	wrong := unique(rows, func(r Row) int { return r.Number })
+	right := unique(rows, func(r Row) Key { return Key{r.Shop, r.Number} })
+	fmt.Println(len(wrong), len(right), right[0].Lines)
+}
+```
+
+For the first call the integer key becomes 7 three times. Only one row remains. A key containing shop and number retains two rows and the original rice line. The type parameter T accepts a record containing a slice. Only K must support use as a map key. The output follows input order because it appends on first sight rather than iterating the map.
+
+This implementation silently accepts different contents under the same identity. That may be appropriate for a first-observation report. A payment processor should reject conflicting amounts and preserve evidence for review. Generic syntax cannot decide that policy. #level/senior[^trial]
+
+Shop A resets its receipt sequence daily. What new key field prevents losing tomorrow’s sale and which time should determine it?
+
+> [!tip]- Hint
+> Compare a replay arriving after midnight with a new receipt issued the next day.
+
+> [!success]- Worked answer
+> Include the original business date supplied by the issuing shop. Receiving date can split one late replay into a second purchase. Test the same original date across midnight and a different original date with the same number.
+>
+> [[Go Generics#Deduplicate work by a caller supplied key|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Language and identity]].
 
 ## Check yourself
 

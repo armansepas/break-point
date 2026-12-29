@@ -3,7 +3,7 @@ id: fastapi/middleware-and-cors
 title: "FastAPI Middleware and CORS"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -146,6 +146,47 @@ A page sends an authorization header and expects to read a response request ID. 
 >
 > Revisit [[FastAPI Middleware and CORS#The pattern|The pattern]], then [[FastAPI Authentication and Roles#Test an authenticated refusal|test an authenticated refusal]].
 
+## Probe preflight separately
+
+A browser asks whether a custom header is allowed before submitting. Does the route run for either permission check?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Send the proposed method and header with OPTIONS.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI()
+app.add_middleware(CORSMiddleware, allow_origins=["https://a.example"],
+                   allow_methods=["POST"], allow_headers=["X-Batch"])
+calls = []
+@app.post("/sync")
+def sync():
+    calls.append(1)
+
+with TestClient(app) as c:
+    for origin in ["https://a.example","https://b.example"]:
+        r = c.options("/sync", headers={"Origin":origin,
+            "Access-Control-Request-Method":"POST",
+            "Access-Control-Request-Headers":"X-Batch"})
+        print(r.status_code, r.headers.get("access-control-allow-origin"), calls)
+    c.post("/sync")
+    print(calls)
+```
+
+> [!success]- Check the trace
+> The allowed origin received 200 with its origin echoed. The other received 400 with no allowed origin. Neither probe executed the handler. The final POST recorded one call.
+
+> [!ai] Apply it elsewhere
+> An ordinary client can still send a request. Enforce authorization on the endpoint and test the actual response headers as well as the browser preflight. Follow [[FastAPI Authentication and Roles#Check the challenge and the refusal]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Why list Authorization separately from X-Request-ID?
@@ -164,5 +205,5 @@ A page sends an authorization header and expects to read a response request ID. 
 
 [^transfercase]: [[src 2026-12-16 fastapi and pydantic]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 22 of 25
+> [!lesson-nav] FastAPI · 22 of 29
 > [[FastAPI Outbox Worker|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Streaming Responses|Next → Streaming Responses]]

@@ -4,12 +4,12 @@ title: "Go Saffron Dispatch Tests"
 description: "Run a two-rider race, interpret HTTP responses and separate race detection from business correctness."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [go, saffron-study, enriched]
@@ -89,6 +89,66 @@ A test always expects 7 and occasionally fails. How can you distinguish a schedu
 
 > [!success]- Worked answer
 > Read the recorded winner, retry that claim and give the unclaimed order to another rider. Assert the outcomes rather than the arrival sequence.
+
+## Race two orders for a single courier
+
+The original dispatch test sends two riders toward one order. Reverse the competition. One rider now tries for two different orders at the same time. A broken reverse lookup could pass the original winner count while allowing both claims here.
+
+Copy the entire [dispatch module](https://github.com/armansepas/break-point/tree/825e58a/labs/saffron-study/dispatch) to an empty directory. Save `case_15_test.go` beside `dispatch.go`. In that copy run `go test -race -count=10 ./...` with Go 1.27.5 and Linux race detector support. The board starts fresh for each test.
+
+```go
+package dispatch
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestOneRiderTwoOrders(t *testing.T) {
+	b := NewBoard("42", "43")
+	ctx := context.Background()
+	gate := make(chan struct{})
+	type result struct {
+		order string
+		err   error
+	}
+	results := make(chan result, 2)
+	for _, id := range []string{"42", "43"} {
+		go func(order string) { <-gate; results <- result{order, b.Claim(ctx, order, "A")} }(id)
+	}
+	close(gate)
+	first, other := <-results, <-results
+	if first.err != nil {
+		first, other = other, first
+	}
+	if first.err != nil || !errors.Is(other.err, ErrBusy) {
+		t.Fatal(first, other)
+	}
+	if err := b.Claim(ctx, first.order, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Claim(ctx, other.order, "B"); err != nil {
+		t.Fatal(err)
+	}
+}
+```
+
+The gate releases both attempts. Whichever reply arrives first may be the refusal. The swap puts a successful outcome first if one exists. The next assertion rules out two successes, two failures and the wrong refusal. Replaying the winning order verifies stable ownership. Giving the other order to B checks the failed attempt left it available.
+
+A race detector checks conflicting memory access in executed paths. Deleting the busy check while keeping the lock can make both operations succeed without a memory race. The business assertion catches that failure. Test both competition directions before changing the storage implementation. #level/senior[^trial]
+
+The result channel capacity becomes one. Will this particular test still complete? Which rearrangement could hang it?
+
+> [!tip]- Hint
+> Look at when the main goroutine starts receiving relative to worker completion.
+
+> [!success]- Worked answer
+> The main goroutine starts receiving immediately after releasing the gate, so a waiting sender can proceed. Waiting for both senders to finish before reading would block with only one buffered slot. Use concurrent collection or enough capacity for that design.
+>
+> [[Go Saffron Dispatch Tests#Race two orders for a single courier|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Requests and ownership]].
 
 ## Check yourself
 

@@ -4,7 +4,7 @@ title: "JavaScript Zod and Runtime Validation"
 description: "A 200 response contains a numeric id where the UI expects text. Put one validation boundary between parsing and ranking."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
+sources: ["[[src 2026-12-29 JavaScript recovery labs]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript libraries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -92,6 +92,39 @@ A new conversion accepts empty text as zero. Which boundary should be tested sep
 
 > [!success]- Worked answer
 > Reject blank input before conversion and enforce a positive quantity afterwards. Include zero, blank text and a valid quantity in the same fixture.
+
+## Detect an unexpected contract change
+
+A successful validation can discard unfamiliar fields. An application reading a public catalogue may permit additive fields, while an importer applying privileged changes may need to reject every unknown key.[^trial]
+
+#level/senior
+
+> [!ai] A product exports a supported price of zero and adds an unfamiliar field. Compare the actual parsed result with the original payload, then change the price type.
+
+Use an empty directory outside any project with Node 24.22.3. Run `npm install --save-exact zod@4.6.7` there. Save as `lab.mjs` and run `node lab.mjs`. Start the program again to reset.
+
+```js
+import { z } from 'zod'
+const fields = { id: z.string(), cents: z.number().int().nonnegative() }
+const display = z.object(fields)
+const edit = z.strictObject(fields)
+const input = { id: 'A', cents: 0, internal: 'draft' }
+console.log(JSON.stringify(display.parse(input)))
+console.log(edit.safeParse(input).success)
+const wrong = display.safeParse({ id: 'A', cents: '0' })
+if (!wrong.success) console.log(wrong.error.issues[0].path.join('.'))
+```
+
+The first output contained only id and cents, keeping zero. The strict schema rejected the extra key. The final error path named cents because a quoted zero is text. Pass the parsed value onward. Validating and then forwarding the original input would carry the unknown field back into the application.
+
+Choose the policy by operation. A strict read schema can break when the server adds an optional description. A strict edit schema helps catch a misspelled field before an update silently ignores it. The server still needs to decide who may make that change.
+
+A server removes cents and sends only priceCents instead. Will the permissive reader accept the rename?
+
+> [!success]- Work through the change
+> No. Removing the required field violates both contracts. Support both versions temporarily with explicit conversion and a rule for conflicting values. Test zero, conflicting values and a missing price. Do not convert a missing price to a free item.
+
+[^trial]: [[src 2026-12-29 JavaScript recovery labs#Responses and shape]]
 
 ## Check yourself
 

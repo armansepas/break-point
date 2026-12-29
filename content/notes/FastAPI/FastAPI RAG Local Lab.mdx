@@ -3,7 +3,7 @@ id: fastapi/rag-local-lab
 title: "FastAPI RAG Local Lab"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -261,6 +261,45 @@ Every caller may read the service status. Only kitchen A may read A’s delivery
 >
 > Revisit [[FastAPI RAG Local Lab#Read the result|Read the result]], then [[LangChain Saffron Support Tools#Exercise a tool under two callers|exercise a tool under two callers]].
 
+## Remove a source and preserve the public observation
+
+An answer normally needs a private policy and a public status. Can a local smoke test prove what remains when the private lookup returns nothing?
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages.[^probe]
+
+> [!tip]- Hint
+> Change only the source provider for a second request.
+
+```python
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from fastapi import Depends
+
+def policy():
+    return "seven days"
+
+app = FastAPI()
+@app.get("/summary")
+def summary(rule=Depends(policy)):
+    facts = [rule, "healthy"] if rule else ["healthy"]
+    return {"result":"complete" if rule else "partial", "facts":facts}
+
+with TestClient(app) as c:
+    print(c.get("/summary").json())
+    app.dependency_overrides[policy] = lambda: None
+    print(c.get("/summary").json())
+    app.dependency_overrides.clear()
+```
+
+> [!success]- Check the trace
+> The first response included both sources. With an empty policy the response was partial and included only healthy. The local double isolates assembly from data retrieval.
+
+> [!ai] Apply it elsewhere
+> Keep a second integration test with two real tenant scopes and seeded documents. A controlled provider cannot expose a missing database filter. Follow [[FastAPI RAG Evaluation#Distinguish a valid source from a supported claim]].
+
+[^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
+
 ## Check yourself
 
 > [!question]- Which process serves the public health observation?
@@ -279,5 +318,5 @@ Every caller may read the service status. Only kitchen A may read A’s delivery
 
 [^transfercase]: [[src 2026-12-16 langchain and langgraph]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] FastAPI · 2 of 25
+> [!lesson-nav] FastAPI · 2 of 29
 > [[FastAPI First Route|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI RAG Request Contracts|Next → RAG Request Contracts]]

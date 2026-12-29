@@ -4,13 +4,13 @@ title: "Go HTTP Server"
 description: "A request asks for a dish that never existed. What should the handler send?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go application trials]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [net/http, ServeMux, Go routing, PathValue, Go middleware, http.Handler]
 tags: [enriched, go, golang, http, backend]
 ---
@@ -340,6 +340,53 @@ How would you make the error path testable without starting a network server?
 
 > [!success]- Worked answer
 > Resolve the lookup before writing and use a response recorder. Check status and body for a missing ID and for a successful one.
+
+## Measure what a handler never receives
+
+A support engineer sees a 405 but the handler’s counter stays at zero. Did the request disappear? Register a method-aware pattern, then send three requests directly through the router. A response recorder lets you inspect status, allowed methods and body independently.
+
+With Go 1.27.5 save `case_11.go` in an empty directory and run `go run case_11.go`. Each start creates fresh state.
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+func main() {
+	mux := http.NewServeMux()
+	calls := 0
+	mux.HandleFunc("POST /orders/{id}/claim", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("X-Order", r.PathValue("id"))
+		w.WriteHeader(204)
+	})
+	for _, x := range [][2]string{{"GET", "/orders/42/claim"}, {"POST", "/orders/42"}, {"POST", "/orders/42/claim?from=board"}} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(x[0], x[1], nil))
+		fmt.Println(w.Code, w.Header().Get("Allow"), w.Header().Get("X-Order"), calls)
+	}
+}
+```
+
+The first request has the right path but the wrong method. It receives 405 with Allow set to POST and no handler call. The second misses the claim path and receives 404. The final query string does not become part of the order number. The handler sees 42, records one call and responds with 204.
+
+This router test verifies matching, not network behavior or authorization. The real [[Go Saffron Dispatch Tests#Read the fake request|dispatch fixture]] checks identity inside the matched handler. If rejected method attempts need audit records, instrument the outside of the router as well as business decisions inside it. #level/senior[^trial]
+
+A dashboard counts one request while a proxy counts three. Which denominators should you display for routing success and completed claims?
+
+> [!tip]- Hint
+> Distinguish arrivals, matched calls and successful state changes.
+
+> [!success]- Worked answer
+> All three arrived and one matched. Only the matched handler returned 204. This fixture never saves an assignment, so the number of real claims is unknown. Query the board before reporting a completed business action.
+>
+> [[Go HTTP Server#Measure what a handler never receives|Review the trace]].
+
+[^trial]: [[src 2026-12-29 go application trials#Requests and ownership]].
 
 ## Check yourself
 

@@ -1,0 +1,88 @@
+---
+id: fastapi/websocket-sessions
+title: "FastAPI WebSocket Sessions"
+description: "Reconnect a status client after its first message and deliver only the updates it has yet to apply."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 fastapi production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [fastapi, enriched, howto]
+---
+
+# FastAPI WebSocket Sessions
+
+## 80/20
+
+Reconnect a status client after its first message and deliver only the updates it has yet to apply.[^focus] [Check yourself](#check-yourself)
+
+## Reconnect from an explicit position
+
+A WebSocket keeps a connection open for messages in either direction. One connection can carry queued, checked and saved. A second connection has no built-in knowledge of which update the user already saw. Here each message includes an increasing sequence number. A caller that applied 1 asks for messages after 1.
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages. The handler accepts a connection, sends a finite history, then closes. The first client reads one message and leaves. The second supplies its last applied position. The third deliberately requests a position beyond the feed.
+
+
+```python
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+events = ["queued", "checked", "saved"]
+
+@app.websocket("/progress")
+async def progress(ws: WebSocket, after: int = 0):
+    await ws.accept()
+    if not 0 <= after <= len(events):
+        await ws.close(code=1008)
+        return
+    for i, state in enumerate(events, start=1):
+        if i > after:
+            await ws.send_json({"seq":i, "state":state})
+    await ws.close()
+
+with TestClient(app) as c:
+    with c.websocket_connect("/progress") as ws:
+        first = ws.receive_json()
+        print(first)
+    with c.websocket_connect(f"/progress?after={first['seq']}") as ws:
+        print(ws.receive_json(), ws.receive_json())
+    with c.websocket_connect("/progress?after=4") as ws:
+        try:
+            ws.receive_json()
+        except WebSocketDisconnect as closed:
+            print(closed.code)
+```
+
+The first message is queued at 1. The second connection receives checked at 2 and saved at 3. The invalid position causes the application to close with code 1008. The test observes the close through a disconnect exception. This measures application behavior in process. It makes no claims about network buffering.
+
+## Choose the transport #level/mid
+
+If the display refreshes once per minute, polling a normal GET endpoint is often sufficient. For one-way incremental exports try [[FastAPI Streaming Responses#Decode text across a byte boundary|a streaming response]]. When a user also sends live acknowledgements or commands, a two-way connection can carry both.
+
+## Survive a restart #level/senior
+
+> [!ai] Operational design
+> Store authorized event history outside the worker. Check access on connection and as permissions change. Bound each client queue. A slow consumer can reconnect using a durable position. If that position has expired, supply a complete current snapshot and a fresh cursor. Release any subscriptions on disconnect.
+
+## Check yourself
+
+A client records 2 before actually updating its screen and then crashes. What does the next connection show?
+
+> [!tip]- Hint
+> Which sequence numbers are strictly greater than 2?
+
+> [!success]- Answer
+> It receives 3 only. Apply the effect before advancing progress and tolerate replay by event identity. If updates are complete states, a newer revision may replace an older one. Relative changes require stricter ordering.
+
+Try [[FastAPI Capstone - Track an Import#Reconnect after application recreation]].
+
+[^focus]: [[src 2026-12-29 fastapi production workflows#Connection state]]
+
+> [!lesson-nav] FastAPI · 26 of 29
+> [[FastAPI Multipart Uploads|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI Scenario - Diagnose a Broken Download|Next → Scenario - Diagnose a Broken Download]]

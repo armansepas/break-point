@@ -1,0 +1,84 @@
+---
+id: fastapi/multipart-uploads
+title: "FastAPI Multipart Uploads"
+description: "Accept one form field and a small file, then test the exact byte boundary and the wrong body format."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 fastapi production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [fastapi, enriched, howto]
+---
+
+# FastAPI Multipart Uploads
+
+## 80/20
+
+Accept one form field and a small file, then test the exact byte boundary and the wrong body format.[^focus] [Check yourself](#check-yourself)
+
+## Separate the form from the file
+
+A multipart request carries named parts together. A batch field can contain the text 7 while a sheet part carries the three bytes for tea. FastAPI converts the form value to an integer and gives the handler a file object. A JSON object with the same names uses a different body format.
+
+[[FastAPI First Route#Run a standalone experiment|Run this as a standalone experiment]] in a fresh probe.py with the pinned test packages. The file parser requires python-multipart. The test client builds the multipart boundary, a separator between parts. Leave the content type to the client so that the separators match the header.
+
+## Read one extra byte
+
+A limit of eight bytes needs a ninth-byte check to distinguish a full file from a longer file. An upload can be held in memory and then moved to temporary disk. Reading a small prefix limits the handler's read.
+
+
+```python
+from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi.testclient import TestClient
+from typing import Annotated
+
+app = FastAPI()
+
+@app.post("/sample")
+async def sample(batch: Annotated[int, Form(gt=0)], sheet: UploadFile):
+    try:
+        data = await sheet.read(9)
+        if len(data) > 8:
+            raise HTTPException(413, "too long")
+        if not data:
+            raise HTTPException(422, "empty sheet")
+        return {"batch":batch, "bytes":len(data)}
+    finally:
+        await sheet.close()
+
+with TestClient(app) as c:
+    for data in [b"tea", b"", b"12345678", b"123456789"]:
+        r = c.post("/sample", data={"batch":"7"},
+                   files={"sheet":("list.txt",data,"text/plain")})
+        print(r.status_code, r.json())
+    print(c.post("/sample", json={"batch":7,"sheet":"tea"}).status_code)
+```
+
+Tea produced 200 with batch 7 and length 3. Empty content failed with 422. Eight bytes passed and nine gave 413. The JSON attempt failed validation with 422 because the required form and file parts never arrived. Compare [[FastAPI Request Parameters#Keep every repeated filter|choosing the correct request location]].
+
+## Bound the whole request #level/senior
+
+> [!ai] Capacity exercise
+> A hundred requests can be parsing at the same time before your handler reads a byte. A handler-only check cannot protect the incoming connection or all temporary storage. Set ingress limits and request deadlines, test rejection before parsing, bound concurrency and monitor temporary space. Treat filenames and declared media types as untrusted metadata. Generate storage names and validate actual content before publishing it.
+
+## Check yourself
+
+A teammate reads exactly eight bytes and accepts a result of length eight. Which two inputs become indistinguishable?
+
+> [!tip]- Hint
+> Compare the first eight bytes of the adjacent test cases.
+
+> [!success]- Answer
+> Both eight and nine supplied the same prefix. Read once more or stream while counting and reject the first byte over budget. For a schema intended only for JSON, keep uploads separate and pass a validated reference to later operations.
+
+Apply the boundary in [[FastAPI Capstone - Track an Import#Create the intake record]].
+
+[^focus]: [[src 2026-12-29 fastapi production workflows#Uploads and streaming]]
+
+> [!lesson-nav] FastAPI · 25 of 29
+> [[FastAPI Deployment and Rollouts|← Previous]] · [[_FastAPI|Topic map]] · [[FastAPI WebSocket Sessions|Next → WebSocket Sessions]]
