@@ -1,0 +1,181 @@
+---
+id: scaling-saffron/basket
+title: "Scaling Saffron React and Next.js Basket"
+description: "Build a React basket and route a browser request through Next.js."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale react]]", "[[src 2026-12-29 scale next]]", "[[src 2026-12-29 scale nextapi]]", "[[src 2026-12-29 scale storage]]", "[[src 2026-12-29 scale uuid]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron React and Next.js Basket
+
+## 80/20
+
+Keep one count and derive the displayed total. Save the pending attempt before sending so a reload in the same tab can recover an uncertain order.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] Mina changes her mind
+> Select two bowls. The total should move from $13 to $20 immediately. Then disconnect the kitchen. The number on the screen still changes, but no one can truthfully show a receipt.
+
+## Choose the screen technology
+
+A plain HTML form is enough if every change can wait for the server. Our basket changes count, total, button text and availability together. React lets us describe what the screen should look like for one set of values. Changing a [[React State and Rendering#Add two portions in one click|state value]] requests another rendering of that description.[^react]
+
+Next.js supplies a file-based route, server-rendered HTML and a server handler at the same origin as the page. React alone could run in a browser with a separate build tool. We pay for another running server to keep private addresses out of client code and leave room for public menu pages. See [[Next.js Server and Client Components#Draw the boundary|what crosses into the browser]].[^next][^nextapi]
+
+```bash
+cd ~/olive
+npm i -E next@16.5.3 react@19.3.1 react-dom@19.3.1
+npm i -DE @types/react@19.3.4 @types/react-dom@19.3.0
+npm pkg set scripts.dev="next dev -H 127.0.0.1" scripts.build="next build --webpack" scripts.start="next start" scripts.check="tsc --noEmit"
+cp "$REF/tsconfig.json" .
+cp "$REF"/app/*.tsx app/
+cp "$REF/app/api/orders/route.ts" app/api/orders/
+npm run dev
+```
+
+Open `http://127.0.0.1:3000`. Choose two, then one. Wait to place a real practice order until chapter five. If you try now, expect an unconfirmed result. Keep this tab to retry later.
+
+## Follow the files from the outside in
+
+`app/layout.tsx` wraps every route in one HTML document. The `children` slot receives the current page. `app/page.tsx` owns the heading and the offer at `/`. A component is a function describing a piece of screen. `<Basket />` inserts the interactive part. The `.tsx` extension allows HTML-like markup inside TypeScript.
+
+> [!example]- app/layout.tsx
+> ```tsx
+> import type { ReactNode } from 'react'
+>
+> export default function Layout({ children }: { children: ReactNode }) {
+>   return <html lang="en"><body><main>{children}</main></body></html>
+> }
+> ```
+> [!example]- app/page.tsx
+> ```tsx
+> import Basket from './basket'
+>
+> export default function Page() {
+>   return <>
+>     <h1>Olive Kitchen</h1>
+>     <p>Lemon rice with tofu · $10 each. Delivery $3, free from $20.</p>
+>     <Basket />
+>   </>
+> }
+> ```
+
+`app/basket.tsx` begins with `'use client'` because selecting and clicking require browser event handlers. Start at `useState(1)`. Its first result is the current count. The second is how to request a new count. A select supplies text, so `Number("2")` produces 2 before pricing.[^react][^next]
+
+> [!example]- app/basket.tsx
+> ```tsx
+> 'use client'
+> import { useEffect, useState } from 'react'
+> import { quote } from '../price'
+>
+> type Attempt = { attempt: string, quantity: number }
+> const key = 'olive.practice.pending'
+> export default function Basket() {
+>   const [quantity, setQuantity] = useState(1)
+>   const [pending, setPending] = useState<Attempt | null>(null)
+>   const [busy, setBusy] = useState(true)
+>   const [message, setMessage] = useState('')
+>   useEffect(() => {
+>     const saved = sessionStorage.getItem(key)
+>     if (saved) {
+>       const order = JSON.parse(saved)
+>       setPending(order)
+>       setQuantity(order.quantity)
+>     }
+>     setBusy(false)
+>   }, [])
+>   async function order() {
+>     const body = pending ?? { attempt: crypto.randomUUID(), quantity }
+>     sessionStorage.setItem(key, JSON.stringify(body))
+>     setPending(body)
+>     setBusy(true)
+>     try {
+>       const response = await fetch('/api/orders', {
+>         method: 'POST', headers: { 'Content-Type': 'application/json' },
+>         body: JSON.stringify(body)
+>       })
+>       const receipt = await response.json()
+>       if (!response.ok && response.status !== 409) throw new Error()
+>       setMessage(response.ok ? 'Receipt ' + receipt.id + ' · $' + receipt.cents / 100 : receipt.error)
+>       sessionStorage.removeItem(key)
+>       setPending(null)
+>     } catch {
+>       setMessage('No confirmed result. Retry this order.')
+>     } finally {
+>       setBusy(false)
+>     }
+>   }
+>   return <>
+>     <label>Bowls <select disabled={busy || !!pending} value={quantity}
+>       onChange={event => setQuantity(Number(event.target.value))}>
+>       {[1,2,3,4,5,6].map(n => <option key={n}>{n}</option>)}
+>     </select></label>
+>     <p>Total ${quote(quantity) / 100}</p>
+>     <button disabled={busy} onClick={order}>{pending ? 'Retry order' : 'Place new order'}</button>
+>     <p role="status">{message}</p>
+>   </>
+> }
+> ```
+
+| Value | At rest | While awaiting an answer | After a lost reply |
+| --- | --- | --- | --- |
+| `quantity` | 2 | 2 | 2, editing disabled |
+| `pending` | Empty | The attempt and quantity | Same pair |
+| `busy` | False | True | False so retry is possible |
+| `message` | Empty | Previous result, if any | No confirmed result |
+
+Do not store a separate total. It can disagree with quantity after an edit. The screen derives it from the same rule on every render. The server still recomputes it because anyone can send a hand-written request.
+
+## Put the receipt behind one address
+
+A relative address such as `/api/orders` uses the website's own host. `app/api/orders/route.ts` receives that request on the Next.js server. Its `POST` function sends only the body and a content type to a fixed destination, then preserves the returned status.[^nextapi]
+
+> [!example]- app/api/orders/route.ts
+> ```ts
+> export async function POST(request: Request) {
+>   const origin = process.env.API_ORIGIN ?? 'http://127.0.0.1:4000'
+>   const response = await fetch(origin + '/orders', {
+>     method: 'POST', headers: { 'Content-Type': 'application/json' },
+>     body: await request.text(), signal: AbortSignal.timeout(5000)
+>   })
+>   return Response.json(await response.json(), { status: response.status })
+> }
+> ```
+
+A five-second timeout ends our wait. It cannot undo work already committed elsewhere. The client saves a random UUID, a long identifier like `48e8224e-0d58-426a-aea9-dddac4c997b2`, before sending. `sessionStorage` survives reloading that tab. Closing it or changing devices requires a different recovery design, such as signed-in order history.[^storage][^uuid]
+
+> [!warning] Keep this demonstration private
+> The exercise assumes usable tab storage and a trusted local browser. For a real store handle blocked storage and damaged saved data, bound incoming body sizes before buffering, verify who owns an order and provide lookup after a lost device. A random number cannot identify a customer.
+
+`tsconfig.json` sets strict checking, permits explicit `.ts` imports and leaves file generation to Next.js. Next writes `next-env.d.ts` for framework types and `.next/` for build output. Stop development with Ctrl+C before running `npm run check && npm run build`. Restart with `npm run dev`.
+
+## Check yourself
+
+> [!question]- Why lock the quantity when a response disappears?
+> Changing two to three while preserving the same identifier makes the retry ambiguous. Resolve the first decision before starting another.
+
+> [!question]- Where is the authoritative total after a successful order?
+> Read the receipt the API returned. The preview can be stale. Give the receipt a permanent home in [[Scaling Saffron PostgreSQL and Drizzle]].
+
+[^focus]: [[src 2026-12-29 scale storage]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^react]: [[src 2026-12-29 scale react]] · React 19.3.1.
+
+[^next]: [[src 2026-12-29 scale next]] · Next.js 16.5.3 components.
+
+[^nextapi]: [[src 2026-12-29 scale nextapi]] · Next.js 16.5.3 routes.
+
+[^storage]: [[src 2026-12-29 scale storage]] · MDN sessionStorage.
+
+[^uuid]: [[src 2026-12-29 scale uuid]] · MDN randomUUID.
+
+> [!lesson-nav] Scaling Saffron · 3 of 13
+> [[Scaling Saffron First Hono API|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron PostgreSQL and Drizzle|Next → PostgreSQL and Drizzle]]

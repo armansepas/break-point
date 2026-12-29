@@ -1,0 +1,301 @@
+---
+id: scaling-saffron/checkout
+title: "Scaling Saffron Checkout Under Contention"
+description: "Make simultaneous retries safe and prove who gets the last bowl."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 scale pgupdate]]", "[[src 2026-12-29 scale drizzletx]]", "[[src 2026-12-29 scale drizzleinsert]]", "[[src 2026-12-29 scale hono]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Checkout Under Contention
+
+## 80/20
+
+Insert the receipt and take stock in one transaction. Recheck availability inside the update. If no bowl remains, abort both changes. Replaying a committed attempt returns its receipt.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] Two phones, one bowl
+> Mina and Ali each see one left. A program that reads one, subtracts one and writes zero twice can report two successes. The final count looks perfectly reasonable. Count receipts too.
+
+## Put the decision in the write
+
+Read `remaining >= quantity` as “enough is still available at the instant this update can proceed.” For two requests of one, the first changes one to zero. The second waits for that row, checks the changed value and updates nothing under PostgreSQL's default Read Committed isolation.[^pgupdate]
+
+```sql
+UPDATE stock SET remaining = remaining - 1
+WHERE dish = 7 AND remaining >= 1
+RETURNING dish;
+```
+
+This is a fragment to read. Running it alone spends a bowl without creating a receipt. The complete transaction lives in `api/orders.ts`. Use the same shell as the database chapter. Stop the starter server before replacing it.
+
+```bash
+cd ~/olive
+npm i -E redis@5.12.5
+cp "$REF"/api/{orders,server}.ts api/
+npm run check
+npm run api
+```
+
+The final server imports the Redis client now. Leave `REDIS_URL` unset. Caching remains off. In another terminal run `curl -i http://127.0.0.1:4000/ready`. A 200 means a query against the receipt table succeeded. `/live` can still answer when the database is down.
+
+> [!example]- api/orders.ts
+> ```ts
+> import type { Pool } from 'pg'
+> import { and, eq, gte, sql } from 'drizzle-orm'
+> import { drizzle } from 'drizzle-orm/node-postgres'
+> import { orders, stock } from '../db/schema.ts'
+> import { quote } from '../price.ts'
+>
+> const receipt = { id: orders.id, quantity: orders.quantity, cents: orders.cents }
+> class SoldOut extends Error {}
+>
+> export async function reserve(pool: Pool, attempt: string, quantity: number) {
+>   try {
+>     return await drizzle(pool).transaction(async tx => {
+>       const [created] = await tx.insert(orders)
+>         .values({ attempt, dish: 7, quantity, cents: quote(quantity) })
+>         .onConflictDoNothing({ target: orders.attempt }).returning(receipt)
+>       if (!created) {
+>         // A new statement sees the winner at Read Committed.
+>         const [prior] = await tx.select(receipt).from(orders).where(eq(orders.attempt, attempt))
+>         return prior.quantity === quantity
+>           ? { status: 200, body: prior } as const
+>           : { status: 409, body: { error: 'Attempt already used' } } as const
+>       }
+>       const taken = await tx.update(stock)
+>         .set({ remaining: sql`${stock.remaining} - ${quantity}` })
+>         .where(and(eq(stock.dish, 7), gte(stock.remaining, quantity)))
+>         .returning({ dish: stock.dish })
+>       // Throw inside the transaction so the provisional receipt disappears too.
+>       if (!taken.length) throw new SoldOut()
+>       return { status: 201, body: created } as const
+>     })
+>   } catch (error) {
+>     if (error instanceof SoldOut) return { status: 409, body: { error: 'Too few bowls' } } as const
+>     throw error
+>   }
+> }
+> ```
+
+## Follow the winner and the duplicate
+
+[[Programming Fundamentals First Words#Idempotency|Idempotency]] means repeating one intent has the same business effect. The attempt identifies that intent. The receipt ID identifies its stored result. One user can legitimately buy the same meal twice.
+
+```mermaid
+sequenceDiagram
+  participant A as First call
+  participant DB as PostgreSQL
+  participant B as Retry
+  A->>DB: Insert attempt X for two
+  B->>DB: Insert X and wait
+  A->>DB: Take two and commit
+  DB-->>B: Conflict, no new row
+  B->>DB: Read X in a new statement
+  DB-->>B: Original receipt
+```
+
+The unique constraint decides which insert wins. A separate select sees the committed winner under Read Committed. If the first transaction rolls back, the waiting insert can instead succeed.[^pg][^pgupdate][^drizzleinsert]
+
+Look at `throw new SoldOut()`. Throwing inside the callback aborts the transaction, including the provisional receipt. Returning an error object there would finish the callback normally and could commit a phantom order. Catch the expected exception outside. Let unexpected failures reach the API.[^drizzletx]
+
+## Try the same request with three meanings
+
+```bash
+url=http://127.0.0.1:4000/orders
+key=$(node -p 'crypto.randomUUID()')
+for n in 2 2 1; do
+  curl -i --json "{\"attempt\":\"$key\",\"quantity\":$n}" "$url"
+done
+psql -h 127.0.0.1 -U olive lunch -c 'SELECT id,quantity,cents FROM orders; TABLE stock;'
+```
+
+On fresh stock expect 201, 200 and 409. Read one two-bowl receipt for 2,000 cents and ten remaining. Do not assume the next receipt will have the next consecutive number. A missing number alone does not prove a missing sale.
+
+> [!example]- api/server.ts
+> ```ts
+> import { Hono } from 'hono'
+> import { serve } from '@hono/node-server'
+> import { bodyLimit } from 'hono/body-limit'
+> import { Pool } from 'pg'
+> import { createClient } from 'redis'
+> import { quote } from '../price.ts'
+> import { reserve } from './orders.ts'
+>
+> const api = new Hono()
+> const pool = process.env.DATABASE_URL ? new Pool({
+>   connectionString: process.env.DATABASE_URL, max: 5, connectionTimeoutMillis: 1500,
+>   statement_timeout: 2500, idle_in_transaction_session_timeout: 5000
+> }) : null
+> pool?.on('error', () => console.error('Idle database connection failed'))
+> const cache = process.env.REDIS_URL ? createClient({
+>   url: process.env.REDIS_URL, disableOfflineQueue: true, socket: { reconnectStrategy: false }
+> }) : null
+> cache?.on('error', () => console.warn('Cache unavailable'))
+> void cache?.connect().catch(() => {})
+> const counts = new Map<number, number>()
+> api.use('/orders', async (c, next) => {
+>   const start = performance.now()
+>   await next()
+>   const status = c.res.status
+>   counts.set(status, (counts.get(status) ?? 0) + 1)
+>   console.log(JSON.stringify({ event: 'checkout', requestId: crypto.randomUUID(),
+>     status, ms: Math.round(performance.now() - start) }))
+> })
+> api.use('*', bodyLimit({ maxSize: 1024, onError: c => c.json({ error: 'Too large' }, 413) }))
+> api.onError((_, c) => c.json({ error: 'Retry the same attempt' }, 503))
+> api.get('/live', c => c.json({ alive: true }))
+> api.get('/ready', async c => {
+>   if (!pool) return c.json({ ready: false }, 503)
+>   await pool.query('SELECT id FROM orders LIMIT 0')
+>   return c.json({ ready: true })
+> })
+> api.get('/metrics', c => c.text('# TYPE checkout_requests_total counter\n' +
+>   Array.from(counts, ([code, n]) => `checkout_requests_total{code="${code}"} ${n}\n`).join(''),
+>   200, { 'Content-Type': 'text/plain; version=0.0.4' }))
+> api.get('/menu', async c => {
+>   if (!pool) return c.json({ error: 'Connect PostgreSQL' }, 503)
+>   const key = 'saffron:v1:dish:7:stock'
+>   const hit = cache?.isReady ? await cache.get(key).catch(() => null) : null
+>   if (hit !== null) return c.json({ remaining: Number(hit), source: 'cache' })
+>   const { rows: [dish] } = await pool.query('SELECT remaining FROM stock WHERE dish=7')
+>   if (cache?.isReady) void cache.set(key, String(dish.remaining), { EX: 5 }).catch(() => {})
+>   return c.json({ remaining: dish.remaining, source: 'database' })
+> })
+> const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+> api.on('POST', ['/quote', '/orders'], async c => {
+>   const body = await c.req.json().catch(() => null)
+>   if (!body || typeof body !== 'object' || !('quantity' in body)) return c.json({ error: 'Missing quantity' }, 400)
+>   const n = body.quantity
+>   if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 6)
+>     return c.json({ error: 'Choose one through six bowls' }, 400)
+>   if (c.req.path === '/quote') return c.json({ cents: quote(n) })
+>   if (!('attempt' in body) || typeof body.attempt !== 'string' || !uuid.test(body.attempt))
+>     return c.json({ error: 'Missing or invalid attempt' }, 400)
+>   if (!pool) return c.json({ error: 'Connect PostgreSQL' }, 503)
+>   const result = await reserve(pool, body.attempt, n)
+>   return c.json(result.body, result.status)
+> })
+> serve({ fetch: api.fetch, hostname: process.env.HOST_BIND ?? '127.0.0.1',
+>   port: Number(process.env.PORT ?? 4000) })
+> ```
+
+Read the server from the bottom up. `serve` binds the listener. `api.on` shares input checks across two paths. `/menu` reads an advisory count. `/metrics` exports counts. `api.use` wraps handlers to bound input and time the checkout. `next()` passes control inward. Code after the wait sees the answer. The pool limits waiting and statement time. The 503 handler deliberately hides internal errors from the browser.[^hono]
+
+## Race the database automatically #level/mid
+
+The test file also exercises later chapters. Install the offline adapters now. No cloud account is involved. Always use the disposable `lunch_test` URL. The test creates a random schema, runs the changes and removes only that schema.
+
+```bash
+npm i -E stripe@23.4.0 @aws-sdk/client-s3@3.1198.0 @aws-sdk/s3-request-presigner@3.1198.0
+cp "$REF"/api/{extensions,test}.ts api/
+cp "$REF/db/002.sql" db/
+npm pkg set scripts.test="node --test api/test.ts"
+npm run check && npm test
+```
+
+> [!example]- api/test.ts
+> ```ts
+> import assert from 'node:assert/strict'
+> import test from 'node:test'
+> import { readFile } from 'node:fs/promises'
+> import { Pool } from 'pg'
+> import { quote } from '../price.ts'
+> import { reserve } from './orders.ts'
+>
+> test('delivery threshold', () => {
+>   assert.deepEqual([1, 2, 3].map(quote), [1300, 2000, 3000])
+> })
+>
+> test('migration, retry, conflict and last bowl', async () => {
+>   const url = process.env.TEST_DATABASE_URL
+>   assert.ok(url, 'Set TEST_DATABASE_URL to a disposable PostgreSQL database')
+>   const schema = 'test_' + crypto.randomUUID().replaceAll('-', '')
+>   const pool = new Pool({ connectionString: url, options: '-c search_path=' + schema })
+>   try {
+>     await pool.query('CREATE SCHEMA ' + schema)
+>     const sql = await readFile(new URL('../db/001.sql', import.meta.url), 'utf8')
+>     await pool.query(sql)
+>     const key = crypto.randomUUID()
+>     const copies = await Promise.all([1, 2, 3, 4].map(() => reserve(pool, key, 2)))
+>     assert.deepEqual(copies.map(r => r.status).sort(), [200, 200, 200, 201])
+>     for (const copy of copies) assert.deepEqual(copy.body, copies[0].body)
+>     assert.equal((await reserve(pool, key, 1)).status, 409)
+>     await pool.query(sql)
+>     assert.equal((await pool.query('SELECT remaining FROM stock')).rows[0].remaining, 10)
+>     await pool.query('UPDATE stock SET remaining=1')
+>     const race = await Promise.all([1, 2].map(() => reserve(pool, crypto.randomUUID(), 1)))
+>     assert.deepEqual(race.map(r => r.status).sort(), [201, 409])
+>     assert.equal((await pool.query('SELECT remaining FROM stock')).rows[0].remaining, 0)
+>     assert.equal((await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, 2)
+>     const change = await readFile(new URL('../db/002.sql', import.meta.url), 'utf8')
+>     await pool.query(change)
+>     await pool.query(change)
+>     await pool.query("INSERT INTO payments VALUES ($1,'cs_test_example',NULL)", [(await pool.query('SELECT id FROM orders WHERE attempt=$1', [key])).rows[0].id])
+>     const stripe = new Stripe('sk_test_local')
+>     const secret = 'local-only'
+>     const notify = (amount: number, tamper = false) => {
+>       const payload = JSON.stringify({ type: 'checkout.session.completed', livemode: false,
+>         data: { object: { id: 'cs_test_example', payment_status: 'paid', currency: 'usd', amount_total: amount } } })
+>       const header = stripe.webhooks.generateTestHeaderString({ payload, secret })
+>       return paid(pool, stripe, tamper ? payload + ' ' : payload, header, secret)
+>     }
+>     await assert.rejects(notify(2000, true))
+>     assert.equal(await notify(13), false)
+>     assert.equal(await notify(2000), true)
+>     assert.equal(await notify(2000), false)
+>     assert.equal((await pool.query('SELECT count(*)::int AS n FROM kitchen_jobs')).rows[0].n, 1)
+>   } finally {
+>     await pool.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE')
+>     await pool.end()
+>   }
+> })
+>
+> import Stripe from 'stripe'
+> import { S3Client } from '@aws-sdk/client-s3'
+> import { paid, upload } from './extensions.ts'
+>
+> test('sign an upload without contacting AWS', async () => {
+>   const client = new S3Client({ region: 'us-east-1',
+>     credentials: { accessKeyId: 'practice', secretAccessKey: 'practice' } })
+>   const { key, url } = await upload(client, 'olive-practice')
+>   assert.equal(new URL(url).pathname, '/' + key)
+>   assert.equal(new URL(url).searchParams.get('X-Amz-Expires'), '120')
+>   client.destroy()
+> })
+> ```
+
+Four simultaneous copies must produce one 201 and three 200s with matching receipts. Then two different identifiers race for a single bowl. Check one 201, one 409, zero remaining and exactly two total successful receipts including the earlier order. See [[Drizzle Transactions#Reproduce the last-slot race|a manual two-session race]].
+
+> [!warning] What the first guarantee covers
+> This lab remembers successful attempts only. A sold-out request can succeed after restocking. A public store should scope the unique key to an authenticated buyer, compare all meaningful fields including price version and choose whether terminal failures must also replay. Preserve the result long enough for actual retry behavior.
+
+## Check yourself
+
+> [!question]- Could two API copies defeat a JavaScript lock?
+> Each process has a different lock. Both write to the same constrained database, which is where this decision belongs.
+
+> [!question]- How do you know a failed reservation left no receipt?
+> Count rows as well as stock after the race. Next prove the rows survive a restore in [[Scaling Saffron Migrations and Recovery]].
+
+[^focus]: [[src 2026-12-29 scale pgupdate]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^pg]: [[src 2026-12-29 scale pg]] · PostgreSQL 17 INSERT.
+
+[^pgupdate]: [[src 2026-12-29 scale pgupdate]] · PostgreSQL 17 isolation.
+
+[^drizzletx]: [[src 2026-12-29 scale drizzletx]] · Drizzle ORM 0.45.4 transactions.
+
+[^drizzleinsert]: [[src 2026-12-29 scale drizzleinsert]] · Drizzle ORM 0.45.4 inserts.
+
+[^hono]: [[src 2026-12-29 scale hono]] · Hono 5.0.6.
+
+> [!lesson-nav] Scaling Saffron · 5 of 13
+> [[Scaling Saffron PostgreSQL and Drizzle|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Migrations and Recovery|Next → Migrations and Recovery]]

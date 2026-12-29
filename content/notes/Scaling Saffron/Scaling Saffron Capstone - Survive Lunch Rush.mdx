@@ -1,0 +1,164 @@
+---
+id: scaling-saffron/lunch-rush
+title: "Scaling Saffron Capstone - Survive Lunch Rush"
+description: "Run a repeatable load drill, budget database connections and rehearse scaling out."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 scale pgupdate]]", "[[src 2026-12-29 scale promquery]]", "[[src 2026-12-29 scale compose]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Capstone - Survive Lunch Rush
+
+> [!abstract] You have one quiet morning before a promotion
+> Test the private shop with a burst of reads, a lost answer and a stopped dependency. Produce evidence for the smallest change that would let the kitchen accept lunch safely.
+
+## Start with an empty practice deployment
+
+Work in `~/olive` with Docker. Stop the previous practice stack first to free its loopback ports. Use a distinct project name so its database volume stays separate. For another clean run choose a new project name. Never point this workload at a public host.
+
+```bash
+sudo docker compose --profile cache --profile observe down
+sudo docker compose -p rush --profile cache up -d cache
+sudo env CACHE_URL=redis://cache:6379 docker compose -p rush --profile cache --profile observe up -d --build
+sudo docker compose -p rush ps -a
+sudo docker compose -p rush exec -e TEST_DATABASE_URL=postgres://postgres:practice@db/lunch api npm test
+```
+
+Expect a completed migration, a healthy database and three passing tests.[^compose] If you joined here, use [the completed companion](https://github.com/armansepas/break-point/tree/main/labs/scale) and [[Scaling Saffron Docker and the First VPS#Install Docker on a fresh host|install Docker]] first. The project's `README.md` contains the short run sequence.
+
+## Measure one request class at a time
+
+Create `rush.mjs` in your practice directory. This temporary load generator asks the private menu for 120 answers. The workers below are concurrent loops in one Node process. They do not create orders. `performance.now()` measures elapsed milliseconds. Sort the timings numerically before choosing the 95th percentile, the observation at or above 95 percent of the sample.
+
+```js
+const width = Number(process.argv[2] ?? 1)
+if (![1, 6, 12].includes(width)) throw Error('Use 1, 6 or 12')
+const samples = []
+let failures = 0
+const start = performance.now()
+async function reader() {
+  for (let i = 0; i < 120 / width; i++) {
+    const then = performance.now()
+    try {
+      const r = await fetch('http://127.0.0.1:4000/menu', {
+        signal: AbortSignal.timeout(2000)
+      })
+      if (!r.ok || !Number.isInteger((await r.json()).remaining)) throw Error()
+      samples.push(performance.now() - then)
+    } catch {
+      failures++
+    }
+  }
+}
+await Promise.all(Array.from({ length: width }, reader))
+const seconds = (performance.now() - start) / 1000
+samples.sort((a, b) => a - b)
+console.log({ width, failures, successes: samples.length,
+  perSecond: samples.length / seconds,
+  p95ms: samples[Math.ceil(samples.length * 0.95) - 1] ?? null })
+```
+
+```bash
+for n in 1 6 12; do
+  sudo docker compose -p rush exec -T api node --input-type=module - "$n" < rush.mjs
+done
+sudo docker stats --no-stream
+sudo docker compose -p rush exec db psql -U postgres lunch \
+  -c 'SELECT state, count(*) FROM pg_stat_activity GROUP BY state;'
+```
+
+Repeat three times. Record machine size, date, width, successes, errors, p95 and CPU. Stop the optional cache, run again and compare. Restart it and the API afterwards. Use the same request count and data. A fast percentile among three successes and 117 failures is a failed experiment.
+
+This closed loop sends the next request only when one finishes. It cannot demonstrate a promised arrival rate under overload. It omits the public network, page rendering and writes. Before buying capacity repeat a timed arrival test in isolated staging with the expected read/write mix and realistic data.
+
+## Break the happy path
+
+| Change one condition | Observe | Pass when |
+| --- | --- | --- |
+| Browser loses a success reply | Reuse the UUID from [[Scaling Saffron Checkout Under Contention#Try the same request with three meanings|the retry drill]] | One receipt, one stock change |
+| Redis stops | Read the menu and order once | Database still enforces availability |
+| API stops | Compare page rendering to Prometheus `up` | A failure stays retryable |
+| Two buyers want the last bowl | Run the disposable race test | One sale, one conflict, no negative stock |
+| A server is lost | [[Scaling Saffron Migrations and Recovery#Restore somewhere else|Restore an archive]] | The saved totals and stock agree |
+
+The conditional update is still required when there are many API copies.[^pgupdate] Watch the rate of responses by status, then compare with actual receipts. Prometheus counts requests and the database counts accepted sales.[^promquery]
+
+## Send a retry to a different API copy
+
+Run two copies of the same Hono service on one machine. Send a two-bowl order to copy one. Then pretend its reply disappeared and deliberately send the identical attempt to copy two. Start with at least two bowls and record the stock before you begin.
+
+`--index` selects a particular container. Inside each container the loopback address reaches only that copy. The shared database is the one place both can learn what happened. Wait for both copies to start before running the loop. If the first connection fails, repeat the loop with the same key.
+
+```bash
+sudo env CACHE_URL=redis://cache:6379 docker compose -p rush --profile cache up -d --no-deps --scale api=2 api
+sudo docker compose -p rush ps api
+key=$(cat /proc/sys/kernel/random/uuid)
+for copy in 1 2; do
+  sudo docker compose -p rush exec -T --index "$copy" -e ATTEMPT="$key" api node --input-type=module -e '
+    const r = await fetch("http://127.0.0.1:4000/orders", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({attempt:process.env.ATTEMPT, quantity:2})
+    })
+    console.log(r.status, await r.json())'
+done
+sudo docker compose -p rush exec -T db psql -U postgres lunch -c 'SELECT id,quantity,cents FROM orders; TABLE stock;'
+sudo env CACHE_URL=redis://cache:6379 docker compose -p rush --profile cache up -d --no-deps --scale api=1 api
+```
+
+> [!ai] Observed in a disposable Compose project
+> Copy one returned 201 with receipt 7 for 2,000 cents. Copy two returned 200 with the same receipt. Six available bowls became four. The last command returns to one API copy. Your receipt number will differ. Two processes on one host exercise shared state but cannot survive loss of that host.
+
+## Spend the first scaling budget #level/senior
+
+> [!ai] Example budget, replace every input
+> Suppose PostgreSQL can accept 60 application and operational connections in total. Reserve 15 for operations and 5 for a worker. That leaves 40. Five per API process permits eight processes at most, including old and new copies during a rollout. Six old plus six new would request 60 just for the API.
+
+| Observation | First change | Evidence that would reverse it |
+| --- | --- | --- |
+| Scans dominate and CPU elsewhere is low | Fix the query or index | No reduction in pages or wait time |
+| Reads repeat and tolerate delay | Cache only the hot result | Fallback overloads the database |
+| API CPU saturates while database has room | Add an API copy | Pool waits rise and completions stay flat |
+| One dish row has long lock waits | Shorten transactions, limit concurrent admission | More retries and no faster completion |
+| Photos fill the server disk | Move approved objects to shared storage | Upload cost or privacy requirements rule it out |
+
+Start with a larger host if memory is the measured constraint. For a second host, move durable state to a reachable protected database first. Put immutable images on both machines. Use shared session storage, keep uploads off local disks and give each instance its own metrics target.
+
+Put a load balancer, a program choosing a healthy destination, in front of the copies. Probe `/ready`, send a small share to the new copy and retry a known attempt through the other one. Check receipt and stock. Increase traffic only if latency, error rate and pool waits stay acceptable. Remove a failing copy from routing, let active requests finish and restore the known good image.
+
+A read replica can lag. Never use a lagging count to authorize a sale or conclude that a just-committed receipt is missing. A bigger fleet cannot repair an incorrect transaction or replace a recovery drill.
+
+## Hand the shop back
+
+```bash
+sudo docker compose -p rush --profile cache --profile observe down
+```
+
+Keep the results, release revision, restore time and rollback instructions. The next person on call may be you six months later.
+
+> [!ai] Verification boundary
+> The companion was checked with Node 24.22.3, TypeScript 6.0.3, Hono 5.0.6, Drizzle 0.45.4, PostgreSQL 17.11, Next.js 16.5.3 and React 19.3.1. A mobile-width Chromium run lost a successful reply, reloaded and recovered the receipt. Redis served an old value. A separate restore preserved stock. Stripe fixtures and S3 signing ran offline. The Ubuntu provisioning steps, external VPS, live providers, broker operations and multi-host rollout are exercises.
+
+## Check yourself
+
+> [!question]- With a budget of 40 connections and five per process, can eight replicas roll out one extra copy?
+> Nine times five is 45. Drain a copy first or reduce the per-process budget after testing the new wait behavior.
+
+> [!question]- Would you buy another API server if most time is spent waiting for one stock row?
+> Another writer joins the same line. Shorten the critical work and test with competing reservations. Return to [[_Scaling Saffron]] to choose the next experiment.
+
+[^pgupdate]: [[src 2026-12-29 scale pgupdate]] · PostgreSQL 17 isolation.
+
+[^promquery]: [[src 2026-12-29 scale promquery]] · Prometheus 3.17.0 rate.
+
+[^compose]: [[src 2026-12-29 scale compose]] · Docker Compose startup.
+
+> [!lesson-nav] Scaling Saffron · 13 of 13
+> [[Scaling Saffron Workers and Event Streams|← Previous]] · [[_Scaling Saffron|Topic map]] · [[_Node Backend|Next → Node Backend]]

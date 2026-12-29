@@ -1,0 +1,106 @@
+---
+id: scaling-saffron/redis
+title: "Scaling Saffron Redis and Slow Reads"
+description: "Measure a slow read and reproduce a stale Redis result without overselling."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale redis]]", "[[src 2026-12-29 scale redisclient]]", "[[src 2026-12-29 scale pgindex]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Redis and Slow Reads
+
+## 80/20
+
+Cache the menu hint for five seconds and let PostgreSQL decide each sale. Test with Redis stopped before relying on it during a rush.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] The board says ten and the pantry holds eight
+> The menu repeated an old answer after checkout. Decide which screen can tolerate it, how long it can persist and where a stale answer would cost money.
+
+## Inspect the work before adding memory
+
+A slow query might be doing unnecessary work. Suppose the kitchen wants only the newest 20 receipts. Open the restored practice copy from [[Scaling Saffron Migrations and Recovery]] with `psql -h 127.0.0.1 -U olive "$restore"` in the same shell. The automated tests remove their own schema.
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, cents FROM orders ORDER BY placed_at DESC, id DESC LIMIT 20;
+CREATE INDEX IF NOT EXISTS recent_receipts ON orders (placed_at DESC, id DESC);
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, cents FROM orders ORDER BY placed_at DESC, id DESC LIMIT 20;
+```
+
+Read the plan from the scan upward. Look for how many rows were visited, whether a separate sort ran and how many pages were touched. A B-tree index keeps searchable values in order. A matching index can find the first twenty without sorting every row.[^pgindex] The second sort key gives equal timestamps a stable order.
+
+Two rows may still favor reading the whole table. Measure with representative data before accepting extra disk and write costs. `ANALYZE` here executes the query. Restrict this exercise to the shown reads on a disposable copy.
+
+## Install a disposable cache
+
+A [[Programming Fundamentals First Words#Cache|cache]] keeps a reusable answer close by. Redis stores a value under a key. Here the value is an advisory stock count. The Compose profile supplies Redis and `CACHE_URL` sets the API's `REDIS_URL`. Start Redis first because our small client stops reconnecting after failure.[^redisclient]
+
+```bash
+cd ~/olive
+sudo docker compose --profile cache up -d cache
+sudo docker compose exec cache redis-cli ping
+sudo env CACHE_URL=redis://cache:6379 docker compose --profile cache --profile observe up -d
+sudo docker compose exec api node --input-type=module -e '
+  for (const path of ["menu","menu"]) {
+    const r = await fetch("http://127.0.0.1:4000/" + path)
+    console.log(await r.json())
+  }'
+sudo docker compose exec cache redis-cli TTL saffron:v1:dish:7:stock
+```
+
+Expect `PONG`. On a cold key the first request reads PostgreSQL. The next can read Redis after the asynchronous write completes. `EX: 5` requests expiration in five seconds. A negative TTL result can indicate a missing key or a key without expiry. Check the key again after a fresh read.[^redis]
+
+## Make the stale result visible
+
+Have at least two bowls in the Compose store. Run the following inside the API container. A cold read primes Redis. A real practice checkout spends two bowls. The next read can still show the previous number.
+
+```bash
+sudo docker compose exec api node --input-type=module -e '
+  const read = async (path, options) =>
+    (await fetch("http://127.0.0.1:4000/" + path, options)).json()
+  console.log(await read("menu"))
+  console.log(await read("orders", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({attempt:crypto.randomUUID(), quantity:2})
+  }))
+  console.log(await read("menu"))
+  await new Promise(resolve => setTimeout(resolve, 5500))
+  console.log(await read("menu"))'
+```
+
+> [!ai] A measured example
+> In the disposable lab a menu read returned ten, the two-bowl sale committed and the cache still returned ten. PostgreSQL held eight. A simultaneous buyer asking for unavailable bowls still has to pass the conditional update. A slow cache fill can also write an older snapshot after a newer one. Expiry bounds the lifetime of a cached value after insertion, not the age of the underlying observation.
+
+## Lose Redis without losing lunch #level/senior
+
+Stop `cache` and repeat a menu read. A failed connection should fall back to PostgreSQL. Start the cache and restart the API to reconnect. A stalled connection differs from an immediate error. A production client needs a short deadline, limited retries and capacity to handle misses without overwhelming the store.
+
+A popular key expiring can send many callers to the same query. Combine simultaneous fills for that key, vary expiration across keys and measure database load with the cache off. If displaying an exact last portion matters, skip the advisory count or label it as an estimate.
+
+## Check yourself
+
+> [!question]- What changes when Olive Kitchen opens another branch?
+> Include branch identity in both query and key, and authorize first. Otherwise branch two can inherit branch one's answer.
+
+> [!question]- Would a five-second cache make a safe payment ledger?
+> Losing it would lose evidence. Keep durable decisions in PostgreSQL. Move slow work off checkout in [[Scaling Saffron Workers and Event Streams]].
+
+[^focus]: [[src 2026-12-29 scale redis]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^redis]: [[src 2026-12-29 scale redis]] · Redis 8.12.0 SET.
+
+[^redisclient]: [[src 2026-12-29 scale redisclient]] · node-redis 5.12.5.
+
+[^pgindex]: [[src 2026-12-29 scale pgindex]] · PostgreSQL 17 indexes.
+
+> [!lesson-nav] Scaling Saffron · 11 of 13
+> [[Scaling Saffron Private Photo Uploads|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Workers and Event Streams|Next → Workers and Event Streams]]

@@ -1,0 +1,119 @@
+---
+id: scaling-saffron/recovery
+title: "Scaling Saffron Migrations and Recovery"
+description: "Upgrade an existing shop, restore a backup and compare the receipts."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale pgdump]]", "[[src 2026-12-29 scale pgrestore]]", "[[src 2026-12-29 scale pg]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Migrations and Recovery
+
+## 80/20
+
+Restore a backup to a separate database before trusting it. Compare the actual receipts and remaining stock, then rehearse the next change on the copy.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] Would you trust a backup you have never opened?
+> Mina's two-bowl receipt exists. Tomorrow the shop wants to take payments. Today you must be able to change the database without losing the old order.
+
+## Write down the recovery target
+
+Imagine losing the server at 12:05. A usable copy from midnight still loses the morning. The **recovery point objective** is how much history you can afford to lose. The **recovery time objective** is how long the cook can wait for service. Ask the owner for both numbers.
+
+> [!ai] Rehearsal policy
+> Suppose ten minutes of lost orders and an hour offline are the limits. A nightly dump cannot meet the first target. Before launch choose continuous log archiving with tested point-in-time recovery or a managed service offering it. Rehearse the second target with a stopwatch and realistic data. The exercise below teaches a logical copy, not continuous recovery.
+
+## Take a copy before the change
+
+Pause practice writes for an exact comparison. These commands use the native Ubuntu database. Each client prompts for the practice password. Keep backups outside the project. `umask 077` makes new files private to your user. The custom archive format allows `pg_restore` to inspect and restore selected objects.[^pgdump][^pgrestore]
+
+```bash
+cd ~/olive
+umask 077
+mkdir -p "$HOME/olive-backups"
+stamp=$(date -u +%Y%m%d%H%M%S)
+dump="$HOME/olive-backups/lunch-$stamp.dump"
+pg_dump -h 127.0.0.1 -U olive -Fc -f "$dump" lunch
+pg_restore --list "$dump" | head
+sha256sum "$dump" > "$dump.sha256"
+sha256sum -c "$dump.sha256"
+```
+
+The checksum can tell you if the file changed. A listing can tell you if the archive opens. Neither proves the orders can be used. Store an encrypted copy away from this machine with separate credentials and retention. Practice recovering from that copy. Include roles, configuration and private object storage in a separate recovery inventory.
+
+## Restore somewhere else
+
+```bash
+restore="lunch_restore_$stamp"
+sudo -u postgres createdb --owner=olive "$restore"
+time pg_restore -h 127.0.0.1 -U olive --exit-on-error --no-owner -d "$restore" "$dump"
+for db in lunch "$restore"; do
+  psql -h 127.0.0.1 -U olive -d "$db" -At -v ON_ERROR_STOP=1 \
+    -c 'SELECT id,attempt,dish,quantity,cents FROM orders ORDER BY id; SELECT dish,remaining FROM stock ORDER BY dish;' \
+    > "$HOME/olive-backups/$db-$stamp.txt" || break
+done
+diff -u "$HOME/olive-backups/lunch-$stamp.txt" "$HOME/olive-backups/$restore-$stamp.txt"
+```
+
+No difference is expected. Changed stock with matching receipts suggests a separate inventory write. Missing rows may indicate a wrong database or an incomplete archive. Stop on errors. Never point this exercise at the live database or erase it to test a restore.
+
+## Add capability without invalidating yesterday
+
+Study `db/002.sql`. Existing receipts have no payment record. They stay valid. One payment row can later reference one receipt. A job records a durable request to tell the kitchen. Both tables start empty.
+
+> [!example]- db/002.sql
+> ```sql
+> BEGIN;
+> CREATE TABLE IF NOT EXISTS payments (
+>   order_id integer PRIMARY KEY REFERENCES orders(id),
+>   session_id text UNIQUE NOT NULL,
+>   paid_at timestamptz
+> );
+> CREATE TABLE IF NOT EXISTS kitchen_jobs (
+>   order_id integer PRIMARY KEY REFERENCES payments(order_id),
+>   completed_at timestamptz
+> );
+> COMMIT;
+> ```
+
+```bash
+for db in "$restore" lunch; do
+  psql -h 127.0.0.1 -U olive -d "$db" -v ON_ERROR_STOP=1 -f db/002.sql || break
+  psql -h 127.0.0.1 -U olive -d "$db" -c 'SELECT count(*) FROM orders; TABLE payments;'
+done
+```
+
+First rehearse on the restored copy. For a consequential change run each iteration separately and inspect the results before continuing. `IF NOT EXISTS` lets this exercise repeat. It cannot detect a pre-existing table with wrong columns. Inspect `\d payments` inside psql and compare with the file.
+
+## Release a change safely #level/senior
+
+Suppose a new kitchen wants a pickup code. First add a nullable column. Deploy code that tolerates missing values and writes codes for new pickups. Fill old rows in bounded batches only if the business has a valid meaning for them. Count missing values. Tighten the rule only when every active writer complies.
+
+Record each applied filename and checksum in a migration history and allow one release job to run changes. Never edit an applied migration to fix a mistake on another machine. Write the next change. An old application can still read the original columns if you roll it back. Restoring yesterday's database over today's sales is a data-loss decision.
+
+## Check yourself
+
+> [!question]- A dump is on the same failed disk. How long does recovery take?
+> With no accessible copy the target cannot be met. Test credentials and remote retrieval as part of the drill.
+
+> [!question]- Can you infer a missing payment means an old customer owes money?
+> No. The feature did not exist. Reconcile actual provider records before any collection. Next package the system in [[Scaling Saffron Docker and the First VPS]].
+
+[^focus]: [[src 2026-12-29 scale pgrestore]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^pgdump]: [[src 2026-12-29 scale pgdump]] · PostgreSQL 17 dump.
+
+[^pgrestore]: [[src 2026-12-29 scale pgrestore]] · PostgreSQL 17 restore.
+
+[^pg]: [[src 2026-12-29 scale pg]] · PostgreSQL 17 INSERT.
+
+> [!lesson-nav] Scaling Saffron · 6 of 13
+> [[Scaling Saffron Checkout Under Contention|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Docker and the First VPS|Next → Docker and the First VPS]]

@@ -1,0 +1,155 @@
+---
+id: scaling-saffron/payments
+title: "Scaling Saffron Payments and Kitchen Jobs"
+description: "Verify a signed payment event and create one kitchen job even when it arrives twice."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale stripe]]", "[[src 2026-12-29 scale stripekey]]", "[[src 2026-12-29 scale stripepay]]", "[[src 2026-12-29 scale stripejs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Payments and Kitchen Jobs
+
+## 80/20
+
+Verify the signed event against the original bytes. Match the provider session, currency and amount, then mark the receipt paid and create its kitchen job in one statement.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] Mina paid and closed the tab
+> The bank approved $20. The success page never loaded. Should the cook wait for Mina to open the browser again? Follow the payment from a saved receipt to a durable kitchen instruction.
+
+## Separate the promises
+
+An accepted practice order consumes stock immediately. Adding money changes what “accepted” can mean. A **reservation** holds bowls temporarily. A **payment** confirms money according to the provider. A **job** asks another program to do something. Only the third step should notify the cook.
+
+```mermaid
+sequenceDiagram
+  participant Shop
+  participant Stripe
+  participant DB as PostgreSQL
+  Shop->>DB: Read owned receipt
+  Shop->>Stripe: Create checkout using stable key
+  Stripe-->>Shop: Session ID and checkout URL
+  Shop->>DB: Store session against receipt
+  Stripe->>Shop: Signed paid event
+  Shop->>DB: Mark paid and insert job together
+  Stripe->>Shop: Redelivery
+  Shop->>DB: No unpaid matching row
+```
+
+This is the proposed test-mode sequence. Checkout creates a hosted session and a webhook delivers an independent event to your server.[^stripepay][^stripe] The lab runs the final database transition with a locally signed fixture. It exposes no payment endpoint.
+
+## Know which identifier to keep
+
+| Identifier | Example | What can repeat |
+| --- | --- | --- |
+| Purchase attempt | Browser UUID | Lost checkout response |
+| Receipt | 42 | Viewing order history |
+| Provider creation key | `olive:checkout:42` | Retrying the same external creation |
+| Session | A provider-issued ID | Looking up settlement |
+| Job key | Receipt 42 | Worker recovery |
+
+A database transaction cannot roll back a network call. Keep a stable provider key across ambiguous timeouts. A changed amount or a genuinely new payment attempt needs its own persisted operation. Do not depend on provider deduplication forever. Reconcile uncertain old requests before creating a replacement.[^stripekey]
+
+## Read the two payment functions
+
+`api/extensions.ts` contains the isolated integrations. The first function builds a Checkout Session from server-read cents. Its quantity is one because it sells a complete receipt including delivery. Multiplying by the bowl count again would charge $40. The last function belongs to the photo chapter.
+
+> [!example]- api/extensions.ts
+> ```ts
+> import Stripe from 'stripe'
+> import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
+> import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+> import type { Pool } from 'pg'
+>
+> // Call only with a receipt read from the database after checking its owner.
+> export function checkout(stripe: Stripe, receipt: { id: number, cents: number }, returnUrl: string) {
+>   return stripe.checkout.sessions.create({
+>     mode: 'payment', success_url: returnUrl,
+>     line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: receipt.cents,
+>       product_data: { name: 'Olive Kitchen order ' + receipt.id } } }]
+>   }, { idempotencyKey: 'olive:checkout:' + receipt.id })
+> }
+>
+> export async function paid(pool: Pool, stripe: Stripe, raw: string, signature: string, secret: string) {
+>   const event = stripe.webhooks.constructEvent(raw, signature, secret)
+>   if (event.livemode || event.type !== 'checkout.session.completed') return false
+>   const session = event.data.object
+>   if (session.payment_status !== 'paid' || session.currency !== 'usd') return false
+>   // One SQL statement makes the payment transition and its job atomic.
+>   const result = await pool.query(`
+>     WITH confirmed AS (
+>       UPDATE payments p SET paid_at=now() FROM orders o
+>       WHERE p.order_id=o.id AND p.session_id=$1 AND o.cents=$2 AND p.paid_at IS NULL
+>       RETURNING p.order_id
+>     )
+>     INSERT INTO kitchen_jobs(order_id) SELECT order_id FROM confirmed RETURNING order_id
+>   `, [session.id, session.amount_total])
+>   return result.rowCount === 1
+> }
+>
+> export async function upload(client: S3Client, bucket: string) {
+>   const key = 'quarantine/' + crypto.randomUUID()
+>   const url = await getSignedUrl(client, new PutObjectCommand({
+>     Bucket: bucket, Key: key, ContentType: 'image/jpeg'
+>   }), { expiresIn: 120 })
+>   return { key, url }
+> }
+> ```
+
+After authenticating the buyer, fetch only that buyer's receipt. Choose the return address from server configuration. Save the returned session ID before giving its URL to the browser. The parameter placeholders below represent the authorized receipt and the actual returned identifier.
+
+```sql
+INSERT INTO payments(order_id, session_id)
+VALUES ($1, $2)
+ON CONFLICT (order_id) DO NOTHING
+RETURNING session_id;
+```
+
+If nothing comes back, read the stored session and compare. Do not send the browser to an unrecorded replacement. A crash after provider creation but before mapping requires retry with the same key and reconciliation.
+
+## Verify the delivery
+
+A webhook is an HTTP request sent by the provider. Its signature lets the receiver check the original bytes against the endpoint secret. Read the raw body before JSON parsing. Even an extra space changes what was signed.[^stripe]
+
+`paid` checks the signature, rejects live events, requires a completed paid session and compares USD and amount against the mapped receipt. The SQL inside `WITH confirmed` updates only an unpaid row. Its returned order number feeds the insert in the same statement. If the insert fails, payment status does not advance alone.
+
+```bash
+cd ~/olive
+sudo docker compose exec -e TEST_DATABASE_URL=postgres://postgres:practice@db/lunch api npm test
+```
+
+Open `api/test.ts` at `notify`. Stripe's test helper signs a local payload.[^stripejs] The tampered payload must throw. A 13-cent payment must create nothing. The valid 2,000-cent event must produce one job. Delivering it again must leave one. Try swapping the order of the two valid events. The first delivery to commit wins.
+
+## When a test passes but the order is unsafe #level/senior
+
+`false` in this small function can mean duplicate, missing mapping, unsupported event or mismatched amount. In a real receiver distinguish them. Acknowledge a known duplicate, durably record unmatched events for investigation, retry temporary failures and alert on amount mismatches. Store event IDs and processing results. Handle delayed success and failure separately before enabling delayed methods.
+
+A reservation needs an expiry time. A cleanup worker and a payment event must compete through one conditional state transition. If expiry wins and the bowl sells to Ali, a late payment needs reconciliation or refund. Never silently promise the same bowl twice. Work through [[Saffron Payment and Refund Lifecycle#Give each operation a name|refunds and reversals]].
+
+## Check yourself
+
+> [!question]- Can the return page mark the receipt paid?
+> A browser can visit it directly and a paying customer may never reach it. Verify provider evidence independently.
+
+> [!question]- Can a job guarantee a printer physically printed once?
+> The printer may finish just before a crash. Use a stable external job key and investigate ambiguous outcomes. Next handle a second external boundary in [[Scaling Saffron Private Photo Uploads]].
+
+[^focus]: [[src 2026-12-29 scale stripe]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^stripe]: [[src 2026-12-29 scale stripe]] · Stripe webhooks.
+
+[^stripekey]: [[src 2026-12-29 scale stripekey]] · Stripe retries.
+
+[^stripepay]: [[src 2026-12-29 scale stripepay]] · Stripe Checkout v1.
+
+[^stripejs]: [[src 2026-12-29 scale stripejs]] · Stripe Node 23.4.0.
+
+> [!lesson-nav] Scaling Saffron · 9 of 13
+> [[Scaling Saffron Logs Metrics and Grafana|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Private Photo Uploads|Next → Private Photo Uploads]]

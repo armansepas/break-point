@@ -1,0 +1,113 @@
+---
+id: scaling-saffron/hono
+title: "Scaling Saffron First Hono API"
+description: "Build a Hono quote endpoint and reject malformed baskets before they reach the kitchen."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale hono]]", "[[src 2026-12-29 scale adapter]]", "[[src 2026-12-29 scale honoapi]]", "[[src 2026-12-29 scale nodets24]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron First Hono API
+
+## 80/20
+
+Try a hand-written request before trusting a browser. Accept a whole quantity from one to six and compute cents on the server. A supplied price of one cent must change nothing.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] The terminal is your first customer
+> Ask for one bowl and read 1,300 cents. Change just the input to two and expect 2,000. No database or website is needed to settle that argument.
+
+## Make a rule you can run twice
+
+From `~/olive` install Hono, the library matching incoming addresses to functions, and its Node adapter, which connects a listening network socket to Hono. Install the checker with `-D` because it is a development tool. `-E` saves exact versions.[^hono][^adapter]
+
+```bash
+npm i -E hono@5.0.6 @hono/node-server@2.2.0
+npm i -DE typescript@6.0.3 @types/node@24.19.5
+npm pkg set scripts.api="node api/server.ts"
+cp "$REF/price.ts" .
+node --input-type=module -e "import {quote} from './price.ts'; console.log(quote(1),quote(2))"
+```
+
+> [!example]- price.ts
+> ```ts
+> export function quote(quantity: number) {
+>   const food = quantity * 1000
+>   return food + (food < 2000 ? 300 : 0)
+> }
+> ```
+
+Read `quantity: number` as “the caller should supply a number.” The [[Programming Fundamentals First Words#Function|function]] names a repeatable calculation. `export` lets another file import it. `?` chooses the amount before `:` when food is below the threshold and the amount after it otherwise.
+
+Now try `quote(0)`. It returns 300. Our arithmetic assumes a valid basket. The [[Programming Fundamentals First Words#API|API]], the agreed way to ask the program for something, must check that promise. The browser's selection list cannot protect a direct request.
+
+## Answer one address
+
+Create this starter `api/server.ts`. Keep it until the database chapter. A [[Programming Fundamentals First Words#Request|request]] includes a verb and a path. `GET /live` asks for a fact. `POST /quote` submits a basket. Each handler gets a context named `c` for this particular exchange.[^honoapi]
+
+```ts
+import { Hono } from 'hono'
+import { serve } from '@hono/node-server'
+import { quote } from '../price.ts'
+
+const api = new Hono()
+api.get('/live', c => c.json({ alive: true }))
+api.post('/quote', async c => {
+  const body = await c.req.json().catch(() => null)
+  if (!body || typeof body !== 'object' || !('quantity' in body))
+    return c.json({ error: 'Missing quantity' }, 400)
+  const n = body.quantity
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 6)
+    return c.json({ error: 'Choose one through six bowls' }, 400)
+  return c.json({ cents: quote(n) })
+})
+serve({ fetch: api.fetch, hostname: '127.0.0.1', port: 4000 })
+```
+
+`async` allows the handler to wait for a body with `await`. A failed parse becomes `null`. `||` means any failing condition is enough. Returning early stops an invalid order before pricing. [[Programming Fundamentals First Words#JSON|JSON]] uses quoted keys. The number `2` and the string `"2"` are different inputs.
+
+Run `npm run api`. Leave it running. In another terminal run the following. The loopback address `127.0.0.1` stays on your computer. Port 4000 selects our program. If you see “address already in use”, [[Saffron Linux Servers#Read the listening address|identify the listener]] before stopping anything.
+
+```bash
+curl -i http://127.0.0.1:4000/live
+curl -i --json '{"quantity":2,"cents":1}' http://127.0.0.1:4000/quote
+curl -i --json '{"quantity":"2"}' http://127.0.0.1:4000/quote
+curl -i --json '{"quantity":0}' http://127.0.0.1:4000/quote
+```
+
+Expect status 200 with `alive`, 200 with 2,000 cents and two 400 replies. `-i` includes the status. The caller's one-cent offer has no authority. A 404 for `/orders` is expected. We have not promised to remember an order yet.
+
+## Draw the write contract
+
+> [!ai] Agree on failures while the interface is small
+> `POST /orders` will take a random attempt identifier and a quantity. A newly saved receipt earns 201. Replaying a successful request earns 200 with the original fields. Reusing its identifier for another quantity or asking for unavailable stock earns 409. An unavailable database earns 503. Silence leaves the result unknown.
+
+The application rule stays in `price.ts`. Hono owns input and status codes. SQL will own the decision about available stock. This division lets you replace a screen without moving a money rule.
+
+## Check yourself
+
+> [!question]- Why run the TypeScript checker when Node already started?
+> Node removes erasable annotations. It does not establish that every call matches its declared types.[^nodets24]
+
+> [!question]- Can the quote promise the last bowl?
+> Two callers can both receive the same price. Only an accepted write can reserve food. Build the screen in [[Scaling Saffron React and Next.js Basket]].
+
+[^focus]: [[src 2026-12-29 scale honoapi]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^hono]: [[src 2026-12-29 scale hono]] · Hono 5.0.6.
+
+[^adapter]: [[src 2026-12-29 scale adapter]] · Hono Node adapter 2.2.0.
+
+[^honoapi]: [[src 2026-12-29 scale honoapi]] · Hono Context 5.0.6.
+
+[^nodets24]: [[src 2026-12-29 scale nodets24]] · Node.js 24.22.3.
+
+> [!lesson-nav] Scaling Saffron · 2 of 13
+> [[Scaling Saffron From Idea to Ubuntu|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron React and Next.js Basket|Next → React and Next.js Basket]]

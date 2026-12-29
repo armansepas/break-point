@@ -1,0 +1,110 @@
+---
+id: scaling-saffron/monitoring
+title: "Scaling Saffron Logs Metrics and Grafana"
+description: "Trace a lost answer with structured logs, Prometheus and a Grafana dashboard."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale prom]]", "[[src 2026-12-29 scale promquery]]", "[[src 2026-12-29 scale grafanamd]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Logs Metrics and Grafana
+
+## 80/20
+
+Count responses by status and compare them with receipts. One creation and one replay are two successful calls for a single meal. A healthy scrape alone cannot prove checkout works.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] “The checkout was slow” is three different questions
+> Did the browser reach us? How often did we refuse an order? Were all customers waiting or only one? Collect a different kind of evidence for each.
+
+## Inspect one call
+
+A log is a record of one event. Make an order at port 3080 and run `sudo docker compose logs --tail=20 api`. Read the fields written by the Hono middleware. The following is an illustrative line.
+
+```json
+{"event":"checkout","requestId":"example","status":201,"ms":32}
+```
+
+The request ID names a single delivery of a message. The attempt ID survives retries. The receipt ID names the result. Our minimal logger creates a fresh request ID per call and records time spent inside the handler. It cannot join browser and server events yet. Generate an ID at ingress and forward it to each trusted hop when you need that trace.
+
+Do not log raw request bodies, payment signatures, full upload URLs, cookies or database addresses. Record a safe error category on failures, restrict access to logs and set retention. A generic 503 protects the customer from implementation details but leaves the operator needing a cause.
+
+## Collect repeated measurements
+
+A metric summarizes many calls. The API increments a counter grouped by a bounded set of response codes. Each scrape is a visit from Prometheus to read these numbers. Our `prometheus.yml` overrides the interval to five seconds. Give the collector time for two samples.[^prom]
+
+> [!example]- prometheus.yml
+> ```yaml
+> scrape_configs:
+>   - job_name: olive
+>     scrape_interval: 5s
+>     static_configs:
+>       - targets: ['api:4000']
+> ```
+
+```bash
+cd ~/olive
+sudo docker compose --profile observe up -d
+sudo docker compose ps
+curl -G http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=up{job="olive"}'
+sudo docker compose exec api node --input-type=module -e 'console.log(await (await fetch("http://127.0.0.1:4000/metrics")).text())'
+```
+
+Expect `up` equal to 1. An empty list immediately after startup can mean no scrape has happened. A zero means the scrape failed. One does not prove the database can accept an order. Try `/ready` and a controlled checkout separately.
+
+## Build a dashboard you can act on
+
+Open Grafana at `http://127.0.0.1:3081` on the lab host. On a fresh default local installation sign in with the initial administrator credentials and change the password. Add a Prometheus data source. Set its address to `http://prometheus:9090` and use **Save & test**. The server making this connection runs in a container.[^grafanamd]
+
+Create a dashboard, add a time-series visualization, choose that data source and enter a query in code mode. Save one panel per question. Set the time range to the last fifteen minutes. Generate a new checkout after scraping starts. A counter with no matching calls may have no series yet.
+
+```promql
+sum by (code) (rate(checkout_requests_total[5m]))
+```
+
+`rate` estimates the average increase per second over five minutes, accounting for counter resets. Apply it per process before adding processes together.[^promquery] Six additional calls over 300 seconds correspond to roughly 0.02 calls per second. A 200 replay and a 201 creation are two HTTP successes but only one new dinner.
+
+```promql
+sum(rate(checkout_requests_total{code=~"5.."}[5m]))
+/
+sum(rate(checkout_requests_total[5m]))
+```
+
+Use the ratio only with traffic. A missing numerator may mean no error series exists. Check `up` and sample counts before treating absence as zero. Add a panel for 409 separately. A sellout is a business problem, not necessarily an outage.
+
+## Practice responding #level/senior
+
+> [!ai] A rehearsal alarm
+> Stop only the disposable API with `sudo docker compose stop api`. Watch `up` fall, open the still-rendered page and try an order. Start the API with `sudo docker compose start api`. Wait for readiness and retry the same basket. Inspect the receipt before declaring recovery.
+
+For sustained failures, create an alert on `up{job="olive"} == 0`, choose a delay longer than a routine restart, configure missing-data behavior and test a private contact point. Write down the first three checks and who can restore service. Avoid alerts for single slow requests.
+
+To measure the slowest customers add a histogram, counters for requests completing within chosen time limits. With 100 sorted durations, the 95th observation gives one useful view of the tail. The sample exposes counts only. It cannot derive a latency percentile from completed request counts.
+
+When searching files on multiple hosts becomes painful, ship redacted logs to Loki and correlate traces in Tempo using a shared trace ID. Keep high-cardinality identifiers such as receipts out of metric labels. Start with the signal that answers a current incident.
+
+## Check yourself
+
+> [!question]- Grafana shows two successes for one buyer. Did revenue double?
+> Read the grouped codes and the durable receipts. A retry can be another success without another sale.
+
+> [!question]- Which system can settle a disagreement about payment?
+> A counter can flag a symptom. Compare the provider record and the payment ledger in [[Scaling Saffron Payments and Kitchen Jobs]].
+
+[^focus]: [[src 2026-12-29 scale promquery]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^prom]: [[src 2026-12-29 scale prom]] · Prometheus 3.17.0 targets.
+
+[^promquery]: [[src 2026-12-29 scale promquery]] · Prometheus 3.17.0 rate.
+
+[^grafanamd]: [[src 2026-12-29 scale grafanamd]] · Grafana 13.4.1 Prometheus.
+
+> [!lesson-nav] Scaling Saffron · 8 of 13
+> [[Scaling Saffron Docker and the First VPS|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Payments and Kitchen Jobs|Next → Payments and Kitchen Jobs]]

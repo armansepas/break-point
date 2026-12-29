@@ -1,0 +1,121 @@
+---
+id: scaling-saffron/ubuntu
+title: "Scaling Saffron From Idea to Ubuntu"
+description: "Turn a kitchen promise into acceptance tests and install Node on Ubuntu."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale nvm]]", "[[src 2026-12-29 scale nodets24]]", "[[src 2026-12-29 scale npm]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron From Idea to Ubuntu
+
+## 80/20
+
+Write a test the cook can check before installing tools. Two bowls cost $20, one costs $13 and a repeated submission must leave the same receipt. Use the same Node version in every terminal.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] A sale before a stack
+> Olive Kitchen has twelve lemon rice bowls with tofu. Mina wants two. The cook needs to know whether to prepare two, four or none. Write the answer down before choosing software.
+
+## Ask the cook for a counterexample
+
+“Let customers order lunch” leaves the price undecided. A bowl is $8 and tofu adds $2. We sell that combination only. A delivery costs $3 unless food reaches $20. Try removing one bowl from two. Would you expect to save $10?
+
+| Given | When | What must be observable |
+| --- | --- | --- |
+| Twelve available | One bowl | Food 1,000 cents plus 300 delivery, eleven left after acceptance |
+| Twelve available again | Two bowls | Food 2,000 cents, delivery zero, ten left |
+| One left | Two people each want one | One receipt, one refusal, zero left |
+| A receipt already exists | The same submission arrives again | The same receipt number, unchanged stock |
+| A friend buys the same lunch | A new submission arrives | A separate receipt if stock permits |
+
+The second basket costs only $7 more. Store a count of cents, a whole [[Programming Fundamentals First Words#Integer|integer]], so the threshold is exactly 2,000. The exercise assumes USD, no tax, no price changes and one kitchen. Revisit [[Saffron Restaurant Menus and Order Changes#The menu changes while the basket is open|changing prices]] before adding a second listing.
+
+## Decide what to leave out
+
+A **minimum viable product** is the smallest release that can answer a real question. Here it is “can the cook reliably accept preorders?” Ask a few testers to order sample lunches. Count accepted receipts and ask the cook to match them. No card details, addresses, riders or public users yet.
+
+> [!ai] The founder’s estimate
+> Suppose 120 customers arrive in ten minutes. That is 120 divided by 600, or 0.2 checkouts per second on average. If 30 arrive together in five seconds, that window needs six per second. If each looks at the menu five times, plan a separate test of 30 reads per second. These are rehearsal inputs. Measure actual [[Programming Fundamentals First Words#Throughput|completed requests per second]] before paying for machines.
+
+The first design is one program answering requests, one website and one permanent store. A single Next.js program could handle both screens and writes. We choose a separate Hono interface so a terminal, the website and later a kitchen device can exercise the same rules. The cost is a second process and a network call that can fail.
+
+## Set up a clean workstation
+
+Open Terminal on a fresh Ubuntu 24.04 LTS machine. LTS means long-term support. Run one line at a time. A command beginning with `sudo` asks for administrator privileges. Use those for system packages. Keep project files under your everyday account.
+
+```bash
+cat /etc/os-release
+sudo apt update
+sudo apt install -y git curl ca-certificates build-essential
+git clone --depth 1 --branch v0.42.0 https://github.com/nvm-sh/nvm.git "$HOME/.nvm"
+export NVM_DIR="$HOME/.nvm"
+. "$NVM_DIR/nvm.sh"
+nvm install 24.22.3
+node --version
+npm --version
+```
+
+`apt update` refreshes the list of packages. Git copies a specific release of nvm, the Node version manager. The dot followed by a space loads its commands into this shell. Already have nvm? Skip the clone and load your existing installation. Repeat the export and dot lines in a new terminal or put them once in `~/.bashrc`.[^nvm]
+
+Node is a [[Programming Fundamentals First Words#Runtime|runtime]], the program that actually executes JavaScript. Here Node can remove simple TypeScript annotations as it runs. It will happily run some wrongly typed calls. We add a separate checker later.[^nodets24]
+
+```bash
+mkdir -p ~/olive/api ~/olive/app/api/orders ~/olive/db
+cd ~/olive
+printf '24.22.3\n' > .nvmrc
+npm init -y
+npm pkg set type=module
+printf 'node_modules/\n.next/\n.env*\n*.dump\n*.tsbuildinfo\nnext-env.d.ts\n' > .gitignore
+git init
+node -e 'console.log(2 * 1000)'
+```
+
+`~` is your home. `mkdir -p` creates missing parents. `>` replaces a file, so use these steps in a fresh folder. Expect `2000`. If Node is missing in a second terminal, load nvm and run `nvm use` from `~/olive`.
+
+## Keep the answer key separate
+
+```bash
+git clone --depth 1 https://github.com/armansepas/break-point.git ~/olive-reference
+export REF="$HOME/olive-reference/labs/scale"
+ls "$REF"
+```
+
+Run the export again in each shell. Stay in `~/olive` for every build step. Type each file or copy it at its checkpoint. Use `diff -u price.ts "$REF/price.ts"` after the next chapter. No output means identical content.
+
+| Path | Why it exists | What to keep out |
+| --- | --- | --- |
+| `package.json` | Names the packages you choose and commands you run | Passwords |
+| `package-lock.json` | npm records exact package resolutions on install so `npm ci` can repeat them | Hand edits |
+| `node_modules/` | Installed libraries, recreated from the lock | Git |
+| `api/` | Hono handles messages, including ones sent without a browser | Screen layout |
+| `app/` | Next.js pages and the browser-facing route | Database credentials shipped to the browser |
+| `db/` | Table declarations and ordered changes | Real backups |
+
+A [[Programming Fundamentals First Words#Dependency|dependency]] is code you rely on. Installing one can bring in others. Review changes to both package files together. A clean install with `npm ci` requires a matching lock and replaces installed dependencies.[^npm]
+
+## Check yourself
+
+> [!question]- If yesterday’s average was low, can you skip the rush test?
+> Thirty people in five seconds still arrive together. Count completions and waiting time during the burst.
+
+> [!question]- Two friends send identical baskets. Is the second a retry?
+> The basket cannot tell you. You need a separate identifier for each decision to buy. Carry that requirement into [[Scaling Saffron First Hono API]].
+
+[^focus]: [[src 2026-12-29 scale nvm]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^nvm]: [[src 2026-12-29 scale nvm]] · nvm 0.42.0.
+
+[^nodets24]: [[src 2026-12-29 scale nodets24]] · Node.js 24.22.3.
+
+[^npm]: [[src 2026-12-29 scale npm]] · npm 11.19.1.
+
+> [!lesson-nav] Scaling Saffron · 1 of 13
+> [[_Scaling Saffron|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron First Hono API|Next → First Hono API]]

@@ -1,0 +1,86 @@
+---
+id: scaling-saffron/uploads
+title: "Scaling Saffron Private Photo Uploads"
+description: "Sign a short-lived S3 upload offline and design a safe publishing step."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale s3]]", "[[src 2026-12-29 scale awsjs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Private Photo Uploads
+
+## 80/20
+
+Issue a temporary permission for one private upload. Inspect the actual bytes and publish a separate approved object so reuse of the upload link cannot change a public photo.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] A restaurant uploads a new menu photo
+> A cook saves `rice.jpg` on server A. A customer reaches server B and sees a broken image. Replacing A can erase the only copy. Give the file a location independent of either application.
+
+## Keep the bytes separate from the decision
+
+An **object** is a sequence of bytes stored under a key. A **bucket** is the named collection. A row for dish 7 can point at `approved/7/photo-2` while the large image stays in storage. The database decides which image is current. A new file does not become public merely by arriving.
+
+For one small private host a backed-up directory can be enough. Choose an object store when servers must share objects, uploads compete with checkout bandwidth or media needs a different retention policy. Plan for access charges and abandoned uploads.
+
+## Create a temporary permission
+
+A presigned URL is a request someone holding the link can perform under the signer's permissions until it expires. Our `upload` helper in `api/extensions.ts` chooses a random quarantine key. It signs a PUT, the operation that sends the contents to that key. The browser receives no general cloud credentials.[^s3][^awsjs]
+
+```bash
+cd ~/olive
+node --test --test-name-pattern='sign an upload' api/test.ts
+```
+
+Read the fake credentials and region in the test. The SDK can calculate this signature locally. The test compares the URL path to the generated key and checks a 120-second lifetime. It never asks AWS to accept an object. Do not print real signed URLs in logs.
+
+```ts
+// Inside the authenticated owner's browser after receiving a signed response.
+async function sendPhoto(file: File, url: string) {
+  const result = await fetch(url, {
+    method: 'PUT', body: file, headers: { 'Content-Type': 'image/jpeg' }
+  })
+  if (!result.ok) throw new Error('Upload did not finish')
+}
+```
+
+The browser sends raw bytes. Wrapping them in a JSON object changes the file. A real cross-origin browser upload also needs the bucket to allow the specific website, method and request headers. The exercise uses no real bucket.
+
+## Design the handoff before creating a bucket #level/mid
+
+1. In a sandbox account choose a region, create a private bucket, retain public-access blocking and give the signing identity write permission only for a quarantine prefix. Use a separate identity for the verifier.
+2. Check the signed-in restaurant owns dish 7. Record an upload ID, owner, expected type, size limit, key and expiry. Refuse Ali's request to edit Olive Kitchen even if he guesses the dish number.
+3. Issue the signed request. Let the browser upload directly. Restrict origin policy and enforce size limits independently. The sample signature alone is not a size limit.
+4. Confirm the stored object's actual size and checksum. Decode it with resource limits in isolation. Reject invalid files, strip unnecessary metadata and re-encode a safe derivative to a fresh protected key.
+5. Update the dish pointer only if its prior version still matches. Serve the approved object through a controlled read path. Expire abandoned originals and track storage costs.
+
+> [!warning] A signed link can be used more than once
+> Replacing the object at the same key before expiration can change what a later reader gets.[^s3] Never approve one version and then serve the mutable quarantine key. Pin the verified version or publish new bytes to a key the uploader cannot overwrite.
+
+## Follow a failed replacement
+
+Mina sees photo A. The owner uploads B but verification fails. Keep A current. Now C passes and becomes current. A late notification for B must check its expected version and stop. Deleting A before the new pointer commits could leave the menu blank.
+
+## Check yourself
+
+> [!question]- Why not trust a file named rice.jpg?
+> A name and a declared type can describe arbitrary bytes. Verify the content before publishing.
+
+> [!question]- The file exists but the web page still shows yesterday's photo. What do you check?
+> Inspect the stored dish pointer first. If it names the approved new key, inspect cached responses in [[Scaling Saffron Redis and Slow Reads]].
+
+[^focus]: [[src 2026-12-29 scale s3]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^s3]: [[src 2026-12-29 scale s3]] · Amazon S3 presigned requests.
+
+[^awsjs]: [[src 2026-12-29 scale awsjs]] · AWS SDK 3.1198.0 presigner.
+
+> [!lesson-nav] Scaling Saffron · 10 of 13
+> [[Scaling Saffron Payments and Kitchen Jobs|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Redis and Slow Reads|Next → Redis and Slow Reads]]

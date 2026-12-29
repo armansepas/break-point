@@ -1,0 +1,118 @@
+---
+id: scaling-saffron/workers
+title: "Scaling Saffron Workers and Event Streams"
+description: "Recover a crashed worker and decide when RabbitMQ or Kafka earns its place."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale rabbitmd]]", "[[src 2026-12-29 scale kafka44]]", "[[src 2026-12-29 scale drizzletx]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Workers and Event Streams
+
+## 80/20
+
+Record the kitchen instruction alongside payment. A worker can retry with a fresh claim and a stable ticket number. A broker confirmation alone cannot prove that dinner was printed.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] The printer goes offline
+> A paid order must survive the printer outage. Waiting for the printer makes Mina wait. Starting a background function and immediately returning loses the task if the process stops. Leave a durable instruction instead.
+
+## Start with the table you own
+
+A [[Programming Fundamentals First Words#Queue|queue]] is work waiting for a handler. A worker is a program that picks it up. The payment statement already writes a kitchen job in the same transaction as the paid transition. That closes the gap between saving payment and remembering the work.[^drizzletx]
+
+For this rehearsal use a restored practice database containing a receipt and both migrations. Connect with `psql -h 127.0.0.1 -U olive "$restore"`. The following creates a **fictional** paid example for the first receipt. Never synthesize a payment in a real store.
+
+```sql
+BEGIN;
+INSERT INTO payments(order_id,session_id,paid_at)
+SELECT id, 'practice-' || id, now() FROM orders ORDER BY id LIMIT 1
+ON CONFLICT DO NOTHING;
+INSERT INTO kitchen_jobs(order_id)
+SELECT order_id FROM payments WHERE paid_at IS NOT NULL
+ON CONFLICT DO NOTHING;
+ALTER TABLE kitchen_jobs ADD COLUMN IF NOT EXISTS lease_until timestamptz;
+ALTER TABLE kitchen_jobs ADD COLUMN IF NOT EXISTS claim uuid;
+ALTER TABLE kitchen_jobs ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;
+COMMIT;
+TABLE kitchen_jobs;
+```
+
+An empty table means there was no paid example. Check your restored orders before proceeding. A **lease** is permission to work until a deadline. It lets a replacement worker recover a task when the first worker disappears.
+
+## Race two workers
+
+Open two psql sessions on that same copy. Run the statement in A and immediately again in B. Copy the UUID returned in A. The database claims a job in a short statement and releases its locks before any network call.
+
+```sql
+WITH candidate AS (
+  SELECT order_id FROM kitchen_jobs
+  WHERE completed_at IS NULL AND attempts < 5
+    AND (lease_until IS NULL OR lease_until < now())
+  ORDER BY order_id LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE kitchen_jobs AS job
+SET lease_until = now() + interval '30 seconds',
+    claim = gen_random_uuid(), attempts = attempts + 1
+FROM candidate
+WHERE job.order_id = candidate.order_id
+RETURNING job.order_id, job.claim, job.attempts;
+```
+
+With one job, B gets nothing while A's lease is current. Pretend A crashed. Wait past 30 seconds and repeat in B. The same job now has a different claim. Try completing it with the old claim in A, using psql's prompt to enter the UUID.
+
+```sql
+\prompt 'Claim UUID: ' claim
+UPDATE kitchen_jobs SET completed_at = now()
+WHERE claim = :'claim'::uuid AND completed_at IS NULL AND lease_until > now()
+RETURNING order_id;
+```
+
+A gets zero rows. Complete using B's current claim before its deadline. If it too expired, claim again. After five attempts this example leaves the unfinished row for human inspection. Alert on those rows and on the oldest waiting job. See [[Saffron Queue Workers#Recover a lost worker|lease recovery]].
+
+## Account for the outside world
+
+An expired worker can still have printed a ticket. A database check cannot reach back into the printer. Send a stable key such as `ticket:42` to a service that records completed print requests. A new claim is a new attempt to perform the same ticket. If the printer cannot deduplicate, reconcile uncertain prints before repeating them.
+
+When several services need the event, add an **outbox**, a table of facts written in the same transaction as the business change. A relay publishes unsent rows and records confirmation. A crash after publication and before marking sent can publish twice. Give each fact a durable event ID and make each consumer record its processed IDs alongside its own database changes.
+
+## Choose the next tool #level/senior
+
+| Pressure you measured | Candidate | Failure drill |
+| --- | --- | --- |
+| One cook and manageable polling | Keep the table | Kill a worker after claiming |
+| Many competing workers, routing and retry queues | RabbitMQ | Disconnect after processing but before acknowledgement |
+| Analytics and dispatch need independent replay | Kafka | Rebuild one projection from retained events |
+
+In RabbitMQ, publisher confirms tell the sender about the broker interaction. A consumer acknowledgement tells the broker what happened on the receiving side. One does not prove the other.[^rabbitmd] Choose durable queues, persistent messages, bounded in-flight deliveries and a place to inspect repeatedly failing work.
+
+Kafka partitions divide a topic into ordered sequences. Key order events by order ID to keep related events together under a stable partitioning scheme. Track each consumer group's position separately. A rewind must not issue a second refund. For a running broker follow [[Saffron Kafka Events#Send a real message|the message exercise]].[^kafka44]
+
+> [!ai] Decision for Olive Kitchen
+> Keep the table until queue age or polling cost violates a measured target. If a new reporting team asks to replay months of deliveries, estimate retained bytes, access controls and replay time before agreeing to operate a stream. Do not install both brokers to solve one slow printer.
+
+## Check yourself
+
+> [!question]- Did a broker confirmation prove the cook read the ticket?
+> It covers publication. Track receipt and completion separately.
+
+> [!question]- Should a retry get a new ticket ID?
+> It gets a new claim but preserves the business key. Exercise the whole path in [[Scaling Saffron Capstone - Survive Lunch Rush]].
+
+[^focus]: [[src 2026-12-29 scale rabbitmd]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^rabbitmd]: [[src 2026-12-29 scale rabbitmd]] · RabbitMQ 4.4.2 confirms.
+
+[^kafka44]: [[src 2026-12-29 scale kafka44]] · Apache Kafka 4.4.0 partitions.
+
+[^drizzletx]: [[src 2026-12-29 scale drizzletx]] · Drizzle ORM 0.45.4 transactions.
+
+> [!lesson-nav] Scaling Saffron · 12 of 13
+> [[Scaling Saffron Redis and Slow Reads|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Capstone - Survive Lunch Rush|Next → Capstone - Survive Lunch Rush]]

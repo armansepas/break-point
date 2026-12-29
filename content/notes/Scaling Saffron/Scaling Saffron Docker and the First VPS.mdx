@@ -1,0 +1,225 @@
+---
+id: scaling-saffron/deploy
+title: "Scaling Saffron Docker and the First VPS"
+description: "Package the system with Docker and deploy a private rehearsal to one Ubuntu VPS."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale docker]]", "[[src 2026-12-29 scale compose]]", "[[src 2026-12-29 scale ubuntussh]]", "[[src 2026-12-29 scale npm]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron Docker and the First VPS
+
+## 80/20
+
+Publish only the web listener on loopback. Wait for a healthy database and a successful migration before starting the API, then prove the ordering path works through a private tunnel.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] Your laptop is the only machine that works
+> A cook wants to try the basket while your laptop is off. Rebuild it on a rented Linux machine, then prove the order survives replacing the application.
+
+## Install Docker on a fresh host
+
+A **virtual private server**, or VPS, is a rented machine you administer. Use Ubuntu 24.04 LTS locally and remotely. An image packages a program and files. A container runs that image. A volume holds data outside a replaceable container. Follow [[Saffron Docker Services#Identify the pieces|one container's lifetime]].
+
+These commands are for a clean Ubuntu machine with no competing Docker installation. On a shared host inspect the [official prerequisite list](https://docs.docker.com/engine/install/ubuntu/) first. Do not remove software another service depends on.[^docker]
+
+```bash
+sudo apt update
+sudo apt install -y ca-certificates curl git
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: noble
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo docker run --rm hello-world
+sudo docker compose version
+```
+
+## Build only what belongs in the image
+
+Return to `~/olive`. Compare the hand-built package file with the reference. Replace the practice manifests with the tested pair to reproduce the exact dependency graph. Keep your own edits separately. `npm ci` reinstalls from the lock.[^npm]
+
+```bash
+cd ~/olive
+diff -u package.json "$REF/package.json"
+cp "$REF"/{package.json,package-lock.json,Dockerfile,.dockerignore,compose.yaml,prometheus.yml} .
+npm ci
+npm run check && npm run build
+sudo docker compose config -q
+sudo docker compose up --build -d
+sudo docker compose ps -a
+```
+
+> [!example]- Dockerfile
+> ```dockerfile
+> FROM node:24-bookworm-slim
+> WORKDIR /srv
+> COPY package*.json ./
+> RUN npm ci
+> COPY . .
+> RUN npm run build && chown -R node:node .next
+> USER node
+> CMD ["npm", "start"]
+> ```
+> [!example]- .dockerignore
+> ```text
+> *
+> !package*.json
+> !app/
+> !api/
+> !price.ts
+> !tsconfig.json
+> !db/
+> ```
+
+`FROM` chooses a Node runtime. `WORKDIR` makes `/srv` the working directory. Copy manifests first so edits to a page can reuse the dependency layer. `.dockerignore` excludes everything except required files. The build generates Next output. `USER node` runs the final command without root. Compose overrides that command for the API.
+
+The teaching image keeps development dependencies for the tests. For a smaller release, build in one stage and copy only runtime dependencies and outputs into a second. Pin reviewed images by digest for reproducible releases. A moving major tag alone does not freeze its contents.
+
+## Follow the startup order
+
+> [!example]- compose.yaml
+> ```yaml
+> name: olive-practice
+> services:
+>   db:
+>     image: postgres:17-alpine
+>     environment:
+>       POSTGRES_PASSWORD: practice
+>       POSTGRES_DB: lunch
+>     volumes:
+>       - meals:/var/lib/postgresql/data
+>     healthcheck:
+>       test: ["CMD-SHELL", "pg_isready -U postgres -d lunch"]
+>       interval: 3s
+>       timeout: 2s
+>       retries: 15
+>   migrate:
+>     image: postgres:17-alpine
+>     depends_on:
+>       db: {condition: service_healthy}
+>     environment:
+>       PGPASSWORD: practice
+>     volumes:
+>       - ./db:/changes:ro
+>     command: psql -h db -U postgres -d lunch -v ON_ERROR_STOP=1 -f /changes/001.sql -f /changes/002.sql
+>   api:
+>     build: .
+>     command: node api/server.ts
+>     environment:
+>       HOST_BIND: 0.0.0.0
+>       DATABASE_URL: postgres://postgres:practice@db/lunch
+>       REDIS_URL: ${CACHE_URL:-}
+>     depends_on:
+>       migrate: {condition: service_completed_successfully}
+>   web:
+>     build: .
+>     environment:
+>       API_ORIGIN: http://api:4000
+>     ports: ["127.0.0.1:3080:3000"]
+>     depends_on: [api]
+>   cache:
+>     image: redis:8.12.0
+>     profiles: [cache]
+>   prometheus:
+>     image: prom/prometheus:v3.17.0
+>     profiles: [observe]
+>     volumes:
+>       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+>     ports: ["127.0.0.1:9090:9090"]
+>   grafana:
+>     image: grafana/grafana:13.4.1
+>     profiles: [observe]
+>     ports: ["127.0.0.1:3081:3000"]
+>     volumes:
+>       - dashboards:/var/lib/grafana
+> volumes:
+>   meals:
+>   dashboards:
+> ```
+
+| Service | What it waits for | How to tell it worked |
+| --- | --- | --- |
+| `db` | Its own storage initialization | `pg_isready` health check |
+| `migrate` | Healthy database | Exit code zero after both SQL files |
+| `api` | Successful migration | Query `/ready` |
+| `web` | API process started | Open port 3080 and place a sample order |
+| `cache` | Optional profile | Menu says cache on a repeat read |
+| `prometheus` and `grafana` | Optional monitoring profile | Target reports up and a panel draws a series |
+
+A running container may still be starting. Compose health conditions coordinate initial startup. Runtime outages still require timeouts and recovery.[^compose]
+
+```bash
+sudo docker compose exec api node --input-type=module -e 'console.log(await (await fetch("http://127.0.0.1:4000/ready")).text())'
+sudo docker compose logs --tail=30 api migrate
+sudo docker compose exec db psql -U postgres lunch -c 'TABLE stock'
+```
+
+Open `http://127.0.0.1:3080`. This is a separate practice database. `api:4000` names the API container from inside the web container. `127.0.0.1` there would mean the web container itself. `meals` preserves the database when you run `sudo docker compose down`. Leave the volume in place.
+
+## Move to one VPS
+
+Choose a fresh host with an SSH key for a non-root administrator. Restrict inbound SSH to your network in the provider firewall. Keep every application port private. Verify the host fingerprint in the provider console before accepting it. SSH gives you an encrypted terminal on the remote machine.[^ubuntussh]
+
+```bash
+ssh ubuntu@YOUR_SERVER
+# Repeat the Docker installation above on this server.
+git clone --depth 1 https://github.com/armansepas/break-point.git
+cd break-point/labs/scale
+git rev-parse HEAD
+sudo docker compose up --build -d
+sudo docker compose ps -a
+```
+
+From your **laptop** open a second terminal. Replace `YOUR_SERVER` with your host. Keep the tunnel open and visit `http://127.0.0.1:4080`. It forwards your local port 4080 to the server's loopback port 3080 without advertising the store to the internet.
+
+```bash
+ssh -N -L 127.0.0.1:4080:127.0.0.1:3080 ubuntu@YOUR_SERVER
+```
+
+## Decide whether to open the door #level/senior
+
+> [!warning] This build is for a private rehearsal
+> Do not expose the sample container directly. It accepts anonymous writes, contains a public practice password and connects as a database administrator. Use only disposable sample records. A real deployment needs separate owner and limited runtime logins, protected credentials, encrypted transport, identity checks and abuse controls.
+
+For a public release, point a domain at an HTTPS reverse proxy, a program that accepts encrypted browser requests and forwards them to the private web listener. Expose only web traffic and restricted administration. Bound body sizes and request rates there. Keep metrics and the database private. Test redirects, certificate renewal and a forbidden request from a second account.
+
+Use [[Auth Concepts Sessions and Cookies#How it works|a server-validated session]] to derive the buyer. Add a buyer column and scope receipt reads to both buyer and receipt. Test that Mina can see her own order and Ali cannot see it by changing the address. Check [[Auth Concepts CSRF and SameSite|cross-site writes]] before accepting cookies. Never trust a buyer field supplied by a browser.
+
+Record a known good release and back up before changing it. Build the candidate, run migrations once, check readiness, submit a synthetic order on staging and inspect logs. If readiness fails, restore the previous application image against the compatible schema. Test host reboot recovery before taking orders. This practice file has no automatic restart policy.
+
+## Check yourself
+
+> [!question]- The database is healthy but the migration exited with code one. Should traffic start?
+> No. Inspect the migration logs and actual tables. A reachable database can still have the wrong shape.
+
+> [!question]- Why does a server browser test use port 4080?
+> The tunnel starts on your laptop and ends at port 3080 on the VPS. Nothing needs to listen publicly on either port. Add evidence in [[Scaling Saffron Logs Metrics and Grafana]].
+
+[^focus]: [[src 2026-12-29 scale compose]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^docker]: [[src 2026-12-29 scale docker]] · Docker Engine 29 Ubuntu.
+
+[^compose]: [[src 2026-12-29 scale compose]] · Docker Compose startup.
+
+[^ubuntussh]: [[src 2026-12-29 scale ubuntussh]] · Ubuntu 24.04 OpenSSH.
+
+[^npm]: [[src 2026-12-29 scale npm]] · npm 11.19.1.
+
+> [!lesson-nav] Scaling Saffron · 7 of 13
+> [[Scaling Saffron Migrations and Recovery|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Logs Metrics and Grafana|Next → Logs Metrics and Grafana]]

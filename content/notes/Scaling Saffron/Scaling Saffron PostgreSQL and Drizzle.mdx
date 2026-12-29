@@ -1,0 +1,152 @@
+---
+id: scaling-saffron/database
+title: "Scaling Saffron PostgreSQL and Drizzle"
+description: "Install PostgreSQL, model a receipt and connect Drizzle to real tables."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 scale pginstall]]", "[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 scale nodepg]]", "[[src 2026-12-29 scale drizzletx]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [scaling-saffron, startup]
+---
+
+# Scaling Saffron PostgreSQL and Drizzle
+
+## 80/20
+
+Give each successful purchase attempt a unique place in the database. The SQL file creates the tables. Drizzle describes them to TypeScript. A second copy of the API must see the same stock.[^focus] [Check yourself](#check-yourself)
+
+> [!abstract] Restart the kitchen
+> A count in a JavaScript variable disappears with the program. A second copy also has its own count. Mina needs a receipt both copies can find after a restart.
+
+## Pick the store by asking what must change together
+
+A receipt and a reduction in stock must both happen or both disappear. A [[Programming Fundamentals First Words#Transaction|transaction]] gives us that boundary. PostgreSQL also lets separate programs share a database and enforce one rule even if a second writer bypasses the website.[^pg][^drizzletx]
+
+| Option | Why choose it | Pressure in this project |
+| --- | --- | --- |
+| A file or memory | Fastest way to show a price | Two writers need agreement and recovery |
+| SQLite | A small service on one durable host can keep transactional data in one file | We plan independent application hosts sharing writes |
+| PostgreSQL | One server arbitrates concurrent changes, checks references and answers reports | We own backups, permissions, upgrades and connection budgets |
+
+## Install one version on Ubuntu
+
+Use a fresh Ubuntu 24.04 machine. The PostgreSQL project's package repository lets us request major version 17 explicitly. Check `pg_lsclusters` before and after installation. If another database already occupies port 5432, use the actual port shown for 17 everywhere below. Do not remove the existing cluster.[^pginstall]
+
+```bash
+sudo apt install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+sudo apt update
+sudo apt install -y postgresql-17 postgresql-client-17
+pg_lsclusters
+sudo -u postgres createuser --pwprompt olive
+sudo -u postgres createdb --owner=olive lunch
+sudo -u postgres createdb --owner=olive lunch_test
+psql -h 127.0.0.1 -U olive -d lunch -c 'SELECT current_database(), current_user, version();'
+```
+
+Choose a unique local practice password. The first command as `postgres` creates a login. The next two give that login ownership of two empty databases. Expect `lunch` and `olive`. A connection refusal means check the listener. A password rejection means the listener answered. A missing relation means login succeeded and a required table is absent.
+
+In a Bash terminal enter the password without printing it or placing it in command history. Encode punctuation so a slash in the password cannot end the host part of a connection address. The variables live in this shell and its children. Repeat setup after closing it.
+
+```bash
+read -rsp 'Practice password: ' pw; echo
+encoded=$(printf %s "$pw" | node -e "process.stdout.write(encodeURIComponent(require('node:fs').readFileSync(0,'utf8')))")
+export DATABASE_URL="postgres://olive:$encoded@127.0.0.1:5432/lunch"
+export TEST_DATABASE_URL="postgres://olive:$encoded@127.0.0.1:5432/lunch_test"
+unset pw encoded
+cd ~/olive
+npm i -E pg@8.23.1 drizzle-orm@0.45.4
+npm i -DE @types/pg@8.23.1
+cp "$REF"/db/{001.sql,schema.ts} db/
+psql -h 127.0.0.1 -U olive -d lunch -v ON_ERROR_STOP=1 -f db/001.sql
+psql -h 127.0.0.1 -U olive -d lunch -c 'TABLE stock; TABLE orders;'
+```
+
+## Read the first change like a receipt
+
+A [[Programming Fundamentals First Words#Migration|migration]] is a recorded change from one database shape to the next. `db/001.sql` creates two tables and adds the opening inventory. Run it twice. There should still be exactly one stock row for dish 7 and twelve available on an untouched database.
+
+> [!example]- db/001.sql
+> ```sql
+> BEGIN;
+> CREATE TABLE IF NOT EXISTS stock (
+>   dish integer PRIMARY KEY,
+>   remaining integer NOT NULL CHECK (remaining >= 0)
+> );
+> INSERT INTO stock VALUES (7, 12) ON CONFLICT DO NOTHING;
+> CREATE TABLE IF NOT EXISTS orders (
+>   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+>   attempt uuid UNIQUE NOT NULL,
+>   dish integer NOT NULL REFERENCES stock(dish),
+>   quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 6),
+>   cents integer NOT NULL CHECK (cents > 0),
+>   placed_at timestamptz NOT NULL DEFAULT now()
+> );
+> COMMIT;
+> ```
+
+| Declaration | Concrete job | Try to break it |
+| --- | --- | --- |
+| `dish PRIMARY KEY` | One current count per dish | Another row for 7 collides |
+| `REFERENCES stock(dish)` | Each order points at a known listing | Dish 99 has no parent |
+| `attempt UNIQUE NOT NULL` | A successful decision has one name | A repeated attempt cannot create a second receipt |
+| `CHECK` | Reject forbidden values at the database door | Negative stock or seven bowls fails |
+| `cents` and `placed_at` | Preserve what was charged and when | A future price change must leave old receipts alone |
+
+Run `UPDATE stock SET remaining=-1 WHERE dish=7;` in the practice database. The check fails. Read the row again. This is why a validation check in the screen cannot replace a database rule.
+
+## Give TypeScript a description
+
+`pg` speaks PostgreSQL's protocol. Its pool lends open connections to callers. Drizzle is an [[Programming Fundamentals First Words#ORM|object-relational mapper]] that lets us describe tables and construct queries in TypeScript. `db/schema.ts` describes the existing tables. Merely importing it does not run our SQL file.
+
+> [!example]- db/schema.ts
+> ```ts
+> import { sql } from 'drizzle-orm'
+> import { check, integer, pgTable, timestamp, uuid } from 'drizzle-orm/pg-core'
+>
+> export const stock = pgTable('stock', {
+>   dish: integer().primaryKey(),
+>   remaining: integer().notNull()
+> }, t => [check('nonnegative', sql`${t.remaining} >= 0`)])
+>
+> export const orders = pgTable('orders', {
+>   id: integer().generatedAlwaysAsIdentity().primaryKey(),
+>   attempt: uuid().unique().notNull(),
+>   dish: integer().notNull().references(() => stock.dish),
+>   quantity: integer().notNull(),
+>   cents: integer().notNull(),
+>   placedAt: timestamp('placed_at', { withTimezone: true }).defaultNow().notNull()
+> }, t => [
+>   check('basket_size', sql`${t.quantity} BETWEEN 1 AND 6`),
+>   check('positive_price', sql`${t.cents} > 0`)
+> ])
+> ```
+
+Follow `placedAt` to `placed_at`. One is how TypeScript spells the property, the other how SQL names the column. A fresh migration test catches a spelling mistake that static checking against the same mistaken declaration may miss. Study [[Drizzle Schema Declarations#The shared schema|the declaration]] and [[Drizzle Kit Generate and Migrate]] if you later switch to generated changes. Use one migration history.
+
+## Check yourself
+
+> [!question]- Why use a pool of five connections instead of a new one per click?
+> Five bounds this process's simultaneous borrowed connections. Others wait or time out. A transaction must stay on the same connection.[^nodepg]
+
+> [!question]- Does running the first migration again refill sold bowls?
+> The seed insert skips a conflicting dish. Existing stock survives. Test the harder concurrent case in [[Scaling Saffron Checkout Under Contention]].
+
+[^focus]: [[src 2026-12-29 scale pg]] · Applied to the [Olive Kitchen practice implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
+
+[^pginstall]: [[src 2026-12-29 scale pginstall]] · PostgreSQL 17 Ubuntu.
+
+[^pg]: [[src 2026-12-29 scale pg]] · PostgreSQL 17 INSERT.
+
+[^nodepg]: [[src 2026-12-29 scale nodepg]] · node-postgres 8.23.1.
+
+[^drizzletx]: [[src 2026-12-29 scale drizzletx]] · Drizzle ORM 0.45.4 transactions.
+
+> [!lesson-nav] Scaling Saffron · 4 of 13
+> [[Scaling Saffron React and Next.js Basket|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Checkout Under Contention|Next → Checkout Under Contention]]
