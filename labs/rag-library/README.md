@@ -21,3 +21,7 @@ python answer.py YOUR_INSTALLED_MODEL "rush shipping fee"
 ```
 
 Only use synthetic questions. The tests simulate the local HTTP call and require no running server. No live inference quality is claimed. The full file revision and location identify an excerpt in this fixture, where names are unique, files are immutable during each read, and only one version is searched. Real ingestion needs trusted object IDs, resource isolation, deletion handling, and a current authorization check at every disclosure.
+
+## Optional OCR branch
+
+With Poppler's pdftoppm and Tesseract plus English data on the path, run `python scan.py`. If your system lacks English data, set TESSDATA_PREFIX to a directory containing an approved eng.traineddata file from [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast/blob/4.1.0/eng.traineddata). The script renders the second page and constructs a new image-only PDF. Ordinary extraction gives empty text. OCR should read “Express delivery costs 7 dollars.” The program rejects a mismatch for review. This is a clean artificial scan, not an OCR benchmark.
