@@ -147,3 +147,35 @@ test("standalone Drizzle questions carry the shared starting data", () => {
   for (const card of cards)
     assert.match(card.setup, /Core lists three dishes/, card.id);
 });
+
+import { hunts, scan, start } from "../src/drift/hunts.ts";
+import { decode, guest, template } from "../src/drift/forge.ts";
+test("weapon programs run against fixtures and changing live targets in QuickJS", () => {
+  for (const [slot, h] of hunts.entries()) {
+    const source = guest(template(slot, true));
+    for (const [input, want] of h.cases) {
+      const result = decode(slot, input, js(source, input));
+      assert.deepEqual(result.hits, want);
+      assert.equal(result.label, h.weapon);
+    }
+    for (let turn = 0; turn < 4; turn++) {
+      const input = scan({ ...start(h, []), turn }, slot);
+      decode(slot, input, js(source, input));
+    }
+    assert.throws(() => js(guest("function solve("), []));
+    assert.throws(() =>
+      decode(
+        slot,
+        [3],
+        js(
+          guest(
+            'function solve(){return []} function button(){return ["a","burst"]}',
+          ),
+          [3],
+        ),
+      ),
+    );
+    assert.throws(() => decode(slot, [], [[], ["bad", "admin"]]));
+    assert.throws(() => js(guest(template(slot)), [1, 2]));
+  }
+});

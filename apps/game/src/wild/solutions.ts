@@ -113,3 +113,36 @@ WHERE place = 1 ORDER BY hero;`,
         best = max(best, run)
     return best`,
 };
+
+export const weaponSolutions: Record<string, string> = {
+  nautilus: `function solve(values) {
+  const shots = [];
+  for (const n of values) {
+    if (n > 0) shots.push(n * 2);
+  }
+  return shots;
+}`,
+  briar: `function solve(values) {
+  let best = null;
+  for (const d of values) {
+    if (d < 0) continue;
+    if (best === null || d < best) best = d;
+  }
+  return best === null ? [] : [best];
+}`,
+  vesper: `function solve(values) {
+  const seen = new Set();
+  const shots = [];
+  for (const n of values) {
+    if (n <= 0 || seen.has(n)) continue;
+    seen.add(n);
+    shots.push(n);
+  }
+  return shots;
+}`,
+  meridian: `function solve(values) {
+  const shots = [];
+  for (const n of values) shots.push(n ?? 3);
+  return shots.reverse();
+}`,
+};

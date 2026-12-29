@@ -78,3 +78,60 @@ test("guest reloads, account separation and unreadable saves", () => {
   for (const raw of ["{}", "null", "[", '{"x":1}'])
     assert.throws(() => readProfile(raw));
 });
+
+import {
+  hunts,
+  huntMarks,
+  locks,
+  parts,
+  seal,
+  start,
+  strike,
+  defense,
+} from "../src/drift/hunts.ts";
+test("new hunt seals survive retries without changing the old journal", () => {
+  const old = { owner: null, marks: driftMarks };
+  const saved = merge(merge(old, huntMarks), huntMarks);
+  assert.deepEqual(saved.marks, [...driftMarks, ...huntMarks]);
+  const known = hunts.map((h) => seal(h, "scroll"));
+  for (const h of hunts) {
+    assert.ok(locks(h, known).length);
+    assert.deepEqual(locks(h, saved.marks), []);
+    assert.ok(
+      JSON.parse(load("public/drift/foundry.json"))[h.id].faces.length > 100,
+    );
+  }
+  assert.ok(
+    locks(
+      hunts[3],
+      huntMarks.filter((m) => !m.endsWith("relic")),
+    ).length,
+  );
+  assert.ok(locks(hunts[2], huntMarks).length);
+  assert.deepEqual(locks(hunts[0], [known[0], seal(hunts[0], parts[0])]), []);
+});
+test("Blood recognizes repeats, feints, armor, dodging, siphons, and guarded blows", () => {
+  const h = hunts[0],
+    b = start(h, []);
+  assert.equal(defense(core, h, b), 2);
+  const first = strike(core, h, b, "bolt");
+  assert.equal(first.life, b.life - 2);
+  assert.equal(defense(core, h, { ...first, before: 2 }), 1);
+  assert.equal(
+    strike(core, h, { ...first, before: 2 }, "bolt").life,
+    first.life,
+  );
+  const exposed = strike(core, h, b, "feint");
+  assert.equal(strike(core, h, exposed, "bolt").life, b.life - 10);
+  assert.equal(strike(core, h, { ...b, turn: 3 }, "guard").hp, b.hp);
+  assert.equal(strike(core, hunts[1], b, "bolt").life, b.life);
+  assert.equal(strike(core, hunts[2], { ...b, life: 19 }, "bolt").life, 23);
+  assert.equal(strike(core, h, { ...b, turn: 3, hp: 5 }, "bolt").hp, 0);
+  for (const boss of hunts) {
+    let state = start(boss, []);
+    for (let i = 0; i < 14 && state.life && state.hp; i++)
+      state = strike(core, boss, state, i % 2 ? "bolt" : "feint");
+    assert.equal(state.life, 0);
+    assert.ok(state.hp > 0);
+  }
+});

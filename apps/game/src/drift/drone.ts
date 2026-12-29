@@ -1,4 +1,12 @@
 export type Core = {
+  stance: (
+    kind: number,
+    turn: number,
+    last: number,
+    before: number,
+    life: number,
+    player: number,
+  ) => number;
   step: (op: number, a: number, b: number) => number;
   pressure: (
     time: number,
