@@ -1,7 +1,7 @@
 ---
 id: node-backend/middleware
 title: "Node Backend Middleware"
-description: "Every dishes request needs timing and an account check. Which step should run first?"
+description: "Follow a request through logging, access checks, early replies and error handling in Node, Hono, Express and Koa."
 type: concept
 status: draft
 sources: ["[[src 2026-12-29 middleware experiments]]", "[[src 2026-12-29 request execution]]", "[[src 2026-11-29 node-backend docs]]"]
@@ -19,7 +19,7 @@ tags: [node, backend, http, middleware, pattern]
 
 ## 80/20
 
-Trace both directions. If logging wraps the route and waits for it, logging can measure the whole request and see the final status.[^focus] [Check yourself](#check-yourself)
+An outer timer can measure the work it awaits. In Hono a handler can finish while the response body is still streaming. Track handler completion and delivery separately.[^focus] [Check yourself](#check-yourself)
 
 ## Why one call creates two directions
 
@@ -53,21 +53,13 @@ A route handler translates a particular incoming request into a particular reply
 
 Finally, “the next function finished,” “the server finished writing” and “the customer read the receipt” are separate observations. A handler can return a response with a [[Node Backend Streams#Why an accepted write can tell you to stop|body still being produced]]. Express also uses `next` to dispatch work without promising the caller an awaitable completion signal. The spelling of the call alone tells you very little. The [[Hono Request Lifecycle#Who owns the response|Hono response contract]] and the framework comparison below show which conclusions each observer can draw.[^exposition]
 
-> [!ai] Saffron · Try it
-> Every dishes [[Programming Fundamentals First Words#Request|request]] needs timing and an account check. Which step should run first?
-
-> [!example]- Walk through the answer
-> Start timing before the account check if denied requests also matter. Shared steps wrapping the handler are middleware.
-
-> [!abstract] In one breath
-> In the promise-based example below, middleware functions each get the request context plus a `next()` to call the rest of the list. Code before `await next()` runs on the way **in**, code after a successful wait runs on the way **out** (the *onion*). Order decides everything: who sees errors, who can stop the request, and what gets logged.
-
 ## The story
 
-Every delivery app route needs the same chores: give the request an id, log it, turn thrown errors into [[Programming Fundamentals First Words#JSON|JSON]], parse the JSON body.
-Copying those lines into each handler can leave a route without the intended error response.
-Middleware pulls the chores out into small functions that wrap every route, in one place, in a fixed order.
-Express, Koa and [[Scaling Saffron First Hono API#Match a Hono route|Hono]] all support middleware, with different rules for passing control; this note builds the pattern by hand on `node:http`.
+Saffron's dishes route will make three decisions. A logger needs a record of every attempt. A guard decides whether this visitor can continue. The lookup decides whether the requested dish exists. Only the lookup knows the difference between a missing dish and an available one. The guard can refuse a visitor without revealing which dishes exist.
+
+For this service we want denied visits to count. Put the logger outside the guard. A denied visitor then leaves one log entry and causes zero lookups. A member requesting a missing dish leaves one log entry and causes one lookup. The two customers both go home without a dish, but the records explain two different causes.
+
+This nesting is often called the **onion model**. Each layer begins before the work it encloses and can resume afterward. In the first implementation every function agrees to return a promise representing its remaining work. Later, [[Node Backend Middleware#Price a ticket in three frameworks|Express, Koa and Hono]] show why that agreement matters.[^contracts]
 
 ## Run the request chain
 

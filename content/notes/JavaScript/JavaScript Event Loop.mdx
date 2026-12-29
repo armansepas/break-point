@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: [event loop, microtasks, macrotasks, tasks, job queue, call stack, run-to-completion, queueMicrotask, setTimeout 0]
 tags: [enriched, javascript, language, async]
@@ -34,6 +34,14 @@ Synchronous code finishes first. A queued promise callback then runs before the 
 
 The menu renders the list, marks dishes as "seen" in a promise callback, and refreshes the feed with `setTimeout(refresh, 0)`.
 The logs come out in an order that looks random. Worse, sorting 50,000 scraped dishes in one loop freezes the page: the spinner stops spinning and clicks do nothing until it's done.
+
+## What happens between two turns of browser work
+
+The browser’s event loop coordinates work from different sources. A running JavaScript callback normally keeps control until it returns. Finishing that callback can leave small follow-up jobs called microtasks, including reactions to promises that have already settled.[^mechanism]
+
+Suppose a click handler writes Saving, schedules a zero-delay timer and attaches a reaction to an already fulfilled promise. It then writes Submitted and returns. The promise reaction can run during the following microtask checkpoint before the timer callback. The zero is a requested delay, not permission to interrupt the click handler.
+
+A browser can update the display when it reaches an appropriate rendering opportunity. If the reaction changes the label again, the user might never see Submitted even though the assignment executed. A reaction that continually creates more microtasks can keep that checkpoint busy. Breaking expensive work into separate tasks gives the browser opportunities to handle input and draw intermediate results.
 
 ## The picture
 
@@ -258,6 +266,8 @@ C now queues another reaction E. Where does E go and why could a timer appear st
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The 1-to-5 log order, the A/B/C order, the timer delayed by a 50 ms busy loop, a timer starved by 1000 chained microtasks, and the chunking helper were run and asserted.
 > Node has extra queues not covered here (`process.nextTick`, `setImmediate`); the order above holds for promises vs timers in both Node and browsers.
+
+[^mechanism]: [[src 2026-12-29 javascript observable behavior#Hosts and measurements]]
 
 ## Related
 

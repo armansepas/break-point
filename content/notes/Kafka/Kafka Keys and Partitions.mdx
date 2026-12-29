@@ -9,7 +9,7 @@ created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "unknown · unknown · Codex"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
 tags: [kafka, saffron, enriched]
@@ -45,6 +45,14 @@ Using a fresh random key for every event could separate the two facts about 42. 
 A kitchen could put every slip from one restaurant in one tray. One cook then has a definite order for all of that restaurant’s work, but a very busy restaurant cannot use a second tray. Choosing the order number instead allows different meals to proceed independently while keeping each meal’s events together.
 
 With ordinary key-based routing the producer converts the key to bytes and chooses a partition from those bytes and the available partition count. Producers that encode 42 differently can disagree about the destination. Even with matching encodings, increasing the partition count can change where later records land. Earlier records stay in place. An application that needs uninterrupted ordering across that change has to coordinate the handover.[^mechanism]
+
+### What the key buys when every record already contains an order number
+
+A message body can tell the kitchen that order 952 is ready. The partitioner makes its decision before the kitchen ever reads that body. If the producer supplies no corresponding routing information, the presence of 952 inside a JSON field alone gives the partitioner no obligation to keep the order's history together.
+
+Now put the order number in the key. With the same key encoding, partition count and deterministic routing rule, the acceptance and readiness updates share a sequence. A consumer can see their order in the log. If two independent producers sent the readiness update first, that sequence can still contradict the order the business expected. Routing preserves the order the partition received. It cannot reconstruct a missing cause.
+
+A restaurant dashboard may instead need a sequence for *all* orders at Olive. Keying by restaurant brings that history together, including the busy lunch rush. Keying by order lets different orders spread out but requires the dashboard to combine streams. A second derived topic can support the other view when both access patterns matter. Its own [[Kafka Consumer Groups and Offsets#One sale has several numbers|partition positions]] belong to that new history.[^focus]
 
 ## Test a tempting assumption #level/mid
 

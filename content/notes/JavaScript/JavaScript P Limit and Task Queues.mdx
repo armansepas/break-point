@@ -9,7 +9,7 @@ created: 2026-12-15
 updated: 2026-12-29
 verified:
 review_after: 2027-06-15
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [javascript, enriched, concept]
@@ -29,6 +29,14 @@ Give the limiter a function that starts work later. Passing already-started down
 
 > [!abstract] Menu
 > The dashboard requests one summary per owner. Use a shared limit across independent callers without exposing the queue implementation.
+
+## Why a limiter needs work that has not started
+
+A promise represents an eventual outcome. A function that will produce a promise represents an opportunity to begin work. A concurrency limiter needs control of that beginning if it is going to restrict how many operations run together.[^mechanism]
+
+Suppose five files need conversion and two slots are available. Calling `files.map(convert)` immediately invokes convert for each present item. If conversion starts inside that call, placing the resulting promises in a queue is already too late. Passing a function such as `() => convert(file)` to the limiter lets it start two and keep three waiting.
+
+When one active operation settles, a slot becomes available. This rule controls how many operations overlap. It does not enforce a fixed number of starts per second because quick completions free slots quickly. Clearing the waiting list also has no power to interrupt a conversion already running. Active operations need a separate cancellation agreement.
 
 ## Design and behavior
 
@@ -147,6 +155,8 @@ A screen closes while a second screen shares this limiter. Should the first scre
 
 > [!question]- Why enable rejectOnClear?
 > In this version the default can leave returned promises for discarded dishes unsettled. Opt into rejection when callers await those promises.
+
+[^mechanism]: [[src 2026-12-29 JavaScript recovery labs#Queue ownership]]
 
 ## Related
 

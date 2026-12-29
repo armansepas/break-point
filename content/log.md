@@ -63,3 +63,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Follow a browser request through Next.js and the Saffron services and explain the data, modeling, design and tooling decisions behind it.
 - [2026-12-29] enrich | Explain type relationships, runtime checks, service communication, build dependencies and observability in the teaching chapters.
 - [2026-12-29] enrich | Connect explanations across React, validation, forms and authentication, and trace how records become measurements and model inputs.
+- [2026-12-29] enrich | Explain JavaScript execution and assistant workflows, distinguish Kafka records from business identities and clarify response timing.

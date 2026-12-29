@@ -9,7 +9,7 @@ created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "unknown · unknown · Codex"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
 tags: [kafka, saffron, enriched]
@@ -35,7 +35,27 @@ A **rebalance** redistributes assignments, for example after a worker leaves. Th
 
 A cook and a bookkeeper both need receipt 42. The kitchen can finish it while accounting is still on the previous page. Kafka can support that difference because the receipt lives in the shared log and progress is recorded separately for each group and partition.
 
-A reader keeps a position in memory as it takes records from the log. A committed offset is the position a replacement reader can use later. If a cook has fetched through 42 but finished only through 40, the two positions can be 43 and 41. Saving 43 would make an unfinished job look complete to a replacement. This is why a commit is a statement about work the application can afford to skip on restart.[^mechanism]
+A reader keeps a position in memory as it takes records from the log. A committed offset is the position a replacement reader can use later. If a cook has received records through offset 42 but finished only through offset 40, the two positions can be 43 and 41. Saving 43 would make an unfinished job look complete to a replacement. This is why a commit is a statement about work the application can afford to skip on restart.[^mechanism]
+
+### One sale has several numbers
+
+Order 952 appears at offset 41 in partition 0 of the meals topic. The customer can quote 952 to support. A reader needs the topic, partition and offset to locate this particular record. A later cancellation for order 952 could occupy offset 48 in that partition. Searching only for 41 would miss it. Looking up 41 in another partition could produce an entirely unrelated lunch.
+
+Suppose the kitchen has saved 41 for partition 0 and 9 for partition 1. Accounting has saved 37 and 12. The kitchen is farther along the first sequence and behind on the second. There is no single bookmark that preserves this information. Adding the two numbers would give almost equal totals while hiding which records each team still needs.
+
+| Reader | Next in partition 0 | Next in partition 1 | Has it passed the record at 41 in partition 0? |
+| --- | --- | --- | --- |
+| Kitchen before the sale | 41 | 9 | No, 41 is next |
+| Kitchen after saving the sale | 42 | 9 | Yes |
+| Accounting throughout | 37 | 12 | No |
+
+Here the offsets are consecutive and every record is visible. In a real log an offset need not identify an available application record. Compaction can remove earlier values while leaving later positions intact. Think of the saved number as where to resume searching. It cannot by itself establish how many lunches remain.[^mechanism]
+
+### Where a crash leaves the next cook
+
+The kitchen writes a durable preparation ticket for order 952 and then the process stops before saving 42. Its replacement starts from 41. Kafka has preserved the reader's earlier instruction correctly, yet a second ticket is possible. The kitchen needs to recognize the existing preparation ticket when it sees the acceptance again.
+
+Move the commit earlier and the failure changes direction. A replacement can now start at 42 even though the first cook never saved a ticket. If a missed meal is worse than seeing a repeated message, a useful design records the decision first and makes repeated processing harmless. The [[Saffron Python Kitchen#The same function can be safe twice while the kitchen is not|kitchen's reprint policy]] explains why even this database decision needs a separate rule at the printer.[^mechanism]
 
 ## Inspect the next position
 

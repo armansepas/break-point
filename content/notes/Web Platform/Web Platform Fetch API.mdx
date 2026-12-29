@@ -47,20 +47,13 @@ A browser may need permission from a different origin before sending a JSON POST
 
 This distinction matters more than the text of the exception. A lost reply cannot establish that the sale failed. A durable attempt identifier lets the seller recognize the same intention again. See [[Next.js POST Requests and Live Receipts#Start at the button|the path from a button to a receipt]] for what must survive across a retry.[^exposition]
 
-> [!ai] Saffron · Try it
-> The [[Programming Fundamentals First Words#Request|request]] finished but the [[Programming Fundamentals First Words#Server|server]] replied with a failure. Why did the page still try to draw a card?
-
-> [!example]- Walk through the answer
-> Receiving a reply and getting a successful status are separate checks. Inspect the status before treating the body as a dish.
-
-> [!abstract] In one breath
-> `fetch(url, options)` sends an [[Programming Fundamentals First Words#HTTP|HTTP]] request and resolves with a `Response` as soon as the headers arrive. It **rejects only when the request itself fails** (network, [[Web Platform CORS and Preflight|CORS]], abort), never on 404 or 500, so every call needs an `ok` check, and the body can be read only once.
-
 ## The story
 
-Saffron's search page needs dishes from `https://api.saffron.example`. The first version is one line, `await (await fetch(url)).json()`.
-Then it shows a blank list on a 404, crashes on an [[Programming Fundamentals First Words#HTML|HTML]] error page, hangs forever on a slow server, and never sends the [[Programming Fundamentals First Words#Session|session]] cookie.
-This note builds the one wrapper, `api()`, that every delivery app call goes through.
+Now change the operation from a purchase to a search. Saffron asks for dishes from `https://api.saffron.example`. The first implementation is `await (await fetch(url)).json()`. Read it from the inside. The inner wait supplies the response. The outer wait supplies the parsed value. There is no decision between the two about whether the server actually returned a list.
+
+Suppose the server sends a 404 with a valid JSON explanation. Both waits succeed. Rendering fails later when the card list tries to iterate over an error object. A proxy returning an [[Programming Fundamentals First Words#HTML|HTML]] error page produces an earlier failure during parsing. A slow search may eventually succeed and replace more recent results. Three blank screens need three different fixes.
+
+A shared helper can handle the mechanics of sending, timing and reading. Leave the interpretation of a missing resource to the caller. An empty set of matching dishes can be a perfectly valid search result. A nonexistent restaurant is a different fact. The [[Node Backend Fetch#Two network conversations share one deadline|server-side version]] adds a second connection and a second set of decisions.[^exposition]
 
 ## The picture
 
