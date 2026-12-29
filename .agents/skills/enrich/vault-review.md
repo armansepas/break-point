@@ -1006,7 +1006,10 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Kafka
 
-- `kafka/interview/order-streams` · Unread
+- `kafka/replication-and-acknowledgements` · Single-broker lab run. Multi-broker test open.
+- `kafka/compaction-and-tombstones` · Initial read run. Cleaner timing and offline restoration open.
+
+- `kafka/interview/order-streams` · Added Q13 through Q16. Earlier questions await full review.
 - `kafka/interview/index` · Unread
 - `kafka/consumer-groups-and-offsets` · Practice added — Restart two partitions
 - `kafka/first-order-stream` · Unread

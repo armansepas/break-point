@@ -1,0 +1,104 @@
+---
+id: kafka/compaction-and-tombstones
+title: "Kafka Compaction and Tombstones"
+description: "Rebuild a kitchen board and diagnose a deleted order that reappears on an old tablet."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 kafka copies and cleanup]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched]
+---
+
+# Kafka Compaction and Tombstones
+
+## 80/20
+
+After compaction, the latest value for order 7 can survive while the earlier steps disappear. An old screen that missed a deletion may need to rebuild from empty state.[^focus] [Recover a ghost ticket](#recover-a-ghost-ticket)
+
+Order 7 changes from placed to ready. A kitchen display wants the latest state. A support analyst wants to know how long preparation took. Can the same saved records always answer both questions?
+
+> [!abstract] Two different histories
+> Compaction lets Kafka remove older values for a key. The latest state can still say ready after the earlier placement has disappeared. A duration calculation needs both timestamps.[^clean]
+
+## Rebuild a board
+
+To rebuild a board, read one [[Kafka First Order Stream#Keep the record|partition]] in order and replace the displayed value for each [[Kafka Keys and Partitions#Decide which events must travel together|order key]]. Reading `7:placed` then `7:ready` leaves one entry for 7 showing ready.
+
+Start a fresh disposable container using [[Kafka First Order Stream#Start an isolated broker]]. Run these commands inside `/opt/kafka/bin`. If you used the previous lab, remove its container and network first as described in [[Kafka Replication and Acknowledgements#Test an impossible minimum]].
+
+```sh
+./kafka-topics.sh --bootstrap-server localhost:9092 --create \
+  --topic board --partitions 1 --replication-factor 1 \
+  --config cleanup.policy=compact --config min.insync.replicas=1
+printf '7:placed\n8:placed\n7:ready\n' | ./kafka-console-producer.sh \
+  --bootstrap-server localhost:9092 --topic board \
+  --property parse.key=true --property key.separator=: \
+  --producer-property acks=all
+./kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic board --from-beginning --max-messages 3 --timeout-ms 6000 \
+  --property print.key=true --property print.offset=true
+```
+
+The colon separates each key from its value. The reader asks for at most three messages and prints their positions. Predict how many distinct orders will be on the board.
+
+| Observed offset | Key | Value | Board after applying the record |
+| --- | --- | --- | --- |
+| 0 | 7 | placed | 7 placed |
+| 1 | 8 | placed | 7 placed, 8 placed |
+| 2 | 7 | ready | 7 ready, 8 placed |
+
+The two records for 7 can coexist. Cleanup runs in the background. After compaction removes offset 0, positions 1 and 2 keep their numbers. Replaying just those two produces the same final board. Counting placement events now gives one instead of two. Use a separate history with enough retention for the analyst.[^clean]
+
+Exit the shell. Stop only this exercise’s container with `docker stop study-log`, then remove the private network with `docker network rm study-stream`.
+
+> [!ai] Verified on 2026-12-29
+> The fresh Kafka 4.1.1 broker returned all three rows immediately. The later cleanup and deletion examples below are paper traces. No cleaner timing is assumed.
+
+## Remove an order #level/mid
+
+A **tombstone** is a record with a key and a null value. For key 7 it tells a rebuilding reader to remove 7. The four characters in the string `"null"` would instead be ordinary text. See [[Programming Fundamentals First Words#String|text values]].[^remove]
+
+Start with the board above. At offset 3 send a tombstone for 7. A reader that sees it removes 7 and keeps 8. After sufficient cleanup the old records for 7 and the marker itself can all disappear. A new reader rebuilding from an empty board can still get the correct result. A reader resuming from an old local copy containing 7 may miss the deletion entirely.
+
+The topic setting `delete.retention.ms` describes the window for retaining delete markers during compaction. Plan for the time needed to scan the history, including interruptions. Treat a very old local snapshot as suspect. Rebuild into empty state and compare it with the source of truth before switching readers. If time-based deletion is also enabled, check whether even the latest required values remain available.[^remove]
+
+> [!question]- Does an offset gap mean the consumer lost a delivery?
+> A gap alone cannot tell you. The cleaner can remove a record without renumbering the survivors. Compare [[Kafka Consumer Groups and Offsets#Measure distance carefully|offset distance with record count]].
+
+## Choose a key for a replacement screen
+
+A second kitchen also has an order numbered 7. Its last update says cancelled. Show what a board keyed only by order number would do and design keys that allow both kitchens to rebuild independently.
+
+> [!tip]- Hint
+> Write one line per order that must remain visible. How many different keys do those lines need?
+
+> [!success]- Compare the boards
+> With one key, cancelled replaces ready on the combined board. Use a stable pair such as `north/7` and `south/7` when numbers are local to kitchens. The reconstructed board now contains north ready and south cancelled. A later north tombstone must leave south untouched. See [[Kafka Compaction and Tombstones#Rebuild a board]].
+
+## Recover a ghost ticket
+
+A tablet was offline long enough for a deletion marker to disappear. It still displays order 7. An empty replacement tablet reads the same retained records and shows only 8. Why did replay produce different results? Give a repair and a check.
+
+> [!tip]- Hint
+> Write each tablet’s initial contents. Which remaining record explicitly tells it to remove 7?
+
+> [!success]- Compare the recovery
+> Neither reader sees a deletion for 7. Applying the remaining update for 8 to a stale board leaves 7 behind. Build a fresh board separately, verify it against the kitchen’s current records, then replace the stale view. Check both that 7 disappeared and that 8 survived. See [[Kafka Compaction and Tombstones#Remove an order]].
+
+## Related
+
+Compare [[Kafka Replay and Delivery Guarantees#Determine what survives]] and [[Kafka Replication and Acknowledgements#Count the copies]].
+
+[^clean]: [[src 2026-12-29 kafka copies and cleanup#Log compaction]]
+[^remove]: [[src 2026-12-29 kafka copies and cleanup#Deletion markers]]
+
+[^focus]: [[src 2026-12-29 kafka copies and cleanup#Log compaction]]
+
+> [!lesson-nav] Kafka · 6 of 7
+> [[Kafka Replication and Acknowledgements|← Previous]] · [[_Kafka|Topic map]] · [[Kafka What Is New|Next → What Is New]]

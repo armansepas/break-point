@@ -33,3 +33,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] testing | Teach Vitest and Playwright in all 13 Scaling Saffron chapters with disposable PostgreSQL and Redis, deployment checks, recovery and CI.
 - [2026-12-29] enrich | Rebuilt Scaling Saffron as a 13-chapter hand-built project with staged file edits, runnable tests, recovery drills and a standalone CI workflow.
 - [2026-12-29] enrich | Added paired practice to 42 lessons with routes from all 42 subject maps, traced promise timing and tested the Node 24.22.3 middleware lab. Full source and page review remains open.
+- [2026-12-29] enrich | Kafka 4.4 reference and 4.1.1 lab → +2 lessons on replication, compaction and recovery, +4 interview questions.

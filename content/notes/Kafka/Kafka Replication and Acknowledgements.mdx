@@ -1,0 +1,114 @@
+---
+id: kafka/replication-and-acknowledgements
+title: "Kafka Replication and Acknowledgements"
+description: "Predict which copies must confirm an order and test a misleading minimum on a disposable broker."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 kafka copies and cleanup]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched]
+---
+
+# Kafka Replication and Acknowledgements
+
+## 80/20
+
+With `acks=all`, a stable set of three in-sync replicas must all confirm the write even when the configured minimum is two. Count the assigned copies before deciding what one successful write proves.[^focus] [Predict a write](#predict-a-write)
+
+A customer sees “order received”. The only machine holding the order loses its disk. The producer said the write succeeded. How many copies did that promise actually require?
+
+> [!abstract] Acknowledgement and survival
+> An acknowledgement is a reply to a writer. To interpret it, check which machines store the partition, which have kept up and what the writer asked Kafka to wait for.[^copies]
+
+## Count the copies
+
+A **replica** is a copy of one [[Kafka First Order Stream#Keep the record|partition]]. With a replication factor of three, brokers A, B and C each hold a copy. A is the leader handling the write. B and C are followers that copy its records. A broker is a server, so three partitions on one server cannot protect against losing that server.
+
+The **in-sync replicas** (ISR) are the leader and followers Kafka currently counts as keeping up. Imagine C falling behind enough to leave the set. The assignment remains A, B, C. The in-sync set becomes A, B. Losing a member of this set changes which replies a producer can receive.[^copies]
+
+> [!question]- A topic has twelve partitions, each with one replica. How many copies of a particular order does that give you?
+> One. Partitioning divides the records. Replication copies each part. See [[Kafka Keys and Partitions#Decide which events must travel together|how a key chooses a part]].
+
+## Predict a write
+
+With `acks=all`, the producer asks for confirmation from the full in-sync set. The topic’s `min.insync.replicas` sets a floor. If A, B and C are in sync and the floor is two, Kafka still waits for all three in a stable set.[^floor]
+
+Assume three assigned replicas, a stable leader, no membership changes during each write and no other failures. Follow one new order through three separate snapshots.
+
+| In sync | Minimum | Result with all acknowledgements |
+| --- | --- | --- |
+| A, B, C | 2 | Wait for A, B and C. |
+| A, B | 2 | A and B can confirm. C is outside the set. |
+| A | 2 | Reject the new write because the set is too small. |
+
+Changing the producer to `acks=1` permits a reply after the leader writes locally. If A fails before followers copy the record, its replacement may lack the order. For a disposable activity counter you might accept that risk. For an order the kitchen must honour, make the availability trade-off explicit. A timeout still leaves the caller uncertain. Use [[Kafka Replay and Delivery Guarantees#Walk both crash windows|a stable event identifier]] to handle repeats.
+
+## Test an impossible minimum #level/mid
+
+A minimum of two on a single-copy Kafka 4.1.1 partition cannot create a second copy. This version caps the effective minimum at the assigned replication factor. The following experiment exposes the difference between configured and effective values.[^version]
+
+Use the fresh, isolated Kafka 4.1.1 container in [[Kafka First Order Stream#Start an isolated broker]]. Start in `/opt/kafka/bin`. Use a fresh container for each lesson. No shared cluster is involved. Here `board` is a new topic. The cleanup setting lets us reuse the same record shape in [[Kafka Compaction and Tombstones#Rebuild a board|the recovery exercise]].
+
+```sh
+./kafka-topics.sh --bootstrap-server localhost:9092 --create \
+  --topic board --partitions 1 --replication-factor 1 \
+  --config cleanup.policy=compact --config min.insync.replicas=2
+./kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic board
+```
+
+Read the description first. `Replicas: 1` and `Isr: 1` each list a single broker whose identifier is 1. The topic configuration still prints a minimum of 2. Predict whether the following write will advance the end position.
+
+```sh
+printf '7:placed\n' | ./kafka-console-producer.sh \
+  --bootstrap-server localhost:9092 --topic board \
+  --property parse.key=true --property key.separator=: \
+  --producer-property acks=all --producer-property retries=0
+./kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic board
+```
+
+> [!example]- Compare the observation
+> The command printed `board:0:1`. Read it as topic, partition and end position. The first record took offset zero. In this build the smaller of two and one is one. A successful send proved nothing about survival after losing that disk. Changing a minimum alone cannot fix an undersized assignment.
+
+Exit the container shell. On the host, run `docker stop study-log` then `docker network rm study-stream` for this disposable lab. The container was launched with automatic removal.
+
+> [!ai] Verified on 2026-12-29
+> The one-broker run used Apache Kafka 4.1.1. The three-broker table is a worked prediction from the documentation. This experiment did not simulate a broker election.
+
+## Design a maintenance window
+
+A, B and C are assigned, C is behind, and the service requires two in-sync copies for new writes. Plan a restart of B without knowingly dropping below the floor. What must you check after it returns?
+
+> [!tip]- Hint
+> Write the in-sync set before and after removing B. Which machine must return first?
+
+> [!success]- Check the plan
+> Wait for C to catch up and confirm A, B, C are in sync. Taking B out now leaves A and C. Monitor actual write results and the set throughout. Wait for B to rejoin the in-sync set before another restart. A running process alone cannot establish that it has caught up. Revisit [[Kafka Replication and Acknowledgements#Count the copies]].
+
+## Diagnose a surprising success
+
+Three replicas are assigned. Only A is in sync. The topic minimum is two, yet a writer reports success. Which producer setting could explain it? How would you test the explanation?
+
+> [!tip]- Hint
+> Ask which acknowledgement the writer actually requested. Compare that with the setting the team intended.
+
+> [!success]- Check the diagnosis
+> Inspect the effective producer configuration and the partition’s set at write time. Leader-only acknowledgement can explain the result. In a disposable three-replica setup with the same stable one-member set, compare against a new all-acknowledgement write. Expect that write to fail. The single-copy experiment above cannot test this condition. Review [[Kafka Replication and Acknowledgements#Predict a write]].
+
+## Related
+
+Follow [[Kafka Compaction and Tombstones]] to see why keeping multiple copies does not preserve every older value.
+
+[^copies]: [[src 2026-12-29 kafka copies and cleanup#Replication]]
+[^floor]: [[src 2026-12-29 kafka copies and cleanup#Acknowledgements]]
+[^version]: [[src 2026-12-29 kafka copies and cleanup#Workshop version]]
+
+[^focus]: [[src 2026-12-29 kafka copies and cleanup#Acknowledgements]]
+
+> [!lesson-nav] Kafka · 5 of 7
+> [[Kafka Replay and Delivery Guarantees|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Compaction and Tombstones|Next → Compaction and Tombstones]]
