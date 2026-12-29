@@ -23,6 +23,12 @@ Reaching a bootstrap address proves only the first hop. Follow returned broker n
 
 The order importer works from a terminal on the broker host. In a container, it connects to the bootstrap server and times out on the first write. A dashboard says the cluster is healthy. A second client can read individual records but cannot join its assigned group. Each failure can be located before changing policy.
 
+## Why one successful connection can hide a broken service
+
+A restaurant directory lists a number for each branch. Reaching the directory tells you nothing about whether your phone can dial the listed numbers. A Kafka client first contacts an initial broker for the current list of servers and partition leaders. The actual read or write may need a different connection.
+
+Suppose orders for one shop go to broker A and another shop's orders go to B. Both clients can fetch the same directory while only A has a name their network can resolve. Failures now correlate with the selected partition. A leadership change can move the symptom to another shop even with unchanged application code. Start with the broker address returned for the affected partition before examining the record itself.[^mechanism]
+
 ## Follow the returned address
 
 A listener is a server endpoint. A broker binds an address on its own machine and advertises an address for clients to use. A [[Kafka First Order Stream#Start an isolated broker|bootstrap address]] lets a client discover other brokers. If metadata points it back to `localhost`, the client may try to connect to itself.[^focus]
@@ -38,12 +44,6 @@ listener.security.protocol.map=INSIDE:SSL,OUTSIDE:SASL_SSL
 ```
 
 The wildcard means bind available interfaces. Clients need specific reachable names. Listener names choose security protocols, so a client using bare plaintext against a TLS endpoint fails before topic permissions matter. Every advertised broker must work from the intended client network. For a real rollout inventory each returned endpoint, route, port, protocol and certificate name from the affected application runtime. Verify all leaders with a controlled test topic. Seeing one successful partition is insufficient.
-
-## Why one successful connection can hide a broken service
-
-A restaurant directory lists a number for each branch. Reaching the directory tells you nothing about whether your phone can dial the listed numbers. A Kafka client first contacts an initial broker for the current list of servers and partition leaders. The actual read or write may need a different connection.
-
-Suppose orders for one shop go to broker A and another shop's orders go to B. Both clients can fetch the same directory while only A has a name their network can resolve. Failures now correlate with the selected partition. A leadership change can move the symptom to another shop even with unchanged application code. Start with the broker address returned for the affected partition before examining the record itself.[^mechanism]
 
 ## Separate identity from permission
 

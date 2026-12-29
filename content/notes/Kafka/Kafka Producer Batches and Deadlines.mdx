@@ -23,6 +23,12 @@ A fast return from send can leave an order waiting in memory. Measure admission,
 
 A mobile checkout waits 300 milliseconds. The till receives a timeout, the kitchen starts preparing food, then a retry creates another ticket. The first question is which clock expired.
 
+## Why a quiet shop can wait longer
+
+A courier can leave when a tray fills or when its waiting period expires. The producer similarly collects encoded records for the same partition into a batch. Ten orders headed to one partition can fill a batch quickly. Ten orders spread across ten partitions can leave ten partial batches waiting. The total arrival rate alone does not predict the delay.
+
+Batching shares request overhead and lets compression exploit repeated bytes. A short wait can therefore reduce work per record and sometimes reduce queues under load. The same wait adds delay to isolated orders on an idle connection. A batch becoming ready only makes it eligible to send. Network capacity, broker acknowledgements and retries still influence when the caller learns the outcome.[^mechanism]
+
 ## Trace one send
 
 A producer hands Kafka a [[Kafka First Order Stream#Separate the key from the value|key and value]]. The Java producer's `send` can return a handle to a future result while the record is still in a local buffer. A later successful result carries a partition and an offset when acknowledgements are enabled.[^focus]
@@ -38,12 +44,6 @@ System.out.println(position.partition() + "/" + position.offset());
 Read this in order. Construct a record. Submit it. Wait for a result. Print where it landed. Waiting inside every loop makes the next submission depend on the previous round trip. Submit several first and collect their results, or attach callbacks that record successes and failures quickly. Bound outstanding work so a slow broker cannot turn an input burst into unlimited application memory. Check both immediate exceptions during submission and later delivery failures. A callback that blocks the client’s network thread can delay unrelated orders.
 
 What does position `2/91` say about the pizza? Only that the producer obtained a location in partition 2. [[Kafka Replication and Acknowledgements#Count the copies|The acknowledgement policy]] specifies what replies the broker had to collect. The oven runs on another timeline.
-
-## Why a quiet shop can wait longer
-
-A courier can leave when a tray fills or when its waiting period expires. The producer similarly collects encoded records for the same partition into a batch. Ten orders headed to one partition can fill a batch quickly. Ten orders spread across ten partitions can leave ten partial batches waiting. The total arrival rate alone does not predict the delay.
-
-Batching shares request overhead and lets compression exploit repeated bytes. A short wait can therefore reduce work per record and sometimes reduce queues under load. The same wait adds delay to isolated orders on an idle connection. A batch becoming ready only makes it eligible to send. Network capacity, broker acknowledgements and retries still influence when the caller learns the outcome.[^mechanism]
 
 ## Run a batching model
 

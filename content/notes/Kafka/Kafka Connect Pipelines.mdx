@@ -23,6 +23,12 @@ A connector can read three lines successfully while the reporting service writes
 
 The old till appends a line to a receipt file. The reporting team wants those receipts in Kafka without changing the till. Start with an input whose complete history fits on paper. Later replace it with a database and ask which guarantees survive.
 
+## Three places can remember different progress
+
+A file reader knows where a receipt ends in the input file. Kafka knows where the emitted record sits in its partition. A database writer knows whether its insert committed. All three can describe receipt 42 with different numbers because each number addresses a different piece of storage.
+
+A source task can publish the receipt and stop before its input position is saved. Reading that part of the file again can produce a second record at a new Kafka position. A sink that treats each position as a new sale would charge twice. A stable receipt identity lets the destination recognize the same sale even when it arrived through two different records. The connector's restart behavior and the destination's write policy therefore belong in the same design.[^mechanism]
+
 ## Separate the moving parts
 
 A **source** brings a change into Kafka. A **sink** takes one out. A file source reading `r1` and a database sink writing receipt `r1` operate independently. Their only shared evidence may be a [[Kafka First Order Stream#Read the result|record at a known offset]].[^focus]
@@ -38,12 +44,6 @@ table  r1  r2           final committed keys after a write failure
 ```
 
 If audit reaches 3, can support promise all three rows are queryable? No. Audit is another reader. Even a sink's position needs interpretation against its own write and commit contract.
-
-## Three places can remember different progress
-
-A file reader knows where a receipt ends in the input file. Kafka knows where the emitted record sits in its partition. A database writer knows whether its insert committed. All three can describe receipt 42 with different numbers because each number addresses a different piece of storage.
-
-A source task can publish the receipt and stop before its input position is saved. Reading that part of the file again can produce a second record at a new Kafka position. A sink that treats each position as a new sale would charge twice. A stable receipt identity lets the destination recognize the same sale even when it arrived through two different records. The connector's restart behavior and the destination's write policy therefore belong in the same design.[^mechanism]
 
 ## Load a real plugin
 

@@ -23,6 +23,12 @@ A running restaurant count is a sequence of updates. Trace the timestamp, key an
 
 The kitchen board says one order arrived before 12:05. The billing report later says two. A busy tablet sent its 12:04 order after the register sent a 12:06 order. Both screens could have read the same input correctly at different moments. Decide whether a customer needs a moving estimate, a final decision or a correction.
 
+## Why closing time depends on arriving records
+
+A report groups sales by the time printed on each receipt. A receipt stamped 12:59 can arrive after one stamped 13:01. One clock describes when the sale happened. Another describes when the computer saw it. Reporting by arrival would shift the first sale into the next hour.
+
+For a time window based on record timestamps, the processing task uses progress through those timestamps to decide when a window is too old for further changes. A grace period allows some late records to revise an earlier total. With no new records, waiting beside a wall clock need not advance that progress. Conversely, a record dated far ahead can make later arrivals appear very late. A displayed total needs a clear rule for when revisions stop.[^mechanism]
+
 ## Turn events into a table
 
 A stream is a history of events. A table holds the latest value per key. Two payments of 5 and 8 can mean a total of 13 if each is a new payment. If both are revisions of the same invoice, its latest amount is 8. The bytes alone cannot choose the interpretation.[^focus]
@@ -40,12 +46,6 @@ KTable<Windowed<String>, Long> counts = orders
 ```
 
 A serde converts typed data to bytes and back. The grouped key chooses whose counter changes. The window adds which five-minute interval it belongs to. The store name gives the application a way to find that materialized result. A repeated order event adds another count. For “unique orders” first deduplicate by stable order identity with an explicit lifetime. For “currently open” derive changes from order status and subtract cancellations or completions. A count of incoming messages cannot answer both questions.
-
-## Why closing time depends on arriving records
-
-A report groups sales by the time printed on each receipt. A receipt stamped 12:59 can arrive after one stamped 13:01. One clock describes when the sale happened. Another describes when the computer saw it. Reporting by arrival would shift the first sale into the next hour.
-
-For a time window based on record timestamps, the processing task uses progress through those timestamps to decide when a window is too old for further changes. A grace period allows some late records to revise an earlier total. With no new records, waiting beside a wall clock need not advance that progress. Conversely, a record dated far ahead can make later arrivals appear very late. A displayed total needs a clear rule for when revisions stop.[^mechanism]
 
 ## Run a clock by hand
 

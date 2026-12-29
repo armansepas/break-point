@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid]
 aliases: [Copy-on-Write, CoW, chained assignment, ChainedAssignmentError, pandas 3 migration, str dtype, pandas 3.1 changes]
 tags: [enriched, pandas, python, data-analysis, migration]
@@ -36,6 +36,14 @@ To change the original table in pandas 3, select rows and columns together with 
 You copy a cleaning snippet from a 2022 blog post into Saffron analysis: `dishes["priceMax"][dishes["priceMax"] > 500_000] = 99_000`.
 It used to fix the 990,000 typo. On pandas 3 it prints a warning and **changes nothing**, so the typo flows into the admin dashboard's price stats.
 This note is the list of such traps, each with its fix.
+
+## Why a temporary selection cannot update its parent
+
+A filtered table of available dishes begins as a result derived from a larger menu. In pandas 3, changing a cell through that separate result leaves the original menu unchanged. Internally pandas may share data until a write requires a private copy. The observable rule lets the caller reason about which object receives the update.
+
+In a chained assignment, the first selection produces an intermediate object. The second operation tries to write through that intermediate. Identifying the parent rows and the column together in one `.loc` assignment instead tells the parent exactly where to apply the change.
+
+An ordinary Python alias such as `same = menu` still names the very same object. Assigning through that name changes the menu. Nested mutable Python objects stored inside cells also need care because copying a table need not duplicate every object contained inside it.[^explain]
 
 ## The picture
 
@@ -219,6 +227,8 @@ Assigning a scalar through pandas and mutating a Python list stored in a cell ar
 [^9]: [[src 2026-11-29 pandas docs]]: whatsnew v3.0.0 (intro note)
 
 [^focus]: [[src 2026-12-27 saffron report reconciliation]] · [[src 2026-11-29 pandas docs]]
+
+[^explain]: [[src 2026-12-29 pandas report investigations]] · [[src 2026-11-29 pandas docs]].
 
 > [!lesson-nav] pandas · 3 of 17
 > [[pandas Series and DataFrame|← Previous]] · [[_pandas|Topic map]] · [[pandas Reading and Writing Data|Next → Reading and Writing Data]]
