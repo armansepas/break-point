@@ -4,7 +4,7 @@ title: "SQL Views and Materialized Views"
 description: "Managers need live open dishes.[^lab19]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -79,6 +79,39 @@ A stored report refreshed at 09:00 contains 20 open dishes. Three close before 0
 >
 > Revisit [[SQL Views and Materialized Views#Freshness as an interface|Freshness as an interface]], then [[Drizzle Caching and Replicas#Locate a stale menu|locate a stale menu]].
 
+## Check an empty dashboard after a refund
+
+A sales report has one 700-cent payment. A reversal removes it from the paid set. Compare a stored report with a live query before and after refreshing.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TABLE dashboard_lab(id int PRIMARY KEY,paid boolean,cents int);
+INSERT INTO dashboard_lab VALUES(7,true,700);
+CREATE VIEW live_lab AS SELECT count(*) AS n,sum(cents) AS cents
+ FROM dashboard_lab WHERE paid;
+CREATE MATERIALIZED VIEW stored_lab AS TABLE live_lab;
+UPDATE dashboard_lab SET paid=false;
+SELECT * FROM live_lab CROSS JOIN stored_lab;
+REFRESH MATERIALIZED VIEW stored_lab;
+SELECT * FROM live_lab CROSS JOIN stored_lab;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The live count dropped to zero while the stored count stayed one. After refresh both showed zero. The empty sum was null. A stored count of one before refresh was compatible with a correct underlying update.
+
+**Your turn.** A dashboard prints zero on both failed refresh and a successful empty day. What evidence should the interface keep separate?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Aggregation#Count confirmed sales only]].
+
+> [!success]- Worked answer
+> Record the last successful refresh and errors independently of the result. Convert a null sum to zero only for a known complete empty day. A failed refresh should show stale or unavailable data with the previous timestamp.
+
+[^application]: [[src 2026-12-29 sql production workflows#Calculation]]
+
 ## Check yourself
 
 > [!question]- What is stored by a materialized view?
@@ -97,5 +130,5 @@ A stored report refreshed at 09:00 contains 20 open dishes. Three close before 0
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 14 of 21
+> [!lesson-nav] SQL · 14 of 22
 > [[SQL Ordering and Pagination|← Previous]] · [[_SQL|Topic map]] · [[SQL Subqueries and CTEs|Next → Subqueries and CTEs]]

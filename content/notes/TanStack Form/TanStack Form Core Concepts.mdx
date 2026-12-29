@@ -4,7 +4,7 @@ title: "TanStack Form Core Concepts"
 description: "You create a form instance from default values, then bind each input to it with a Field. Each field exposes its live state (value and meta flags) and an API (handleChange, handleBlur) to update it."
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 tanstack form docs]]"]
+sources: ["[[src 2026-12-29 reordering form rows]]", "[[src 2026-11-29 tanstack form docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -165,6 +165,86 @@ Helpers: `pushValue`, `removeValue`, `insertValue`, `replaceValue`, `swapValues`
 
 > [!ai] In the signup form
 > The signup form has no list yet. A natural extension would be "social links", built with `pushValue({ url: '' })` and one `form.Field` per `socials[${i}].url`.
+
+## Follow a person through a reorder
+
+A field path such as `people[1].name` means the name in the second row right now. A person identifier such as `b` travels with Bo. After Bo moves, writing a delayed spelling correction to the original path might rename Cy.[^reordering-form-rows]
+
+The React guide adds people and edits their names. Imagine a volunteer desk adding drag-to-reorder and suggested spellings. The number in the field path still starts at zero. Use the current position for the form path and a stable person ID for [[React Components and Props#5. Lists need a key|React’s list key]]. The key helps React associate components with people. It cannot rewrite an old path captured by a pending request.
+
+### Move a name while a suggestion is pending #level/mid
+
+Start with Ada, Bo and Cy. Request a correction for Bo, then edit the list before it arrives. This lab pauses the reply by hand. It runs the form’s data operations without rendering a browser. In an empty directory use `npm init -y`, then `npm install --save-exact @tanstack/form-core@1.33.6`. Save `rows.mjs` and run `node rows.mjs`. Rerun to reset.
+
+```js
+import { FormApi } from '@tanstack/form-core'
+const form = new FormApi({
+  defaultValues: { people: [
+    { id: 'a', name: 'Ada' }, { id: 'b', name: 'Bo' }, { id: 'c', name: 'Cy' }
+  ] }
+})
+const stop = form.mount()
+const rows = () => form.state.values.people
+const show = () => console.log(rows().map(p => p.id + '=' + p.name).join(' '))
+const requested = { id: rows()[1].id, name: rows()[1].name }
+form.swapFieldValues('people', 0, 1)
+show()
+form.moveFieldValues('people', 0, 2)
+show()
+await form.removeFieldValue('people', 0)
+show()
+await form.insertFieldValue('people', 0, { id: 'd', name: 'Dee' })
+show()
+const index = rows().findIndex(p => p.id === requested.id)
+if (index >= 0 && rows()[index].name === requested.name) {
+  form.setFieldValue(`people[${index}].name`, 'Bowie')
+}
+show()
+form.pushFieldValue('people', {id:'e', name:'Eve'})
+show()
+await form.replaceFieldValue('people',1,{id:'c',name:'Cyril'})
+show()
+form.clearFieldValues('people')
+console.log(rows().length)
+stop()
+```
+
+`mount` starts the form and returns the cleanup function called at the end. The little `rows` function reads a fresh list each time. The request remembers the person and spelling. `findIndex` searches again when the answer arrives. A missing person gives minus one. The second test prevents replacing a newer spelling. The dollar sign and braces insert the current number into the path.
+
+> [!ai] Verified
+> Node 24.22.3 with form-core 1.33.6 produced the following order. Read the letters as IDs. The final zero is the list length.
+
+| Action | IDs after the operation | What changed |
+| --- | --- | --- |
+| Swap zero and one | b a c | Two positions traded occupants |
+| Move zero to two | a c b | Everyone between shifted left |
+| Remove zero | c b | Ada left |
+| Insert at zero | d c b | Dee arrived before Cy |
+| Accept suggestion | d c b | Only Bo became Bowie |
+| Push | d c b e | Eve joined at the end |
+| Replace one | d c b e | Cy became Cyril |
+| Clear | empty | Zero people remain |
+
+Predict the result of swapping positions zero and two in the second step instead. Starting at b a c gives c a b. Bo reaches the same destination but Ada and Cy change relative order. A ranked waiting list needs move when one person goes to the back. Two musicians exchanging assigned seats need swap because everyone else must stay put.
+
+### Diagnose a correction on the wrong row #level/senior
+
+If the display shows the wrong name, inspect the stored ID and name pairs first. Correct pairs with a stale input suggest investigating the rendered keys and input binding. Wrong pairs in form state implicate the write. Replace the computed index with 1 in the update path to reproduce the latter. Cy will briefly become Bowie. Check immediately after the suggestion because the later replacement hides that symptom.
+
+A parcel form with three fixed compartments can use the position as the identity when a measurement describes the compartment itself. If the measurement belongs to a package that can move between compartments, resolve the package ID instead. Enforce unique IDs before accepting updates. For repeated edits from Bo to Bob and back to Bo, matching the name alone cannot identify which request is current. Add a per-person revision number that advances on edits and discard replies from older revisions.
+
+**Build a removal test.** Just before the lookup, remove Bo. Repeat in a fresh run with a manual change to Bobby instead. Specify the two expected lists immediately after the reply. Explain why checking only whether the old index exists is unsafe.
+
+> [!tip]- First hint
+> Write down who is at index one before the lookup.
+
+> [!tip]- Second hint
+> Test existence by ID, then compare the submitted spelling with the current one.
+
+> [!success]- Answer
+> Use `await form.removeFieldValue('people', 2)`. Expect Dee and Cy. In the second run use `form.setFieldValue('people[2].name', 'Bobby')`. Expect Dee, Cy and Bobby. Cy occupies index one in both runs. The first reply has lost its owner and the second has lost permission to overwrite a newer edit. Neither should write.
+
+[^reordering-form-rows]: [[src 2026-12-29 reordering form rows#Indexed paths and array operations]]
 
 ## Real implementation
 

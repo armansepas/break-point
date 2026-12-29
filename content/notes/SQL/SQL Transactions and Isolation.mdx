@@ -4,7 +4,7 @@ title: "SQL Transactions and Isolation"
 description: "Two customers claim the last interview slot. What must be decided together?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -230,6 +230,38 @@ A purchase needs a receipt and an optional promotional note. A failed note shoul
 > [!question]- What does COMMIT mean here?
 > Accept the changes as a unit. Only do that once both sides of the transfer have succeeded.
 
+## Decide whether to keep a partial reservation
+
+A request needs one tent and one stove. Only the tent is available. The second update can change zero rows without raising an error. How can the service avoid leaving the first reservation behind?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE gear(kind text PRIMARY KEY,qty int CHECK(qty>=0));
+INSERT INTO gear VALUES('tent',1),('stove',0);
+SAVEPOINT bundle;
+UPDATE gear SET qty=qty-1 WHERE kind='tent' AND qty>0 RETURNING kind;
+UPDATE gear SET qty=qty-1 WHERE kind='stove' AND qty>0 RETURNING kind;
+TABLE gear;
+ROLLBACK TO bundle;
+TABLE gear;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The first update returned tent and the second returned no row. Before recovery the tent count was zero. Rolling back to the earlier savepoint restored it to one. The lab explicitly chooses recovery based on the empty result.
+
+**Your turn.** A renter accepts a tent without a stove. Where should the savepoint move, and what must the receipt state?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Data Modification#Change only the intended state]].
+
+> [!success]- Worked answer
+> For an optional stove, create the savepoint after successfully reserving the tent. Reject or roll back the stove portion if necessary. Commit only the agreed items, then issue a tent-only receipt. An empty update is a business outcome the service must inspect.
+
+[^application]: [[src 2026-12-29 sql production workflows#Changes]]
+
 ## Check yourself
 
 > [!question]- What does PostgreSQL do with `READ UNCOMMITTED`?
@@ -267,5 +299,5 @@ A purchase needs a receipt and an optional promotional note. A failed note shoul
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 17 of 21
+> [!lesson-nav] SQL · 17 of 22
 > [[SQL Indexes|← Previous]] · [[_SQL|Topic map]] · [[SQL Data Modification|Next → Data Modification]]

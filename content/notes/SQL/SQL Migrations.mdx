@@ -4,7 +4,7 @@ title: "SQL Migrations"
 description: "Older dish records lack a new required field. Can we enforce it immediately?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -214,6 +214,39 @@ A new menu stores price in cents. Old clients still read the previous price fiel
 >
 > Revisit [[SQL Migrations#1. Migrations, up and down|1. Migrations, up and down]], then [[PostgreSQL Online Schema Changes#Enforce before validating history|enforce before validating history]].
 
+## Catch a writer after the backfill
+
+A migration copies a legacy display name into a new column. A still-running client edits only the old field after the copy. The new column contains no nulls. Is the switch safe?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE profile(id int PRIMARY KEY,legacy text);
+INSERT INTO profile VALUES(1,'Jo');
+ALTER TABLE profile ADD COLUMN display_name text;
+UPDATE profile SET display_name=legacy;
+UPDATE profile SET legacy='Jo Lee' WHERE id=1;
+SELECT count(*) FILTER(WHERE display_name IS NULL),
+ count(*) FILTER(WHERE display_name IS DISTINCT FROM legacy) FROM profile;
+UPDATE profile SET display_name=legacy WHERE display_name IS DISTINCT FROM legacy;
+TABLE profile;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The null count was zero but one row differed. The repeat copy targeting mismatches restored agreement. The example assumes the old column remains authoritative and both columns must match exactly.
+
+**Your turn.** The new editor now supports longer names that old clients truncate. Is another blind copy appropriate?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Nulls and Predicates#Who passes the filter]].
+
+> [!success]- Worked answer
+> Once the old field loses information it can no longer be authoritative. Freeze incompatible edits, preserve both values and investigate conflicting rows before switching. Track active client versions and enforce a compatible write path before the final comparison.
+
+[^application]: [[src 2026-12-29 sql production workflows#Projection]]
+
 ## Check yourself
 
 > [!question]- Why not just `RENAME COLUMN vegan TO diet_type`?
@@ -253,5 +286,5 @@ A new menu stores price in cents. Old clients still read the previous price fiel
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 20 of 21
-> [[SQL Merge and Upserts|← Previous]] · [[_SQL|Topic map]] · [[SQL What Is New|Next → What Is New]]
+> [!lesson-nav] SQL · 20 of 22
+> [[SQL Merge and Upserts|← Previous]] · [[_SQL|Topic map]] · [[SQL Scenario - Reconcile a Delivery Statement|Next → Scenario - Reconcile a Delivery Statement]]

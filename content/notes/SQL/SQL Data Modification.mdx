@@ -4,7 +4,7 @@ title: "SQL Data Modification"
 description: "Two managers try to close the same dish.[^lab19]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -74,6 +74,41 @@ Dish 7 starts open. A change requiring both ID 7 and open status closes it and r
 >
 > Revisit [[SQL Data Modification#Change only the intended state|Change only the intended state]], then [[Drizzle Updates and Deletes#Reject a stale manager|reject a stale manager]].
 
+## Apply two adjustments to one balance
+
+A customer has 100 points. One file adds 10 and removes 4. If a single UPDATE joins both source rows to the same balance, will PostgreSQL apply both adjustments?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE balance(id int PRIMARY KEY,points int);
+INSERT INTO balance VALUES(1,100);
+CREATE TEMP TABLE change_list(id int,delta int);
+INSERT INTO change_list VALUES(1,10),(1,-4);
+SAVEPOINT direct;
+UPDATE balance b SET points=b.points+c.delta FROM change_list c
+ WHERE b.id=c.id RETURNING b.points;
+ROLLBACK TO direct;
+UPDATE balance b SET points=b.points+c.delta
+ FROM (SELECT id,sum(delta) AS delta FROM change_list GROUP BY id) c
+ WHERE b.id=c.id RETURNING b.points;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The direct join chose just one match. Either 110 or 96 would be wrong. Rolling back the experiment restored 100. The grouped source returned one delta of 6, producing 106. Which matching row wins in the first statement must not become a business rule.
+
+**Your turn.** One source entry is a replacement balance, not a delta. Can you still sum the file? What would make a replay safe?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Merge and Upserts#Choose the conflict contract]].
+
+> [!success]- Worked answer
+> Treat replacements and adjustments as different operations with explicit ordering. Reject an ambiguous mixture. Record a unique import identity with the applied result. Summing deltas prevents join ambiguity but applying the whole file twice would still give 112.
+
+[^application]: [[src 2026-12-29 sql production workflows#Changes]]
+
 ## Check yourself
 
 > [!question]- How can the caller see which dishes changed?
@@ -92,5 +127,5 @@ Dish 7 starts open. A change requiring both ID 7 and open status closes it and r
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 18 of 21
+> [!lesson-nav] SQL · 18 of 22
 > [[SQL Transactions and Isolation|← Previous]] · [[_SQL|Topic map]] · [[SQL Merge and Upserts|Next → Merge and Upserts]]

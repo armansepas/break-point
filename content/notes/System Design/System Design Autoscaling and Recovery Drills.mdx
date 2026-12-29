@@ -1,0 +1,89 @@
+---
+id: system-design/autoscaling-and-recovery-drills
+title: "System Design Autoscaling and Recovery Drills"
+description: "Calculate a scaling recommendation, measure how long a queue takes to recover and stop a drill before user harm exceeds the budget."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 system recovery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6 · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [system-design, concept, enriched]
+---
+
+# System Design Autoscaling and Recovery Drills
+
+## 80/20
+
+An autoscaler changes how much work can run in parallel. It observes a recent load sample, then waits for new capacity. Check how much work accumulates during that delay and whether another dependency limits recovery.[^focus]
+
+An examination portal turns uploaded answer sheets into thumbnails. Four workers each finish ten sheets per second. At noon 60 sheets arrive every second. The team can start two more workers, but they take 30 seconds to become ready. Will six workers empty the line?
+
+> [!ai] Reproducible model
+> All rates, budgets, prices and drill results are hypothetical. Begin each run with zero waiting sheets, four ready workers and a steady arrival rate. Use a one-second step and a fresh sheet of paper to reset. The controller behaviour comes from Kubernetes, the reliability methods from Google SRE and the Principles of Chaos Engineering.[^ref]
+
+## Distinguish keeping up from catching up
+
+Capacity is the amount of work that can finish per unit of time. Four workers at ten sheets each can finish 40 per second. With 60 arriving, the [[Programming Fundamentals First Words#Queue|waiting line]] grows by 20 every second.
+
+After 30 seconds the line holds 600 sheets. Six ready workers can finish 60 per second. That exactly matches arrivals and leaves the queue at 600. Eight workers finish 80 per second. The extra 20 per second empty the waiting line in another 30 seconds. Total recovery time from the start of the burst is 60 seconds. This assumes a constant arrival rate, interchangeable sheets and no slower downstream step.
+
+Now cap the storage writer at 65 sheets per second. Even eight workers can complete at most 65 end to end, leaving five per second for recovery. Those 600 sheets take 120 seconds to drain. Adding another worker cannot improve this bottleneck. Record completed writes as well as busy workers. Compare [[System Design Dinner Rush Capacity#When the line gets longer|the dinner queue]].
+
+## Calculate the controller recommendation
+
+Kubernetes runs copies of an application in units called Pods. A Horizontal Pod Autoscaler, or HPA, periodically compares a measurement with a target and recommends a number of copies. Four ready Pods at 75 percent of requested processor capacity with a target of 50 percent give a first estimate of six.[^ref]
+
+#level/mid
+
+Use complete, equally weighted samples for this calculation. Divide 75 by 50 to get 1.5, then multiply four by 1.5. If the result is fractional, round up. With four at 63 percent and target 50, the raw result is 5.04, which rounds to six. Utilization compares processor usage with the processor amount requested for scheduling. A missing request can make the percentage unavailable. A busy database can also leave workers waiting with little processor use.
+
+Try a second metric. Each Pod currently has 30 pending records against a target of 15 per Pod. Four times 30 divided by 15 gives eight. With both valid recommendations HPA chooses the larger, eight, before applying constraints such as a maximum of seven. The limit can therefore prevent the desired recovery. If one metric cannot be evaluated and the others suggest shrinking, HPA skips that downscale. A valid increase can still proceed.
+
+Default behaviour matters. The documented control loop normally runs every 15 seconds. A ratio inside the default 10 percent tolerance can leave the count unchanged. A recent high recommendation can delay a decrease under the default 300-second downscale stabilization window. Missing samples and Pods still starting also affect decisions. These are controller defaults, not a promise of usable capacity within 15 seconds. Inspect configuration and measure readiness.
+
+## Price a faster recovery
+
+A worker-minute means one worker kept for one minute. At an invented two credits per worker-minute, keeping four additional workers ready for a ten-minute peak costs 80 extra credits. The unit matters because unused ready capacity still costs something in this model.
+
+#level/senior
+
+Compare reactive startup with pre-warming, starting the extra workers before noon. If the 30-second startup always happens after noon, even an accurate scaling decision leaves 600 queued. With eight ready in advance and 60 arrivals per second, no backlog forms under the original assumptions. For a published exam deadline that predictability can justify paying for idle time. For unknown arrivals compare observed waiting times with the same budget before reserving capacity all day.
+
+If the provider charges in whole hours per started worker, ten minutes of use may cost four worker-hours. A cost estimate that silently prorates those hours understates the decision. Recalculate with the actual billing unit and include any expensive dependency that must also scale.
+
+## Set a stop rule before a drill
+
+A reliability objective is a measurable promise. A portal aiming to complete 99.9 percent of 100,000 eligible uploads within two minutes can miss 100. That allowance is its error budget. A drill tests a prediction against measured outcomes while limiting potential damage.[^ref]
+
+Use a disposable copy with 1,000 synthetic submissions and an unchanged comparison run. Define success as a stored, readable thumbnail within two minutes of submission. Count unavailable responses and missing completions. Before injecting delay, verify ten batches of 100 finish correctly. Keep one comparison group unchanged. In the experiment delay one worker’s writes. Stop immediately at three missed deadlines, an unexpected duplicate or a write outside the test store. That threshold is a local safety decision.
+
+At 200 submissions suppose the comparison has zero misses and the delayed run has three. Stop, remove the delay, let outstanding jobs settle and reconcile all identities. Three divided by 200 gives 1.5 percent missed. Relative to the 0.1 percent allowance this is a burn rate of 15, if that observed rate were sustained. It measures relative consumption speed. Synthetic failures did not consume a real customer budget.
+
+If both groups slowed equally, investigate shared storage or the load generator before blaming the delayed worker. Repeat with isolated dependencies. A drill that merely kills a worker and celebrates its restart tells you little about whether students received readable results.
+
+## Design a recovery deadline
+
+A shop receives 90 labels per second. Five workers can print 15 each per second. Additional workers take 20 seconds to start. Require the line to clear within the next ten seconds while arrivals continue. Then impose a shared printer limit of 100 per second.
+
+> [!tip]- Build the backlog
+> Find the difference between arrivals and completions for the first 20 seconds.
+
+> [!tip]- Budget the second phase
+> Add continuing arrivals to the number of old labels that must finish each second.
+
+> [!success]- Check both constraints
+> The line grows by 15 per second to 300. To drain in ten seconds requires 30 spare completions per second, or 120 total. Eight workers suffice if independent. The shared limit leaves only ten spare, so recovery needs 30 seconds after startup. Pre-warm enough workers to avoid the queue, increase printer capacity or revise the deadline. Merely setting eight as the desired count misses the shared limit.
+
+Use the same reasoning in [[System Design Scenario - Restore a Live Broadcast#Protect the live path|a delayed live feed]].
+
+
+[^focus]: [[src 2026-12-29 system recovery labs#Scaling and error budgets]]
+[^ref]: [[src 2026-12-29 system recovery labs#Scaling and error budgets]]
+
+> [!lesson-nav] System Design · 21 of 24
+> [[System Design Multipart Uploads|← Previous]] · [[_System Design|Topic map]] · [[System Design Live Updates and Late Events|Next → Live Updates and Late Events]]

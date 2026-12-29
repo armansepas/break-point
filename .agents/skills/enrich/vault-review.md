@@ -475,6 +475,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## SQL
 
+- `sql/scenario-reconcile-a-delivery-statement` · Draft added — SQL Scenario - Reconcile a Delivery Statement · Independent review pending.
+
 - `sql/interview/interview-delivery-and-writes` · Unread
 - `sql/interview/interview-expressions-and-sets` · Unread
 - `sql/interview/interview-integrity-and-relationships` · Unread
@@ -879,6 +881,13 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `project-architectures/index` · Map links added · Links repaired
 
 ## System Design
+
+- `system-design/interview/failure-and-recovery` · Draft added — System Design Interview - Failure and Recovery · Independent review pending.
+- `system-design/autoscaling-and-recovery-drills` · Draft added — System Design Autoscaling and Recovery Drills · Independent review pending.
+- `system-design/live-updates-and-late-events` · Draft added — System Design Live Updates and Late Events · Independent review pending.
+- `system-design/multipart-uploads` · Draft added — System Design Multipart Uploads · Independent review pending.
+- `system-design/quorums-and-regional-failover` · Draft added — System Design Quorums and Regional Failover · Independent review pending.
+- `system-design/scenario-restore-a-live-broadcast` · Draft added — System Design Scenario - Restore a Live Broadcast · Independent review pending.
 
 - `system-design/interview/saffron-at-scale` · Unread
 - `system-design/interview/index` · Unread

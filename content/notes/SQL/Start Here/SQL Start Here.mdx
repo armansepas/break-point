@@ -4,7 +4,7 @@ title: "SQL Start Here"
 description: "Check a reference between tables with a worked example and a second problem to solve."
 type: map
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-12-28
 updated: 2026-12-29
 verified:
@@ -32,6 +32,37 @@ The teacher with number 29 changes their name to Lee. How can Jo’s booking sho
 A primary key uniquely identifies a row. A foreign key on the booking requires a supplied teacher number to match an existing teacher, so the two tables stay connected.[^1]
 
 Read [[SQL Tables and Keys#3. Foreign key: the value must exist over there|Check a reference between tables]] for the full explanation.
+
+## Check a booking after a rename
+
+Create a teacher list and a lesson booking. Jo selects teacher 29, then that teacher changes their display name. Which saved value on the booking should change? A table is a named list of rows. CREATE describes the fields. INSERT supplies values. JOIN pairs rows where the numbers match. Read SELECT as “show these fields” and UPDATE as “change matching rows”. Start with [[SQL Overview#Grain before syntax]] for a first query.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. BEGIN groups the experiment and ROLLBACK undoes it. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE teacher(id int PRIMARY KEY, label text);
+CREATE TEMP TABLE lesson(pupil text, tutor int REFERENCES teacher);
+INSERT INTO teacher VALUES (14,'Sam'),(29,'Sam');
+INSERT INTO lesson VALUES ('Jo',29);
+SELECT pupil,tutor,label FROM lesson JOIN teacher ON tutor=id;
+UPDATE teacher SET label='Lee' WHERE id=29;
+SELECT pupil,tutor,label FROM lesson JOIN teacher ON tutor=id;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Both names originally read Sam. The lookup first returned Jo with Sam, then Jo with Lee. The saved number stayed 29. Reading the number from the booking and the name from the teacher keeps one authoritative spelling.
+
+**Your turn.** Teacher 14 takes over tomorrow. What must change if yesterday’s attendance report should still say Lee?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Tables and Keys#Generated values and business identity]].
+
+> [!success]- Worked answer
+> Keep the original attendance linked to 29. Store a separate future booking for 14. Changing the teacher name would rename the person for every booking. If yesterday’s precise printed spelling matters, preserve that display separately.
+
+[^application]: [[src 2026-12-29 sql production workflows#Identity]]
 
 ## Check yourself
 
@@ -67,5 +98,5 @@ A schedule accepts room 3 for a class that should use 8. The foreign key is acti
 
 [^1]: [[src 2026-12-15 sql language and queries]] · [[src 2026-11-29 sql docs]]
 
-> [!lesson-nav] SQL · 1 of 21
+> [!lesson-nav] SQL · 1 of 22
 > [[_SQL|← Previous]] · [[_SQL|Topic map]] · [[SQL Overview|Next → Overview]]

@@ -4,7 +4,7 @@ title: "SQL Overview"
 description: "An owner asks which dishes are open. What is the smallest useful answer?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -150,6 +150,34 @@ The menu contains open Rice at 8, closed Soup at 5 and open Tea at 3. An open-on
 >
 > Revisit [[SQL Overview#1. Tables, rows, columns|1. Tables, rows, columns]], then [[SQL Indexes#Order the search keys|order the search keys]].
 
+## Distinguish a menu from its names
+
+Two stalls offer soup. One customer wants to choose a seller. A second customer wants a list of dish names to search. Decide which repeated values should survive.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE offer(stall int, dish text, available boolean);
+INSERT INTO offer VALUES (7,'soup',true),(9,'soup',true),(9,'toast',false);
+SELECT stall,dish FROM offer WHERE available ORDER BY stall;
+SELECT DISTINCT dish FROM offer WHERE available ORDER BY dish;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The first result contains soup twice, once for each stall. The second contains it once because DISTINCT compares the projected values. Removing stall from the first projection without DISTINCT would still return two rows.
+
+**Your turn.** An analyst counts one unique dish name and reports one available offer. Which query should supply the offer count? What if stall 9 closes?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Set Operations#Combine feeds without losing evidence]].
+
+> [!success]- Worked answer
+> The offer list must retain the seller. Add a condition excluding closed stalls before counting offers. Closing stall 9 leaves one available offer and still one distinct name. An unchanged name count cannot establish unchanged supply.
+
+[^application]: [[src 2026-12-29 sql production workflows#Projection]]
+
 ## Check yourself
 
 > [!question]- Why does `SELECT * FROM dishes` sometimes return rows in a different order?
@@ -182,5 +210,5 @@ The menu contains open Rice at 8, closed Soup at 5 and open Tea at 3. An open-on
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 2 of 21
+> [!lesson-nav] SQL · 2 of 22
 > [[SQL Start Here|← Previous]] · [[_SQL|Topic map]] · [[SQL Tables and Keys|Next → Tables and Keys]]

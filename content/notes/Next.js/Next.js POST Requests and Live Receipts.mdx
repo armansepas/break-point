@@ -4,7 +4,7 @@ title: "Next.js POST Requests and Live Receipts"
 description: "Run a local ticket office, trace cached and streamed reads, lose a POST response and recover one purchase."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 ticket office]]"]
+sources: ["[[src 2026-12-29 paper ticket actions]]", "[[src 2026-12-29 ticket office]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -299,6 +299,92 @@ A server-rendered schedule, a website-only form and a phone client can all use t
 - **Reserve through a web form.** Follow [[Next.js Forms and Server Actions#Follow a form submission|the form action]]. Read form fields as untrusted input. Carry one attempt across a resubmission. Call the same authoritative write and invalidate after it succeeds. Compare submitting before hydration with a button that requires JavaScript. Never call the write while merely rendering a page or prefetching a link.
 - **Support a phone and a browser.** Use the handler above. Test a phone submitting the identical JSON with no browser UI. The handler still needs authorization. A cross-origin browser application also needs the [[Web Platform CORS and Preflight#1. Simple vs preflighted|browser permission exchange]]. Server-to-server success does not prove browser access.
 - **Attach a receipt image.** A file and two text fields call for a multipart body. A JSON-only handler will respond 415. Use a separate upload route, parse the form, verify file size and type, and separate storage completion from sale confirmation. A failed attachment must never issue a second purchase. See [[Web Platform Fetch API#Choose the body the receiver can read|the body-format lab]].
+
+## Submit before JavaScript loads
+
+A visitor switches off scripts, types `2` and still buys two tickets. **Progressive enhancement** means this first path works using ordinary browser form submission. With scripts available, the framework can take over navigation. Both paths send a POST to run a [[Next.js Forms and Server Actions#Follow a form submission|Server Action]].[^paper-ticket-actions]
+
+Use a fresh copy of [[Next.js POST Requests and Live Receipts#Run a box office locally|the two-process lab]]. Keep the existing handler and database code. Before building, add `app/paper/page.js`. This desk handles exactly **one** invented booking, `desk-17`. Every visitor here deliberately shares that booking. Never deploy this fixed identifier.
+
+```jsx
+import { redirect } from 'next/navigation'
+import { revalidatePath } from 'next/cache'
+
+async function reserve(fields) {
+  'use server'
+  const qty = fields.get('qty')
+  if (typeof qty !== 'string' || !/^[1-4]$/.test(qty)) {
+    redirect('/paper?result=invalid')
+  }
+  const order = { id: 'desk-17', qty: Number(qty) }
+  let outcome = 'unknown'
+  try {
+    const response = await fetch('http://127.0.0.1:4191', {
+      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(3000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(order)
+    })
+    const receipt = await response.json()
+    if (response.status === 409) outcome = 'conflict'
+    if (response.ok && receipt.id === order.id && receipt.qty === order.qty) {
+      revalidatePath('/tickets')
+      outcome = receipt.created ? 'new' : 'replay'
+    }
+  } catch { console.error('Check desk-17') }
+  redirect('/paper?result=' + outcome)
+}
+
+export default async function Paper({ searchParams }) {
+  const { result } = await searchParams
+  return <main>
+    <h1>Attempt desk-17</h1>
+    <form action={reserve}>
+      <label>Quantity <input name="qty" /></label>
+      <button>Reserve</button>
+    </form>
+    <p>Diagnostic result {result}</p>
+  </main>
+}
+```
+
+Open `http://127.0.0.1:4192/paper` with JavaScript disabled. The label helps a person find the box. The input’s `name` gives the server a lookup key. The browser sends text, so the pattern first demands exactly one digit between 1 and 4. Only then does `Number` convert it. The origin still checks the actual number. Try the sequence without resetting the file.
+
+| Quantity | Evidence at the origin | Page after navigation |
+| --- | --- | --- |
+| `02` | No write attempt | invalid |
+| `2` | Inserted two under desk-17 | new |
+| `2` | Found the same two | replay |
+| `3` | Existing two disagree with three | conflict |
+
+Predict what a phone sees if it now sends `{"id":"desk-17","qty":2}` to the JSON route. The original row belongs to the ticket service. Both transports reach its unique key, so the phone receives `created: false`. A phone retry with a fresh key would sell two more. The caller needs to recover the original identifier across restarts.
+
+### Separate navigation from proof of sale
+
+A 303 tells a browser to retrieve the next page with GET after this POST. With scripts enabled the action can instead instruct the client to navigate. A successful HTTP exchange can carry an invalid quantity outcome in either case.[^paper-ticket-actions]
+
+> [!ai] Verified
+> On Node 24.22.3, Next.js 16.5.3 and React 19.3.1, Chromium reported POST 303 for all four plain submissions and POST 200 for all four enhanced submissions. Reusing the file gave invalid, replay, replay and conflict in the second run. After each run the JSON replay returned 200 and the origin reported two sold. These status observations describe this build.
+
+Change the address manually to `/paper?result=new`. The page echoes the label even if nobody submitted anything. For a real receipt, look up the saved attempt using the signed-in owner and render the stored outcome. Treat this exercise’s query as a diagnostic. Also reject duplicate quantities with [[JavaScript Fetch and Cancellation#Read repeated form fields|an explicit field count]] before making a real purchase.
+
+### Find the missing navigation #level/senior
+
+The origin records a sale but the page stays put. Did saving fail, did the reply disappear, or did the action catch its own redirect? Inspect the saved row first. Then compare a log immediately after decoding the receipt with entry into the catch block. Moving `redirect` inside the try can send its navigation signal into your own error handler. Keep it outside. An absent receipt log after a confirmed write instead warrants checking the transport and parsing.[^paper-ticket-actions]
+
+A failed cache refresh also leaves the write intact. The sample conservatively reports unknown if invalidation throws. In a production implementation preserve confirmed sale evidence separately and retry the refresh alone. A booking correction needs a separate authorized operation. Reusing the purchase key with a new quantity deliberately fails.
+
+**Build and defend a variation.** A print shop takes a proof request before scripts load. Each customer can request two independent sheets with identical content. Design the attempt keys, predict the total after a lost reply and the second sheet, and choose a response for a kiosk that only understands JSON.
+
+> [!tip]- First hint
+> Count deliberate requests separately from transmissions.
+
+> [!tip]- Second hint
+> Give the first sheet the same key through both transports until its receipt is recovered.
+
+> [!success]- Answer
+> Issue a durable draft identifier per sheet under the customer. A form action submits A, a JSON retry recovers A, and a new draft B inserts the second sheet. Expect two records after three transmissions. An identifier derived from the content alone collapses the two legitimate sheets. Return a structured receipt from a handler for the kiosk and navigate the browser from the action.
+
+[^paper-ticket-actions]: [[src 2026-12-29 paper ticket actions#Form submissions and redirects]]
 
 ## Repair a stale board
 

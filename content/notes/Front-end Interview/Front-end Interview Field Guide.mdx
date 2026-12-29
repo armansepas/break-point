@@ -4,7 +4,7 @@ title: "Front-end Interview Field Guide"
 description: "Work through layout, keyboard access, offline updates, testing and team decisions on a checkout page."
 type: concept
 status: draft
-sources: ["[[src 2026-12-29 linked tool guides]]", "[[src 2026-12-26 browser behavior and accessibility]]"]
+sources: ["[[src 2026-12-29 draft and publish buttons]]", "[[src 2026-12-29 linked tool guides]]", "[[src 2026-12-26 browser behavior and accessibility]]"]
 created: 2026-12-26
 updated: 2026-12-29
 verified:
@@ -556,6 +556,63 @@ A test clicks Remove and checks that Soup disappears. Which keyboard failure cou
 > The deleted row may leave focus at the document start. Check the active element after rendering and continue through the basket without a mouse. The disappearance assertion alone cannot test navigation.
 >
 > [[Front-end Interview Field Guide#A real Save button|Review the reasoning]].
+
+## Distinguish Draft from Publish
+
+The **submitter** is the control that requested submission. Press Publish on a news editor and the form can send `intent=publish`. Build a fresh list of fields without identifying that button and the choice can disappear. The title still arriving makes this bug easy to mistake for server routing trouble.[^draft-and-publish-buttons]
+
+Save this as `submit.html` and open the file. Nothing leaves the page. The listener stops normal navigation with `preventDefault`. It prints four clues per submission, in order. Read the intent without a submitter, all intents with the submitter, the title and whether the revision was included. A revision is a number that identifies which saved edition the editor started from.
+
+```html
+<form id="editor">
+  <label>Title <input name="title" required></label>
+  <input name="revision" value="8" disabled>
+  <button name="intent" value="draft" formnovalidate>Draft</button>
+  <button name="intent" value="publish">Publish</button>
+</form>
+<pre id="trace"></pre>
+<script>
+const form = document.querySelector('#editor')
+const trace = document.querySelector('#trace')
+form.addEventListener('submit', event => {
+  event.preventDefault()
+  const plain = new FormData(form)
+  const chosen = new FormData(form, event.submitter)
+  trace.textContent += JSON.stringify([
+    plain.get('intent'), chosen.getAll('intent'), chosen.get('title'),
+    chosen.has('revision')
+  ]) + '\n'
+})
+</script>
+```
+
+Try Publish with a blank title. Then try Draft. Enter Ink and try Publish again. Why are there only two lines? The required input blocks the first submission before the listener runs. The draft button permits an unfinished title through `formnovalidate`. The disabled revision is left out in both cases. A visible control can be absent from a request.[^draft-and-publish-buttons]
+
+> [!ai] Verified
+> Chromium 145.0.7632.6 produced `[null,["draft"],"",false]` and `[null,["publish"],"Ink",false]`. With Ink still entered, `form.requestSubmit()` in the console gave an empty intent list. Passing `form.querySelector('[value=publish]')` to `requestSubmit` restored the publish choice.
+
+### Test an automated save #level/mid
+
+A keyboard shortcut for saving a draft needs the same behavior as the Draft button. Call `form.requestSubmit(form.querySelector('[value=draft]'))`. Calling `form.submit()` skips the submit event and interactive validation. A click listener on the visible button also misses paths that invoke form submission directly. Handle the submit event, identify the chosen control, and test the shortcut with an empty title.[^draft-and-publish-buttons]
+
+An address lookup with one operation needs no intent at all. Give it one destination. In the editor a missing choice must never silently publish. Use distinct server destinations or demand exactly one recognized operation. In both designs check publication permission and require a complete title on the server.
+
+### Find the duplicate action #level/senior
+
+Enable the revision and add `<input type="hidden" name="intent" value="draft">` before the title. Click Publish with Ink. In the same Chromium test the trace became `["draft",["draft","publish"],"Ink",true]`. The button survived. An earlier value hid it from a first-value lookup. Compare [[JavaScript Fetch and Cancellation#Read repeated form fields|the repeated field test]]. Remove the duplicate and check the count at the receiver. For concurrent edits, compare the submitted revision with the stored edition as part of the save. A client-provided number alone cannot prove freshness.
+
+**Interview exercise.** A travel desk has Save and Issue. Save accepts an empty passenger field. Issue requires a name. Implement the button choices on paper and supply a test that distinguishes failed validation from lost button information. Decide how an unknown intent should behave.
+
+> [!tip]- First hint
+> Count submit events before looking at the request body.
+
+> [!tip]- Second hint
+> Test an empty passenger and then a named passenger. Compare the list lengths.
+
+> [!success]- Answer
+> Use a required named passenger field and two submit buttons sharing `name="intent"` with values save and issue. Only Save gets `formnovalidate`. Empty Issue produces no submit event. A named Issue produces an event with one issue entry when the submitter is supplied. An event with no choice points to construction or an unspecified submitter. Refuse unknown or multiple intents before issuing a ticket.
+
+[^draft-and-publish-buttons]: [[src 2026-12-29 draft and publish buttons#Form controls and submission]]
 
 ## Related
 

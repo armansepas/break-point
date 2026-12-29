@@ -4,7 +4,7 @@ title: "TypeScript tsconfig and Strict Options"
 description: "The first result is missing when a search is empty. Why did the checker allow reading its title?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 optional edit commands]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -236,6 +236,68 @@ Run `tsc -p . && node dist/main.js` from the scratch folder.
 > Explicitly setting title to undefined produced TS2379.
 
 Continue with [[TypeScript Project References]].
+
+## Trace an edit across JSON
+
+An optional property lets a caller leave a name out. In a station display editor, `{}` keeps the old label, `{ label: null }` clears it and `{ label: '' }` sets a deliberate blank. The blank hides the text but keeps a reserved space in this invented design. The compiler option `exactOptionalPropertyTypes` controls whether a caller can supply a fourth case by writing `undefined`.[^optional-edit-commands]
+
+The preview went blank while the published sign still reads Gate A. A stale screen could explain it. So could an edit that changes meaning during transmission. Check the outgoing text before investigating screen refreshes.
+
+Save `patch.ts` in an empty directory. The question mark permits omission. The vertical bar lists alternatives. Each resulting [[TypeScript Unions and Narrowing#3. Discriminated unions|command has a kind]] that identifies the operation. Only setting text requires a value.
+
+```ts
+type Edit = { label?: string | null }
+type Command = { kind: 'keep' } | { kind: 'clear' } | { kind: 'set', value: string }
+function command(edit: Edit): Command {
+  if (!('label' in edit)) return { kind: 'keep' }
+  return edit.label === null ? { kind: 'clear' } : { kind: 'set', value: edit.label }
+}
+for (const edit of [{}, { label: null }, { label: '' }]) {
+  console.log(command(edit))
+}
+const ambiguous = { label: undefined }
+const previous = { label: 'Gate A' }
+console.log({ ...previous, ...ambiguous }, JSON.stringify(ambiguous))
+console.log(command(ambiguous))
+```
+
+Install with `npm install --save-exact typescript@7.1.2`. Run both checks. We ask for diagnostics only, so neither command writes JavaScript.
+
+```sh
+npx tsc --strict --target es2022 --noEmit patch.ts
+npx tsc --strict --target es2022 --noEmit --exactOptionalPropertyTypes patch.ts
+```
+
+**Predict which line fails.** The first check allows a present property containing undefined. Checking membership with `in` therefore cannot eliminate that value. The set branch promises text but might return undefined. With the extra flag and strict null checks, a present label on a conforming plain edit must be text or null. After excluding null the set branch is safe. Now the final caller is the error.[^optional-edit-commands]
+
+> [!ai] Verified
+> TypeScript 7.1.2 reported TS2322 in the set branch on the first run and TS2379 at the final call on the second. Remove just the last line and rerun the second check. It passes. Running the original directly with Node 24.22.3 (`node patch.ts`) produced keep, clear, set with empty text, then the merged label undefined alongside JSON `{}`, then a set command containing undefined.
+
+The two spreads copy properties in order. The second supplies a key, replacing Gate A. JSON conversion omits that key and the receiver sees a keep command. A compiler check only protects checked callers. Parse external input separately. The `in` operator also searches inherited properties, so this function assumes ordinary data records from a trusted decoder.[^optional-edit-commands]
+
+### Choose between omission and an explicit operation #level/senior
+
+A local settings panel may genuinely require an explicit undefined value to mark a calculation pending. Declare `label?: string | null | undefined` and handle that case before producing a set command. Sending that state as ordinary JSON would lose it. If a second device must display pending, give it an explicit `{ kind: 'pending' }` operation and teach every receiver how to process it.
+
+A bulk editor can keep the smaller optional shape when omission always means leave untouched. An audit log benefits from storing commands. A reviewer can tell a deliberate clear from a missing edit without reconstructing defaults. The cost is another case to handle whenever the operation set grows. Reject unknown operations at the reader before changing stored data.
+
+**Diagnose a migration.** An old title editor sends `{ title: undefined }` for untouched and `{ title: '' }` for a blank. Write an adapter into the station editor that preserves blanks and null. Choose which caller should own it. Verify all four inputs, including a missing title, with the exact check enabled.
+
+> [!tip]- First hint
+> Does an empty string pass a truthiness test?
+
+> [!tip]- Second hint
+> Return an object with no key when the input means untouched.
+
+> [!success]- Answer
+> ```ts
+> function adapt(old: { title?: string | null | undefined }): Edit {
+>   return old.title === undefined ? {} : { label: old.title }
+> }
+> ```
+> Put the translation at the old client boundary. Missing and explicit undefined produce keep. Null clears and empty text sets a blank. A fallback using `||` would silently merge these cases. Keep the narrower contract for new clients.
+
+[^optional-edit-commands]: [[src 2026-12-29 optional edit commands#Optional properties and presence checks]]
 
 ## Read a missing menu item
 

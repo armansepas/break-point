@@ -4,7 +4,7 @@ title: "SQL Merge and Upserts"
 description: "A partner sends a batch of listings.[^lab19]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -32,14 +32,14 @@ Match incoming dishes by a stable key before choosing whether to insert or updat
 
 ## Choose the conflict contract
 
-MERGE joins source to target, classifies each customer and executes the first applicable WHEN. Put identity in ON and business conditions in WHEN. PostgreSQL also supports NOT MATCHED BY SOURCE for a complete snapshot. Using it to delete absent dishes from a partial feed is dangerous.[^lab19]
+MERGE joins source to target, classifies each candidate row and executes the first applicable WHEN. Put identity in ON and business conditions in WHEN. PostgreSQL also supports NOT MATCHED BY SOURCE for a complete snapshot. Using it to delete absent dishes from a partial feed is dangerous.[^lab19]
 
 ### Worked query #level/mid
 
-**PostgreSQL 19.0 example** · Reconcile a complete two-menu, then upsert one key. Save the example as `sql-merge-and-upserts.sql` and run it in a fresh scratch session.
+**PostgreSQL 19.0 example** · Reconcile two incoming menu items, then upsert one key. Save the example as `sql-merge-and-upserts.sql` and run it in a fresh scratch session.
 
 ```sql
--- Reconcile a complete two-menu, then upsert one key.
+-- Reconcile two incoming menu items, then upsert one key.
 CREATE TEMP TABLE dishes(id int PRIMARY KEY,title text);
 INSERT INTO dishes VALUES (1,'Old');
 MERGE INTO dishes j USING (VALUES (1,'New'),(2,'QA')) s(id,title)
@@ -88,6 +88,39 @@ Yesterday’s menu contained Rice and Soup. Today a changes-only feed contains a
 >
 > Revisit [[SQL Merge and Upserts#Choose the conflict contract|Choose the conflict contract]], then [[Drizzle Inserts and Upserts#Interpret a skipped insert|interpret a skipped insert]].
 
+## Reject a delayed revision
+
+A partner sends revision 5 before revision 4. The newer row is already stored. A simple update on conflict would make an old price current again.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE rate(id int PRIMARY KEY,rev int,cents int);
+INSERT INTO rate VALUES(1,5,400);
+INSERT INTO rate VALUES(1,4,300) ON CONFLICT(id) DO UPDATE
+ SET rev=excluded.rev,cents=excluded.cents WHERE excluded.rev>rate.rev RETURNING *;
+INSERT INTO rate VALUES(1,6,450) ON CONFLICT(id) DO UPDATE
+ SET rev=excluded.rev,cents=excluded.cents WHERE excluded.rev>rate.rev RETURNING *;
+INSERT INTO rate VALUES(1,6,900) ON CONFLICT(id) DO UPDATE
+ SET rev=excluded.rev,cents=excluded.cents WHERE excluded.rev>rate.rev RETURNING *;
+TABLE rate;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Revision 4 returned no row because its number was lower. Revision 6 returned price 450. The equality case with a different price also returned nothing. That leaves a conflict the revision test alone cannot report.
+
+**Your turn.** Is an empty result safe to classify as a retry? Specify the follow-up for each incoming revision.
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Data Modification#Change only the intended state]].
+
+> [!success]- Worked answer
+> Compare the current revision and payload. A lower revision is stale. Equal revision and identical data is a replay. Equal revision and different data needs investigation. Protect this classification from concurrent changes when the outcome drives side effects.
+
+[^application]: [[src 2026-12-29 sql production workflows#Changes]]
+
 ## Check yourself
 
 > [!question]- What does excluded.title denote?
@@ -106,5 +139,5 @@ Yesterday’s menu contained Rice and Soup. Today a changes-only feed contains a
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 19 of 21
+> [!lesson-nav] SQL · 19 of 22
 > [[SQL Data Modification|← Previous]] · [[_SQL|Topic map]] · [[SQL Migrations|Next → Migrations]]

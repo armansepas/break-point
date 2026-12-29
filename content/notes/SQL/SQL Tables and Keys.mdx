@@ -4,7 +4,7 @@ title: "SQL Tables and Keys"
 description: "A table is a set of typed columns. A primary key gives every row an identity, and a foreign key says \"this value must exist over there\". Together they turn loose rows into a connected model the database protects."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -213,6 +213,36 @@ Two restaurants each list a dish named Rice. A title alone cannot select one lis
 > [!question]- Why can the restaurant number repeat in the dishes table?
 > A restaurant may post several dishes. Its number links each one to its owner. The dish’s own number distinguishes the listings.
 
+## Keep supplier numbers separate
+
+Two suppliers both call their product 7. A local generated number lets the shop refer to one record. Does it prevent replaying a supplier’s delivery?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE part(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ supplier text NOT NULL, code int NOT NULL, UNIQUE(supplier,code));
+INSERT INTO part(supplier,code) VALUES('A',7),('B',7) RETURNING *;
+INSERT INTO part(supplier,code) VALUES('A',7)
+ ON CONFLICT(supplier,code) DO NOTHING RETURNING *;
+SELECT count(*) FROM part;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The first two rows had different local IDs. The repeat produced no returned row because the supplier and code already existed. The generated ID alone would have allowed a third record. Code alone would have rejected a genuine second supplier.
+
+**Your turn.** Supplier B renames its product without changing its code. Should an importer ignore every duplicate key?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Merge and Upserts#Choose the conflict contract]].
+
+> [!success]- Worked answer
+> Only ignore an identical repeat. A changed authoritative name needs an update, ideally guarded by an incoming revision. Preserve the local ID so existing links still work. Verify both a delayed older name and a newer correction.
+
+[^application]: [[src 2026-12-29 sql production workflows#Identity]]
+
 ## Check yourself
 
 > [!question]- Why a surrogate `id` instead of `slug` as the primary key?
@@ -246,5 +276,5 @@ Two restaurants each list a dish named Rice. A title alone cannot select one lis
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 3 of 21
+> [!lesson-nav] SQL · 3 of 22
 > [[SQL Overview|← Previous]] · [[_SQL|Topic map]] · [[SQL Normalization|Next → Normalization]]

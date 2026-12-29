@@ -4,7 +4,7 @@ title: "SQL Aggregation"
 description: "GROUP BY folds rows that share values into one row per group, and aggregate functions (count, sum, avg, max) summarise each group. WHERE filters rows before grouping, and HAVING filters groups after."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -213,6 +213,35 @@ Rice has two confirmed orders and three canceled. Soup has three confirmed. Coun
 > [!question]- A team has two listings with 4 seats each. How do we keep teams with at least 7 seats?
 > Group by team, sum the seats and use HAVING on the combined total. Filtering individual listings at 7 would remove both 4s.
 
+## Report overlapping totals without adding twice
+
+A market tracks 100 cents for stall A online, 50 for A at the desk and 20 for an unassigned desk payment. Finance requests a total by stall and another by channel.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+WITH payments(stall,channel,cents) AS
+ (VALUES('A','online',100),('A','desk',50),(NULL,'desk',20))
+SELECT stall,channel,grouping(stall,channel) AS mask,sum(cents)
+FROM payments GROUP BY GROUPING SETS ((stall),(channel),())
+ORDER BY mask,stall,channel;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Grouping mask 1 identified stall totals 150 and 20. Mask 2 identified channel totals 70 and 100. Mask 3 identified the overall 170. Adding the entire output would report 510. An actual missing stall belongs to the stall totals even though its visible name is null.
+
+**Your turn.** A chart groups every null stall as unassigned. How much would that label absorb if it also includes channel and overall rows?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Aggregation#Subtotal rows and real nulls]].
+
+> [!success]- Worked answer
+> 20 plus 170 plus 170 gives 360 cents. Filter to mask 1 before labeling nulls. A separate dashboard tile can use mask 3. Check that each breakdown sums to the same 170 independently.
+
+[^application]: [[src 2026-12-29 sql production workflows#Calculation]]
+
 ## Check yourself
 
 > [!question]- Why can't `WHERE count(*) > 1` work?
@@ -245,5 +274,5 @@ Rice has two confirmed orders and three canceled. Soup has three confirmed. Coun
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 11 of 21
+> [!lesson-nav] SQL · 11 of 22
 > [[SQL Set Operations|← Previous]] · [[_SQL|Topic map]] · [[SQL Window Functions|Next → Window Functions]]

@@ -4,7 +4,7 @@ title: "SQL Relationships"
 description: "Relationships are made from foreign keys. 1:n puts the FK on the \"many\" side, 1:1 adds a UNIQUE (or PK) to that FK, and n:m needs a third table, a join table, holding two FKs."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -194,6 +194,39 @@ Rice has tags hot and vegan. Soup also has vegan. Three associations connect two
 >
 > Revisit [[SQL Relationships#3. Many-to-many (n:m): a join table|3. Many-to-many (n:m): a join table]], then [[Drizzle Defining Relations#Separate navigation from enforcement|separate navigation from enforcement]].
 
+## Model a repeated enrollment
+
+Jo takes piano twice in different terms. A join table keyed only by pupil and course would reject the second real enrollment. Choose the fact that makes these two links different.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE pupil(id int PRIMARY KEY);
+CREATE TEMP TABLE course(id int PRIMARY KEY);
+CREATE TEMP TABLE enrollment(p int REFERENCES pupil,c int REFERENCES course,
+ term int, PRIMARY KEY(p,c,term));
+INSERT INTO pupil VALUES(1);
+INSERT INTO course VALUES(7);
+INSERT INTO enrollment VALUES(1,7,1),(1,7,2);
+INSERT INTO enrollment VALUES(1,7,2) ON CONFLICT DO NOTHING RETURNING *;
+SELECT * FROM enrollment ORDER BY term;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Two term-specific links remained while the repeated second enrollment returned no row. The primary key expresses one enrollment per pupil, course and term. The foreign keys check membership of the two parent lists.
+
+**Your turn.** What changes when the same course has morning and evening sections in one term and pupils may attend both?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Tables and Keys#Generated values and business identity]].
+
+> [!success]- Worked answer
+> Represent a scheduled section as its own record tied to course and term. Link pupils to sections with uniqueness on pupil and section. Merely dropping uniqueness would let retries inflate the register.
+
+[^application]: [[src 2026-12-29 sql production workflows#Identity]]
+
 ## Check yourself
 
 > [!question]- Where does the FK go for "a restaurant has many dishes"?
@@ -226,5 +259,5 @@ Rice has tags hot and vegan. Soup also has vegan. Three associations connect two
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 8 of 21
+> [!lesson-nav] SQL · 8 of 22
 > [[SQL Types and Expressions|← Previous]] · [[_SQL|Topic map]] · [[SQL Joins|Next → Joins]]

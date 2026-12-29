@@ -1,0 +1,101 @@
+---
+id: system-design/scenario-restore-a-live-broadcast
+title: "System Design Scenario - Restore a Live Broadcast"
+description: "Recover a live results broadcast after a network split, a queue surge and an interrupted archive upload."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 system recovery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6 · unknown · Codex"
+levels: [junior, mid, senior]
+level: senior
+aliases: []
+tags: [system-design, scenario, enriched]
+---
+
+# System Design Scenario - Restore a Live Broadcast
+
+## 80/20
+
+Protect accepted results and live delivery first. Archive recording and audience reports can recover separately when each has a durable identity and a clear completion rule.[^focus]
+
+A sports club streams a scoreboard to families. The official scorer presses Publish once for result R9. The display freezes. An archive transfer stops, a regional connection drops and the audience count keeps changing. Should the scorer press Publish again?
+
+> [!ai] Disposable rehearsal
+> Use a sheet for each of five voters A to E, a list of scoreboard versions, a queue counter and an upload receipt sheet. The numbers are simulated. The design combines the sourced agreement, upload, scaling and stream rules.[^ref]
+
+## Build the smallest broadcast
+
+The official result is the accepted score. Everything else can be rebuilt or retried from separate records. A single authoritative service with a downloadable result page may be adequate for one school meet. Here the club also wants a surviving majority to continue publishing if a location fails.
+
+Draw five voters with identical history through version 23. Place A and B at the stadium, C and D at the club and E at a third location. The display reads Red 4, Blue 3. The scorer proposes R9 to add one blue goal. Put the operation identity, match, expected version and proposed change together. The writer must accept the identity only once for those details.
+
+```mermaid
+flowchart LR
+  A["Scorer"] -->|Proposes R9| B["Official results"]
+  B -->|Versioned scores| C["Live display workers"]
+  C -->|Full score and version| D["Families"]
+  D -->|View records| E["Audience reports"]
+  F["Recorder"] -->|Numbered parts| G["Private archive"]
+```
+
+An easier design waits to publish until the archive finishes and the audience report updates. One failed upload would then hide a valid score. Keep the result independent and mark the archive as pending. A regulator requiring verified footage before final certification would change the agreement. Publish a provisional score with a distinct certification step.
+
+## Change leaders during publication
+
+A lost reply leaves the outcome unknown. In the first run A saves R9 only on A and B before those machines lose contact with C, D and E. A cannot commit on two votes. The three remaining voters can [[System Design Quorums and Regional Failover#Elect a leader with a usable history|elect a leader]].
+
+#level/mid
+
+Have C win with three votes. Look up R9 at the new authority. With no accepted entry and version still 23, retry the same identity. Commit the update on C, D and E and issue version 24 with Red 4, Blue 4. Reconnect the stadium. Retire any incompatible unfinished proposal there. Neither a new request identity nor a second application of the first one is necessary.
+
+Reset to 23. This time A commits R9 on A, B and C and the reply alone disappears. C has the latest history. D and E cannot elect a candidate lacking that entry with only their two votes. Elect C, establish its current-term authority and recover the earlier result. A lookup or safe retry produces the same 4 to 4. A new unconditional add would yield 4 to 5. Verify both histories end with one accepted R9.
+
+## Protect the live path
+
+A live display update is work for one viewer. During reconnection 90 updates arrive per second. Four workers finish 15 each per second. It takes 20 seconds for extra workers to start.
+
+An initial shortfall of 30 per second produces 600 waiting updates. Six workers can hold the line steady. Eight finish 120 per second, leaving 30 spare and clearing the line in another 20 seconds. Recheck the [[System Design Autoscaling and Recovery Drills#Distinguish keeping up from catching up|backlog arithmetic]] if a shared network link limits the rate.
+
+A family reconnects from version 21 when history starts at 23. Send the full score at 24, then updates after 24. Do not apply an isolated increment to the old screen. A late 23 must leave the display at 24. Coalescing superseded scores for the same viewer can reduce work if only the latest score matters. The official scoring history must still preserve each decision.
+
+## Recover the archive independently
+
+A recording of 26 MiB uses 8 MiB parts. The receipt sheet lists 1, 3 and 4 for session U8. Their lengths are eight, eight and two MiB. Uploading only the remaining eight MiB can repair the session if the original source is unchanged.
+
+#level/senior
+
+Verify the source revision, upload part 2 and assemble in number order using the saved receipts. Compare expected length and integrity against the resulting object. A valid but different recording can have exactly the same length. Publish only a verified version. If the source changed, abandon the mixed session and [[System Design Multipart Uploads#Publish exactly the verified object|stage the replacement separately]]. Leave the official scoreboard untouched.
+
+## Correct the audience report
+
+A report counts distinct view-start events in each five-minute window. The first result for 20:00 through just before 20:05 is 180. Four delayed records arrive stamped 20:04. One repeats an earlier identifier. The window still accepts late data.
+
+Three new identities change the total to 183. Publish window revision two with 183. A duplicate of revision two must leave 183. Adding both totals would produce 363. A delayed first report must also leave 183. Explain the [[System Design Live Updates and Late Events#Replace totals or add differences|difference between totals and increments]] before changing the reporting client.
+
+## Rehearse a different failure
+
+Reset the counters. Only A and B can communicate with each other, C and D are paired and E is isolated. The live link is capped at 100 updates per second, arrivals remain 90 and the existing backlog is 600. The archive is ready. Write a recovery plan that lists what each viewer sees, a drain time and a condition for resuming publication.
+
+> [!tip]- Identify the independent paths
+> Count voters, then subtract new arrivals from the link limit. Which output can be shown without accepting a new official score?
+
+> [!tip]- Protect the return to service
+> Decide which evidence proves that the proposed result was accepted. An uploaded file proves something different.
+
+> [!success]- Keep the last known score honest
+> No group has three votes. Show the last confirmed score with its timestamp and delayed status. Serve the verified archive with its own label. With enough workers the link leaves ten spare updates each second, so the backlog needs 60 seconds. Restore communication among a majority, elect an eligible leader and reconcile R9 by identity before permitting a retry. Do not infer an official score from the archive completing.
+
+## Thirty second answer
+
+I would store the official score and its request identity together, serve versioned snapshots to disconnected families and recover recording parts separately. I would measure queue growth until workers are actually ready. I would replay a lost reply both before and after commitment, check that one goal was added, then verify a late report cannot replace a newer total.
+
+
+[^focus]: [[src 2026-12-29 system recovery labs#Integrated exercise]]
+[^ref]: [[src 2026-12-29 system recovery labs#Integrated exercise]]
+
+> [!lesson-nav] System Design · 23 of 24
+> [[System Design Live Updates and Late Events|← Previous]] · [[_System Design|Topic map]] · [[System Design What Is New|Next → What Is New]]

@@ -1,0 +1,200 @@
+---
+id: system-design/interview/failure-and-recovery
+title: "System Design Interview - Failure and Recovery"
+description: "Twelve cases about elections, interrupted uploads, capacity, stream recovery and delayed results."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 system recovery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6 · unknown · Codex"
+levels: [junior, mid, senior]
+questions: 12
+aliases: []
+tags: [system-design, interview, enriched]
+---
+
+# System Design Interview - Failure and Recovery
+
+Try each case before revealing the hint. Give a decision, the observation that supports it and a check that could disprove it.
+
+## Easy
+
+### Q1 · easy · A fixed five-voter booking cluster splits into groups of three and two. Which group can elect a leader?
+
+> [!tip]- Hint
+> Count the votes a candidate needs. Can either group supply them?
+
+> [!success]- Answer
+> **Short answer:** Only the connected group of three can form a majority.
+>
+> **Why:** Three exceeds half of five. It still needs an eligible candidate and an election. The other two cannot commit alone.
+>
+> **Common wrong answer:** A reachable server in the smaller group cannot promise a booking just because it answers a request.
+>
+> **Learn it:** [[System Design Quorums and Regional Failover#Count the votes that can overlap]]
+
+### Q2 · easy · How many 8 MiB pieces does a 19 MiB recording require and what size is the tail?
+
+> [!tip]- Hint
+> Remove complete pieces first. What remains after 16 MiB?
+
+> [!success]- Answer
+> **Short answer:** Three pieces with a 3 MiB tail.
+>
+> **Why:** Two full pieces hold 16 MiB. The last piece can be smaller than the usual minimum.
+>
+> **Common wrong answer:** Rounding down to two loses the ending.
+>
+> **Learn it:** [[System Design Multipart Uploads#Choose the size and number of parts]]
+
+### Q3 · easy · A sensor reads at 11:59 and reports at 12:01. Which hourly event-time report owns it?
+
+> [!tip]- Hint
+> Name both clocks. Which one describes the measurement?
+
+> [!success]- Answer
+> **Short answer:** Use the hour starting at 11:00.
+>
+> **Why:** The reading occurred before noon. Its delayed receipt can require a correction to that hour if it was already reported.
+>
+> **Common wrong answer:** Placing it in the noon hour measures arrival time.
+>
+> **Learn it:** [[System Design Live Updates and Late Events#Count events by when they happened]]
+
+## Medium
+
+### Q4 · medium · Six workers process ten jobs each per second. Sixty arrive per second and 300 are waiting. When will the queue empty? #level/mid
+
+> [!tip]- Hint
+> Compute spare capacity. Which work consumes it?
+
+> [!success]- Answer
+> **Short answer:** It never drains under these steady assumptions.
+>
+> **Why:** The workers finish 60 per second and arrivals replace all 60. One more identical independent worker would leave ten spare and clear 300 in 30 seconds.
+>
+> **Common wrong answer:** Dividing 300 by 60 ignores new arrivals.
+>
+> **Learn it:** [[System Design Autoscaling and Recovery Drills#Distinguish keeping up from catching up]]
+
+### Q5 · medium · Parts 1 and 3 succeeded in one recording session. The unchanged file needs only three parts. Which receipt is missing and how do you finish? #level/mid
+
+> [!tip]- Hint
+> Separate arrival order from file position. Which evidence belongs to this upload ID?
+
+> [!success]- Answer
+> **Short answer:** Send part 2 and complete with receipts in order 1, 2, 3.
+>
+> **Why:** The upload ID groups the pieces. Part numbers locate the bytes. Verify the final object against the expected file.
+>
+> **Common wrong answer:** Appending 2 after 3 by arrival time changes the file.
+>
+> **Learn it:** [[System Design Multipart Uploads#Recover a missing part]]
+
+### Q6 · medium · A scoreboard reconnects from event 20. History starts at 25 and the latest score is at 30. What should it display? #level/mid
+
+> [!tip]- Hint
+> Locate the missing interval. Can a relative change recover it?
+
+> [!success]- Answer
+> **Short answer:** Fetch the full state at 30 and apply subsequent revisions.
+>
+> **Why:** Events 21 through 24 are missing. The snapshot includes their effects and a version to reject older updates.
+>
+> **Common wrong answer:** Replaying from 25 alone can omit a score.
+>
+> **Learn it:** [[System Design Live Updates and Late Events#Resume after the tunnel]]
+
+### Q7 · medium · Four ready Pods average 75 percent processor utilization against 50 percent. A second valid metric calls for eight. With a maximum of seven, what is the capped recommendation before rate limits? #level/mid
+
+> [!tip]- Hint
+> Compute the first ratio. Combine both requests before applying the cap.
+
+> [!success]- Answer
+> **Short answer:** Seven Pods.
+>
+> **Why:** Four times 75 divided by 50 is six. The larger metric asks for eight. The configured ceiling permits seven.
+>
+> **Common wrong answer:** Adding the requests treats two measurements of the same work as independent fleets.
+>
+> **Learn it:** [[System Design Autoscaling and Recovery Drills#Calculate the controller recommendation]]
+
+## Hard
+
+### Q8 · hard · Two regions each sell the last seat from local stock and both write zero. Does a final stored zero prove only one sale? #level/senior
+
+> [!tip]- Hint
+> Count customer promises separately from the final value. Which checks occurred together?
+
+> [!success]- Answer
+> **Short answer:** No. Reconcile both receipts and enforce a single conditional authority for that seat.
+>
+> **Why:** Each local copy allowed one sale. A last-writer-wins merge leaves one value while two passengers can hold promises.
+>
+> **Common wrong answer:** Changing routing alone cannot revoke a sale already approved.
+>
+> **Learn it:** [[System Design Quorums and Regional Failover#Route requests across regions]]
+
+### Q9 · hard · A report emits accumulating totals of 7 then 9. The second arrives twice. A chart shows 25. What repair preserves corrections? #level/senior
+
+> [!tip]- Hint
+> Recover the arithmetic. Which value includes the earlier records?
+
+> [!success]- Answer
+> **Short answer:** Replace the keyed window result with the newest revision, giving nine.
+>
+> **Why:** Seven plus nine plus nine is 25. Replacing by revision also permits a later valid correction down to eight.
+>
+> **Common wrong answer:** Keeping the largest numeric total would ignore legitimate downward corrections.
+>
+> **Learn it:** [[System Design Live Updates and Late Events#Replace totals or add differences]]
+
+### Q10 · hard · A synthetic run misses four deadlines in 200 attempts. The error allowance is 0.1 percent and the stop threshold is three misses. What should happen? #level/senior
+
+> [!tip]- Hint
+> Calculate the failure fraction. Compare both the threshold and the target.
+
+> [!success]- Answer
+> **Short answer:** Stop the drill and investigate why the third miss did not stop it earlier.
+>
+> **Why:** Four out of 200 is two percent, twenty times the allowance. Restore the baseline and reconcile submitted jobs before rerunning.
+>
+> **Common wrong answer:** Waiting until the synthetic run spends a full monthly budget violates the local stop rule.
+>
+> **Learn it:** [[System Design Autoscaling and Recovery Drills#Set a stop rule before a drill]]
+
+## Expert
+
+### Q11 · expert · Three of five voters can communicate. Candidate X has more entries but an older last entry term than both peers. Can X win by counting the reachable machines? #level/senior
+
+> [!tip]- Hint
+> Compare histories before counting votes. Which field takes priority?
+
+> [!success]- Answer
+> **Short answer:** No. Both peers can reject the stale candidate.
+>
+> **Why:** The last term is compared before length. X has only its own vote. A later eligible candidate needs three votes in its term.
+>
+> **Common wrong answer:** Treating the longest log as freshest ignores leadership history.
+>
+> **Learn it:** [[System Design Quorums and Regional Failover#Elect a leader with a usable history]]
+
+### Q12 · expert · A goal was committed on three of five voters and the reply vanished. A new leader is serving. How should the scorer resume? #level/senior
+
+> [!tip]- Hint
+> Separate the reply from the decision. Which identifier survives leadership change?
+
+> [!success]- Answer
+> **Short answer:** Recover the accepted result by the original operation identity.
+>
+> **Why:** An eligible new leader preserves the committed history. Read the authoritative result or retry safely under that identity. Confirm one change to the score.
+>
+> **Common wrong answer:** Sending another unconditional goal under a new key can count the play twice.
+>
+> **Learn it:** [[System Design Scenario - Restore a Live Broadcast#Change leaders during publication]]
+
+> [!lesson-nav] System Design Interview · 2 of 2
+> [[System Design Interview - Saffron at Scale|← Previous]] · [[_System Design Interview|Interview map]] · [[_Rust|Next → Rust]]

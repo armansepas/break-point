@@ -1,0 +1,117 @@
+---
+id: system-design/multipart-uploads
+title: "System Design Multipart Uploads"
+description: "Split a large object into numbered parts, retry only missing bytes and separate a completed upload from a published file."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 system recovery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6 · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [system-design, concept, enriched]
+---
+
+# System Design Multipart Uploads
+
+## 80/20
+
+A multipart upload gives each piece a number inside one upload session. Save the successful part receipts, assemble them in order and verify the result before making the object visible to readers.[^focus]
+
+A field reporter has 17 MiB of audio. Her connection drops after 16 MiB. A single failed transfer might mean resending the entire recording. How little must she resend if the first two chunks are already stored?
+
+> [!ai] Local model
+> The recording and receipts are sample data. The Amazon S3 guide supplies the operations and limits. The examples use paper records and a local simulation. They do not issue cloud requests.[^ref]
+
+## Choose the size and number of parts
+
+A mebibyte, abbreviated MiB, contains 1,048,576 bytes. A [[Programming Fundamentals Bits and Overflow#Byte|byte]] is one unit of file data. With 8 MiB pieces a 17 MiB recording needs two full pieces and one final MiB. The tail can be smaller than the usual minimum.[^ref]
+
+Amazon S3 accepts part numbers 1 through 10,000. A non-final part must be at least 5 MiB and at most 5 GiB, where one GiB contains 1,024 MiB. Use consecutive numbers from one, which also fits checksum workflows. Splitting every file into one-MiB pieces fails for this recording because the early parts are too small.
+
+| Number | Range in MiB | Local receipt |
+| --- | --- | --- |
+| 1 | Start at 0, stop before 8 | A |
+| 2 | Start at 8, stop before 16 | B |
+| 3 | Start at 16, stop before 17 | C |
+
+For 100 GiB, multiply by 1,024 to get 102,400 MiB. At 8 MiB per part this needs 12,800 parts, beyond the limit. At 16 MiB it needs 6,400. Bigger chunks mean fewer requests and more data to resend on one failed transfer. For a small avatar one ordinary upload may cost less work than maintaining a session.
+
+## Recover a missing part
+
+The upload ID identifies an unfinished assembly. A part number identifies a position inside it. An ETag is the value returned for a stored part. The completion request needs the selected part numbers with their matching ETags.[^ref]
+
+#level/mid
+
+Start session U7 for a new object key, the name used to find this recording. Send parts 2 and 1. Save their returned values B and A against U7 and the file version. After the interruption recover the session and send only part 3 if the first two receipts and source bytes still match. A later upload of the same number replaces its earlier part. Save the newly returned receipt. Completing with stale values can fail.
+
+If the reporter edits the recording before resuming, keeping the original name and length proves little. Start a fresh session unless the source version can be matched reliably. Otherwise the beginning of one interview can be joined to the end of another. Use an agreed full-object checksum, a value computed from the bytes to check integrity, and compare it to the expected value. Do not assume the completed multipart ETag is the digest of the original file.
+
+## Reproduce an out of order transfer
+
+A local model can test bookkeeping. Here each letter stands for a full part and the final letter represents the short tail. Save as `parts.mjs` and run `node parts.mjs` with Node 24.22.3. Each invocation starts empty.
+
+```js
+import assert from 'node:assert/strict'
+const parts = new Map()
+let revision = 0
+function put(number, bytes) {
+  const tag = ++revision
+  parts.set(number, { bytes, tag })
+  return tag
+}
+function finish(receipts) {
+  return [1, 2, 3].map(number => {
+    const part = parts.get(number)
+    if (!part || receipts.get(number) !== part.tag) throw Error('missing or stale')
+    return part.bytes
+  }).join('')
+}
+const saved = new Map()
+saved.set(2, put(2, 'B'))
+saved.set(1, put(1, 'A'))
+assert.throws(() => finish(saved), /missing/)
+saved.set(3, put(3, 'C'))
+console.log(finish(saved))
+const replacement = put(2, 'X')
+assert.throws(() => finish(saved), /stale/)
+saved.set(2, replacement)
+console.log(finish(saved))
+```
+
+A map associates each number with its latest record. The local counter produces a different example tag on every write. Real ETags are opaque. First the missing third part prevents assembly. The explicit number order then yields ABC. Replacing the second part invalidates the saved receipt in this model. Updating the receipt yields AXC, a structurally complete file with changed contents. That last result is why business publication needs an independent content check.
+
+> [!ai] Verified locally
+> Running the example under Node 24.22.3 produced ABC and AXC. Both failure assertions passed. The test does not contact S3.
+
+## Publish exactly the verified object
+
+A presigned URL grants a limited operation for a time. A still-valid upload URL can be reused. A database flag saying ready cannot prevent a later overwrite of a mutable object key.[^ref]
+
+#level/senior
+
+Allocate a private staging key for each attempt. Restrict the operation to that destination. After completion, verify size, integrity and ownership, then publish a reference to an immutable version or a separately protected copy. If the completion response disappears, look up the expected version and compare evidence before retrying or beginning another upload. A matching name alone could belong to a different attempt.
+
+For abandoned sessions stop scheduling work, wait for outstanding parts to settle, abort and check cleanup. Configure lifecycle cleanup as a backstop. Incomplete parts can accumulate storage charges. Distinguish an unfinished session from a completed object that was never published. The latter needs its own reconciliation policy.
+
+## Diagnose a playable but wrong recording
+
+A producer hears an older opening and a newly edited ending. All three upload calls succeeded. Write the most likely session error, name the evidence to collect and describe how to repair the recording without disrupting an existing good version.
+
+> [!tip]- Compare identities
+> Match source revision and upload ID for each part. What does an accepted part prove about the other parts?
+
+> [!success]- Rebuild one version
+> Suspect a resumed upload using edited bytes. Compare part boundaries and the expected full-file integrity value with the stored version. Recreate the file in a new staging session from one known source. Keep the current good reference until the replacement passes integrity and playback checks. Resending only the last part preserves the suspect opening.
+
+Continue to [[System Design Scenario - Restore a Live Broadcast#Recover the archive independently|archive recovery during a live show]].
+
+
+[^focus]: [[src 2026-12-29 system recovery labs#Object assembly]]
+[^ref]: [[src 2026-12-29 system recovery labs#Object assembly]]
+
+> [!lesson-nav] System Design · 20 of 24
+> [[System Design Quorums and Regional Failover|← Previous]] · [[_System Design|Topic map]] · [[System Design Autoscaling and Recovery Drills|Next → Autoscaling and Recovery Drills]]

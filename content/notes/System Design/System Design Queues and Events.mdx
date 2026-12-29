@@ -4,7 +4,7 @@ title: "System Design Queues and Events"
 description: "An order succeeds while email delivery is unavailable. Should the customer wait?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
+sources: ["[[src 2026-12-29 system recovery labs]]", "[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -183,6 +183,24 @@ A receipt exists, but its email job is absent from both the main queue and the f
 >
 > Compare [[System Design Queues and Events#5. The transactional outbox|recording the work alongside the sale]] with [[Saffron Kafka Events#Two ways to lose lunch|saving a message alongside a receipt]].
 
+## Stop an expired worker from finishing
+
+A lease grants a worker the right to act until a deadline. In `labs/saffron/events.py`, the worker has 15 seconds and an attempt number. A delayed first worker must lose its right to finish after another worker claims the same job.[^field]
+
+#level/senior
+
+> [!ai] Trace the local code on paper
+> Use one pending job E7 for a placed order. At second 0 worker A claims attempt 1. At second 16 worker B finds an expired running job and claims attempt 2. At second 17 A wakes up. At second 18 B tries to finish.
+
+A sees a running job with a future deadline. Checking only those two facts would let A finish B’s work. The update in `worker` also compares the attempt number. One differs from two, so A gets no returned row. B finds its own attempt and a valid lease. The transaction marks the job done and changes the order from placed to accepted.
+
+Suppose A printed a physical label before pausing. Does the lease prevent B from printing another?
+
+> [!success]- Identify the unprotected effect
+> The database protects the final state transition. It cannot retract A’s label. Give the printer a stable job identity with a way to recover prior outcomes, or pause uncertain jobs for reconciliation. Compare [[Project Architectures Sagas and Compensation#Reconstruct a double delivery|a duplicated certificate]].
+
+[^field]: [[src 2026-12-29 system recovery labs#Delivery and event time]]
+
 ## Check yourself
 
 > [!question]- Why does the outbox need the event in the same database as the order?
@@ -212,5 +230,5 @@ A receipt exists, but its email job is absent from both the main queue and the f
 
 [^focus]: [[src 2026-12-27 saffron marketplace reliability]] · [[src 2026-11-29 system-design docs]]
 
-> [!lesson-nav] System Design · 8 of 19
+> [!lesson-nav] System Design · 8 of 24
 > [[System Design Consistency and CAP|← Previous]] · [[_System Design|Topic map]] · [[System Design Idempotency and Rate Limiting|Next → Idempotency and Rate Limiting]]

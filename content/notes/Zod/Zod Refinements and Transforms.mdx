@@ -4,7 +4,7 @@ title: "Zod Refinements and Transforms"
 description: "Both pay amounts are numbers but the minimum is larger. What did we miss?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 zod docs]]"]
+sources: ["[[src 2026-12-29 seat number codecs]]", "[[src 2026-11-29 zod docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -145,6 +145,73 @@ The `<string>` on `z.coerce.number<string>()` sets its input type. Without it, t
 
 > [!warning] Never throw inside a refine or transform
 > Zod doesn't catch it, and your app crashes. Return `false` from a refine, or add an issue with `ctx`.[^1]
+
+## Preserve a printed seat number
+
+A **codec** converts a value in both directions and checks each side. A scanner reads the three characters `"007"`. The seating chart works with the number 7. Printing the replacement ticket must recover `"007"`. Decoding takes us into the chart and encoding takes us back to the printer.[^seat-number-codecs]
+
+Begin with [[Zod Basics#1. Define a schema|a schema]], a description of permitted values. We need two. The scanner supplies exactly three digits and the hall contains seats 1 through 250. Which check should catch `"000"`? It has the right shape. Only the hall rule rejects it.
+
+In an empty folder run `npm init -y` and `npm install --save-exact zod@4.6.7`. Save `ticket-codec.mjs` and run `node ticket-codec.mjs`. Each run starts with the same five scans.
+
+```js
+import { z } from 'zod'
+const seat = z.codec(
+  z.string().regex(/^[0-9]{3}$/),
+  z.int().min(1).max(250),
+  {
+    decode: text => Number(text),
+    encode: n => String(n).padStart(3, '0')
+  }
+)
+for (const text of ['007', '7', '000', '251', '250']) {
+  const result = seat.safeParse(text)
+  console.log(text, result.success ? [result.data, seat.encode(result.data)] : result.error.issues[0].code)
+}
+console.log(seat.safeEncode(0).success)
+const loose = z.codec(z.string().regex(/^[0-9]{1,3}$/), z.int(), {
+  decode: Number, encode: String
+})
+console.log(loose.encode(loose.decode('007')))
+try { z.string().transform(Number).encode(7) }
+catch (error) { console.log(error.message) }
+```
+
+The anchors in the pattern require the whole input to match. The brackets allow one digit from 0 to 9 and the braces demand three copies. `z.int()` requires an integer. `padStart` adds zeroes on the left until the text has three characters. It never shortens a long number. The range check has to run in reverse too.
+
+### Locate the failing side #level/mid
+
+The printed code can fail before conversion, the converted seat can fail afterwards, or the application may ask the printer for a seat that never existed. Start by recording the direction and the actual value at each end. The first issue gives a specific clue.[^seat-number-codecs]
+
+> [!ai] Verified
+> On Node 24.22.3 with Zod 4.6.7, `007` gave 7 then `007`, and `250` gave 250 then `250`. The short scan `7` failed with `invalid_format`. The shaped inputs `000` and `251` failed with `too_small` and `too_big`. Encoding 0 returned a failed result. The loose codec returned one character for the original three. The final transform threw an error mentioning `ZodTransform`.
+
+Use `safeParse` for an unknown scan. Check `success` before reading the converted value. For already typed application code, `decode` takes the input type and `encode` takes the output type. Both can throw for invalid values. Use their safe variants for ordinary validation failures. A one-way transform inside an encoding path is a programming error. Adding a safe wrapper cannot supply the missing inverse.[^seat-number-codecs]
+
+### Decide which differences matter #level/senior
+
+A warehouse accepts bins `7`, `07` and `007` as the same location. The loose codec normalizes all three to `7`. For a bin lookup this is useful. For reprinting an original label it loses information. Saving just the number leaves no evidence of which spelling arrived. Store the original scan alongside the normalized location if both are needed. Bound the warehouse number separately before encoding, since the loose example’s integer side also accepts 1000 and its text side cannot.
+
+Now change to customer references where `07` and `7` identify different people. Keep text as the identity throughout. Trying to infer missing digits after conversion can attach a record to the wrong person. Compare [[JavaScript Numbers BigInt and JSON#Keep a receipt identifier|keeping an identifier intact]]. If bad imports already ran, stop automatic merges and recover from original scans before reissuing labels.
+
+**Build a locker converter.** A locker is printed as `L01` through `L80`. Design both directions and give one test that catches a printer bug even when every scan succeeds. Decide whether to use this design for a one-way report that counts valid scans.
+
+> [!tip]- First hint
+> Which characters carry the number?
+
+> [!tip]- Second hint
+> Decode after removing the prefix and restore it outside the padding operation.
+
+> [!success]- Answer
+> ```js
+> const locker = z.codec(z.string().regex(/^L[0-9]{2}$/), z.int().min(1).max(80), {
+>   decode: text => Number(text.slice(1)),
+>   encode: n => 'L' + String(n).padStart(2, '0')
+> })
+> ```
+> Verify `locker.encode(1) === 'L01'` and that `L00`, `L81` and `L1` fail. Padding the entire prefixed value to two places would print `L1`. For a scan-only report the forward checks suffice. A reverse conversion introduces a printer contract that the report never uses.
+
+[^seat-number-codecs]: [[src 2026-12-29 seat number codecs#Forward and reverse parsing]]
 
 ## Convert a positive quantity
 

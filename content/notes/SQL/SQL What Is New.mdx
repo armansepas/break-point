@@ -4,7 +4,7 @@ title: "SQL What Is New"
 description: "The November 29 source already targeted 19.0. These are features of the November 19 release newly taught here. This checkpoint tracks PostgreSQL support separately from SQL standard editions."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -32,10 +32,10 @@ Choose what “previous” means when measurements are missing. For scores 9, mi
 
 ## Missing observations
 
-#level/mid A dish has scores 9, missing, 7. Ordinary LAG respects the missing observation. PostgreSQL 19 adds IGNORE NULLS and explicit RESPECT NULLS for LAG, LEAD, FIRST_VALUE, LAST_VALUE and NTH_VALUE. Use the default when the previous event matters and skip gaps when the previous measurement matters. See [[SQL Window Functions#Partition order and frame]].[^1]
+#level/mid One station has readings 9, missing, 7. Ordinary LAG respects the missing observation. PostgreSQL 19 adds IGNORE NULLS and explicit RESPECT NULLS for LAG, LEAD, FIRST_VALUE, LAST_VALUE and NTH_VALUE. Use the default when the previous event matters and skip gaps when the previous measurement matters. See [[SQL Window Functions#Partition order and frame]].[^1]
 
 ```sql
--- The second dish lacks a measurement.
+-- The second observation lacks a measurement.
 SELECT id, lag(v) OVER w AS previous, lag(v) IGNORE NULLS OVER w AS known
 FROM (VALUES (1,9),(2,NULL),(3,7)) j(id,v) WINDOW w AS (ORDER BY id)
 ORDER BY id;
@@ -46,7 +46,7 @@ INSERT INTO imports VALUES(1) ON CONFLICT(id) DO SELECT RETURNING id;
 
 > [!ai]- Earlier checks on PostgreSQL 19.0
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
-> Dish 3 returned NULL and 9. Both inserts returned 1 in a fresh session.
+> Observation 3 returned NULL and 9. Both inserts returned 1 in a fresh session.
 
 ## Return a conflicting row
 
@@ -87,6 +87,33 @@ Measurements are 4, null, null and 9 in time order. The row directly before 9 co
 >
 > Revisit [[SQL What Is New#Missing observations|Missing observations]], then [[SQL Nulls and Predicates#Count unknown prices explicitly|count unknown prices explicitly]].
 
+## Check what a conflicting row proves
+
+A caller submits reference 7 for 125 cents and then retries with the same reference for 250 cents. PostgreSQL 19 can return the existing row on conflict. Does receiving the expected ID mean the amount was accepted?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE receipt(ref int PRIMARY KEY,cents int NOT NULL);
+INSERT INTO receipt VALUES(7,125) ON CONFLICT(ref) DO SELECT RETURNING *;
+INSERT INTO receipt VALUES(7,250) ON CONFLICT(ref) DO SELECT RETURNING *;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Both calls returned 7 and 125. The second output describes an existing row. Returning an ID alone would hide a different requested amount. Reading the amount alongside the identifier lets the service detect the conflict.
+
+**Your turn.** A second account also submits reference 7. What must change in the key and response handling?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Merge and Upserts#What does the caller need back?]].
+
+> [!success]- Worked answer
+> Scope the key to the authorized account and reference. Compare the complete relevant payload on replay. Never reveal another account’s receipt. On servers without DO SELECT use a supported conflict path and handle races when fetching existing state.
+
+[^application]: [[src 2026-12-29 sql production workflows#Changes]]
+
 ## Check yourself
 
 > [!question]- For the readings 9, missing, 7, what precedes 7 if missing readings count?
@@ -107,5 +134,5 @@ Compare [stable release notes](https://www.postgresql.org/docs/current/release.h
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 21 of 21
-> [[SQL Migrations|← Previous]] · [[_SQL|Topic map]] · [[_SQL Interview|Next → SQL Interview]]
+> [!lesson-nav] SQL · 22 of 22
+> [[SQL Scenario - Reconcile a Delivery Statement|← Previous]] · [[_SQL|Topic map]] · [[_SQL Interview|Next → SQL Interview]]

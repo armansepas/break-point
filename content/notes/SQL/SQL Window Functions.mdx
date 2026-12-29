@@ -4,7 +4,7 @@ title: "SQL Window Functions"
 description: "Rank dishes without collapsing rows.[^lab19]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -93,6 +93,34 @@ Kitchen A has sales of 3 and 5. Kitchen B has a sale of 7 between them. A global
 > [!question]- How can the two top rows always receive the same individual positions on repeat visits?
 > For ROW_NUMBER, include a unique ID after the score to settle ties. Keep that ID out of a rank intended to treat equal scores alike.
 
+## Distinguish a running last value from a final one
+
+A parcel passes packed, sent and delivered. A report needs the final state beside every event. Does ordering the window by step make its last value the final state?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+WITH events(step,state) AS (VALUES(1,'packed'),(2,'sent'),(3,'delivered'))
+SELECT step,last_value(state) OVER (ORDER BY step) AS running_last,
+ last_value(state) OVER (ORDER BY step ROWS BETWEEN UNBOUNDED PRECEDING
+ AND UNBOUNDED FOLLOWING) AS final_state FROM events ORDER BY step;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The default last value followed packed, sent and delivered. Its frame ends at the current row’s last peer. The explicit frame extended to the end, so all three rows showed delivered. Ordering the final result alone cannot change a window frame.
+
+**Your turn.** A model must predict delivery using only information available at dispatch. Which column leaks future information and what changes when step numbers tie?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Ordering and Pagination#Continue after a tied time]].
+
+> [!success]- Worked answer
+> The final state includes events after dispatch. Use a running frame ending at the current event with a stable event ID as a tie breaker. Even a running result can leak tied events if the default peer group includes them.
+
+[^application]: [[src 2026-12-29 sql production workflows#Calculation]]
+
 ## Check yourself
 
 > [!question]- How many rows does a window remove?
@@ -111,5 +139,5 @@ Kitchen A has sales of 3 and 5. Kitchen B has a sale of 7 between them. A global
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 12 of 21
+> [!lesson-nav] SQL · 12 of 22
 > [[SQL Aggregation|← Previous]] · [[_SQL|Topic map]] · [[SQL Ordering and Pagination|Next → Ordering and Pagination]]

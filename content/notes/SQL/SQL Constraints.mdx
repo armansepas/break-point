@@ -4,7 +4,7 @@ title: "SQL Constraints"
 description: "Two clicks create the same saved dish twice. Where can we guarantee uniqueness?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -198,6 +198,39 @@ A price rule accepts values at least zero. A missing value makes the comparison 
 >
 > Revisit [[SQL Constraints#2. CHECK: a boolean rule about the row|2. CHECK: a boolean rule about the row]], then [[PostgreSQL Online Schema Changes#Enforce before validating history|enforce before validating history]].
 
+## Swap two assigned lockers
+
+Two students exchange lockers in one operation. A temporarily duplicated locker would violate an immediate unique rule after the first update. Predict when the database can check the final arrangement.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE locker(person text PRIMARY KEY, number int NOT NULL,
+ CONSTRAINT one_locker UNIQUE(number) DEFERRABLE);
+INSERT INTO locker VALUES ('Jo',3),('Kim',8);
+SET CONSTRAINTS one_locker DEFERRED;
+UPDATE locker SET number=8 WHERE person='Jo';
+SELECT number,count(*) FROM locker GROUP BY number;
+UPDATE locker SET number=3 WHERE person='Kim';
+SET CONSTRAINTS one_locker IMMEDIATE;
+SELECT * FROM locker ORDER BY person;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The deferred rule allowed an intermediate pair of 8s. Switching back to immediate checked the completed swap and returned Jo with 8 and Kim with 3. Omitting the second update would fail the explicit check.
+
+**Your turn.** A scanner can hand out keys after the first update. Is the deferred constraint sufficient protection?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Transactions and Isolation#Recover one optional step]].
+
+> [!success]- Worked answer
+> Do not release physical keys on an intermediate result. Finish the swap and commit successfully before acting. If the swap cannot complete, roll back and inspect the previous ownership. Use immediate checks when a temporary conflict serves no valid workflow.
+
+[^application]: [[src 2026-12-29 sql production workflows#Identity]]
+
 ## Check yourself
 
 > [!question]- Why isn't Zod validation enough?
@@ -232,5 +265,5 @@ A price rule accepts values at least zero. A missing value makes the comparison 
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 5 of 21
+> [!lesson-nav] SQL · 5 of 22
 > [[SQL Normalization|← Previous]] · [[_SQL|Topic map]] · [[SQL Nulls and Predicates|Next → Nulls and Predicates]]

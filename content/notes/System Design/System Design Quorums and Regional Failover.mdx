@@ -1,0 +1,91 @@
+---
+id: system-design/quorums-and-regional-failover
+title: "System Design Quorums and Regional Failover"
+description: "Elect a leader by hand, decide which side can commit and test why redirected traffic can still reach stale data."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 system recovery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6 · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [system-design, concept, enriched]
+---
+
+# System Design Quorums and Regional Failover
+
+## 80/20
+
+A majority can agree on an ordered change even when some machines cannot respond. Choosing which address receives a request and deciding who can commit the result are separate operations.[^focus]
+
+Two stations offer the last sleeper berth. The link between them breaks. If each station sells from its own copy of the seat chart, both passengers can leave with a valid-looking ticket. Which station should be allowed to sell?
+
+> [!ai] Paper exercise
+> Draw five record keepers A through E. Each has a list of accepted changes called a log. Begin with identical lists ending at entry 40, one free berth and A as leader. Station and berth details are invented. The election and commitment rules are from Raft.[^ref]
+
+## Count the votes that can overlap
+
+A quorum is a set large enough to decide. For five voting members Raft needs a majority of three. Any two sets of three drawn from five must share someone because six distinct members would be needed to avoid overlap.[^ref]
+
+Split the members into A and B on one side, C through E on the other. A station can still reach A. Can it safely confirm a sale? A can propose entry 41 and copy it to B, but two votes cannot carry a decision. A waiting passenger should see pending until the outcome is known. A [[Programming Fundamentals First Words#Retry|retry]] must keep the original booking identity.
+
+The other station can reach three members. Once they elect a leader they can proceed. The previous side may still answer network requests while unable to commit. This is the difference between a reachable process and an available booking operation. Compare the [[System Design Consistency and CAP#Keep a booking promise during a network split|choice during a network split]].
+
+Try four voters. A majority still needs three. Lose two and neither remaining pair can commit. With five, losing two leaves three. Adding a fourth voter to three increased the work required for a majority without increasing the number of simultaneous failures tolerated.
+
+## Elect a leader with a usable history
+
+A term is a numbered election period. If C misses messages from leader A in term 8, C can start term 9, vote for itself and request votes. A member grants at most one candidate its vote in that term.[^ref]
+
+#level/mid
+
+Suppose D and E see C’s history ending at entry 40 with the same last term as theirs. They have not voted in term 9. Both vote for C. C now has three votes including its own. It proposes a sale in term 9, saves it locally and obtains successful replication to D and E. That current-term entry can commit. The booking rule must still check the free seat before accepting another sale.
+
+Reconnect A and B. A learns of the higher term and steps down. An incompatible uncommitted entry on A can be replaced as the log is repaired. A client that lost a reply needs an authoritative lookup by purchase identity. Treating all timeouts as cancellations can create a second booking.
+
+Change the history. C has entries through 39 but D and E have 40 in the same last term. Both refuse C. Raft compares the last entry’s term first, then its index for equal terms. A longer history ending in an older term can still lose. Staggered election timeouts help a later candidate collect votes after a split. A majority alone would be unsafe without the voting and log rules.
+
+## Separate replication from permission
+
+Replication copies changes to other machines. A prior-term entry stored on three of five members is not by itself sufficient evidence for a new Raft leader to declare it committed just by counting those copies.[^ref]
+
+#level/senior
+
+Write entry 41 from term 8 on three sheets, then elect an eligible leader in term 9. The leader can replicate a current-term entry 42 to a majority. Committing 42 commits the preceding prefix through 41 as well. This distinction matters when leadership changes during replication. The example assumes a fixed voting set. Editing the voter list independently on both sides of a split destroys the overlap argument.
+
+In etcd v3.7 the majority side of a split can recover service after an election. Losing a majority prevents new writes. A read explicitly configured as serializable may return stale data. For a completed allocation, use a read with the required freshness and make the actual claim conditional at the authority. Even a fresh read followed by an unconditional write can race a competing buyer.
+
+## Route requests across regions
+
+Regional failover directs requests to a surviving location. If a nearby address stops responding, a [[Networking DNS Resolution#Plan an address change|name service can steer]] new lookups elsewhere. An existing connection or a cached address may continue using the old route.[^ref]
+
+A concert uses latency-based routing, which selects from configured regions using estimates of network delay. Add health checks that exercise a representative read. A quick regional response still says nothing about who owns the final ticket. Test clients with the new address, the previous address and an open connection. Reject or forward writes from a site that has lost authority.
+
+Compare two real DynamoDB global table modes. Multi-Region eventual consistency can reconcile concurrent changes to a whole item by last writer wins. If two regions each start from one seat and write zero, the final stored value of zero hides two customer promises. Conditional checks against separate local copies cannot by themselves protect the global promise.
+
+Multi-Region strong consistency synchronously replicates a change to another participating region before success. Two replicas plus a witness are one supported shape. The witness participates without serving as a full table. Concurrent changes may conflict. Re-read the decision and retry a conditional update only while the seat is free. Budget for higher write latency and check regional support. These are AWS contracts. The Raft exercise illustrates agreement without assuming that DynamoDB implements that particular algorithm.
+
+## Rehearse a regional outage
+
+A sports store places two voters in North, two in South and one in West. North can reach South but neither can reach West. Later the North to South link also breaks. Give the write result in both phases, then redesign the service if each disconnected region must continue selling limited stock.
+
+> [!tip]- Count communicating voters
+> Draw connected groups after each change. A reachable website can sit beside an isolated voter.
+
+> [!tip]- Change the promise
+> Could each store receive a separate supply before the outage?
+
+> [!success]- Separate shared and local stock
+> Four connected voters can form a majority after the first break. The later groups have two, two and one, so none can commit to the shared log. Before disconnection allocate five uniquely numbered items to North, three to South and two to West. Enforce each allocation in its own available local store. North must stop after five even if West has leftovers. Allowing each region to sell all ten invites overselling.
+
+Continue with [[System Design Scenario - Restore a Live Broadcast#Change leaders during publication|a lost publication reply]].
+
+
+[^focus]: [[src 2026-12-29 system recovery labs#Agreement and routing]]
+[^ref]: [[src 2026-12-29 system recovery labs#Agreement and routing]]
+
+> [!lesson-nav] System Design · 19 of 24
+> [[System Design Tracking During Outages|← Previous]] · [[_System Design|Topic map]] · [[System Design Multipart Uploads|Next → Multipart Uploads]]

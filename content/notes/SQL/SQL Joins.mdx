@@ -4,7 +4,7 @@ title: "SQL Joins"
 description: "A restaurant has no open dishes. Should it vanish from an owner report?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -246,6 +246,37 @@ Orders 1 and 2 exist. Order 1 has two delivery attempts and order 2 has none. Dr
 > [!ai] Practice case
 > The inputs are invented for this exercise. The underlying rule comes from [[src 2026-12-15 sql language and queries]].
 
+## Find an unexpected delivery too
+
+Dispatch planned parcels A and B. The scanner recorded B and C. A left join from the plan finds a missing scan. Can it also expose an unexpected parcel?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE planned(code text PRIMARY KEY);
+CREATE TEMP TABLE scanned(code text PRIMARY KEY);
+INSERT INTO planned VALUES('A'),('B');
+INSERT INTO scanned VALUES('B'),('C');
+SELECT p.code,s.code FROM planned p LEFT JOIN scanned s USING(code) ORDER BY p.code;
+SELECT p.code,s.code FROM planned p FULL JOIN scanned s USING(code)
+ ORDER BY coalesce(p.code,s.code);
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The full join returned A without a scan, B on both sides and C without a plan. The left join omitted C. The full join retains unmatched rows from either list. Uniqueness prevents repeated scans multiplying these pairs.
+
+**Your turn.** A scanner sends B twice and the investigator needs both events. How do you preserve them while keeping one row per parcel in the report?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Aggregation#How it works]].
+
+> [!success]- Worked answer
+> Keep events with independent scan IDs. Count them per parcel before joining to the plan. Expect B with count two and C still unexpected. Deduplicating the raw stream would discard evidence of the second scan.
+
+[^application]: [[src 2026-12-29 sql production workflows#Projection]]
+
 ## Check yourself
 
 > [!question]- You need every customer, with their profile headline if they have one. Which join?
@@ -276,5 +307,5 @@ Orders 1 and 2 exist. Order 1 has two delivery attempts and order 2 has none. Dr
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 9 of 21
+> [!lesson-nav] SQL · 9 of 22
 > [[SQL Relationships|← Previous]] · [[_SQL|Topic map]] · [[SQL Set Operations|Next → Set Operations]]

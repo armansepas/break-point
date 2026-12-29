@@ -1,0 +1,147 @@
+---
+id: sql/scenario-reconcile-a-delivery-statement
+title: "SQL Scenario - Reconcile a Delivery Statement"
+description: "Compare item charges and split payments, preserve missing evidence and recover from a mistaken match."
+type: scenario
+level: senior
+topics: ["[[_SQL]]"]
+status: draft
+sources: ["[[src 2026-12-29 sql production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sql, enriched, scenario]
+---
+
+# SQL Scenario - Reconcile a Delivery Statement
+
+A customer buys two lemon rice bowls with tofu. Finance sees 4,000 cents billed and 4,000 cents collected. The numbers agree. Why is a customer holding a receipt for only 2,000?
+
+> [!ai] Fixture
+> The menu in `apps/docs/src/app/saffron/order.ts` lists a bowl at 800 cents plus 200 for tofu. Try two bowls in [[_Saffron|Saffron]]. This exercise invents split payments. Each item row below is one final billed line. Other orders use simplified final amounts. No payment network is contacted.
+
+## Trace the multiplication
+
+A join pairs every matching row. With two billed lines and two card payments for order 42 there are four possible pairs. Each line appears twice, once per card. First draw those pairs on paper. Then start a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private psql session]] and run these blocks in order.[^focus]
+
+The line number distinguishes two equal purchases. A payment reference distinguishes two transfers. The [[SQL Tables and Keys#Generated values and business identity|primary keys]] prevent repeated identities. A payment from the provider can refer to an order absent from our export. Keep that evidence available for investigation.
+
+
+```sql
+BEGIN;
+CREATE TEMP TABLE item(order_id int,line int,cents int NOT NULL,
+ PRIMARY KEY(order_id,line));
+CREATE TEMP TABLE payment(ref text PRIMARY KEY,order_id int NOT NULL,
+ cents int NOT NULL);
+INSERT INTO item VALUES (42,1,1000),(42,2,1000),(43,1,600),(44,1,500);
+INSERT INTO payment VALUES
+ ('p1',42,1300),('p2',42,700),('p3',43,650),('p4',45,900);
+SELECT order_id,line,ref,i.cents,p.cents FROM item i JOIN payment p USING(order_id)
+ ORDER BY order_id,line,ref;
+SELECT order_id,sum(i.cents),sum(p.cents),sum(DISTINCT i.cents)
+ FROM item i JOIN payment p USING(order_id) GROUP BY order_id ORDER BY order_id;
+```
+
+
+Read the first pair as “line 1 of 42 costs 1,000 and payment p1 for 42 contributes 1,300”. The next pair repeats the line with p2 for 700. The second line repeats both payments. The join knows only their shared order number. It does not allocate a particular card to a particular bowl.
+
+Summing all four pairs gives 4,000 on each side. Summing distinct line amounts gives 1,000 because both bowls cost exactly the same. Removing identical **amounts** loses legitimate purchases. Check [[SQL Aggregation#How it works]] for why adding another matching collection changes the count.
+
+```mermaid
+flowchart LR
+  A["Two billed lines"] --> B["One expected amount per order"]
+  C["Two card entries"] --> D["One actual amount per order"]
+  B --> E["Compare by order number"]
+  D --> E
+  E --> F["Only unexplained differences"]
+```
+
+Each side reaches one row per order before the comparison. This prevents either collection from multiplying the other.[^focus]
+
+## Compare one row per order
+
+#level/mid
+
+Reconciliation means matching independently recorded facts and explaining disagreements. One total per order answers whether the amounts agree. It cannot tell us which card paid for each bowl. For that question require an explicit allocation table recording order, line, payment reference and allocated cents.
+
+The two named queries after WITH calculate independent totals. A [[SQL Joins#Find an unexpected delivery too|full join]] keeps unmatched orders from either list. The saved query called exceptions recalculates differences when read. Before running it predict which side is missing for 44 and 45.
+
+
+```sql
+CREATE TEMP VIEW exceptions AS
+WITH due AS (
+ SELECT order_id,sum(cents) AS expected FROM item GROUP BY order_id
+), paid AS (
+ SELECT order_id,sum(cents) AS actual FROM payment GROUP BY order_id
+)
+SELECT order_id,expected,actual,CASE
+ WHEN expected IS NULL THEN 'unmatched payment'
+ WHEN actual IS NULL THEN 'no payment'
+ ELSE 'amount mismatch' END AS issue
+FROM due FULL JOIN paid USING(order_id)
+WHERE expected IS DISTINCT FROM actual;
+SELECT * FROM exceptions ORDER BY order_id;
+```
+
+
+Order 42 now has 2,000 on each side and disappears from the exceptions. Order 43 expects 600 but has 650. Order 44 expects 500 with no reported payment. Order 45 has a payment of 900 with no bill. A left join from bills would silently lose 45. The original inner join also lost 44.
+
+Rows require non-null amounts. Therefore a missing aggregate here indicates an absent side. If individual amounts could be unknown, a missing sum could instead mean every value in a group was unknown. Count input rows and known values separately before assigning a cause. The [[SQL Nulls and Predicates#Who passes the filter|null-aware comparison]] keeps a missing amount visible against a known amount.
+
+## Back out a tempting repair
+
+#level/senior
+
+Changing 45 to 44 would reduce the number of exceptions. The payment amount and reference give no evidence for that reassignment. Use a [[SQL Transactions and Isolation#Recover one optional step|savepoint]] to show why fewer exceptions can mean worse records.
+
+Assume a later, independently authenticated export supplies payment p5 for order 44. A repeated download supplies the same reference and amount. Predict how many payments should remain and which investigations should stay open.
+
+
+```sql
+SAVEPOINT uncertain;
+UPDATE payment SET order_id=44 WHERE ref='p4';
+SELECT * FROM exceptions ORDER BY order_id;
+ROLLBACK TO uncertain;
+INSERT INTO payment VALUES ('p5',44,500) ON CONFLICT(ref) DO NOTHING;
+INSERT INTO payment VALUES ('p5',44,500) ON CONFLICT(ref) DO NOTHING;
+SELECT * FROM exceptions ORDER BY order_id;
+SELECT count(*),sum(cents) FROM payment;
+ROLLBACK;
+```
+
+
+The guessed reassignment leaves 44 expecting 500 against 900. The count of exceptions drops to two while the record for 45 is now misleading. Undoing the change restores three. The real p5 adds exactly one payment. The identical replay inserts none. Five transfers total 4,050 cents. Only 43 and 45 remain unresolved. The final rollback removes the entire lab. Discard the private server.
+
+For a live investigation retain the original export, source account, reference and retrieval time. Align the reporting period on both sides before declaring money missing. A payment arriving one minute after the cutoff may explain a temporary difference. Reconciliations should report unresolved evidence without automatically charging or refunding anyone. A source reference reused with different values requires a conflict investigation as in [[SQL What Is New#Check what a conflicting row proves]].
+
+## Build the next statement
+
+1. Change the second p5 amount to 550. Predict the stored total and show a query that detects the changed replay.
+2. Add a legitimate zero-cent promotion as order 46 with no payment. Predict its exception and decide where to handle the rule.
+3. An auditor now wants to know which card funded a refunded bowl. Can the existing records answer?
+
+> [!tip]- Hint
+> Separate a provider assertion, a stored transfer and a business exemption. The same total can come from different allocations.
+
+> [!success]- Worked answer
+> Before the final rollback use `SELECT ref,cents FROM payment WHERE ref='p5' AND cents IS DISTINCT FROM 550;`. It returns p5 with 500. The stored total stays 4,050, so DO NOTHING alone masks a conflicting replay. Hold it for investigation.
+>
+> Add `INSERT INTO item VALUES (46,1,0);` and read the view again. The expected amount is zero and the payment side absent. Keep an explicit authorization for free orders and classify only approved cases as exempt. Replacing every absent amount with zero would blur the evidence.
+>
+> Both cards could have contributed to either bowl. Record allocations at purchase and check that their sums agree with each line and each payment. See [[SQL Scenario - Reconcile a Delivery Statement#Compare one row per order]].
+
+## Thirty second answer
+
+Match facts at the order level after adding each side independently. Keep unmatched rows in both directions. Verify missing, extra and conflicting references against the original evidence before changing records. Reapply a duplicate file and compare actual stored amounts as well as counts.
+
+> [!ai] Verified
+> PostgreSQL 19.0 produced the incorrect 4,000 and 1,000 totals, then three exceptions. Reversing the guessed match and accepting the repeated p5 once left five payments and two exceptions.
+
+[^focus]: [[src 2026-12-29 sql production workflows#Projection]]
+
+> [!lesson-nav] SQL · 21 of 22
+> [[SQL Migrations|← Previous]] · [[_SQL|Topic map]] · [[SQL What Is New|Next → What Is New]]

@@ -4,7 +4,7 @@ title: "JavaScript Fetch and Cancellation"
 description: "The feed reports success on a 404 and sometimes displays yesterday’s search. Treat transport, status, parsing, validation and ownership as separate decisions."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 repeated field values]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -119,6 +119,71 @@ A later returns an error and erases B’s dishes. Which branch is missing the gu
 
 > [!success]- Worked answer
 > Check the same request number before changing error and loading state. Simulate late success and late failure separately.
+
+## Read repeated form fields
+
+A `FormData` value is an ordered list of named entries. A workshop application can send `track=ink` and `track=clay` together. Asking for one value with `get` gives `"ink"`. Asking with `getAll` gives both in order. Each entry can hold text or a file.[^repeated-field-values]
+
+Imagine a booking preview says two seats while the saved booking says four. First suspect either a second submission or a difference in how one message was read. Count requests and then inspect **all** quantities on that request before converting it. Here a visible input and an old hidden input share one name.
+
+Save this as `fields.mjs`. Run `node fields.mjs` again for a fresh list. Before running, predict which line will first mention four.
+
+```js
+const data = new FormData()
+data.append('track', 'ink')
+data.append('track', 'clay')
+data.append('qty', '2')
+data.append('qty', '4')
+data.append('note', '')
+console.log(data.getAll('track'), data.get('qty'), Object.fromEntries(data).qty)
+console.log(data.get('missing'), data.getAll('missing'), data.has('note'))
+function oneQuantity(fields) {
+  const values = fields.getAll('qty')
+  const first = values[0]
+  return values.length === 1 && typeof first === 'string' && /^[1-4]$/.test(first)
+    ? Number(first) : null
+}
+console.log(oneQuantity(data))
+data.set('qty', '2')
+console.log(oneQuantity(data), data.getAll('track'))
+data.set('qty', new Blob(['2']), 'two.txt')
+console.log(oneQuantity(data))
+```
+
+`append` adds one more entry. `Object.fromEntries` builds an ordinary object one pair at a time. Writing its `qty` property twice replaces the earlier value. A preview reading the first entry displays 2 and a server converting the same list into an object sees 4. Reversing the entries reverses the disagreement. Neither result tells you which quantity the visitor wanted.[^repeated-field-values]
+
+The missing field produces `null` for one lookup and an empty list for all matches. The note exists even though its text is empty. The guard reads position zero, then demands a single text value matching one digit from 1 through 4. The conditional operator after `?` picks the number on success and the value after `:` on failure. A file holding the character 2 remains a file. The `Blob` constructor packages the bytes and the third argument supplies a filename.
+
+> [!ai] Verified
+> Node 24.22.3 printed both tracks, then 2 and 4, then `null [] true`. The guard returned `null`, 2 and `null`. Setting the quantity preserved both tracks. This tests the entry list independently of networking.
+
+### Decide who can replace an entry #level/mid
+
+A preferences editor owns its draft. Changing one radio choice from weekly to daily should leave one schedule, so `set` is appropriate. Change the requirement to two reminder times and `set` would silently erase the first. Append each choice and read them together. If the user clears all times, `delete('time')` removes every matching entry.[^repeated-field-values]
+
+A ticket office receiving someone else’s draft has a different obligation. Calling `set` before validation would destroy evidence of the duplicate. Reject it at the receiver and fix the extra control at the sender. Keep the original list until each field’s rule is applied. Compare the one-value shortcut in [[Next.js POST Requests and Live Receipts#Submit before JavaScript loads|the paper desk]]. A single HTTP request can still contain two quantities.
+
+**Build a contact importer.** Accept one or more nonblank text addresses under `to`, keep their order, and allow a single optional `subject`. Reject a file in either field. Predict the result for two identical subjects and for an omitted subject. Do not send anything.
+
+> [!tip]- First hint
+> Which conversion hides how many subjects arrived?
+
+> [!tip]- Second hint
+> Use two lists. Check each length before extracting a scalar.
+
+> [!success]- Answer
+> ```js
+> function draft(fields) {
+>   const to = fields.getAll('to')
+>   const subjects = fields.getAll('subject')
+>   if (!to.length || !to.every(x => typeof x === 'string' && x.trim())) return null
+>   if (subjects.length > 1 || subjects.some(x => typeof x !== 'string')) return null
+>   return { to, subject: subjects[0] ?? '' }
+> }
+> ```
+> Identical duplicates still violate the one-subject rule. Absence gives an empty subject here by policy. The check only establishes nonblank text. It says nothing about whether mail can be delivered.
+
+[^repeated-field-values]: [[src 2026-12-29 repeated field values#Entry lists and object conversion]]
 
 ## Check yourself
 

@@ -4,7 +4,7 @@ title: "SQL Subqueries and CTEs"
 description: "A subquery is a query inside another query: a single value, a list for IN, a yes/no for EXISTS, or a table in FROM. A CTE (WITH name AS (…)) gives a subquery a name, so a big query reads top to bottom as small steps."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -243,6 +243,38 @@ Kitchen A has four active dishes and kitchen B has none. A plain inner join retu
 >
 > Revisit [[SQL Subqueries and CTEs#2. EXISTS: is there at least one?|2. EXISTS: is there at least one?]], then [[SQL Joins#Find kitchens without a match|find kitchens without a match]].
 
+## Distinguish a place from a route
+
+A hiker can walk from A to B or C and from either to D. D also leads back to A. The park needs both a list of reachable stops and a count of routes that avoid revisiting a stop.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+WITH RECURSIVE edge(a,b) AS (VALUES ('A','B'),('A','C'),('B','D'),('C','D'),('D','A')),
+ walk(stop,path) AS (
+ SELECT 'A'::text,ARRAY['A']::text[]
+ UNION ALL
+ SELECT b,array_append(path,b) FROM walk JOIN edge ON stop=a
+ WHERE NOT (b=ANY(path))
+)
+SELECT stop,count(*) FROM walk GROUP BY stop ORDER BY stop;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The path starts at A. Each recursive step appends a destination only if it is absent from that path. D appeared twice, once via each intermediate stop. No route reentered A. A global visited set would lose the second valid route.
+
+**Your turn.** Remove the edge back to A. Will UNION instead of UNION ALL merge the two visits to D if you retain the path? How can a stop inventory avoid growing paths?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Set Operations#Combine feeds without losing evidence]].
+
+> [!success]- Worked answer
+> The full rows differ by path so both survive UNION. For reachability alone project only the stop and use UNION to suppress previously seen stops. Test with the cycle restored. Route enumeration can still grow rapidly even when each route is finite.
+
+[^application]: [[src 2026-12-29 sql production workflows#Calculation]]
+
 ## Check yourself
 
 > [!question]- Why did `NOT IN (SELECT restaurant_id FROM users)` return nothing?
@@ -276,5 +308,5 @@ Kitchen A has four active dishes and kitchen B has none. A plain inner join retu
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 15 of 21
+> [!lesson-nav] SQL · 15 of 22
 > [[SQL Views and Materialized Views|← Previous]] · [[_SQL|Topic map]] · [[SQL Indexes|Next → Indexes]]

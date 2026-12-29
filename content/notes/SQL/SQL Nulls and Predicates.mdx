@@ -4,7 +4,7 @@ title: "SQL Nulls and Predicates"
 description: "An unknown price disappears from both the high and low buckets.[^lab19]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -81,6 +81,34 @@ Prices are 20, 50, 80 and null. The test above 50 selects only 80.[^transfercase
 > [!question]- Why can a missing entry in an exclusion list hide other dishes?
 > To pass NOT IN, a value must differ from every excluded value. Comparing it with NULL cannot establish that final difference. WHERE keeps only definite matches.
 
+## Route uncertain inspections
+
+Three inspections report pass, fail and missing. A safety gate needs verified passes. An investigation list needs everyone without a verified pass.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE inspection(id int,passed boolean);
+INSERT INTO inspection VALUES(1,true),(2,false),(3,NULL);
+SELECT id FROM inspection WHERE NOT passed ORDER BY id;
+SELECT id FROM inspection WHERE passed IS NOT TRUE ORDER BY id;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Only row 2 satisfied NOT passed. Rows 2 and 3 satisfied IS NOT TRUE. Negating an unknown value leaves it unknown, which a filter discards. A missing inspection would silently disappear from the first queue.
+
+**Your turn.** A penalty must apply only to confirmed failures. Which list can issue it, and how do you test both queues after the missing result arrives?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Aggregation#Count confirmed sales only]].
+
+> [!success]- Worked answer
+> Use IS FALSE for the penalty and IS NOT TRUE for investigation. A late pass for 3 should remove it from investigation without creating a penalty. A late failure keeps it in investigation and adds a penalty candidate.
+
+[^application]: [[src 2026-12-29 sql production workflows#Projection]]
+
 ## Check yourself
 
 > [!question]- What does NULL = NULL return?
@@ -99,5 +127,5 @@ Prices are 20, 50, 80 and null. The test above 50 selects only 80.[^transfercase
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 6 of 21
+> [!lesson-nav] SQL · 6 of 22
 > [[SQL Constraints|← Previous]] · [[_SQL|Topic map]] · [[SQL Types and Expressions|Next → Types and Expressions]]

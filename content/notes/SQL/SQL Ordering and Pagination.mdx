@@ -4,7 +4,7 @@ title: "SQL Ordering and Pagination"
 description: "An owner posts between page requests.[^lab19]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -80,6 +80,36 @@ At 09:00 orders 7 and 8 arrive. At 09:01 order 9 arrives. Sort by time then ID, 
 > [!question]- What does LIMIT 1 OFFSET 1 keep?
 > Skip the first row and keep one. You get ID 4. Without the tie rule the first two could exchange positions.
 
+## Move a row across a saved cursor
+
+A score board shows the best two entries first. Save the last pair of score and ID. A later correction raises a previously unseen entry above that boundary.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE score(id int PRIMARY KEY,points int NOT NULL);
+INSERT INTO score VALUES(1,90),(2,80),(3,70),(4,60);
+SELECT * FROM score ORDER BY points DESC,id DESC LIMIT 2;
+UPDATE score SET points=95 WHERE id=3;
+SELECT * FROM score WHERE (points,id)<(80,2) ORDER BY points DESC,id DESC LIMIT 2;
+SELECT * FROM score ORDER BY points DESC,id DESC OFFSET 2 LIMIT 2;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The first page ended with score 80 and ID 2. After ID 3 rose to 95, the strict continuation returned only ID 4. The pair removes ambiguity at ties but cannot keep changing sort values fixed across requests.
+
+**Your turn.** An export must contain every entrant exactly once while the live leaderboard keeps updating. Can restarting with an offset repair the report?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Transactions and Isolation#Distinguish stale decisions from lost writes]].
+
+> [!success]- Worked answer
+> Under the new order 3,1,2,4 an offset of two returns 2 and 4, repeating 2 and still missing 3. Keep one stable snapshot for the export or materialize a versioned list. Use live pagination only when movement is acceptable.
+
+[^application]: [[src 2026-12-29 sql production workflows#Projection]]
+
 ## Check yourself
 
 > [!question]- Why order by id after score?
@@ -98,5 +128,5 @@ At 09:00 orders 7 and 8 arrive. At 09:01 order 9 arrives. Sort by time then ID, 
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 13 of 21
+> [!lesson-nav] SQL · 13 of 22
 > [[SQL Window Functions|← Previous]] · [[_SQL|Topic map]] · [[SQL Views and Materialized Views|Next → Views and Materialized Views]]

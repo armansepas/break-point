@@ -4,7 +4,7 @@ title: "SQL Indexes"
 description: "A lookup reads thousands of rows to find one order. What would a directory buy us?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -183,6 +183,37 @@ A screen filters one kitchen and sorts its dishes by posting time. Grouping by k
 >
 > Revisit [[SQL Indexes#4. Multicolumn indexes: leftmost first|4. Multicolumn indexes: leftmost first]], then [[SQLite Query Plans and Indexes#Serve the waiting screen|serve the waiting screen]].
 
+## Remove the condition that earns the index
+
+A support queue needs the earliest open ticket for one team. A history screen asks for the earliest ticket regardless of state. The same index contains only open tickets.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE ticket AS SELECT i AS id,1 AS team,i%100=0 AS available
+ FROM generate_series(1,20000) AS sample(i);
+CREATE INDEX open_queue ON ticket(team,id) WHERE available;
+ANALYZE ticket;
+EXPLAIN (COSTS OFF) SELECT id FROM ticket WHERE team=1 AND available ORDER BY id LIMIT 1;
+EXPLAIN (COSTS OFF) SELECT id FROM ticket WHERE team=1 ORDER BY id LIMIT 1;
+SELECT min(id) FILTER(WHERE available),min(id) FROM ticket;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The filtered plan could use open_queue and stop with ticket 100. The history plan needed a different access path because ticket 1 is absent from that index. A different plan on another installation can still be correct. Compare results before timing.
+
+**Your turn.** An engineer proposes replacing the full history index with this smaller one. What query would falsify the recommendation?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Indexes#Prove an access path pays for itself]].
+
+> [!success]- Worked answer
+> Ask for a closed ticket in the same team and inspect both result and plan. The partial index cannot supply omitted entries. Keep a general access path if history demand justifies the write cost. Retest after changing the fraction of open rows.
+
+[^application]: [[src 2026-12-29 sql production workflows#Calculation]]
+
 ## Check yourself
 
 > [!question]- You have an index on `(restaurant_id, status)`. Does `WHERE status = 'open'` use it well?
@@ -219,5 +250,5 @@ A screen filters one kitchen and sorts its dishes by posting time. Grouping by k
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 16 of 21
+> [!lesson-nav] SQL · 16 of 22
 > [[SQL Subqueries and CTEs|← Previous]] · [[_SQL|Topic map]] · [[SQL Transactions and Isolation|Next → Transactions and Isolation]]

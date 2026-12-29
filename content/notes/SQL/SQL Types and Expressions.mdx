@@ -4,7 +4,7 @@ title: "SQL Types and Expressions"
 description: "The dashboard shows zero confirmations per order because integer division truncates.[^lab19]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -73,6 +73,34 @@ Three of eight orders were delayed. PostgreSQL integer division gives zero for t
 >
 > Revisit [[SQL Types and Expressions#Build a rate with units|Build a rate with units]], then [[Data Analysis Rates and Missing Data#Find a decision boundary|find a decision boundary]].
 
+## Combine rates with unequal populations
+
+A clinic sees one case out of two visitors and one out of eight. Is the overall rate the mean of the two daily rates?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+WITH daily(cases,visitors) AS (VALUES (1,2),(1,8),(0,0))
+SELECT avg(cases::numeric/nullif(visitors,0)) AS typical_day,
+       sum(cases)::numeric/nullif(sum(visitors),0) AS visitor_rate,
+       count(*) AS days,count(nullif(visitors,0)) AS observed_days FROM daily;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The daily fractions were 0.5 and 0.125. Their equally weighted mean was 0.3125. Two cases among ten visitors gave 0.2. Casting before division preserved fractions. The sum of denominators gave every visitor equal weight.
+
+**Your turn.** Add a day with zero visitors and zero cases. Which denominator changes? Should a day without visitors count as a perfect result?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Aggregation#How it works]].
+
+> [!success]- Worked answer
+> The pooled denominator stays ten. The undefined daily ratio becomes null through NULLIF and AVG omits it. Report the number of observed days alongside the rate. Counting an empty day as a perfect result would fabricate evidence.
+
+[^application]: [[src 2026-12-29 sql production workflows#Calculation]]
+
 ## Check yourself
 
 > [!question]- What does integer 1 divided by 3 yield here?
@@ -91,5 +119,5 @@ Three of eight orders were delayed. PostgreSQL integer division gives zero for t
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 7 of 21
+> [!lesson-nav] SQL · 7 of 22
 > [[SQL Nulls and Predicates|← Previous]] · [[_SQL|Topic map]] · [[SQL Relationships|Next → Relationships]]

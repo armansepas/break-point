@@ -1,0 +1,100 @@
+---
+id: system-design/live-updates-and-late-events
+title: "System Design Live Updates and Late Events"
+description: "Recover a disconnected browser, check what a stream identifier means and correct late totals without counting a result twice."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 system recovery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6 · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [system-design, concept, enriched]
+---
+
+# System Design Live Updates and Late Events
+
+## 80/20
+
+A live connection carries new information. To recover from a gap, decide where durable history lives, what identifies a message and whether a late report replaces an earlier total or adds to it.[^focus]
+
+A basketball fan watches a scoreboard on a train. At tunnel entry the score is 42. The next update she sees says add two. Can the phone safely display 44? It depends on what happened while the phone was disconnected.
+
+> [!ai] Worked protocol
+> The game, message numbers and lateness policy are teaching choices. Browser behaviour follows the HTML and WebSockets standards. The reporting model follows Apache Beam.[^ref]
+
+## Match the transport to the interaction
+
+Polling asks repeatedly whether anything changed. Server-sent events, or SSE, keep an HTTP response open so a server can send updates. WebSocket supports messages in both directions on an open connection.[^ref]
+
+A timetable changing once an hour may tolerate polling every minute. With 600 visible screens evenly spread across the minute that averages ten requests per second. Aligned timers could still send 600 together. A scoreboard needing immediate one-way updates can use SSE. A two-way referee console may benefit from WebSocket if both sides frequently exchange messages. A rare correction can still use a separate [[Programming Fundamentals First Words#HTTP|HTTP request]] beside SSE.
+
+An open connection occupies resources even when idle. Estimate concurrent viewers as well as messages per second. A slow WebSocket sender can observe queued outgoing bytes via `bufferedAmount`. That value says nothing about whether a remote application processed a message. For a moving marker, replace an unsent old position with the newest. For a sale or booking preserve each required record and recover from durable history.
+
+## Resume after the tunnel
+
+An SSE event is text. An id field sets the event identifier, a data field carries content and a blank line ends the event. A browser EventSource listening to a successful `text/event-stream` response can reconnect using its last nonempty event ID.[^ref]
+
+#level/mid
+
+Read these sample response bytes. The blank line after each data line matters.
+
+```text
+id: 80
+data: score=42
+
+id: 81
+data: score=45
+
+id: 82
+data: score=47
+
+```
+
+The fan receives 80 before entering the tunnel. The server records 81 and 82. On automatic reconnection the browser can send `Last-Event-ID: 80`. An application retaining the numbered records can send 81 then 82. If it has discarded 81, return an authoritative full score at 82 and resume after that version. Reconstructing from only the final two-point change gives 44, three points short.
+
+The header is a browser resume position. A handler might fail after receiving a message. A fresh page can also create a new EventSource without the earlier history. Save a separate applied position with durable state when processing matters. A server can send HTTP 204 to stop automatic reconnection. A WebSocket client must define its own reconnect and resumption exchange.
+
+Try a late score of 46 at version 83 after a review removes a point. Keeping the larger score would be wrong. Keep the newer authorized version. Compare [[System Design Tracking During Outages#Reconnect without rolling back the map|a courier reconnect]].
+
+## Count events by when they happened
+
+Event time is when something occurred. Processing time is when a worker handles the record. A basket scored at 19:04:58 and received at 19:05:10 belongs to the earlier five-minute game report when the report uses event time.[^ref]
+
+Draw a window from 19:00 inclusive to 19:05 exclusive. Count baskets, regardless of points. A happens at 19:01 and B exactly at 19:05. Process both before producing the first report. Only A belongs to this window. The opening result is one. B starts the next window.
+
+A watermark estimates progress in event time. Once it passes the end of this window the report can emit its initial result under an end-of-window trigger. A trigger is the rule that decides when to publish an intermediate or final result. A delayed record C stamped 19:04:58 arrives while the watermark is 19:05:20. With two minutes of allowed lateness and a trigger that publishes late updates, C can still change the earlier result.
+
+## Replace totals or add differences
+
+An accumulating result contains everything counted so far in a window. A discarding result contains contributions since the last emission. For A followed by late C, the first approach emits one then two. The second emits one then one.[^ref]
+
+#level/senior
+
+For accumulating output store one row per game and window and replace it with the newer version. Adding one and two produces three from two baskets. For incremental output add each distinct contribution once. Replacing with the last increment alone gives one. Duplicate delivery still requires a stable contribution identity. A reporting mode alone cannot prevent duplicates.
+
+If another basket D from the same window arrives after the watermark has advanced beyond 19:07, the window state may be gone. Keep original records in a separate archive when the official result requires later corrections. Run a bounded recount from that archive and publish a revised result under a new report version. Extending allowed lateness reduces some recounts but keeps more windows in memory.
+
+Trace a real duplicate boundary in `labs/saffron/events.py`. The relay publishes before recording publication. The consumer stores a job tied to the event ID before advancing its message position. A failure between those actions can cause the same message to return. A report counting deliveries would double count it. A report counting accepted jobs by event identity answers a different, often more useful question.[^ref]
+
+## Correct a late report
+
+A transit screen shows 12 arrivals for 08:00 through just before 08:10. A delayed bus record belongs to 08:09. The next report contains 13 and is delivered twice. A screen shows 38. Identify the implied reporting mode, repair the display and explain what changes if the source emits increments.
+
+> [!tip]- Trace the arithmetic
+> What operation on 12, 13 and 13 produces 38? Which values already include the first 12 buses?
+
+> [!success]- Choose a stable identity
+> The source is reporting a new total. Replace the stored window result with 13 and ignore another copy of that revision. Reject an older revision arriving later. For increments the source should send one with an identity. Apply that increment once to reach 13. Using the value one as its identity would also suppress a different bus.
+
+Try [[System Design Scenario - Restore a Live Broadcast#Correct the audience report|the broadcast report]].
+
+
+[^focus]: [[src 2026-12-29 system recovery labs#Delivery and event time]]
+[^ref]: [[src 2026-12-29 system recovery labs#Delivery and event time]]
+
+> [!lesson-nav] System Design · 22 of 24
+> [[System Design Autoscaling and Recovery Drills|← Previous]] · [[_System Design|Topic map]] · [[System Design Scenario - Restore a Live Broadcast|Next → Scenario - Restore a Live Broadcast]]

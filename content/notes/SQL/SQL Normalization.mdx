@@ -4,7 +4,7 @@ title: "SQL Normalization"
 description: "Normalization means storing each fact once and pointing to it from everywhere else. The normal forms (1NF, 2NF, 3NF) are three checks for facts stored in the wrong place."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]", "[[src 2026-11-29 sql docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -163,6 +163,36 @@ Three dishes repeat one restaurant’s website. Editing only one leaves two stal
 >
 > Revisit [[SQL Normalization#3. Third normal form (3NF): depend on nothing but the key|3. Third normal form (3NF): depend on nothing but the key]], then [[MongoDB Documents and Receipts#Freeze a purchase price|freeze a purchase price]].
 
+## Decide which price is historical
+
+A shop raises the price of bread after a receipt is issued. A customer asks what they paid while the menu editor asks what a new sale would cost.[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE item(id int PRIMARY KEY, price int);
+CREATE TEMP TABLE line(item_id int REFERENCES item, paid int);
+INSERT INTO item VALUES(7,120);
+INSERT INTO line SELECT id,price FROM item;
+UPDATE item SET price=150 WHERE id=7;
+SELECT item_id,price AS current_price,paid FROM line JOIN item ON item_id=id;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Joining to the product gave 150 for the current price and 120 for the paid amount. The two values initially agreed but answer different questions. Reading history from the current catalogue would overstate this sale by 30.
+
+**Your turn.** A new invoice must preserve the product spelling too. Does the existing lookup supply enough evidence after a rename?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Relationships#Optional composite references]].
+
+> [!success]- Worked answer
+> Store the invoiced spelling with the immutable invoice line if exact reproduction is required. Keep the product key for current analysis. Test a spelling change and price change together. A single product record cannot reconstruct both earlier facts.
+
+[^application]: [[src 2026-12-29 sql production workflows#Projection]]
+
 ## Check yourself
 
 > [!question]- `dishes` stores `restaurant_id` and `restaurant_name`. Which normal form does it break, and what's the fix?
@@ -188,5 +218,5 @@ Three dishes repeat one restaurant’s website. Editing only one leaves two stal
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 4 of 21
+> [!lesson-nav] SQL · 4 of 22
 > [[SQL Tables and Keys|← Previous]] · [[_SQL|Topic map]] · [[SQL Constraints|Next → Constraints]]

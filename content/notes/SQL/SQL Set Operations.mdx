@@ -4,7 +4,7 @@ title: "SQL Set Operations"
 description: "Two importers disagree about a dish.[^lab19]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 sql production workflows]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -80,6 +80,36 @@ The menu feed lists IDs 1 and 2. The promotion feed lists 2 and 3. Membership ac
 > [!question]- What if the report also selects a different source label in each feed?
 > The two rows for ID 3 now differ in their source field. They are different complete rows even under ordinary UNION.
 
+## Count missing physical units
+
+A carton should contain two red items and one blue. The receiving desk found one red and one blue. Does a distinct set difference report a shortage?[^application]
+
+Use a new [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 session]]. Predict the result before running this independent example.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE expected(color text);
+CREATE TEMP TABLE received(color text);
+INSERT INTO expected VALUES('red'),('red'),('blue');
+INSERT INTO received VALUES('red'),('blue');
+TABLE expected EXCEPT TABLE received;
+TABLE expected EXCEPT ALL TABLE received;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Plain EXCEPT returned no rows because both colors were present. EXCEPT ALL removed one copy of each received color and left one red. Reversing the inputs would answer the surplus question.
+
+**Your turn.** Receive a second blue instead of the missing red. Which totals still match and how would you produce both exception lists?
+
+> [!tip]- Hint
+> Compare the two outcomes with the rule in [[SQL Joins#Find an unexpected delivery too]].
+
+> [!success]- Worked answer
+> Both totals are three. Expected EXCEPT ALL received gives red. Received EXCEPT ALL expected gives blue. For individually serialized units compare their serial numbers because equal colors can hide a substitution.
+
+[^application]: [[src 2026-12-29 sql production workflows#Projection]]
+
 ## Check yourself
 
 > [!question]- Which operator keeps every import event?
@@ -98,5 +128,5 @@ The menu feed lists IDs 1 and 2. The promotion feed lists 2 and 3. Membership ac
 
 [^transfercase]: [[src 2026-12-15 sql language and queries]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] SQL · 10 of 21
+> [!lesson-nav] SQL · 10 of 22
 > [[SQL Joins|← Previous]] · [[_SQL|Topic map]] · [[SQL Aggregation|Next → Aggregation]]
