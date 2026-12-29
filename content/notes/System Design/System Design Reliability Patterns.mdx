@@ -4,7 +4,7 @@ title: "System Design Reliability Patterns"
 description: "A slow logo provider makes the entire dishes page hang. What can fail independently?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -217,6 +217,26 @@ A trace shows a browser making two attempts, each reaching a gateway that makes 
 > Two times three times two gives twelve in the worst case. Assign retry ownership to one layer for safe operations and propagate the remaining deadline. Test a persistent failure and count actual calls at the deepest dependency.
 >
 > Compare [[System Design Reliability Patterns#2. Retries: selfish medicine|the number of attempts]] with [[System Design Dinner Rush Capacity#When the line gets longer|what happens when demand exceeds capacity]].
+
+## Count retries across layers
+
+A retry policy can multiply attempts when several layers independently repeat work. If a phone tries twice and every gateway request makes three downstream attempts, one tap can reach the dependency six times.[^trial]
+
+#level/senior
+
+> [!ai] Trace an outage
+> A phone allows two attempts total. The gateway allows three attempts per phone request. The storage client allows two attempts per gateway attempt. All requests fail quickly enough to permit every retry. Start with 40 independent taps.
+
+One tap can produce two gateway requests, six calls into the storage client and twelve actual storage attempts. Forty taps can therefore reach 480 storage attempts. Counting two plus three plus two gives seven and misses the repeated work inside each parent attempt. These are upper bounds. Earlier success or an elapsed deadline can stop the tree sooner.
+
+Move ownership of retries to the layer best able to classify the failure. If only the storage client tries twice, the same 40 taps now create at most 80 storage attempts. A malformed request still deserves immediate rejection. For an uncertain write, look up its operation identity before assuming that another attempt is safe.
+
+What if the gateway returns after 300 milliseconds but a storage attempt keeps running for two seconds? A new phone request starts immediately.
+
+> [!success]- Track unfinished work
+> A caller giving up does not establish that the earlier work stopped. Two attempts can now overlap. Pass remaining deadlines downstream, cancel where supported and bound simultaneous work. Observe active operations after the phone has timed out. Recheck [[System Design Reliability Patterns#Fit retries inside the remaining time|the elapsed-time budget]] as well as the attempt count.
+
+[^trial]: [[src 2026-12-29 systems practice labs#Service promises]]
 
 ## Check yourself
 

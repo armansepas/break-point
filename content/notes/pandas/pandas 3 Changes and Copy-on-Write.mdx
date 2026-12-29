@@ -4,12 +4,12 @@ title: "pandas 3 Changes and Copy-on-Write"
 description: "Mina edits a filtered price report. Should that silently change the original table?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [Copy-on-Write, CoW, chained assignment, ChainedAssignmentError, pandas 3 migration, str dtype, pandas 3.1 changes]
 tags: [enriched, pandas, python, data-analysis, migration]
@@ -160,6 +160,34 @@ A filtered variable shows the new price while the original still shows 800. Whic
 
 > [!success]- Worked answer
 > The filtered result received the change. Inspect both objects and place the assignment on the table whose contents must persist.
+
+## An independent table with a shared list
+
+The dispatch desk makes a copy of an order before adding a warning tag. A colleague sees the tag on the original. Was copying broken, or did the program change a different object?[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+t = pd.DataFrame({"fee": [4], "tags": [["new"]]})
+preview = t.copy(deep=True)
+preview.loc[0, "fee"] = 9
+assert t.loc[0, "fee"] == 4
+preview.at[0, "tags"].append("urgent")
+assert t.at[0, "tags"] == ["new", "urgent"]
+safe = t.copy()
+safe["tags"] = safe.tags.map(lambda tags: [*tags, "review"])
+assert "review" not in t.at[0, "tags"]
+```
+
+Assigning a scalar through pandas and mutating a Python list stored in a cell are different operations. The first changes the copied table. The second calls a method on an object that both cells still reference. Replacing the list creates separate outer containers.
+
+> [!question]- What if each tag contains a mutable dictionary?
+> An outer list copy still shares its elements. Construct independent records to the depth the operation changes or normalize tags into a separate table. [[pandas What Is New#Make the upgrade prove its output|Keep an upgrade test]] for the effect on the original.
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

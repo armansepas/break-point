@@ -4,12 +4,12 @@ title: "pandas Cleaning Data"
 description: "Clean in a fixed order: look, fix dtypes, drop duplicates, decide what to do with missing values, then flag outliers. Each step is one or two pandas calls, but each needs a decision from you that pandas can't make."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [missing values, isna, fillna, dropna, astype, to_numeric, drop_duplicates, outliers, IQR]
 tags: [enriched, pandas, python, data-analysis, cleaning]
@@ -167,6 +167,33 @@ Keeping the last row changes the total when file order changes. What evidence is
 
 > [!success]- Worked answer
 > Input position does not establish which business version is authoritative. Use a reliable revision or quarantine the conflict. Reverse the fixture to test stability.
+
+## Quarantine a spelling mistake
+
+An importer sees a blank amount, an actual zero and the text 1O with a capital letter O. Converting all failures into missing values hides which supplier needs a correction.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+raw = pd.Series([" 12 ", "0", " ", "1O", None], dtype="string")
+text = raw.str.strip().replace("", pd.NA)
+number = pd.to_numeric(text, errors="coerce")
+bad = text.notna() & number.isna()
+assert raw[bad].tolist() == ["1O"]
+assert text.isna().sum() == 2
+assert number.sum(min_count=1) == 12
+assert pd.isna(number.iloc[2:].sum(min_count=1))
+```
+
+The mask needs both the original normalized spelling and the result. Total twelve is known only for accepted rows. If every value is unavailable, requiring one observation avoids publishing a fake zero.
+
+> [!question]- The supplier now accepts negative refunds. Does successful conversion prove a valid sale?
+> No. Check sign against transaction kind and enforce the precision policy after conversion. Publish rejected rows with stable source identifiers. [[pandas Analytics Workflow#Block a partial publication|Test the publication condition]].
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

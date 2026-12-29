@@ -4,7 +4,7 @@ title: "System Design Durable Courier Claims"
 description: "Enforce one winner per order and one active trip per courier with separate database rules."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -95,6 +95,45 @@ A rider’s claim changed zero rows after a lost reply. Support wants to tell th
 > A matching committed claim for that rider and offer is a successful retry. A different rider means conflict. A reopened offer calls for a fresh decision. Use the saved assignment history rather than treating every miss as defeat.
 >
 > Compare [[System Design Durable Courier Claims#Interpret a missing response|distinguishing a retry from a conflict]] with [[System Design Idempotency and Rate Limiting#2. Idempotency keys|repeating a request safely]].
+
+## Race two database connections
+
+A competing update can wait for another transaction and then see a different row. Under PostgreSQL’s Read Committed isolation, a waiting update rechecks its condition against a competing committed change. If that competitor rolls back, the original opportunity can still be available.[^trial]
+
+#level/senior
+
+> [!ai] Disposable lab
+> Use only a new empty practice database, with two independent SQL sessions A and B connected to it and automatic commit enabled outside explicit transactions. Both use Read Committed, the default on the tested fresh installation. A temporary table belongs to one session, so this test deliberately uses a regular table inside the disposable database.
+
+In A run the setup below. The first two statements commit before BEGIN. Leave the transaction open after the update.
+
+```sql
+CREATE TABLE practice_claim(id int PRIMARY KEY, rider int, revision int);
+INSERT INTO practice_claim VALUES (42, NULL, 0);
+BEGIN;
+UPDATE practice_claim SET rider=7, revision=1
+WHERE id=42 AND rider IS NULL AND revision=0 RETURNING *;
+```
+
+Session A sees rider 7 on its own uncommitted row. In B run the following. Predict the difference between seeing a returned row and being able to promise the rider a committed assignment.
+
+```sql
+UPDATE practice_claim SET rider=8, revision=1
+WHERE id=42 AND rider IS NULL AND revision=0 RETURNING *;
+TABLE practice_claim;
+```
+
+B waits on A. In A issue `COMMIT;`. B resumes. The row now belongs to 7 at revision one, so B’s condition fails. The final table still shows 7. To reset after B finishes, run `UPDATE practice_claim SET rider=NULL, revision=0;` in A. Replay from BEGIN, start B again and this time issue `ROLLBACK;` in A. Discard the practice database when finished.
+
+> [!ai] Verified with PostgreSQL 19.0
+> Two local sessions returned UPDATE 0 for B after A committed, and UPDATE 1 with rider 8 after A rolled back. The separate `labs/saffron-study/claims.sql` fixture also rejected a duplicate active courier and allowed a new trip after release.
+
+Why is this test still insufficient for one rider claiming two different orders?
+
+> [!success]- Change the contested resource
+> Different order rows allow both conditions to pass. This test covers one order. Add the [[System Design Durable Courier Claims#One rider, two orders|active courier constraint]] and race claims on distinct orders with the same courier. Check the failed claim rolls back and a released courier can work again. A passing sequential constraint check and a concurrent one-order test provide different evidence.
+
+[^trial]: [[src 2026-12-29 systems practice labs#Database evidence]]
 
 ## Check yourself
 

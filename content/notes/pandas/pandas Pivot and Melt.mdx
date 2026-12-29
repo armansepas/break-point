@@ -4,12 +4,12 @@ title: "pandas Pivot and Melt"
 description: "A chart wants one column per city but the file contains one row per city and day. What changes?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [pivot_table, pivot, melt, crosstab, pd.cut, long vs wide, reshape]
 tags: [enriched, pandas, python, data-analysis]
@@ -150,6 +150,34 @@ A price grid instead shows 600 for a dish with conflicting recorded prices. Why 
 
 > [!success]- Worked answer
 > A grid of current prices needs a unique applicable price. Identify the effective revision or flag the conflict before reshaping.
+
+## Two prices occupy one cell
+
+A store records opening and closing prices. A table with one cell per shop and item must either preserve the time dimension or define which price the cell means.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+t = pd.DataFrame({"shop": ["A","A"], "item": ["tea","tea"],
+                  "hour": [17, 9], "cents": [400, 200]})
+assert t.duplicated(["shop","item"]).any()
+wide = t.pivot(index=["shop","hour"], columns="item", values="cents")
+long = wide.reset_index().melt(id_vars=["shop","hour"], value_name="cents")
+assert sorted(long.cents) == [200, 400]
+avg = t.pivot_table(index="shop", columns="item", values="cents", aggfunc="mean")
+assert avg.loc["A","tea"] == 300
+assert t.sort_values("hour").iloc[-1].cents == 400
+```
+
+Adding hour preserves both observations. Averaging creates a price that nobody paid. The last row in the file is the opening price, so selecting the closing price requires explicit ordering.
+
+> [!question]- What if two devices disagree at 17?
+> An hour alone no longer identifies the observation. Preserve device and revision, or quarantine the conflict. [[pandas Selecting Data#Replay a selection after sorting|Separate physical order from row identity]].
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

@@ -4,13 +4,13 @@ title: "Git Workflows and Commit Messages"
 description: "Which message will help during an outage, “fix stuff” or “keep zero prices visible”?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 git docs]]"]
+sources: ["[[src 2026-12-29 git practice labs]]", "[[src 2026-11-30 git docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [trunk-based development, GitHub flow, branching strategy, commit message, short-lived branches, GitFlow]
 tags: [git, version-control, workflow]
 ---
@@ -138,6 +138,42 @@ A reviewer receives three commits titled update. What information would make a f
 > Name the affected decision in the subject. Explain the previously wrong receipt and expected output in the body. A filename alone cannot explain why the calculation changed.
 >
 > [[Git Workflows and Commit Messages#1. Small and logical|Review the reasoning]].
+
+## Undo a release without removing a later translation
+
+A revert records a new change that reverses an earlier commit. If a faulty setting and a later translation live in separate changes, the translation can stay published.[^trial]
+
+#level/senior
+
+> [!ai] Local exercise
+> The club published a delay of 90 seconds. A translator then supplied a new label. Restore the earlier state of the delay file while retaining the translation and the original history.
+
+Run [[Git Overview#Prepare a disposable history|the workshop setup]] in a fresh empty directory. Continue inside workshop with the initial board commit.
+
+```bash
+printf '90\n' > delay
+git add delay
+git commit -qm 'Add a 90-second wait'
+git branch delay-change
+printf 'Bienvenue\n' > welcome
+git add welcome
+git commit -qm 'Translate welcome'
+git revert --no-edit delay-change
+git ls-tree --name-only HEAD
+git show HEAD:welcome
+git show delay-change:delay
+```
+
+The saved result contains board and welcome. The translation still prints Bienvenue. Reading the older commit through delay-change still prints 90. That setting was introduced as a new file, so reversing it removes the file from the latest snapshot.
+
+Check whether the application actually treats absence as the intended previous behaviour. If a deployment now requires the file, deleting it can break startup. A targeted forward fix setting the supported value may better restore service. The history tells you which edit was reversed. A startup test tells you whether the release works.
+
+A single commit renamed the configuration field and changed the delay. The new release already depends on that name. Should you reverse the whole commit?
+
+> [!success]- Check the evidence
+> Preserve the compatible name and correct the delay separately. Verify both an existing client and a new startup from scratch. For future reviews isolate changes that can be deployed and reversed independently. Document the reason using [[Code Quality Commit Messages#Describe an incompatible response|a contract change message]].
+
+[^trial]: [[src 2026-12-29 git practice labs#History and repair]]
 
 ## Check yourself
 

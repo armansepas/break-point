@@ -4,12 +4,12 @@ title: "pandas Reading and Writing Data"
 description: "The ID 007 becomes 7 during import. What information was lost?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [read_csv, read_json, read_parquet, to_parquet, json_normalize, pandas IO]
 tags: [enriched, pandas, python, data-analysis, io]
@@ -163,6 +163,36 @@ The table already contains the number 7 twice. Can padding both values recover t
 
 > [!success]- Worked answer
 > No. Padding creates the same spelling for both. Reimport the original source with an explicit text type.
+
+## When NA is a real code
+
+A territory file uses NA for North America. The same file uses an empty amount to mean unknown. A numeric-looking account key must retain its leading zeros.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+from io import StringIO
+raw = "id,region,cents\n007,NA,\n008,EU,0\n"
+default = pd.read_csv(StringIO(raw))
+assert pd.isna(default.loc[0, "region"])
+def read(text):
+    return pd.read_csv(StringIO(text), dtype={"id": "string", "cents": "Int64"},
+                       keep_default_na=False, na_values={"cents": [""]})
+t = read(raw)
+assert t.loc[0, "id"] == "007" and t.loc[0, "region"] == "NA"
+assert t.cents.isna().tolist() == [True, False]
+pd.testing.assert_frame_equal(t, read(t.to_csv(index=False)))
+```
+
+Turning off built-in missing markers preserves a real region. The column-specific rule restores missingness for cents. Reading the emitted file with the same contract verifies the round trip. The default reader already lost information before the first calculation.
+
+> [!question]- Would filling the missing region with NA after loading be equivalent?
+> No. A genuinely blank region and the literal code might already share the same representation. Reopen the raw file with an explicit policy. [[pandas Cleaning Data#Quarantine a spelling mistake|Separate unknown from malformed input]].
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

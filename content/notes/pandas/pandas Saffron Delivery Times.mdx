@@ -4,12 +4,12 @@ title: "pandas Saffron Delivery Times"
 description: "Compute delivery duration, a percentile and an honest late-order rate from the same three orders."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [pandas, saffron-study, enriched]
@@ -79,6 +79,34 @@ The report calls both trips complete because both measurements equal 15. Which f
 
 > [!success]- Worked answer
 > Use an actual completion timestamp or trusted completed status. Equal elapsed numbers alone cannot establish completion.
+
+## Two clocks disagree
+
+A courier dashboard reports a negative trip and an unfinished delivery. A naive average lets the negative number cancel a real delay.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+start = pd.to_datetime(["10:00", "11:00", "12:00"], format="%H:%M")
+end = pd.to_datetime(["10:45", "10:50", None], format="%H:%M")
+minutes = pd.Series((end-start).total_seconds()/60)
+assert minutes.mean() == 17.5
+status = pd.Series("complete", index=minutes.index)
+status.loc[minutes.lt(0)] = "investigate"
+status.loc[minutes.isna()] = "open"
+assert minutes[status.eq("complete")].mean() == 45
+assert status.tolist() == ["complete", "investigate", "open"]
+```
+
+Only one duration is usable. The provisional mean is 45 minutes for one completed observation with one suspect and one open record. Calling that number the fleet average would hide the coverage problem. This fixture assumes all times fall on one day.
+
+> [!question]- A trip begins at 23:50 and ends at 00:10. Should the code add a day to every negative duration?
+> No. Recover the dates and offsets from the source. Blindly adding a day turns a ten-minute clock error into a near-day delay. [[pandas Text and Dates#Two clocks disagree|Reproduce an offset change]].
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

@@ -137,6 +137,57 @@ A late total for A resolves B because the pool gives every worker a single “ne
 >
 > [[Node Backend Worker Threads#Repair a progress message|Review the reasoning]].
 
+## When sending two bytes detaches four #level/senior
+
+A document converter reads four bytes. The middle two contain the work. A logger still needs the first one. Sending the middle two to a worker can remove access to **all four** in the sender. The message shape and the memory it references are separate decisions.[^transfer]
+
+A view is a window into existing bytes. Here `subarray(1, 3)` selects 7 and 9, stopping before index three. The backing buffer still holds 4, 7, 9 and 2. In contrast, this typed array's `slice()` makes a new copy. Save as `transfer.mjs` and run `node transfer.mjs` on Node 24.22.3. Both threads execute the same file. The main-thread check keeps the worker from launching another worker.
+
+```js
+import { Worker, isMainThread, parentPort } from 'node:worker_threads'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+
+if (isMainThread) {
+  for (const mode of ['clone', 'transfer', 'slice']) {
+    const bytes = Uint8Array.of(4, 7, 9, 2)
+    const header = bytes.subarray(0, 1)
+    const body = bytes.subarray(1, 3)
+    const payload = mode === 'slice' ? body.slice() : body
+    const worker = new Worker(new URL(import.meta.url))
+    const result = once(worker, 'message')
+    const ended = once(worker, 'exit')
+    worker.postMessage(payload, mode === 'clone' ? [] : [payload.buffer])
+    const [reply] = await result
+    assert.equal((await ended)[0], 0)
+    console.log(mode, header.length, bytes.length, reply)
+    assert.equal(reply.sum, 16)
+    assert.equal(header.length, mode === 'transfer' ? 0 : 1)
+    assert.equal(reply.capacity, mode === 'slice' ? 2 : 4)
+  }
+} else {
+  parentPort.once('message', data => {
+    parentPort.postMessage({ sum: data[0] + data[1], capacity: data.buffer.byteLength })
+  })
+}
+```
+
+> [!ai] Observed in the local run
+> In each case the sum is 16. That single test would miss two important differences.
+
+| Mode | Header length left here | Original length here | Buffer capacity there |
+| --- | --- | --- | --- |
+| Clone the view | 1 | 4 | 4 |
+| Transfer its backing buffer | 0 | 0 | 4 |
+| Copy the selected bytes and transfer the copy | 1 | 4 | 2 |
+
+**Clone** when retaining the source matters and copying the entire backing storage is acceptable. **Transfer** when the sender can give up ownership and every byte in the allocation belongs to the recipient. **Copy the range first** when the consumer should receive only the two bytes or the rest of the file must stay available. A narrow view does not isolate adjacent data. This experiment deliberately uses a fresh Uint8Array. Do not generalize it to Node's pooled Buffer allocations.[^transfer]
+
+> [!question]- A retry queue kept a reference to the original view. The worker dies after a transfer. Can the queue resend it?
+> No. The sender already lost access. Keep an independent copy, persist the input before dispatch, or reconstruct it from a durable job record. Test termination immediately after dispatch and check the second attempt's bytes, not just its exit code.
+
+[^transfer]: [[src 2026-12-29 node worker messages#Ownership of a byte range]]
+
 ## Related
 
 Compare [[Programming Fundamentals Concurrency and Parallelism#4. Parallelism in Node: worker threads]] and [[Node Backend Middleware#Run the request chain]].

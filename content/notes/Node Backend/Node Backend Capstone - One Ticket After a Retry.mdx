@@ -226,6 +226,72 @@ A teammate runs the pending command after confirmation and feeds its output to t
 >
 > [[Kafka Replay and Delivery Guarantees#Walk both crash windows|Review the underlying decision]].
 
+## Keep the old price or refuse the retry #level/senior
+
+Shop A submits token 7 for two bowls at 500 cents. The response disappears. By the time the cashier retries, the price has risen to 650. A replay should recover the original 1,000-cent receipt. A request for **three** bowls under that same token should fail. A different shop can legitimately have its own token 7.[^claim]
+
+> [!ai] Isolate this rule before starting a broker
+> Run `node claim.mjs` on Node 24.22.3. The in-memory database is discarded at exit. This tests transaction decisions, not recovery across process restarts. Assume the shop comes from an authenticated identity and the current price comes from a trusted catalogue. The exercise uses positive whole quantities and bounded prices.
+
+```js
+import { DatabaseSync } from 'node:sqlite'
+import assert from 'node:assert/strict'
+const db = new DatabaseSync(':memory:')
+db.exec(`CREATE TABLE receipt (
+  shop TEXT NOT NULL, token TEXT NOT NULL, product TEXT NOT NULL,
+  qty INTEGER NOT NULL, cents INTEGER NOT NULL, PRIMARY KEY(shop, token)
+) STRICT;
+CREATE TABLE pending (shop TEXT, token TEXT, PRIMARY KEY(shop, token)) STRICT;`)
+function buy(shop, token, product, qty, currentPrice, interrupt = false) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const old = db.prepare('SELECT * FROM receipt WHERE shop=? AND token=?').get(shop, token)
+    if (old) {
+      if (old.product !== product || old.qty !== qty) throw Error('conflict')
+      db.exec('COMMIT')
+      return old.cents
+    }
+    const cents = qty * currentPrice
+    db.prepare('INSERT INTO receipt VALUES (?,?,?,?,?)').run(shop, token, product, qty, cents)
+    if (interrupt) throw Error('power drill')
+    db.prepare('INSERT INTO pending VALUES (?,?)').run(shop, token)
+    db.exec('COMMIT')
+    return cents
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+assert.throws(() => buy('A', '7', 'rice', 2, 500, true), /power drill/)
+assert.equal(db.prepare('SELECT count(*) AS n FROM receipt').get().n, 0)
+assert.equal(buy('A', '7', 'rice', 2, 500), 1000)
+assert.equal(buy('A', '7', 'rice', 2, 650), 1000)
+assert.throws(() => buy('A', '7', 'rice', 3, 650), /conflict/)
+assert.equal(buy('B', '7', 'rice', 3, 650), 1950)
+assert.equal(db.prepare('SELECT count(*) AS n FROM pending').get().n, 2)
+db.close()
+```
+
+### Trace what stays fixed
+
+The pair of shop and token selects a prior attempt. Product and quantity describe the customer's intent. The catalogue price is an input to the **first** calculation. Including the current price in the retry comparison would falsely reject the same intent after a catalogue change. Recomputing the amount would silently issue a different receipt.
+
+| Change | Expected evidence |
+| --- | --- |
+| Stop before the pending row | Rollback leaves no receipt |
+| Replay with a higher catalogue price | The saved amount remains 1,000 |
+| Change the quantity for A | Conflict and no extra pending event |
+| Use the same token for B | A separate 1,950-cent receipt and two pending rows overall |
+
+Remove the product and quantity comparison. The third request now returns a plausible old amount for a different purchase. The conflict assertion catches the mistake even though both table counts still look correct. [[SQLite Conflict Handling and Returning#Test a hostile duplicate|Compare the database conflict exercise]].
+
+> [!question]- The user explicitly accepted a quote for a limited time. Is product plus quantity still sufficient?
+> Include the accepted offer identity and any other meaningful terms, such as currency and delivery option. Validate the offer on first use. After a committed purchase recover the receipt even if the offer has since expired. A new purchase must go through a new decision. [[Next.js Capstone - Olive Kitchen#A stale menu reaches a live register|Follow the price change in the browser]].
+
+The synchronous connection makes the decision easy to observe. It also occupies the calling thread. Test contention on separate connections before deploying a write-heavy endpoint. A real crash test needs a file and a second process. The injected exception above is a rollback test.
+
+[^claim]: [[src 2026-12-29 receipt recovery]]
+
 ## Related
 
 Try [[Kafka Replay and Delivery Guarantees#Walk both crash windows]] and [[SQLite Reservations and Rollback#Roll back a missing receipt]].

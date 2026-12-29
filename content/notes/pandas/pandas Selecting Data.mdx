@@ -4,12 +4,12 @@ title: "pandas Selecting Data"
 description: "df[\"col\"] picks columns, .loc[rows, cols] picks by label, .iloc[rows, cols] picks by position, and a boolean mask picks rows that match a condition. To change values, always use one .loc call on the DataFrame itself."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [loc, iloc, boolean indexing, pandas filter rows, query, isin]
 tags: [enriched, pandas, python, data-analysis]
@@ -144,6 +144,32 @@ Sorting by label makes a formerly passing position test fail. What should a test
 
 > [!success]- Worked answer
 > Select the stable dish label. A positional check is appropriate only if the requirement concerns rank or display order.
+
+## Replay a selection after sorting
+
+A reviewer approves parcels A and C before the screen sorts by weight. Applying remembered row positions now approves a different set.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+t = pd.DataFrame({"kg": [2, 8, 5]}, index=["A", "B", "C"])
+approved = t.kg.le(5)
+ranked = t.sort_values("kg", ascending=False)
+assert ranked.loc[approved].index.tolist() == ["C", "A"]
+assert ranked.iloc[approved.to_numpy()].index.tolist() == ["B", "A"]
+assert ranked.loc["B":"C"].index.tolist() == ["B", "C"]
+assert ranked.iloc[0:1].index.tolist() == ["B"]
+```
+
+The labeled mask follows identities. The positional mask selects first and third. A label slice includes its endpoint in this example. The integer slice stops before position one. Reordering and endpoint inclusion are separate causes of off-by-one errors.
+
+> [!question]- A changes weight after review. Is the label still sufficient?
+> The label identifies the parcel but says nothing about which version was approved. Compare the saved weight or revision and require a new decision when relevant fields change. [[pandas Series and DataFrame#A correct total on the wrong accounts|Test label alignment separately]].
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

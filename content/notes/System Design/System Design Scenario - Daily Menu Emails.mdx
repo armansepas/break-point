@@ -4,7 +4,7 @@ title: "System Design Scenario - Daily Menu Emails"
 description: "A daily alert worker crashes after delivery but before marking success. What happens tomorrow?"
 type: scenario
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]", "[[src 2026-11-29 system-design scenario docs]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]", "[[src 2026-11-29 system-design scenario docs]]"]
 topics: ["[[_System Design|System Design]]"]
 uses: ["[[_PostgreSQL|PostgreSQL]]", "[[_Node Backend|Node Backend]]", "Resend (no topic yet)"]
 level: mid
@@ -682,6 +682,26 @@ A worker records a completed send after the mail provider accepts a digest. The 
 > A stable operation ID for that recipient and digest date. Reconcile with provider evidence before sending another copy.
 
 [[System Design Tracking During Outages|Work through the Saffron example]] · [[src 2026-12-27 saffron marketplace reliability|Evidence and scope]]
+
+## Keep room for receipt traffic
+
+A shared provider limit applies across workers. At the documented default of ten Resend requests per second per team, an email campaign using eight calls per second leaves two for receipts. A batch can contain up to 100 messages.[^trial]
+
+#level/senior
+
+> [!ai] Revise the morning run
+> Use 250,000 eligible digests and completely full batches for the first estimate. The team reserves three calls per second for receipts and one for other applications. No provider calls are made in this exercise.
+
+Six calls remain per second. At 100 messages per call, 2,500 calls take 417 one-second slots when rounded up. At 40 messages per batch, 6,250 calls need 1,042 slots. These are optimistic schedules. They exclude waiting for a reply, retries and variable batch sizes. A local worker with six slots and a second worker with its own six would exceed the account’s allowance.
+
+A batch leaves at 06:00 and the process crashes before recording its reply. Save the batch identifier, immutable contents and first attempt time before sending. During the provider’s 24-hour key lifetime retry only the same intended request under the same key, subject to the campaign’s own expiry. After that period the provider’s remembered key cannot be assumed to protect a repeat. Stop automatic replay and reconcile uncertain deliveries. A provider accepting a message also does not prove inbox delivery.
+
+Yesterday’s uncertain digest still contains an item that has since sold out. Should a new attempt under the same key silently regenerate the list?
+
+> [!success]- Keep retries and new work separate
+> Changing the contents changes the request. Retain the original evidence, stop a stale digest under the project policy and let today’s independently planned digest use its own identity. Verify the retained record remains distinguishable from a confirmed delivery. Compare [[System Design Scenario - Daily Menu Emails#Recover a batch without changing its meaning|replaying an unchanged batch]].
+
+[^trial]: [[src 2026-12-29 systems practice labs#Mail delivery]]
 
 ## Related
 

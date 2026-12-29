@@ -4,13 +4,13 @@ title: "System Design Search"
 description: "The owner closes a dish but it still appears in search. What should we measure?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [Full-text search, Inverted index, Search engine design, Postgres full text search]
 tags: [enriched, system-design, search, postgresql, elasticsearch]
 ---
@@ -141,6 +141,37 @@ A search result matches “rice” perfectly but the kitchen cannot deliver to t
 > Filter candidates by service area and availability, then rank eligible matches. Test one excellent out-of-area match and a weaker eligible match. The outside kitchen must be excluded regardless of its text score. Recheck availability at checkout.
 >
 > Compare [[System Design Search#Search by meaning and by distance|eligibility before ranking]] with [[System Design Nearby Courier Search#Make the final choice|checking eligibility after a search]].
+
+## Distinguish words from a phrase
+
+Searching for two words can mean finding them anywhere or finding them next to each other in order. A customer who types red bicycle may welcome a red folding bicycle. A reviewer locating a quoted phrase may need only the exact sequence of search terms.[^trial]
+
+#level/mid
+
+> [!ai] Search lab
+> Run this self-contained query in a disposable PostgreSQL 19 database. It creates no permanent objects. Change the three titles inside VALUES to reset the example.
+
+```sql
+WITH docs(id, title) AS (
+  VALUES (1,'red bicycle'), (2,'red folding bicycle'), (3,'bicycle red')
+)
+SELECT id,
+       to_tsvector('simple', title) @@ plainto_tsquery('simple', 'red bicycle') AS both,
+       to_tsvector('simple', title) @@ phraseto_tsquery('simple', 'red bicycle') AS phrase
+FROM docs ORDER BY id;
+```
+
+WITH names the three rows for this query. The vector records searchable words and their positions. Read the two at signs as “matches this search condition”. The first condition asks for both words. The second takes their order and separation into account. Both use the same simple text configuration.
+
+> [!ai] Verified on PostgreSQL 19.0
+> The both column was true in all three rows. The phrase column was true only for row one. Row two inserted another word and row three reversed the order.
+
+A customer reports that the folding bicycle disappeared after a relevance improvement. Identify a test that separates candidate selection from ordering.
+
+> [!success]- Compare membership before ranking
+> Collect the matching identifiers before applying a display limit. If two is missing only under phrase matching, a ranking adjustment cannot recover it. If two is present but beyond the first page, examine ordering and pagination. For shopping, keep broad candidates and consider rewarding phrase matches. For literal quotations inspect the original text as well because token matching alone does not preserve every punctuation mark.
+
+[^trial]: [[src 2026-12-29 systems practice labs#Database evidence]]
 
 ## Check yourself
 

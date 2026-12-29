@@ -4,7 +4,7 @@ title: "System Design Caching and CDNs"
 description: "A cache keeps a copy of an answer closer to whoever asks, so most requests never reach the database. You trade freshness for speed, and you add a new way to fail: the cache can be cold, down, or stale."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -191,6 +191,26 @@ A diner can still buy an unavailable dish when the edge serves an old page. Purg
 > Checkout must verify availability against current inventory when reserving the item. Test with an old menu and zero live stock. Keep the basket intact but reject that reservation. Refreshing presentation assets cannot enforce stock.
 >
 > Compare [[System Design Caching and CDNs#Separate fast reads from final writes|the final write decision]] with [[Caching HTTP Cache-Control#2. Fresh vs stale|the useful lifetime of a response]].
+
+## Separate language variants
+
+A cache key selects which saved response can answer a request. If a gallery serves the same address in English and Persian, storing a single answer under the address alone can send visitors a fresh page in the wrong language.[^trial]
+
+#level/mid
+
+> [!ai] Simulate an edge cache
+> Use three requests to /hours. The first asks for English, the next for Persian and the last for English again. Start with an empty cache. The server sends opening hours in the requested language. Each result stays fresh for one minute. All requests arrive ten seconds apart.
+
+Using only the path, the first visitor gets a newly generated English page. The second gets the same English copy. The third also sees English. Two of three requests avoided the origin, but one response was wrong. A high hit rate says how often a saved answer was reused. It cannot measure whether reuse was appropriate.
+
+When the selected representation depends on the Accept-Language request field, the origin can return `Vary: Accept-Language`. Read that as an instruction to consider the language field when matching a saved response. The first two requests now fetch distinct variants and only the third reuses a copy. Purge incompatible old entries when introducing the rule. A page whose language comes from a user profile needs a different design.
+
+The gallery changes Saturday hours at second 25 and invalidates only the English variant. A Persian visitor arrives at second 30. What might they see?
+
+> [!success]- Trace both stored entries
+> The Persian copy was saved at second ten and can still show the old hours. Invalidate every affected variant or change a shared content version used to locate them. Repeat both languages after the update. If closure must take effect immediately for bookings, recheck the authoritative schedule when accepting a booking. Compare [[System Design Caching and CDNs#Separate fast reads from final writes|the final write check]].
+
+[^trial]: [[src 2026-12-29 systems practice labs#Serving data]]
 
 ## Check yourself
 

@@ -4,12 +4,12 @@ title: "pandas Analytics Workflow"
 description: "The report has more orders after cleaning than before. Where did they come from?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [pandas pipeline, method chaining, DataFrame.pipe, pandas project structure]
 tags: [enriched, pandas, python, data-analysis, workflow]
@@ -269,6 +269,41 @@ A second run doubles the published rows. Which write behavior should you test?
 
 > [!success]- Worked answer
 > Run the identical fixture twice and read the output after each run. Replace the batch or merge on stable identities instead of appending unchanged rows.
+
+## Block a partial publication
+
+A daily job receives an incomplete export. A well-formed CSV can still be missing a required shop. The published report should remain unchanged until the incoming batch passes.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+def report(rows, expected):
+    t = pd.DataFrame(rows, columns=["shop", "receipt", "cents"])
+    if set(t.shop) != expected or t.duplicated(["shop","receipt"]).any():
+        raise ValueError("coverage or identity")
+    if t.cents.isna().any():
+        raise ValueError("missing amount")
+    return t.groupby("shop").cents.sum().to_dict()
+rows = [("A", 1, 400), ("B", 1, 300)]
+live = report(rows, {"A","B"})
+for attempt in [rows[:1], rows + rows[:1], [rows[0], ("B", 1, None)]]:
+    try:
+        live = report(attempt, {"A","B"})
+    except ValueError:
+        continue
+    raise AssertionError("bad batch published")
+assert live == {"A": 400, "B": 300}
+```
+
+The assignment occurs only when the whole function returns. Each failed call leaves the previous value untouched. A real report store needs an equivalent publication operation, such as swapping a pointer after the new artifact passes checks. A Python variable cannot protect two processes.
+
+> [!question]- Shop B had no sales. How can the operator distinguish this from a missing file?
+> Require a completion record for B even when its row count is zero. Reconcile expected and received files before combining transactions. [[pandas GroupBy and Aggregation#Where did the missing depot go|Check coverage after grouping]] too.
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

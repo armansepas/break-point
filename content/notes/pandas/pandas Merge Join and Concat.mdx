@@ -4,12 +4,12 @@ title: "pandas Merge Join and Concat"
 description: "Today’s listings and yesterday’s listings have the same columns. Should we join them by restaurant?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [merge, join, concat, pandas join tables, validate, indicator]
 tags: [enriched, pandas, python, data-analysis]
@@ -168,6 +168,37 @@ A many-to-one validation passes even though C has no owner. Why?
 
 > [!success]- Worked answer
 > The check limits duplicate matches on the right. It does not require every left key to exist. Inspect the indicator separately.
+
+## A lookup with two owners
+
+Payments have one row per receipt. The branch file accidentally gives code A two managers. A left join can multiply money even though no payment disappears.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+pay = pd.DataFrame({"branch": ["A", "B"], "cents": [500, 200]})
+owners = pd.DataFrame({"branch": ["A", "A"], "manager": ["Li", "Bo"]})
+assert pay.merge(owners, how="left", on="branch").cents.sum() == 1200
+try:
+    pay.merge(owners, on="branch", how="left", validate="many_to_one")
+except pd.errors.MergeError:
+    pass
+else:
+    raise AssertionError("duplicate owner accepted")
+fixed = owners.iloc[:1]
+audit = pay.merge(fixed, on="branch", how="left", validate="many_to_one", indicator=True)
+assert audit.loc[audit._merge == "left_only", "branch"].tolist() == ["B"]
+```
+
+The first join counts 500 twice. The guarded join refuses duplicate lookup keys. Keeping one row here isolates a second fault. There is still no owner for B. Picking the first manager is not a production correction.
+
+> [!question]- What if both managers were valid at different times?
+> Join against the assignment active at payment time. Check for overlapping periods, uncovered dates and exactly one match per receipt. [[pandas Saffron Receipt Reconciliation#Compare identities before totals|Reconcile by key after joining]].
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

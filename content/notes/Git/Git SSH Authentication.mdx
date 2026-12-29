@@ -4,13 +4,13 @@ title: "Git SSH Authentication"
 description: "One laptop publishes to two project accounts. Why does a push identify the wrong person?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-30 git docs]]"]
+sources: ["[[src 2026-12-29 git practice labs]]", "[[src 2026-11-30 git docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [SSH keys for Git, ~/.ssh/config, ssh config Host alias, multiple GitHub accounts, IdentitiesOnly, ssh-keygen ed25519, core.sshCommand, includeIf]
 tags: [git, ssh, security]
 ---
@@ -178,6 +178,47 @@ The commit author looks correct but the service identifies another account. Why 
 > The author describes a change. The remote address and SSH configuration determine which identity is offered. Check the remote alias and selected identity before changing anything else.
 >
 > [[Git SSH Authentication#5. Point the remote at the alias|Review the reasoning]].
+
+## Inspect two aliases without connecting
+
+An SSH host alias is a local name for connection settings. Two aliases can name the same destination and choose different identity files. The OpenSSH option `-G` prints the evaluated settings and exits before making a connection.[^trial]
+
+#level/mid
+
+> [!ai] Offline exercise
+> In a fresh empty directory, use Bash to write the sample file below. The host and paths are placeholders. No real key, account or network access is needed. Use this file only for the exercise.
+
+```bash
+cat > sample.conf <<'END'
+Host club
+  HostName example.invalid
+  User git
+  IdentityFile ./club-example
+  IdentitiesOnly yes
+Host school
+  HostName example.invalid
+  User git
+  IdentityFile ./school-example
+  IdentitiesOnly yes
+Host *
+  User fallback
+END
+for alias in club school; do
+  ssh -G -F ./sample.conf "$alias" | grep -E '^(user|hostname|identityfile|identitiesonly) '
+done
+```
+
+The lines between the END markers are file contents. The loop evaluates each alias using the specified file. The vertical line passes the printed settings to a filter, which keeps only the four fields being compared. Neither placeholder identity file exists.
+
+> [!ai] Verified with OpenSSH 10.6p2
+> Both choices reported user git and hostname example.invalid with identitiesonly yes. Club selected ./club-example and school selected ./school-example. These results show configuration selection only. They cannot establish which account a server accepts.
+
+Move the Host star block to the top in this temporary file. Predict the user, then repeat the loop. Why is a general rule often placed last?
+
+> [!success]- Trace matching directives
+> Most settings keep their first obtained value. Both now receive fallback before reaching the specific blocks. Place specific choices first. IdentityFile is a special case where multiple entries can accumulate, so inspect every listed path. Changing the commit author cannot fix alias selection. Compare [[Git SSH Authentication#Choose the account before connecting|an account mismatch]].
+
+[^trial]: [[src 2026-12-29 git practice labs#SSH selection]]
 
 ## Check yourself
 

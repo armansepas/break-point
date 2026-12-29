@@ -4,7 +4,7 @@ title: "System Design Idempotency and Rate Limiting"
 description: "A customer retries the same order while another sends many different ones. Are these the same problem?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -227,6 +227,26 @@ A service limits every customer to one request per minute. A reply disappears an
 > The time window admits the second request and a fresh key looks like a new purchase. Retain the original attempt identity and saved outcome for the supported retry period. Test a delayed repeat and a genuinely new purchase separately.
 >
 > Compare [[System Design Idempotency and Rate Limiting#2. Idempotency keys|the identity of a purchase]] with [[Saffron Order Journey#The second tap|a second tap at checkout]].
+
+## Share a limit across workers
+
+A rate limit can count attempted calls even when the underlying action is safe to repeat. Four independent workers each enforcing an allowance of ten calls per second can collectively send forty to a provider with a shared limit of ten.[^trial]
+
+#level/senior
+
+> [!ai] Plan a notification batch
+> The provider allows ten calls per whole second across the account for this exercise. Reserve two calls for priority notices. Four workers each have six pending messages. One call delivers one message. The second worker loses the reply to its first attempt.
+
+Write eight optional slots per second. Give each worker two. During the first three seconds there are 24 slots, enough for the original calls. A repeat consumes another slot even if the provider recognizes the same message key. It therefore pushes at least one optional attempt into second four. Without a stable key a timeout could also create a duplicate notice.
+
+Now one worker has all 24 messages while the others have none. Fixed shares give that worker two per second, so it takes twelve seconds. A shared allocator can let the busy worker use all eight optional slots, taking three seconds before any retries. The allocator itself must survive competing callers. Two workers reading “one slot left” and both spending it break the limit.
+
+A provider enforces ten calls in every rolling second. Can eight calls at 0.99 seconds and eight at 1.01 seconds pass?
+
+> [!success]- Match the provider’s clock
+> Those sixteen calls fit inside a single rolling second. Whole-second counters miss that burst. Pace attempts across time or maintain the recent call history under a shared admission decision. Include priority calls and retries in the same total. Compare [[System Design Scenario - Daily Menu Emails#Keep room for receipt traffic|batching without starving receipts]].
+
+[^trial]: [[src 2026-12-29 systems practice labs#Service promises]]
 
 ## Check yourself
 

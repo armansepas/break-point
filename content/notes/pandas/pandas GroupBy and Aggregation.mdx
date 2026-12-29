@@ -4,12 +4,12 @@ title: "pandas GroupBy and Aggregation"
 description: "Three dishes in one city cost 20, 40 and an unknown amount. What average should we explain?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [groupby, agg, named aggregation, transform, split-apply-combine, value_counts, explode]
 tags: [enriched, pandas, python, data-analysis]
@@ -162,6 +162,33 @@ A revised report shows a mean of 200. Which transformation could explain it?
 
 > [!success]- Worked answer
 > Replacing the missing price with zero changes the denominator to three. Keep the missing value unless it really denotes a free dish.
+
+## Where did the missing depot go
+
+One shipment lacks a depot. Another depot has no measured duration. A report that silently drops either can suggest complete coverage.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+t = pd.DataFrame({"depot": ["A", "A", "B", None], "minutes": [8, None, None, 9]})
+g = t.groupby("depot", dropna=False).minutes
+audit = pd.concat([g.size(), g.count(), g.sum(min_count=1)], axis=1)
+audit.columns = ["rows", "measured", "minutes"]
+assert audit.rows.sum() == 4
+assert audit.loc["A", "measured"] == 1
+assert pd.isna(audit.loc["B", "minutes"])
+assert t.groupby("depot").size().sum() == 3
+```
+
+Size counts records. Count excludes missing measurements. Dropping missing grouping keys is another decision entirely. B has evidence of a shipment but no known duration. It should not win a speed award.
+
+> [!question]- What changes if B reports zero minutes?
+> Its count becomes one and the sum becomes zero. Investigate rounding and clock accuracy independently. See [[pandas Saffron Delivery Times#Two clocks disagree|clock diagnostics]].
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

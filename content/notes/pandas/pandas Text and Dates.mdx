@@ -4,12 +4,12 @@ title: "pandas Text and Dates"
 description: "Two rows say Tehran and “ Tehran ”. Why do they form separate groups?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [str accessor, to_datetime, dt accessor, pandas string methods, pandas parse dates]
 tags: [enriched, pandas, python, data-analysis, cleaning]
@@ -151,6 +151,31 @@ Removing zone information first gives two different times. Why can attaching UTC
 
 > [!success]- Worked answer
 > Dropping the offset loses the conversion needed for the local clock reading. Parse the original offsets before normalizing.
+
+## Two clocks disagree
+
+At the end of daylight saving time a local clock can show 01:30 twice. A pickup labeled 01:45 and a delivery labeled 01:15 may still be thirty minutes apart in the correct order.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+raw = pd.Series(["2026-11-01T01:45:00-04:00", "2026-11-01T01:15:00-05:00"])
+utc = pd.to_datetime(raw, utc=True)
+assert utc.dt.strftime("%H:%M").tolist() == ["05:45", "06:15"]
+assert utc.diff().iloc[1] == pd.Timedelta(minutes=30)
+wall = pd.to_datetime(raw.str.slice(0, 19))
+assert wall.diff().iloc[1] == pd.Timedelta(minutes=-30)
+```
+
+The first offset adds four hours to reach UTC and the second adds five. Slicing away those suffixes discarded the evidence. Store an instant for elapsed time and retain the location needed for the store's local trading day.
+
+> [!question]- The supplier now sends only local clock strings. Can you fix the data by assuming UTC?
+> That labels the wall times as different instants. Request an offset or an explicit disambiguation for the repeated hour. Keep ambiguous rows out of the duration metric until resolved. [[pandas Saffron Delivery Times#Separate waiting and travel time|Separate the stages]] after correcting the clocks.
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

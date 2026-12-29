@@ -4,12 +4,12 @@ title: "pandas What Is New"
 description: "Compare the original 3.1.1 lessons with the 3.1.2 delivery report using one fixed export."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [pandas, saffron-study, enriched]
@@ -51,6 +51,38 @@ A total-only test still passes after swapping the two kitchens. What fixture cat
 
 > [!success]- Worked answer
 > Set A to 900 and B to 300. Assert each labeled value as well as the combined 1,200 so a swap cannot hide.
+
+## Make the upgrade prove its output
+
+An exporter preserved the same totals after an upgrade but changed account ordering. A consumer that reads by position silently applied the amounts to the wrong rows. Define what your compatibility test promises.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+expected = pd.DataFrame({"id":["01","02"], "n":pd.Series([1,2], dtype="Int64")})
+candidate = expected.iloc[::-1].reset_index(drop=True)
+def compare(a, b):
+    pd.testing.assert_frame_equal(a.sort_values("id").reset_index(drop=True),
+                                  b.sort_values("id").reset_index(drop=True))
+compare(expected, candidate)
+assert not expected.equals(candidate)
+try:
+    compare(expected, candidate.astype({"n":"float64"}))
+except AssertionError:
+    pass
+else:
+    raise AssertionError("dtype change escaped")
+```
+
+Sorting before comparison deliberately permits a row reorder. It still catches a nullable integer column becoming floating point. This synthetic mutation demonstrates a test policy. It does not claim that any pandas release introduced this change.
+
+> [!question]- The first line must be the largest payment. Can you keep the same test?
+> Keep the keyed comparison for contents and add an order assertion with an explicit tie-breaker. [[pandas Selecting Data#Replay a selection after sorting|Reproduce the positional mismatch]] before approving a release.
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

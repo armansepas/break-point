@@ -4,7 +4,7 @@ title: "System Design Databases and Sharding"
 description: "Dishes are divided by restaurant across machines. Which query becomes harder?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]", "[[src 2026-11-29 system-design docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -222,6 +222,29 @@ A rider claims one active order on A and another on B. Both local unique checks 
 > Each shard knows only part of the rider’s history. Coordinate active claims through one authority keyed by rider or a suitable cross-shard transaction. A new copy of A still lacks B’s decision. Race two orders on distinct shards in the acceptance test.
 >
 > Compare [[System Design Databases and Sharding#3. Replication|what copying data solves]] with [[System Design Durable Courier Claims#One rider, two orders|the independent rider constraint]].
+
+## Split a popular tenant
+
+A tenant is one customer organization using a shared service. Sending all of a school’s work to one shard, a separately stored portion of the records, keeps its reports local. A single large school can still overwhelm that shard.[^trial]
+
+#level/senior
+
+> [!ai] Allocate a timetable service
+> Four shards each sustain 100 changes per second. One university sends 180. Twelve small schools send ten each. Assume uniform work per change. Place the university alone on the first shard and distribute four schools to each of the others.
+
+Cluster capacity is 400 per second, above the incoming 300. Yet the first line grows by 80 every second while each other shard handles 40. After a minute 4,800 university changes are waiting. Adding another empty shard and keeping the same assignment leaves the hot school untouched.
+
+Try a split by campus. With 90 updates on each of two campuses, assign each its own shard and place six small schools on each remaining shard. The loads become 90, 90, 60 and 60. University-wide searches must now combine two answers. A course shared between campuses needs one owner for its seat count. Doubling a count in both places would let students reserve the same last seat.
+
+During enrolment, one campus rises to 150 updates while the other falls to 30. Design a new split and name a query it makes harder.
+
+> [!tip]- Inspect the busiest unit
+> Can courses move independently? A split can spread distinct courses but cannot cut one indivisible decision in half.
+
+> [!success]- Follow demand below the campus
+> If the hot campus has three independent departments at 50 each, one feasible placement is 50 plus 30 on shard one, 50 plus three schools each on shards two and three, and six schools on shard four. The loads are 80, 80, 80 and 60. Campus-wide reports must combine several shards. If a single course accounts for all 150, that split fails. Preserve one seat authority and reduce repeated requests or redesign the allocation. Compare [[System Design Quorums and Regional Failover#Rehearse a regional outage|preallocated stock]].
+
+[^trial]: [[src 2026-12-29 systems practice labs#Serving data]]
 
 ## Check yourself
 

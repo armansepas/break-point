@@ -4,7 +4,7 @@ title: "System Design Nearby Courier Search"
 description: "Build a shortlist from location reports and see why the closest marker can lose."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -95,6 +95,26 @@ A phone reports a two-minute route based on a point measured four minutes ago bu
 > The measurement is 240 seconds old and exceeds the 60-second limit. Ask for a fresh fix before ranking that rider. Recent arrival at the server cannot make an old position recent.
 >
 > Compare [[System Design Nearby Courier Search#Handle late updates|the age of a location fix]] with [[System Design Durable Courier Claims#Claim only the offer you saw|the final assignment check]].
+
+## Treat uncertainty near the boundary
+
+A distance filter compares reported positions. A rider shown 980 metres from a restaurant can still be outside a one-kilometre boundary if the report is imprecise. PostGIS geography distances in ST_DWithin use metres.[^trial]
+
+#level/senior
+
+> [!ai] Map exercise
+> Assume an exact restaurant location and a teaching model with guaranteed maximum rider position errors. A reports 980 metres with error up to 60. B reports 1,010 with error up to 30. C reports 940 with error up to 20. Real phone accuracy estimates may lack this hard guarantee.
+
+Subtract and add the stated error. A could be between 920 and 1,040 metres away. B lies between 980 and 1,040. C lies between 920 and 960. A strict query at 1,000 includes A and C and discards B. Under the stated uncertainty only C is definitely inside. A and B are both unresolved.
+
+If missing a plausible candidate is costly, search up to 1,060 metres for this set, then classify each result using its own bound. If eligibility absolutely requires being inside, accept only an upper bound of at most 1,000 or obtain better evidence. Continue to apply freshness and availability checks. Widening the first query alone weakens the final promise.
+
+The kitchen’s reported position can also be wrong by 25 metres. Does C still qualify?
+
+> [!success]- Add uncertainty on both ends
+> The worst case is 940 plus 20 plus 25, or 985 metres. C remains inside. A search intended to include every possible candidate now needs up to 1,085 metres under these bounds. A guaranteed distance still says nothing about the road route. Compare [[System Design Nearby Courier Search#Make the final choice|trip selection]].
+
+[^trial]: [[src 2026-12-29 systems practice labs#Database evidence]]
 
 ## Check yourself
 

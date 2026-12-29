@@ -4,7 +4,7 @@ title: "System Design What Is New"
 description: "See what changes when the Saffron study design adds real contention and location traffic."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -25,13 +25,13 @@ The service lab proves a small order flow. The study path adds competing rider c
 
 ## Which version did the example use?
 
-The local [[Programming Fundamentals First Words#Database|database]] check used PostgreSQL 17.11. The upstream 17-series release index now lists 17.12. The current major documentation points to 19. Keep the [17 manual](https://www.postgresql.org/docs/17/transaction-iso.html) beside the lab and use [the maintenance history](https://www.postgresql.org/docs/17/release.html) to plan an upgrade. The recorded checks do not claim the same test ran on 17.12 or 19.
+The local [[Programming Fundamentals First Words#Database|database]] check used PostgreSQL 17.11. The upstream 17-series release index now lists 17.12. The current major documentation points to 19. Keep the [17 manual](https://www.postgresql.org/docs/17/transaction-iso.html) beside the lab and use [the maintenance history](https://www.postgresql.org/docs/17/release.html) to plan an upgrade. The earlier evidence covers 17.11. The [[System Design What Is New#Update a release claim after a race test|separate 19.0 check]] below adds two independent sessions. The 17.12 comparison remains open.
 
 ## Compare before deployment
 
 | New decision | What we checked | Still needed for a real service |
 |---|---|---|
-| Single winner | Two Go callers and sequential SQL updates | Simultaneous transactions from independent servers |
+| Single winner | Two Go callers, sequential SQL and a two-session race on one row | Concurrent different orders for one rider and a full service test |
 | Shortlist | Worked distance and age table | Road data, measured query plans and location consent |
 | Queue capacity | Arrival and drain arithmetic | Real processing-time distributions and load tests |
 | Recovery | Snapshot and replay examples | Delayed, duplicated and lost messages during rollout |
@@ -64,6 +64,24 @@ A release note says “nearby search verified” because one paper table ranked 
 > State that the ranking rule was checked on a fixed table. Next run a disposable geographic query with known inside, outside and boundary locations and verify the candidate set. A correct ranking cannot rescue a missing eligible rider.
 >
 > Compare [[System Design What Is New#Compare before deployment|the missing deployment checks]] with [[System Design Durable Courier Claims#One rider, two orders|two different claims for one rider]].
+
+## Update a release claim after a race test
+
+A verification record should say which competing writes actually ran. Two sessions racing to claim one order test something different from two sessions claiming different orders for one rider.[^trial]
+
+#level/senior
+
+> [!ai] Evidence recorded on 2026-12-29
+> PostgreSQL 19.0 ran the repository’s sequential `labs/saffron-study/claims.sql` in a fresh local database. A separate two-session fixture used one shared practice row at Read Committed. When A committed, B changed zero rows. When A rolled back, B changed one row and became the winner.
+
+Reproduce [[System Design Durable Courier Claims#Race two database connections|the two-session test]]. Write one row in your release notes for the commit and another for the rollback. Preserve the original 17.11 observations separately. These checks do not establish that a deployed service uses the same connection settings or delivers a reply after commit.
+
+A teammate wants to mark all concurrency risks resolved. Name a race the evidence leaves open and specify a result that would block rollout.
+
+> [!success]- Change the competing resource
+> Use two distinct open orders and the same courier. The first transaction commits an active assignment while the second competes for that rider. Check that the second cannot commit another active assignment. Repeat after release to verify it can succeed then. Two active rows for one rider would block the release. The earlier one-order race never exercised this conflict between different rows.
+
+[^trial]: [[src 2026-12-29 systems practice labs#Database evidence]]
 
 ## Check yourself
 

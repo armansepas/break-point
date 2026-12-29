@@ -4,12 +4,12 @@ title: "pandas Series and DataFrame"
 description: "A Series is a column of values with row labels (the index). A DataFrame is several Series glued to one index. Every operation lines values up by label, which is pandas' superpower and its most common surprise."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]", "[[src 2026-11-29 pandas docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [Series, DataFrame, pandas index, dtypes, pd.col, DataFrame.assign, DataFrame.select]
 tags: [enriched, pandas, python, data-analysis]
@@ -176,6 +176,33 @@ The result becomes 850 and 700. Which conversion could have stripped the relatio
 
 > [!success]- Worked answer
 > Converting both columns to unlabeled arrays pairs positions instead. Preserve labels and test with reversed fee order and a missing fee.
+
+## A correct total on the wrong accounts
+
+Two balances arrive in A, B order. A payment file lists B first. Equal lengths cannot establish that two tables describe people in the same order.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+due = pd.Series([100, 80], index=["A", "B"])
+paid = pd.Series([70, 90], index=["B", "A"])
+right = due - paid
+wrong = due - paid.to_numpy()
+assert right.to_dict() == {"A": 10, "B": 10}
+assert wrong.to_dict() == {"A": 30, "B": -10}
+assert right.sum() == wrong.sum() == 20
+assert pd.isna((due - paid.drop("A")).loc["A"])
+```
+
+A labeled Series aligns by its index. An array has only positions. Removing the labels produced a false refund while keeping the grand total intact. A missing payment row creates an unknown balance unless absence has a documented meaning.
+
+> [!question]- How would you detect an extra account C?
+> Compare both index differences and reject duplicate account identifiers before subtraction. Investigate unmatched keys separately. See [[pandas Merge Join and Concat#A lookup with two owners|the duplicate lookup]].
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 

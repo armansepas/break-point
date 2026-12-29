@@ -4,13 +4,13 @@ title: "Git Merge Conflicts"
 description: "Two editors change the same message to “Closed” and “Orders paused”. Which wording wins?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-30 git docs]]"]
+sources: ["[[src 2026-12-29 git practice labs]]", "[[src 2026-11-30 git docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [merge conflict, conflict markers, ours and theirs, zdiff3, diff3, git add --resolved, AUTO_MERGE, git merge --abort]
 tags: [git, version-control]
 ---
@@ -182,6 +182,46 @@ The markers are gone, but the file still appears unmerged. What evidence is miss
 > Editing updates the working file. Inspect the resolved content, stage that file and check the staged change. Only then can Git record the resolution for the pending operation.
 >
 > [[Git Merge Conflicts#5. Resolve and continue|Review the reasoning]].
+
+## Recover the three versions of a conflict
+
+A content conflict can preserve three versions in the index. The common starting text, current branch text and incoming text explain what each contributor changed.[^trial]
+
+#level/senior
+
+> [!ai] Local exercise
+> One editor changes open to morning. Another changes it to afternoon. The agreed schedule now requires both sessions in chronological order.
+
+Run [[Git Overview#Prepare a disposable history|the workshop setup]] in a fresh empty directory. Continue inside workshop with the initial board commit.
+
+```bash
+git switch -qc afternoon
+printf 'afternoon\n' > board
+git commit -qam 'Offer afternoon'
+git switch -q main
+printf 'morning\n' > board
+git commit -qam 'Offer morning'
+git merge --no-edit afternoon > merge.log || echo 'inspect index'
+git show :1:board
+git show :2:board
+git show :3:board
+printf 'morning\nafternoon\n' > board
+git add board
+git diff --cached --check
+git commit -qm 'Publish both sessions'
+git show HEAD:board
+```
+
+In this ordinary merge stage one prints open, stage two morning and stage three afternoon. The colon syntax selects the staged version of board. The initial command redirects normal merge output into a separate untracked file. It remains outside the commit because only board is added.
+
+Writing both sessions resolves the meaning. Adding board replaces the conflict entries with one proposed result. The cached check inspects the staged difference for issues such as introduced conflict markers. The saved file prints morning then afternoon. A clean check alone cannot establish that both sessions were authorized.
+
+The afternoon change was actually intended to replace the morning shift. Should you keep both because Git recorded both inputs?
+
+> [!success]- Check the evidence
+> No. Compare the requirement with each proposed result. Write only afternoon if the shift is exclusive and test that morning is absent. Capture the decision in the message. Before committing an unresolved trial, `git merge --abort` can return this clean-start fixture to its original branch state. Preserve unrelated edits before attempting a merge in real work.
+
+[^trial]: [[src 2026-12-29 git practice labs#History and repair]]
 
 ## Check yourself
 

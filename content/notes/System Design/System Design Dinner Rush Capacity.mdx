@@ -4,7 +4,7 @@ title: "System Design Dinner Rush Capacity"
 description: "Estimate the order burst, the courier update stream and the time needed to clear a backlog."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace reliability]]"]
+sources: ["[[src 2026-12-29 systems practice labs]]", "[[src 2026-12-27 saffron marketplace reliability]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -118,6 +118,24 @@ The queue reaches zero at minute three. A manager claims every ticket finished w
 > A ticket entering at zero and completing at minute two violates the promise despite an empty queue at minute three. Track per-ticket waiting and completion times alongside queue size. Recovery of the system and timely service for each customer are separate checks.
 >
 > Compare [[System Design Dinner Rush Capacity#Measure a promise|the customer deadline]] with [[System Design Requirements and Estimates#3. Back-of-the-envelope estimates|estimating demand]].
+
+## Count attempts after a slowdown
+
+A purchase is a business action. An attempt is one request to perform it. If 100 people buy lunch and 30 phones repeat the request once, the server sees 130 attempts even when only 100 meals are sold.[^trial]
+
+#level/mid
+
+> [!ai] Run a two-minute drill
+> Each second 80 new orders arrive. Normally each takes one request. For one minute a delayed reply causes half of them to repeat exactly once, with the same order identity. Assume the repeats are evenly spread over that minute. The entrance can process 100 attempts per second.
+
+During the slow minute 80 originals plus 40 repeats arrive each second. The surplus is 20 attempts per second. Starting empty, the line holds 1,200 after 60 seconds. Returning to 80 arrivals per second leaves 20 spare. The second minute clears the line. The total new purchases proposed over two minutes is 9,600. The gateway handled another 2,400 attempts. A duplicate-safe writer protects stock while the gateway still pays to receive those repeats.
+
+Now delay the repeats until exactly the next minute boundary. Which assumption breaks? All 2,400 can arrive together. A buffer holding 1,200 cannot absorb them in one instant. Even an empty queue at the end of the first minute tells you little about that spike.
+
+> [!question]- One cheap receipt lookup can absorb 40 repeats per second before the expensive writer. Does the entrance still need enough capacity?
+> Yes. The lookup reduces work downstream only after the request reaches it. Count admissions, duplicate lookups, accepted purchases and expired attempts separately. Spread retries and limit the amount of pending work. Rehearse [[System Design Reliability Patterns#Count retries across layers|more than one retrying layer]].
+
+[^trial]: [[src 2026-12-29 systems practice labs#Service promises]]
 
 ## Check yourself
 

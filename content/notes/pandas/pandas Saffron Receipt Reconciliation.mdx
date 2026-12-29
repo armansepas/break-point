@@ -4,12 +4,12 @@ title: "pandas Saffron Receipt Reconciliation"
 description: "Count one receipt once even when delivery events arrive more than once."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron report reconciliation]]"]
+sources: ["[[src 2026-12-29 pandas report investigations]]", "[[src 2026-12-27 saffron report reconciliation]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [pandas, saffron-study, enriched]
@@ -113,6 +113,32 @@ A fix drops duplicate amounts and seems correct. Which new row breaks it?
 
 > [!success]- Worked answer
 > Add another distinct order costing 300. Correct revenue becomes 1,500. Deduplicating amounts still yields 1,200 because it discarded a legitimate purchase.
+
+## Compare identities before totals
+
+Yesterday's payment processor and kitchen both report 900 cents. A refund was attached to a different receipt. A check on total revenue alone declares success.[^investigation]
+
+> [!ai] Reproduce the discrepancy
+> In a fresh Python environment install `python -m pip install pandas==3.1.2`. Predict the result before running the file. Each assertion checks a separate observation.
+
+```python
+import pandas as pd
+
+left = pd.DataFrame({"id":[1,2,3], "cents":[500,500,-100]})
+right = pd.DataFrame({"id":[1,2,4], "cents":[450,550,-100]})
+assert left.cents.sum() == right.cents.sum() == 900
+m = left.merge(right, on="id", how="outer", validate="one_to_one", indicator=True)
+assert set(m.loc[m._merge.ne("both"),"id"]) == {3,4}
+both = m[m._merge.eq("both")]
+assert (both.cents_x - both.cents_y).tolist() == [50, -50]
+```
+
+The outer comparison reveals two missing counterparts. Even among matched receipts the differences cancel. Investigate the two unmatched keys separately from the two amount disagreements. Signing off a zero net discrepancy would approve four unresolved records.
+
+> [!question]- Would an inner join plus a row count catch everything?
+> It could flag a count discrepancy without identifying which side owns the missing record. It can also multiply repeated keys. [[pandas Merge Join and Concat#A lookup with two owners|Assert cardinality explicitly]] before explaining money.
+
+[^investigation]: [[src 2026-12-29 pandas report investigations]]
 
 ## Check yourself
 
