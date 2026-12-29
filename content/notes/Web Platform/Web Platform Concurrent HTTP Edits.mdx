@@ -1,0 +1,218 @@
+---
+id: web-platform/concurrent-http-edits
+title: "Web Platform Concurrent HTTP Edits"
+description: "Let two editors change one price, protect the newer write and recover a stale draft."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 concurrent edits]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [http, concurrency, etag]
+---
+
+# Web Platform Concurrent HTTP Edits
+
+## 80/20
+
+Two editors read 300 cents. Jo saves 250. Mina still sees 300 and submits 400. Sending the version Mina originally read lets the server refuse her stale edit before overwriting Jo’s change.[^focus]
+
+## Keep the draft and its starting point
+
+A **lost update** happens when a later save erases intervening work because its author edited an older copy. The client needs the starting version as well as its draft. A version label sent in an HTTP header is an [[Caching HTTP Validation with ETag#1. The two validators|entity tag]]. Here the first label is `"1"`. The quote marks are part of the value. Treat the whole label as opaque. Never calculate the next label in the browser.[^focus]
+
+Mina has three values after the conflict. Her original was 300. Her unsaved draft is 400. The service now holds 250. Ask her what she intended. If the instruction was “add 100 cents to the latest fee”, the revised proposal is 350. If it was “set this fee to exactly 400”, the answer may still be 400. Both are legitimate business decisions. A generic retry cannot choose between them.
+
+```mermaid
+sequenceDiagram
+  participant J as Jo
+  participant S as Service
+  participant M as Mina
+  J->>S: Read fee
+  S-->>J: 300 with version 1
+  M->>S: Read fee
+  S-->>M: 300 with version 1
+  J->>S: Replace with 250 if version 1
+  S-->>J: Saved as version 2
+  M->>S: Replace with 400 if version 1
+  S-->>M: Precondition failed
+  M->>S: Read again
+  S-->>M: 250 with version 2
+  M->>S: Confirm 350 if version 2
+  S-->>M: Saved as version 3
+```
+
+The edits use [[Web Platform HTTP Methods#Replace a quantity or increment it|replacement semantics]]. The service stores the submitted digits. It never adds a delta on its own.[^focus]
+
+## Three questions hidden inside similar headers
+
+A precondition is a rule that must hold before the service applies the requested operation. “Only replace the fee if the old label still matches” is one. The condition belongs to the request. The authoritative check belongs beside the write.[^focus]
+
+| Request | Question | When the condition fails |
+| --- | --- | --- |
+| GET with If-None-Match | Is there a different representation to send? | 304, reuse the stored representation |
+| PUT with If-Match | Is this still the specific representation I edited? | 412 in this fixture, retain the draft |
+| PUT with If-None-Match set to a star | Is the destination still absent? | 412 if someone already created it |
+| PUT without a required condition | Did the editor supply any safeguard? | The lab chooses 428 |
+
+In `W/"1"` the leading W marks a **weak** label. A weak comparison can treat it like `"1"`. A strong comparison requires both tags to be strong and match. Use the read and write below to observe the difference. A star in If-Match asks only whether a current representation exists. Even a stale editor could satisfy it here. For an editor requiring a particular revision, require a specific strong tag.[^missing]
+
+## Run two editors on one machine
+
+Save as `fees.mjs` in an empty folder. Run `node fees.mjs` with Node 24.22.3. It starts a loopback-only server on an available port, executes requests in a deliberate order and closes it. Running again recreates the 300-cent state. Nothing is persisted.
+
+The helper passes the tag back exactly as received. The variable `writes` counts actual replacements, including one that would replace a value with the same digits. Watch that counter separately from the response code. This teaching server implements one always-present resource and one tag per request. It omits authentication, full header grammar, upload limits and durability. Use a standards-aware parser and a transactional data store in an application.
+
+```js
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+const observations = []
+let price = '300', version = 1, writes = 0
+const tag = () => '"' + version + '"'
+const server = createServer(async (req, res) => {
+  function send(status, text = '') {
+    res.writeHead(status, { ETag: tag(), 'Cache-Control': 'no-store', Allow: 'GET, PUT' })
+    res.end(text)
+  }
+  if (req.method === 'GET') {
+    const saved = req.headers['if-none-match']
+    if (saved === '*' || saved?.replace(/^W\//, '') === tag()) return send(304)
+    return send(200, price)
+  }
+  if (req.method !== 'PUT') return send(405)
+  let next = ''
+  for await (const part of req) next += part
+  if (!/^[0-9]+$/.test(next)) return send(400)
+  const expected = req.headers['if-match']
+  if (!expected) return send(428)
+  if (expected !== '*' && expected !== tag()) return send(412)
+  price = next
+  version++
+  writes++
+  send(204)
+})
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const url = 'http://127.0.0.1:' + server.address().port + '/fee'
+async function run(method, expected, body) {
+  const key = method === 'GET' ? 'If-None-Match' : 'If-Match'
+  const headers = expected ? { [key]: expected } : {}
+  const r = await fetch(url, { method, headers, body })
+  const row = [r.status, r.headers.get('etag'), (await r.text()) || '-', writes]
+  observations.push(row)
+  console.log(...row)
+}
+try {
+  await run('GET')
+  await run('PUT', null, '250')
+  await run('GET', 'W/"1"')
+  await run('PUT', 'W/"1"', '250')
+  await run('PUT', '"1"', '250')
+  await run('PUT', '"1"', '400')
+  await run('GET', '"1"')
+  await run('PUT', '"2"', '350')
+  await run('PUT', '"2"', '350')
+  await run('GET')
+  assert.deepEqual(observations.map(row => row[0]),
+    [200, 428, 304, 412, 204, 412, 200, 204, 412, 200])
+  assert.deepEqual(observations.at(-1), [200, '"3"', '350', 2])
+} finally {
+  server.close()
+}
+```
+
+The columns are status, current tag, response text or a dash, and committed writes. The explicit conditional GET simulates a client tracking a local copy. Automatic browser caching is disabled for this experiment.
+
+```text
+200 "1" 300 0
+428 "1" - 0
+304 "1" - 0
+412 "1" - 0
+204 "2" - 1
+412 "2" - 1
+200 "2" 250 1
+204 "3" - 2
+412 "3" - 2
+200 "3" 350 2
+```
+
+### Read the refusal before retrying
+
+The second row has no proposed version. The service asks for one with 428. The third row asks whether the original copy is still usable. It is, so no response body is necessary. Row four offers the weak label for a write. The price stays at 300. Row five uses the strong label and changes it to 250.[^focus]
+
+Row six is Mina's stale save. The service still reports one write. Row seven retrieves the latest value. Row eight records the agreed 350. Row nine repeats the same request with an old tag. The refusal says nothing about whether an earlier attempt already succeeded. A caller that missed row eight must reconcile before offering another change. Compare [[Next.js POST Requests and Live Receipts#Reproduce a lost receipt|a purchase with a durable operation identifier]].
+
+> [!question]- Why are two different 412 responses useful?
+> The first follows an edit by someone else. The second follows the caller's own saved change. Both conditions are false. Different histories produced the same status. To attribute an edit, use the service's authorized revision history or operation receipts.
+
+## Change the application #level/mid
+
+A publisher edits a headline, a warehouse creates a manifest, and a dispatcher changes a fee. All three want to avoid overwriting work, but the same request condition would be wrong in two of these scenarios.[^focus]
+
+> [!ai] Publisher exercise
+> A draft started with title “June” and author “Ada”. Jo changes only the author to “Mina”. You change only the title to “July”. Compare each field with the shared original. A product that permits independent edits can propose July and Mina. Send the merged representation with the latest strong tag. If another save intervenes, compare again. When both editors changed the title, preserve both alternatives for a human choice.
+
+> [!ai] Warehouse exercise
+> Two workers want to create the first manifest at the same known address. Neither has a previous version. Use `If-None-Match: *` with a create-capable endpoint. Start with no manifest, submit both and require exactly one creation. The loser reads the existing record and checks whether it represents the same shipment. Our always-present fee endpoint cannot test creation. Do not substitute its If-Match wildcard.
+
+> [!ai] Dispatch exercise
+> The route signs an agreement to raise an existing fee by 100. Charging 400 after somebody lowered the price to 250 violates the agreement. Recompute 350 only after confirming the new basis. For a frequently updated counter, consider an atomic server-side increment plus a request identity. Replaying the increment without deduplication could add 100 twice.
+
+## Move the check into storage #level/senior
+
+A running process can receive another request during a database wait. A read, an equality test in JavaScript and a later unconditional write leave a window for another worker. Put the observed revision in the write predicate. The following exercise uses a disposable SQLite database. The numeric revision is private to the application. The HTTP client still handles the quoted tag as an opaque value.[^storage]
+
+```python
+import sqlite3
+db = sqlite3.connect(':memory:')
+db.execute('CREATE TABLE fee (shop INTEGER PRIMARY KEY, cents INTEGER, rev INTEGER)')
+db.execute('INSERT INTO fee VALUES (7, 300, 1)')
+def replace(cents, observed):
+    with db:
+        return db.execute(
+            'UPDATE fee SET cents=?, rev=rev+1 WHERE shop=7 AND rev=?',
+            (cents, observed)).rowcount
+assert replace(250, 1) == 1
+assert replace(400, 1) == 0
+assert replace(350, 2) == 1
+assert db.execute('SELECT cents, rev FROM fee').fetchone() == (350, 3)
+db.close()
+```
+
+Save as `fee_db.py` and run `python3 fee_db.py`. The first update changes one row. The second changes zero. Removing the revision predicate and corresponding binding makes the stale save succeed. The second assertion now fails. The example serializes a conflicting history to expose a logical error without relying on timing. It does not measure concurrent lock performance.
+
+> [!question]- What if the label covers both the fee and the restaurant currency?
+> Changing the currency changes the meaning of the same digits. The validator must account for every relevant part of the representation. If those fields live in separate tables, arrange a common revision or enforce both conditions in the same transaction. A price-only counter cannot describe the whole document.
+
+## Rescue a draft after a network failure
+
+A buyer's dashboard still shows 300. The editor remembers sending 350 and seeing a timeout. The service now reports 350. Decide what can be proven before declaring the editor's request successful.
+
+> [!tip]- Separate agreement from authorship
+> Which observation establishes the current value? Which observation identifies who changed it?
+
+> [!success]- Worked investigation
+> Read an authorized fresh representation and its version. Matching 350 establishes agreement with the intended final value. Another editor may have chosen that value. For an auditable action look up the original operation or revision record. If that record is absent, preserve uncertainty. A new unconditional write would hide evidence and could overwrite another change. Check the dashboard's cache independently.
+
+## Check yourself
+
+> [!question]- What happens if the last editor always sends a star in If-Match?
+> The resource exists for every step, so this condition cannot distinguish revisions. Replace the stale request's tag with a star and observe the unexpected write.
+
+> [!question]- A GET returns 304. Should the UI display a blank price?
+> Keep the prior representation associated with that validation request. If the client no longer has it, request the full representation. A bodyless validation result cannot rebuild the price.
+
+> [!ai] Checked locally
+> The HTTP program passed ten response checks. The storage program passed the competing edits and the final row check. The publisher and warehouse cases are design exercises.
+
+[^focus]: [[src 2026-12-29 concurrent edits#Validators]]
+[^missing]: [[src 2026-12-29 concurrent edits#Missing condition]]
+[^storage]: [[src 2026-12-29 concurrent edits#Storage predicate]]
+
+> [!lesson-nav] Web Platform · 6 of 11
+> [[Web Platform Fetch API|← Previous]] · [[_Web Platform|Topic map]] · [[Web Platform Cookies|Next → Cookies]]

@@ -4,11 +4,11 @@ title: "Saffron Payment and Refund Lifecycle"
 description: "Separate a card hold, a charge, a reversal and a refund when a restaurant cancels."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -87,6 +87,38 @@ Another 300-cent refund with a new reference disappears. Which duplicate rule wo
 >
 > [[Saffron Payment and Refund Lifecycle#Give each operation a name|Review the reasoning]].
 
+## Reconcile two workers and a delayed provider
+
+A customer requests a 700-cent refund while support independently requests 600. The receipt has 2,000 captured, 650 already returned and 200 pending. A pending refund is money that may still leave. Under a conservative local policy the remaining uncommitted amount is `2000 - 650 - 200 = 1150`. Both proposed amounts fit individually, but their sum exceeds the available amount by 150. This is a paper design exercise. The running Saffron checkout takes no payments.[^field-2661]
+
+| Event | Confirmed refunds | Pending | Available for a new request |
+| --- | --- | --- | --- |
+| Starting ledger | 650 | 200 | 1,150 |
+| Record request A for 700 while holding the receipt decision | 650 | 900 | 450 |
+| B asks for 600 and is refused | 650 | 900 | 450 |
+| A times out without a known result | 650 | 900 | 450 |
+| Provider confirms A | 1,350 | 200 | 450 |
+| Original 200 definitively fails | 1,350 | 0 | 650 |
+
+Why does confirming A leave the available amount unchanged? Its 700 moved from one reserved bucket to another. If the provider instead definitively rejects A, release that pending amount and retain the failed operation in history. The customer may then authorize a new request. Never free the reservation merely because a timer elapsed. The [[Hono Payloads and Deadlines#Time the response and the work separately|late completion experiment]] shows why.
+
+### Design a recovery worker
+
+First record the refund operation and its amount under the same receipt decision used to enforce the cap. Commit that local decision before contacting the provider. A worker can then submit the operation using the same provider request identity on eligible retries. Record the provider reference when available. If the worker crashes after the remote action, reconcile by operation and provider reference before treating it as failed.
+
+A provider event ID identifies one delivery fact. A refund ID identifies the money movement. Deduplicate repeated deliveries of the same event, then apply allowed state transitions to the same refund even if two different notifications describe it. The [Stripe webhook guide](https://docs.stripe.com/webhooks) warns that event ordering is not guaranteed. In a delayed sequence, a pending notification arriving after confirmed success must not reduce the confirmed total. If events conflict, read the current provider record and retain both observations for review.
+
+### Change the policy to a split payment
+
+One 2,000-cent checkout used 500 of store credit and 1,500 on a card. A request for 1,800 may fit the checkout total while exceeding the card capture. A proposed card-first policy refunds 1,500 to the card and restores 300 of credit. Give each leg its own identity and state. If the card succeeds and the internal credit write times out, retry only the unresolved leg after reconciliation. Keep the parent visibly partial until both are settled.
+
+> [!question]- Test a stale notification
+> Start at the last table row. Replay the success event for A twice and then an older pending update. Confirmed refunds must remain 1,350 and available must remain 650. If B is reconsidered, recheck the balance inside a new decision. Automatically replaying previously refused operations after a balance change can violate the customer's intent.
+
+The [refund reference](https://docs.stripe.com/refunds) supplies the provider cap. This exercise's pending reservations, split priority and recovery procedure are application choices. Verify them against the actual payment agreement before implementation.
+
+[^field-2661]: [[src 2026-12-29 saffron field experiments#Official references]].
+
 ## Check yourself
 
 > [!question]- Two identical notifications confirm R2. What is the confirmed net now?
@@ -99,5 +131,5 @@ Another 300-cent refund with a new reference disappears. Which duplicate rule wo
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]]
 
-> [!lesson-nav] Saffron · 4 of 16
+> [!lesson-nav] Saffron · 4 of 18
 > [[Saffron Restaurant Menus and Order Changes|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Linux Servers|Next → Linux Servers]]

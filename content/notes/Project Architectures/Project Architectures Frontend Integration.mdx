@@ -1,0 +1,85 @@
+---
+id: project-architectures/frontend-integration
+title: "Project Architectures Frontend Integration"
+description: "Decide how independently released screens share navigation, handle missing features and roll back incompatible changes."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 architecture change labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [project-architectures, concept, enriched]
+---
+
+# Project Architectures Frontend Integration
+
+## 80/20
+
+A micro-frontend is a part of a web experience that a team can release independently. Test that independence by keeping yesterday’s client open while a neighbour changes.[^focus]
+
+A museum sells admission online. Its exhibitions team wants to publish new galleries every afternoon. Ticketing ships after the till operators rehearse a release. Can a new gallery go live while the purchase screen stays exactly as tested?
+
+> [!ai] Design exercise
+> The museum and version pairs are fictional. The integration choices follow the micro-frontend article and single-spa guidance.[^ref]
+
+## Choose a release boundary
+
+A release boundary separates changes that can reach people independently. Two folders called gallery and tickets still share a release if every gallery edit requires replacing the entire ticket app.
+
+Start with one application and one build, the step that turns source files into the files browsers load. Keep gallery cards and ticket controls in separate [[Programming Fundamentals First Words#Module|modules]]. If both teams ship together and a single test catches broken links, that arrangement is cheap. A need to change exhibit copy alone may be solved by editing content while keeping the program untouched.
+
+Change the constraint. Gallery now ships a new interactive map each day and ticketing must stay on its rehearsed version. Give gallery the path /visit and tickets the path /tickets. A normal link carries an exhibit identifier such as G7. Opening /tickets?exhibit=G7 directly must work in a fresh browser. The question mark begins extra information in a [[Programming Fundamentals First Words#URL|web address]]. Ticketing looks up G7 and obtains the current sale terms. Editing a price in an address must never determine what the till charges.
+
+Compare an alternative. A shared shell, the page that hosts navigation and loads features, can insert a ticket picker beside the map. That saves a page transition but makes the display depend on both applications loading. Keep a usable link to the separate booking page when the picker fails. If neither works, show unavailable and preserve the map.
+
+## Give a screen one owner
+
+A lifecycle describes when a feature starts and when it cleans up. A ticket panel that listens for a click once per visit must remove that listener on departure. After two visits one click should still issue one request.[^ref]
+
+#level/mid
+
+Write two counters on paper, active listeners and requests. Open the panel, add one listener, leave without cleanup and reopen. Two listeners now react to the next click. The network log shows two requests at the same instant. A different failure, one request repeated after a delay, suggests a retry further down the path. Compare the count before the first send to separate them.
+
+Repair the first case by retaining the exact handler registered at startup and removing it on exit. Cancel unfinished display work or discard late results belonging to a previous visit. Repeat the sequence and expect active counts 1, 0, 1. A late response for G7 must never overwrite the selected G8. Still protect ticket creation with [[Programming Fundamentals First Words#Idempotency|a stable purchase identity]] because a lost reply can cause a genuine retry.
+
+Navigation needs ownership too. Give one shell control of page title, back navigation and focus after a route change. Let the feature own focus within its local dialog. Test a keyboard journey from the map to the picker, through Escape and back to the launching control. A hidden panel that retains focus can make a working map unusable.
+
+## Test a mixed release
+
+A contract is an agreement on the meaning of information crossing a boundary. If an old host sends exhibit G7 and a new picker requires slot S2 as well, the old page cannot make a valid request.[^ref]
+
+#level/senior
+
+| Caller | Picker | Observable check |
+| --- | --- | --- |
+| Old map sends G7 | Old picker | Choose a time on the next page |
+| Old map sends G7 | New picker | Offer the same choice when slot is absent |
+| New map sends G7 and S2 | Old picker | Ignore the optional hint and ask again |
+| New map sends G7 and S2 | New picker | Recheck that S2 belongs to G7 and is available |
+
+Release the tolerant picker first. Keep its predecessor reachable while old pages can still request it. Then publish the map. A forced default of S2 for missing input would silently book a time the customer never chose. If the booking contract must require a time immediately, introduce a distinct version and leave the earlier journey available until its callers retire.
+
+Sharing one live shopping basket object between features seems cheaper. Change a quantity representation from individual tickets to packs and every reader may now display the wrong price. Prefer passing a stable basket identifier and reloading facts from its owner. A shared design library can still be appropriate for buttons. Check the cost of loading duplicate copies against the coordination required when all consumers must use one version.
+
+## Repair a broken release independently
+
+A travel portal loads weather and check-in in one page. Weather fails to download, leaving a blank screen. The check-in address works directly. Design a repair that preserves keyboard access, then explain when to merge the releases.
+
+> [!tip]- Isolate the dependency
+> Which result is mandatory to issue a boarding pass? Try opening the check-in path from a bookmark with weather disabled.
+
+> [!success]- Keep the essential journey available
+> Render a real check-in link before weather loads. Handle weather failure in its own area and preserve focus on the active control. Verify a direct visit, a failed download and back navigation. Retrying the entire host keeps check-in hostage to weather. A small team that always releases both together may prefer one application with separate failure handling. Deployment independence and graceful failure are separate decisions.
+
+Practise the [[Project Architectures Scenario - Migrate a Booking Desk#Keep yesterday’s page working|old booking page test]].
+
+
+[^focus]: [[src 2026-12-29 architecture change labs#User interface boundaries]]
+[^ref]: [[src 2026-12-29 architecture change labs#User interface boundaries]]
+
+> [!lesson-nav] Project Architectures · 19 of 22
+> [[Project Architectures Sagas and Compensation|← Previous]] · [[_Project Architectures|Topic map]] · [[Project Architectures C4 Diagrams and Decision Records|Next → C4 Diagrams and Decision Records]]

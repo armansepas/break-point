@@ -1,0 +1,83 @@
+---
+id: project-architectures/scenario-migrate-a-booking-desk
+title: "Project Architectures Scenario - Migrate a Booking Desk"
+description: "Move a reservation desk in stages while preserving one seat owner, supporting old browsers and recovering lost replies."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 architecture change labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+level: senior
+aliases: []
+tags: [project-architectures, scenario, enriched]
+---
+
+# Project Architectures Scenario - Migrate a Booking Desk
+
+## 80/20
+
+Move reads and writes separately. A new display can be compared quietly, but two writers must never independently authorize the same seat.[^focus]
+
+An evening class has two seats left. Its old desk holds one for Jo. A new web desk will open at noon. Jo’s browser still has the old page open. If both systems see one remaining seat, can each sell one?
+
+> [!ai] Paper lab
+> Use two sheets labelled old and new, plus a routing card and a receipt list. All times and business rules below belong to this exercise. The migration follows the strangler pattern, gradually routing work away from an existing system.[^ref]
+
+## Name the facts before copying them
+
+A [[Project Architectures Context Maps and Translation#Give a fact one owner|context map]] separates meanings. The old desk uses reserved for a temporary hold. The school roster uses enrolled only after payment. Translating reserved to enrolled would admit Jo without payment.
+
+Write capacity 2, hold H1 for Jo, free 1 and revision 8 on the old sheet. Revision means an increasing number for this class’s accepted changes. The new sheet starts empty. Put old on the routing card. Copy revision 8 into the new display as one held and zero enrolled. Verify that held plus enrolled plus free equals two.
+
+A full overnight replacement would be attractive if every caller could stop. Here active browsers remain open, so keep the old public address and put a routing layer behind it. A quiet comparison means the new code calculates its answer without holding seats or sending receipts. If Jo pays at revision 9, wait for both displays to reach 9 before comparing. Their expected counts are zero held, one enrolled and one free. Investigate a difference at equal revisions before switching traffic.
+
+## Keep yesterday’s page working
+
+A [[Project Architectures Frontend Integration#Test a mixed release|mixed release]] occurs when callers and handlers run different versions. Jo’s old page sends H1. A new page also sends a preferred desk language. Missing language must preserve the prior receipt language.
+
+#level/mid
+
+Test both pages through the old address. Confirm H1 still refers to Jo, reject a different owner and verify the same payment returns the original receipt. If the old page supplies no stable identity for a *new* purchase, keep that flow on the original booking path until it can obtain one. Two purchases with the same buyer and class could be intentional. Deduplicating by buyer would silently lose the second.
+
+## Lose the reply during cutover
+
+Cutover changes who can accept a write. Stop new admissions briefly, let accepted requests finish, copy through revision 9 including receipts and revoke the old writer’s ability to change this class. Then give the new writer authority and resume admissions.[^ref]
+
+#level/senior
+
+1. Send request K2 from Li for one seat. Move free from one to zero and held from zero to one. Record hold H2, K2 and an outgoing payment request together at revision 10. Tear up the simulated reply.
+2. Retry K2 through the old address. Routing must reach the new owner. It returns H2 from the existing receipt. The free count stays zero. A different quantity under K2 is a conflict.
+3. Send request K3 from Sam. Even if a slow display still shows one free, the writer checks revision 10 and refuses. Compare the [[Project Architectures CQRS and Event Sourcing#Catch up a display without corrupting it|display checkpoint]] with the accepted revision.
+4. The payment company reports a definite decline. Release H2 once, reaching one free at revision 11. Deliver the decline again. The count stays one. With a lost payment reply instead, leave H2 pending and [[Project Architectures Sagas and Compensation#Separate rejection from silence|look up the outcome]].
+
+Repeat from the original sheets with the old writer still enabled. Give Sam’s request to that writer at revision 9 and Li’s to the new one. Both grant the last seat. Matching arithmetic on each sheet hides three promises for two seats. Restore the single-writer rule and repeat steps 1 through 3.
+
+## Decide whether to switch back
+
+A display rollback can return readers to a compatible screen while preserving the new writer. A writer rollback must preserve every accepted action since the switch.
+
+At revision 10 the new search display fails. Write a decision record with an immediate response, a condition for returning writes to the old desk and a test that would stop the return.
+
+> [!tip]- Compare the sheets
+> Which desk can recover K2? Try repeating Li’s request against the copy at revision 9.
+
+> [!tip]- Protect history
+> Separate serving the old page from granting its database permission to sell seats.
+
+> [!success]- Rehearse the reverse migration
+> Keep the new writer and restore a compatible page that reads it. If write ownership must return, pause admissions, drain requests, transfer through revision 10 including K2 and pending messages, then verify Li receives H2 and Sam is refused. Reject the reversal if the old format loses pending payment state. Disable the new writer before enabling the old. Record the constraint and consequences in [[Project Architectures C4 Diagrams and Decision Records#Preserve a decision when circumstances change|an ADR]].
+
+## Thirty second answer
+
+I would keep the existing address, compare read results at the same revision and transfer one class at a time. I would pause that class briefly to move receipts and outstanding work, then enforce one writer. I would test a lost reply and a late decline before widening the rollout. Restoring the page is easy. Returning writes requires proving the previous system can represent everything already promised.
+
+
+[^focus]: [[src 2026-12-29 architecture change labs#Process recovery]]
+[^ref]: [[src 2026-12-29 architecture change labs#Process recovery]]
+
+> [!lesson-nav] Project Architectures · 21 of 22
+> [[Project Architectures C4 Diagrams and Decision Records|← Previous]] · [[_Project Architectures|Topic map]] · [[Project Architectures What Is New|Next → What Is New]]

@@ -4,11 +4,11 @@ title: "Saffron Node Gateway"
 description: "Follow one checkout from the browser through Node, predict the event loop and recover from a missing reply."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron node and postgres]]", "[[src 2026-12-27 saffron linux and containers]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron node and postgres]]", "[[src 2026-12-27 saffron linux and containers]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -199,6 +199,64 @@ A trace shows two attempts of 600 milliseconds each under a nominal 900-millisec
 >
 > [[Saffron Node Gateway#Follow the clock through a timeout|Review the reasoning]].
 
+## Find the first layer that rejected the request
+
+A mobile client says “the kitchen rejected my JSON”. In `labs/saffron/gateway.mjs` route comparison happens before the content-type check, which happens before reading the entire body. A request can be valid JSON and still never reach the Python program. Test one boundary at a time.[^field-1144]
+
+From `labs/saffron` with a running disposable project, run the following Python program. It uses an invalid order shape in every POST, so none should buy food. The address is discovered from the selected Compose project. Both string length and encoded byte length are printed.
+
+```python
+from subprocess import check_output
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+host = check_output(["docker", "compose", "port", "gateway", "3000"],
+                    text=True).strip()
+for body, kind, expected in [
+    ("{}", "application/json; charset=utf-8", 415),
+    ("{" + " " * 4095 + "}", "application/json", 413),
+    ('{"x":"' + "é" * 3000 + '"}', "application/json", 422),
+]:
+    data = body.encode("utf-8")
+    req = Request("http://" + host + "/orders", data=data,
+                  headers={"Content-Type": kind, "Idempotency-Key": "shape-test"})
+    try:
+        with urlopen(req, timeout=8) as response:
+            status = response.status
+    except HTTPError as error:
+        status = error.code
+    print(len(body), len(data), status)
+    assert status == expected
+```
+
+The first row prints `2 2 415`. The gateway compares the entire header with `application/json`. A parameterized media type misses that exact comparison. The second prints `4097 4097 413`. The third prints `3008 6008 422`. UTF-8 encodes each of these accented letters with two bytes. The decoded JavaScript string stays below the existing 4,096-unit check, so Python sees the invalid order. Python character counts happen to match JavaScript units for this sample. An emoji can occupy two JavaScript units. The official [String length reference](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/length) explains that distinction.
+
+### Change the contract from characters to bytes
+
+A gateway with a strict transport budget should count raw chunks before decoding. Remove the prior `req.setEncoding` call in a scratch copy and collect only bounded chunks. This is a proposed replacement for the body-reading loop. It assumes the surrounding handler's `req` and `reply`.
+
+```js
+const parts = []
+let bytes = 0
+for await (const part of req) {
+  bytes += part.byteLength
+  if (bytes > 4096) return reply(413, 'Order too large')
+  parts.push(part)
+}
+const body = Buffer.concat(parts).toString('utf8')
+```
+
+The third case should now get 413. Test exactly 4,096 and 4,097 bytes with a split multibyte character across chunks. Decoding the combined buffer avoids interpreting partial characters independently. A deliberate change to media-type parsing is separate. Decide whether to accept parameters and which encodings are allowed. A client fix for the charset mismatch cannot correct an oversized request.
+
+### Debug a route that exists on paper
+
+`GET /menu` worked, while `GET /menu?x=1` returned 404 in the same run. The route expression compares the literal URL including its query. If filters become a feature, parse the URL once, allow known paths and validate supported query keys separately. Keep the upstream host fixed. A report endpoint that never accepts a filter may deliberately refuse extra parameters. Test both behaviors and tell clients which one they can rely on.
+
+> [!question]- How can support distinguish a 503 from a lost checkout?
+> The current catch branch covers several upstream failures, including reading a response that did not finish. A 503 cannot establish whether PostgreSQL committed an order. Correlate the original request key with the saved receipt. Replay that same accepted input when appropriate. A different purchase identity could consume another portion.
+
+[^field-1144]: [[src 2026-12-29 saffron field experiments#Seven services]].
+
 ## Check yourself
 
 > [!question]- Why can a menu request progress while checkout waits?
@@ -222,5 +280,5 @@ A trace shows two attempts of 600 milliseconds each under a nominal 900-millisec
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron node and postgres]] · [[src 2026-12-27 saffron linux and containers]]
 
-> [!lesson-nav] Saffron · 7 of 16
+> [!lesson-nav] Saffron · 7 of 18
 > [[Saffron Docker Services|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Python Kitchen|Next → Python Kitchen]]

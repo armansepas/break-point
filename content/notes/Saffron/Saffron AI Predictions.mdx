@@ -4,11 +4,11 @@ title: "Saffron AI Predictions"
 description: "Fit a delivery-time model, compare it with a simple guess and decide when Saffron should hide the estimate."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron predictions]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron predictions]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -188,6 +188,37 @@ An evaluation calls the courier forecast exact because it compares twelve minute
 >
 > [[Saffron AI Predictions#Give the model a fair test|Review the reasoning]].
 
+## Compare a working prediction with a useful promise
+
+The service returns an estimate for receipt 42. In `labs/saffron/kitchen.py`, `track` calls `predict(2.5)` for every order. The input is fixed. Changing the address, courier or actual route cannot change this estimate until the service supplies a different distance. A correct calculation is only one part of a useful forecast.[^field-1326]
+
+Run the following from `labs/saffron`. The four synthetic training examples in `eta.py` produce a slope of four minutes per kilometer and a ten-minute intercept. The two later trips are kept separate for scoring.
+
+```python
+from eta import predict, score
+assert [predict(d) for d in (1, 2.5, 4)] == [14, 20, 26]
+assert score() == {"model_error_minutes": 1.5, "baseline_error_minutes": 3.5}
+for distance, actual in [(2, 20), (4, 27)]:
+    print(distance, predict(distance), actual, abs(predict(distance) - actual))
+```
+
+At 2 km the estimate is 18 against 20, a two-minute miss. At 4 km it is 26 against 27, a one-minute miss. The average absolute miss is 1.5 minutes. A constant 20-minute estimate misses by zero and seven, averaging 3.5. The model wins on average while losing the first trip. A customer seeing one inaccurate order has not disproved the average.
+
+### A changed arrival pattern reverses the decision
+
+Suppose a protected express lane changes two later trips to 19 minutes at 2 km and 20 minutes at 4 km. The same model now misses by one and six minutes. The fixed estimate misses by one and zero. Average errors become 3.5 versus 0.5 minutes. These invented values deliberately reverse the ranking. Keep a simple alternative under evaluation after a route change.
+
+Now suppose a notification is costly only when late. Predicting 26 for an actual 20 hurts differently from predicting 18 for an actual 24. Both have absolute error six, but only the second breaks an early promise. Track the fraction of optimistic forecasts and their minutes late alongside the overall mean. Compare orders of similar distance and decision time. Never use eventual pickup time to score a forecast that must be available at checkout unless you construct a separate later forecast.
+
+### Trace a constant estimate in production
+
+If every neighborhood shows 20 minutes, test `predict(1)` and `predict(4)` directly. Different outputs eliminate a constant model as the first explanation. Inspect the distance entering `track` next. If the input varies but clients still see one number, inspect a shared cache or client fallback. Capture the model revision, prediction time and observed input without storing unnecessary personal location data. When distance is unavailable, label the fallback clearly instead of inventing precision.
+
+> [!question]- Which orders are missing from a delivered-only score?
+> Unfinished and cancelled trips can be exactly the cases that take longest. Record a prediction at decision time for every eligible order. Report outcome coverage and unresolved cases beside the error calculated on completed observations. A small average over the easy subset cannot establish reliable performance for the full queue.
+
+[^field-1326]: [[src 2026-12-29 saffron field experiments#Seven services]].
+
 ## Check yourself
 
 > [!question]- Can the number of bowls be a feature at checkout?
@@ -204,5 +235,5 @@ An evaluation calls the courier forecast exact because it compares twelve minute
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron predictions]]
 
-> [!lesson-nav] Saffron · 13 of 16
-> [[Saffron Data Analytics|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Capstone - Run the City|Next → Capstone - Run the City]]
+> [!lesson-nav] Saffron · 14 of 18
+> [[Saffron Data Analytics|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Support and Order History|Next → Support and Order History]]

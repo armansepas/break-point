@@ -4,12 +4,12 @@ title: "Saffron Capstone - Run the City"
 description: "Launch seven services, submit an order and prove a retry leaves stock unchanged."
 type: capstone
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [saffron, enriched]
@@ -115,6 +115,51 @@ Stock is eight but the report says 4,000 cents while Mina is still waiting. Give
 >
 > [[Data Analysis Joins and Double Counting#Count matches by hand|Review the underlying decision]].
 
+## Keep a missing event visible
+
+Mina sees “No such order”. Did the network lose her request or did the tracking screen lose sight of a saved order? In this lab, tracking needs two records. A receipt records the purchase. The [[Saffron Kafka Events#Read an event|event]] announces the purchase to other programs. Even a broken pair should be visible to the operator investigating it.
+
+Read `kitchen.track`. Its first [[Data Analysis Joins and Double Counting#Count matches by hand|join]] looks for an event by name. Receipt 42 needs `order-42-placed`. A join pairs matching rows. An ordinary inner join drops a receipt without a matching event. A left join keeps every row on its left and leaves missing fields empty. The existing tracker uses that second form only for jobs. Predict which receipt disappears if a damaged import omits one event. #level/mid
+
+From `labs/saffron` in the terminal for your original project, run this read-only inspection. The shell passes everything up to the closing SQL line to the database client. The short names `o`, `e` and `j` stand for one order, event and job. Read `||` as “join these pieces of text”.
+
+```sh
+docker compose exec -T db psql -U saffron <<'SQL'
+SELECT o.id, o.status, o.total_cents, e.event_id,
+       e.published_at IS NOT NULL AS published, j.status AS job, j.attempts
+FROM orders o
+LEFT JOIN outbox e ON e.event_id = 'order-' || o.id || '-placed'
+LEFT JOIN jobs j ON j.event_id = e.event_id
+ORDER BY o.id;
+SQL
+```
+
+On a healthy accepted 42, look for 2000, its event name, `t` for a recorded publication, `done` and a positive attempt count. The price belongs to the order even if the job column is empty. On an empty shop there are no rows. Compare the result with the browser before making any repair.
+
+> [!ai] Verified on PostgreSQL 17.11
+> These four deliberately incomplete imports were tested in a separate disposable database against the project schema. They are independent of the live outage numbers in [[Saffron Scenario - A Stalled Order#Compare four controlled stops|the service exercise]]. Each simulated order was a 900-cent wrap. To reproduce without touching any orders, open a fresh database with the same empty schema and copy the [[src 2026-12-29 saffron field experiments#Incomplete imports|four-row setup]] before the query.
+
+| Receipt | Event | Published | Job | Attempts |
+| --- | --- | --- | --- | --- |
+| 42 | Missing | f | Missing | Missing |
+| 43 | order-43-placed | f | Missing | Missing |
+| 44 | order-44-placed | t | Missing | Missing |
+| 45 | order-45-placed | t | pending | 0 |
+
+Why does the same false flag appear twice? The expression asks whether a time is present. Both a missing event and a present event awaiting acknowledgement lack that time. Inspect the event name first. A zero attempt count on 45 tells you something extra. Somebody created the job but nobody has claimed it. Replacing missing counts with zero would erase the difference between 44 and 45.
+
+## Recover an interrupted import
+
+A museum café imports yesterday’s online orders to reprint receipts. Staff must see paid orders even if no kitchen event was imported. Some meals have already been served. Which view would you give staff? Design a reconciliation sheet with one row per receipt, classify 42 through 45 above, and specify when you would permit a new instruction to cook. #level/senior
+
+> [!tip]- First clue
+> Mark the first missing piece in each row. Then imagine finding a signed handoff slip for 42.
+
+> [!success]- A recovery plan
+> Start with the left joins and label each unknown. Verify 42 against the original sales and fulfillment records before repairing its event link. A signed slip may justify a history correction alone. For 43 verify whether the relay already sent the named event. For 44 check reader progress. For 45 check availability and the worker. None of the four rows alone establishes a need to cook.
+>
+> Keep the import read-only until the original shop and destination agree on receipt identity, amount and whether food left. Replaying every blank line could cook a second meal. If service is still due, authorize one dispatch with a stable operation identifier and verify the resulting job against that receipt. Preserve the original export so a failed mapping can be discarded without erasing a completed handoff. Compare [[Saffron Support and Order History#Resolve contradictory histories|conflicting reports]].
+
 ## Check yourself
 
 > [!question]- Why keep the event in PostgreSQL before sending it?
@@ -129,5 +174,5 @@ Stock is eight but the report says 4,000 cents while Mina is still waiting. Give
 
 [^lab]: [[src 2026-12-27 saffron service lab]]
 
-> [!lesson-nav] Saffron · 14 of 16
-> [[Saffron AI Predictions|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Scenario - A Stalled Order|Next → Scenario - A Stalled Order]]
+> [!lesson-nav] Saffron · 16 of 18
+> [[Saffron Support and Order History|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Scenario - A Stalled Order|Next → Scenario - A Stalled Order]]

@@ -1,0 +1,128 @@
+---
+id: project-architectures/cqrs-and-event-sourcing
+title: "Project Architectures CQRS and Event Sourcing"
+description: "Compare a direct update, separate read and write models, and replayable event history under competing reservations."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 architecture change labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [project-architectures, concept, enriched]
+---
+
+# Project Architectures CQRS and Event Sourcing
+
+## 80/20
+
+CQRS separates decisions that change state from queries designed to display it. Event sourcing keeps accepted changes as the authoritative history. You can use either independently. A fast read model still needs an owner for contested writes.[^focus]
+
+A theatre lists five seats left. Two families each click Reserve three. Both screens were correct when drawn. A fast page cannot ensure that six people fit into five seats. The Azure event-sourcing guide uses competing reservations to illustrate this conflict.[^ref]
+
+## Build two models in one store
+
+A command expresses an intention, such as reserve three tickets for family A. A query asks a question such as how many seats remain. A command can fail because the current state no longer permits it. A query result can become old immediately after it is read.
+
+Start with a table holding show ID and remaining seats. This first design uses two shapes in the same database. The write checks remaining capacity while the read produces a public label. No asynchronous queue or second database is required for command-query responsibility segregation, or CQRS.[^ref]
+
+```sql
+CREATE TABLE shows(id TEXT PRIMARY KEY, remaining INTEGER CHECK(remaining >= 0));
+INSERT INTO shows VALUES ('S', 5);
+UPDATE shows SET remaining = remaining - 3 WHERE id = 'S' AND remaining >= 3;
+SELECT changes();
+UPDATE shows SET remaining = remaining - 3 WHERE id = 'S' AND remaining >= 3;
+SELECT changes();
+SELECT remaining, CASE WHEN remaining = 0 THEN 'full' ELSE 'open' END FROM shows;
+```
+
+Run in a fresh SQLite database. The first change count is one, the second zero, and the display returns two and open. The second family needs a message saying that only two remain. A single open flag cannot represent availability for three. This fixed example assumes valid positive quantities. Parameterize actual inputs and reject malformed or negative amounts before executing a dynamic version. See [[Node Backend SQLite Contention#Upgrade a stale reader|a conflicting connection]].
+
+A direct update is a good fit when current capacity is the essential record. Adding an audit log can record who made a change. That alone does not make the log authoritative. Ask whether losing the state table could be repaired by replaying the retained facts, including cancellations and initial capacity.
+
+## Replay facts without repeating effects
+
+An event records something accepted in the past. A projection is a value derived from those facts. Starting with Opened 5 and applying Reserved 3 gives remaining 2. Rebuilding the projection must not send another confirmation email.[^ref]
+
+Save as `seats.mjs` and run `node seats.mjs` on Node 24.22.3. This single-process store models expected revision checks. In deployment the event store must enforce its compare-and-append atomically.
+
+```js
+import assert from 'node:assert/strict'
+const log = [{ kind: 'opened', count: 5 }]
+function remaining(events) {
+  return events.reduce((n, e) => {
+    if (e.kind === 'opened') return e.count
+    if (e.kind === 'reserved') return n - e.count
+    if (e.kind === 'released') return n + e.count
+    throw new Error('unsupported event')
+  }, 0)
+}
+function reserve(key, count, expected) {
+  const old = log.find(e => e.key === key)
+  if (old) {
+    if (old.count !== count) throw new Error('key conflict')
+    return old
+  }
+  if (log.length !== expected) throw new Error('stale')
+  if (!Number.isSafeInteger(count) || count <= 0 || count > remaining(log))
+    throw new Error('capacity')
+  const result = { kind: 'reserved', key, count }
+  log.push(result)
+  return result
+}
+const first = reserve('a', 3, 1)
+assert.throws(() => reserve('b', 3, 1), /stale/)
+assert.throws(() => reserve('b', 3, 2), /capacity/)
+assert.equal(reserve('a', 3, 1), first)
+assert.throws(() => reserve('a', 2, 2), /key conflict/)
+console.log(remaining(log.slice(0, 1)), remaining(log), log.length)
+```
+
+The output is 5, 2, 2. The slow projection has only processed the opening record. The current decision has two seats left. The stream contains two events, not five attempts. The first stale request was rejected before checking capacity. A fresh evaluation then rejected the quantity. The repeated key a returned the original result. Checking version before key identity would turn that successful retry into a confusing stale failure.
+
+The sample treats opening as a trusted first event. Only a valid cancellation may release seats. If adding that command, remember how many seats remain releasable for each reservation and prevent a second release from exceeding the original allocation.
+
+## Catch up a display without corrupting it
+
+A checkpoint identifies the last event incorporated into a projection. If a dashboard has applied through revision 12 and the writer confirms 15, three stream positions remain. The gap measures positions, not seconds.[^ref]
+
+#level/mid
+
+Return the committed revision with the command result. Immediately show the buyer the accepted reservation from that result. A dashboard can display updating until its projection reaches that revision. A command should still validate against the authoritative state. Waiting for a globally consistent display on every request has a cost that a public browsing page may not need.
+
+Suppose the worker applies revision 13, crashes and leaves its checkpoint at 12. On restart it can subtract three seats twice. Persist the projection and checkpoint together or use a unique applied-event identity with the state change. If a checkpoint moves first, a crash can skip a change entirely. Inject failure on each side and compare a complete rebuild against the incremental result. Preserve ordering per stream and distinguish a per-stream number from a global offset.
+
+## Change a historical interpretation
+
+A parcel service records Loaded 4 and Delivered 1. A dashboard needs outstanding quantity 3. Later it also needs kilograms. A new dashboard can reuse history only when the old facts actually contain enough evidence.
+
+#level/senior
+
+If parcel weights were stored as grams, transform old versions into a common representation with tested conversion rules. If early events only recorded counts, show unknown weight or join an authoritative historical source. Today's catalogue weight can misrepresent earlier shipments. An event version preserves the shape, while its documented meaning and units preserve interpretation.
+
+For a long history, a snapshot stores computed state at revision N. Load that value and replay later events. Compare the result with a full replay in tests. An invalid snapshot can be discarded only if the authoritative history is available. Plan for sensitive data retention before choosing permanent immutable records. Keep unnecessary personal details out of event payloads. For a small contacts editor with no replay requirement, the migration, maintenance and support cost may outweigh these benefits.
+
+## Recover from a bad projection
+
+A release doubles every refund in the reporting view. The authoritative events and cash movements are correct. Should you append balancing payment events?
+
+> [!success]- Repair the derivative
+> Correct the projection logic, rebuild a separate version and compare event totals and sampled receipts before switching reads. Artificial cash events would falsify the business history. Preserve the old view for rollback. If an actual refund was wrong, that is a different operation requiring a legitimate correcting fact.
+
+A family retries a reservation after the organizer reduced capacity. It has the original accepted key and identical payload. Which result should the service return?
+
+> [!success]- Distinguish retry from a new command
+> Return the original accepted receipt under the verified owner and key. Check current capacity for new requests. A true cancellation or later change belongs in the order's present state. A prior receipt proves what was accepted then. Returning it cannot grant another allocation.
+
+
+> [!ai] Verified locally
+> The Node 24.22.3 replay printed 5, 2, 2. With SQLite 3.55.0 the two update counts were 1 and 0 and the read showed two free seats.
+
+[^focus]: [[src 2026-12-29 architecture change labs#Queries and history]]
+[^ref]: [[src 2026-12-29 architecture change labs#Queries and history]]
+
+> [!lesson-nav] Project Architectures · 17 of 22
+> [[Project Architectures Context Maps and Translation|← Previous]] · [[_Project Architectures|Topic map]] · [[Project Architectures Sagas and Compensation|Next → Sagas and Compensation]]

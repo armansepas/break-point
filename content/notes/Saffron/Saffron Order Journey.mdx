@@ -4,11 +4,11 @@ title: "Saffron Order Journey"
 description: "Follow Mina’s order from the first tap through a late pickup message."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -146,6 +146,42 @@ The server accepts one bowl under the original attempt number on retry. Which co
 >
 > [[Saffron Order Journey#Follow two identifiers|Review the reasoning]].
 
+## Reproduce three kinds of retry
+
+Two screens both say “Try again”. One lost a successful reply. One received a definite stock refusal. Look up the original operation before deciding what the button should send. In `labs/saffron/kitchen.py`, `place` checks for a stored receipt before attempting a fresh stock change. A failed stock check raises an exception before inserting any receipt.[^field-1288]
+
+Run [[Saffron Capstone - Run the City#Test simultaneous requests|the isolated integration check]] once on fresh storage. Two portions of dish 7 remain afterward. From `labs/saffron` run this extra experiment on that same scratch project with the same `SAFFRON_PORT` exported. The helper in `check.py` returns a response object on success and an integer for rejected requests.
+
+```python
+from check import request
+
+def buy(quantity):
+    return request("/orders", {
+        "dish_id": 7, "quantity": quantity, "topping": "plain"
+    }, "failed-3")
+
+assert request("/menu")[0]["stock"] == 2
+assert buy(3) == 409
+one = buy(1)
+assert one["total_cents"] == 1100
+assert buy(1)["id"] == one["id"]
+assert buy(2) == 409
+assert request("/menu")[0]["stock"] == 1
+```
+
+The first 409 means the stock guard failed. No receipt occupies this key yet in this implementation. The second call with that key succeeds for one bowl, and the third returns the same receipt. The final 409 is a *different* refusal. A saved receipt now owns the key, and the body changed. Inspect both detail messages at the HTTP boundary. The helper deliberately hides that distinction when it returns an integer.
+
+This is a controlled demonstration of the implementation, not a user-interface rule for changing requests indiscriminately. A lost reply is still uncertain. Preserve the submitted basket until the original operation is settled. Give an intentional second purchase a fresh identity. In a multi-account system bind the key to the verified account too. An unrelated customer choosing the same short key must never retrieve someone else's order. Compare [[Hono Scenario - The Slow Partner Import#Build the contract locally|the partner-scoped model]].
+
+### Transfer the rule to a cancellation
+
+Mina taps Cancel twice while receipt 42 is accepted. Both taps refer to one cancellation. A later reinstatement and cancellation would be a new business action, even on the same receipt. A proposed cancellation command therefore needs its own operation ID, the expected current state and an outcome history. The current lab implements only pickup and delivery. Probe its equivalent boundary by trying pickup twice with the same expected state. The stale second action gets 409.
+
+> [!question]- Why did the duplicate checkout succeed while the second pickup failed?
+> Placement searches for a stored operation and returns the old result. Pickup only checks whether the old state still holds. If the first pickup reply disappeared, reload the receipt. Seeing it already in transit is evidence of advancement, not an instruction to perform the next transition automatically. A system that needs to attribute the action to a particular rider also needs a durable actor and operation record.
+
+[^field-1288]: [[src 2026-12-29 saffron field experiments#Seven services]].
+
 ## Check yourself
 
 > [!question]- Does an accepted HTTP request prove the courier arrived?
@@ -162,5 +198,5 @@ The server accepts one bowl under the original attempt number on retry. Which co
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron service lab]]
 
-> [!lesson-nav] Saffron · 1 of 16
+> [!lesson-nav] Saffron · 1 of 18
 > [[_Saffron|← Previous]] · [[_Saffron|Topic map]] · [[Saffron From One Kitchen to a Marketplace|Next → From One Kitchen to a Marketplace]]

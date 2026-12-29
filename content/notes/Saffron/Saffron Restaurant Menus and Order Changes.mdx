@@ -4,11 +4,11 @@ title: "Saffron Restaurant Menus and Order Changes"
 description: "Model extras, different kitchens, expiring prices and partial cancellations without rewriting old receipts."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -81,6 +81,44 @@ A partial refund changes the original menu price for everyone. Which records hav
 >
 > [[Saffron Restaurant Menus and Order Changes#Decide what one line means|Review the reasoning]].
 
+## Price the same ingredients under two menu versions
+
+Mina adds one plain bowl and one bowl with tofu. In `apps/docs/src/app/saffron/order.ts` the `lines` function gives each menu item two adjacent variant numbers. Plain rice uses 0 and rice with tofu uses 1. The base dish comes from the whole-number part of the variant divided by two. An odd variant adds that dish's extra. These are convenient browser positions. The service uses persistent dish number 7 and a separate topping.[^field-3225]
+
+Run this from the repository root in a separate Node 24 process. It imports the actual reducer used by the [basket lab](/saffron). The process exits with no persistent customer records.
+
+```sh
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { receipt, update, initial } from './apps/docs/src/app/saffron/order.ts'
+const first = receipt({ 0: 1, 1: 1 })
+assert.deepEqual(first.items.map(row => row.cents), [800, 1000])
+assert.equal(first.total, 2100)
+assert.equal(receipt({ 1: 2 }).total, 2000)
+let state = update(initial, { type: 'change', id: 1, by: 1 })
+state = update(state, { type: 'change', id: 2, by: 1 })
+state = update(state, { type: 'stock' })
+state = update(state, { type: 'advance', from: 0 })
+assert.equal(state.stage, 0)
+assert.ok(state.error)
+state = update(state, { type: 'change', id: 1, by: -1 })
+assert.equal(receipt(state.basket).total, 900)
+JS
+```
+
+Replacing plain rice with another tofu bowl costs 200 cents of food and removes 300 cents of delivery. The total falls by 100. A UI that always adds the topping surcharge to the previous final total would instead show 2,300. Recalculate from the lines after each change. The second half proves removing unavailable rice preserves the wrap. Clearing the whole draft would lose a valid choice.
+
+### When a label changes without a new product
+
+Rename “Roasted tofu” to “Grilled tofu” after a receipt is accepted. The browser indexes still address the same extra if menu order is unchanged. Insert an item at the front and those same numeric positions can now identify something else. Persist a stable product ID, variant ID, quoted unit amount and display snapshot for order history. Reordering cards should never alter an accepted receipt.
+
+A school cafeteria with a rotating menu may legitimately reuse screen position zero every morning. Give each published menu revision a separate identity and check it during checkout. If yesterday's quote has expired, show today's price and ask the customer to confirm. A previous accepted receipt is still read using its historical values. Test a rename, a reorder and a price rise separately. Only the new purchase should see the higher amount.
+
+> [!question]- What does a service migration need to preserve?
+> The script's mixed basket cannot be forwarded wholesale to the existing one-dish endpoint. Splitting it into two orders would apply the delivery rule twice. Add a multi-line quote and an atomic reservation path, or clearly limit the UI to the supported purchase. Check that a lost reply cannot create two copies of the new multi-line order.
+
+[^field-3225]: [[src 2026-12-29 saffron field experiments#Independent exercises]].
+
 ## Check yourself
 
 > [!question]- A menu lists two toppings in different display order. Must that create a new basket line?
@@ -93,5 +131,5 @@ A partial refund changes the original menu price for everyone. Which records hav
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]]
 
-> [!lesson-nav] Saffron · 3 of 16
+> [!lesson-nav] Saffron · 3 of 18
 > [[Saffron From One Kitchen to a Marketplace|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Payment and Refund Lifecycle|Next → Payment and Refund Lifecycle]]

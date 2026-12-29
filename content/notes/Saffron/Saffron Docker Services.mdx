@@ -4,11 +4,11 @@ title: "Saffron Docker Services"
 description: "Connect two local containers, reproduce a wrong address and watch a database row survive container replacement."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron linux and containers]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron linux and containers]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -177,6 +177,37 @@ Both markers disappear on replacement. Which identity should you verify before c
 >
 > [[Saffron Docker Services#Replace a container without losing dinner|Review the reasoning]].
 
+## Compare startup dependencies with runtime dependencies
+
+The shop opens but its first report fails. Open `labs/saffron/compose.yaml`. The Python services depend on a healthy database and a started Kafka container. The gateway depends on the kitchen starting. A process can have started before it can answer the first request. In the isolated run a report connection initially reset, then the same route returned a successful empty report. Treat this as a symptom to investigate, not proof of a particular cause.[^field-1468]
+
+Read each probe from a specific location. The host browser connects to a published port. The gateway connects to the service name `kitchen` on the private network. The kitchen opens PostgreSQL through `db`. Only the first hop uses the host's published gateway port.
+
+```sh
+docker compose config --services
+docker compose port gateway 3000
+docker compose exec -T gateway node --input-type=module -e '
+  const r = await fetch("http://kitchen:8000/menu")
+  console.log(r.status, (await r.json()).map(dish => dish.id))
+'
+docker compose exec -T db pg_isready -U saffron
+```
+
+Expect the internal request to return 200 and dish IDs 7 and 8. Change the host gateway port in a second isolated project. The internal URL should remain identical. If host access fails but the internal request succeeds, inspect the host binding. If the internal name cannot resolve, inspect project membership and service names before tuning SQL.
+
+### Stop one stage while the rest keeps selling
+
+Use only a disposable project. Record the current stock and receipt count. Stop the relay with `docker compose stop relay`, place one fresh order for a plain wrap and inspect its receipt. Then run `docker compose start relay` and track that same receipt. In the controlled run order 45 existed for 900 cents before any publication time or job appeared. Restarting the relay eventually yielded a completed job and accepted order.[^outage]
+
+This separates a narrow dependency from a broad one. A menu read can remain useful without a relay. Checkout can remain available *if* a durable handoff and acceptable delay policy exist. If the promised pickup time is at risk, pause intake or expose an accurate delay rather than silently accumulating orders. A system that requires synchronous kitchen confirmation must use a different acceptance response.
+
+> [!question]- Why might rebuilding the image leave a changed schema absent?
+> The database initialization SQL is mounted for a fresh database directory. An existing named volume retains its data. Verify schema state, apply a reviewed migration and test against a disposable copy. Deleting a data volume to make an initializer run is not a migration strategy. Compare [[Scaling Saffron Migrations and Recovery]].
+
+[^outage]: [[src 2026-12-29 saffron field experiments#Outage observations]].
+
+[^field-1468]: [[src 2026-12-29 saffron field experiments#Official references]].
+
 ## Check yourself
 
 > [!question]- Why might a green database still give “relation orders does not exist”?
@@ -199,5 +230,5 @@ Both markers disappear on replacement. Which identity should you verify before c
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron linux and containers]]
 
-> [!lesson-nav] Saffron · 6 of 16
+> [!lesson-nav] Saffron · 6 of 18
 > [[Saffron Linux Servers|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Node Gateway|Next → Node Gateway]]

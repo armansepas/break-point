@@ -4,11 +4,11 @@ title: "Saffron PostgreSQL Orders"
 description: "Race two transactions for the last portions, keep a receipt and event together and recognize a duplicate checkout."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron node and postgres]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron node and postgres]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -213,6 +213,46 @@ The receipt exists but the kitchen has no message after a crash. Which additiona
 >
 > [[Saffron PostgreSQL Orders#Save a receipt and a message|Review the reasoning]].
 
+## Compare two races that share a stock row
+
+A stock count of 12 can produce ten remaining after four requests or two remaining after six. The difference is the identity of each request. In `kitchen.place` the transaction first acquires an advisory lock derived from the request key. This is a database-managed turn for callers choosing the same lock identifier. Then it reads a prior receipt, conditionally deducts stock and writes both the order and its outgoing event. Inspect [[Saffron Capstone - Run the City#Test simultaneous requests|the measured race]].[^field-1635]
+
+| Race | Inputs | What competes | Result observed |
+| --- | --- | --- | --- |
+| Lost reply | Four callers send `lunch-42`, two bowls each | The same request-key lock | One receipt for 2,000 cents. Stock falls from 12 to 10 |
+| Dinner rush | Two callers use independent keys for eight each | The same dish row | One new receipt for 8,000 cents. One 409. Stock falls from 10 to 2 |
+
+A key lock cannot serialize two unrelated buyers by itself. The shared row's conditional update does that work. If the first buyer commits an eight-portion deduction, only two remain. Under PostgreSQL Read Committed the waiting update rechecks its predicate on the changed row. `stock >= 8` is now false, so `RETURNING` supplies no row. If the first buyer rolls back, the waiting buyer can still succeed. A previous SELECT showing ten was never a reservation.
+
+### Rehearse rollback without touching real stock
+
+In a disposable PostgreSQL connection create a temporary stock table. The savepoint names a point inside this transaction to which you can roll back. Here it stands in for abandoning the entire order after a second ingredient fails.
+
+```sql
+BEGIN;
+CREATE TEMP TABLE trial_inventory (dish int PRIMARY KEY, remaining int CHECK (remaining >= 0));
+INSERT INTO trial_inventory VALUES (7, 2), (8, 0);
+SAVEPOINT before_order;
+UPDATE trial_inventory SET remaining = remaining - 2
+WHERE dish = 7 AND remaining >= 2 RETURNING remaining;
+UPDATE trial_inventory SET remaining = remaining - 1
+WHERE dish = 8 AND remaining >= 1 RETURNING remaining;
+ROLLBACK TO before_order;
+TABLE trial_inventory;
+ROLLBACK;
+```
+
+The first update returns one row with the value zero. The second returns **zero rows**. Those two results mean different things. Zero in the returned row is a successful purchase of the last portions. Zero rows is a failed reservation. The second statement does not automatically undo the first. The application must notice that missing result and roll back. After the savepoint rollback the expected counts are 2 and 0.
+
+### Decide what to lock
+
+An advisory lock keyed by a hash can serialize unrelated requests when hashes collide. The exact request key is still compared against the unique receipt column. Removing the exact comparison would turn a throughput issue into an identity bug. Multi-line orders should acquire shared stock in consistent dish order to reduce deadlocks. If a transaction is aborted, retry its whole decision under the original operation identity after checking the failure type. A definitive sold-out result will not improve merely by looping.
+
+> [!question]- Two designs both claim to deduplicate. What would you test?
+> Replay an accepted operation unchanged and with different quantities, then race distinct buyers over the last stock. Verify receipt count, total deducted quantity and outgoing event count. Compare the advisory-lock service with [[Scaling Saffron Checkout Under Contention|the unique-insert approach]]. Both must roll back abandoned writes even though they choose the winner differently.
+
+[^field-1635]: [[src 2026-12-29 saffron field experiments#Seven services]].
+
 ## Check yourself
 
 > [!question]- Why keep the receipt and the outbox insert inside the same transaction?
@@ -236,5 +276,5 @@ The receipt exists but the kitchen has no message after a crash. Which additiona
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron node and postgres]]
 
-> [!lesson-nav] Saffron · 9 of 16
+> [!lesson-nav] Saffron · 9 of 18
 > [[Saffron Python Kitchen|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Kafka Events|Next → Kafka Events]]

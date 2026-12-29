@@ -1,0 +1,78 @@
+---
+id: nuqs/scenario/empty-soup-menu
+title: "nuqs Scenario - The Empty Soup Menu"
+description: "Find the lost result using a saved address and a known row."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 nuqs state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nuqs, enriched, scenario]
+level: senior
+---
+
+# nuqs Scenario - The Empty Soup Menu
+
+A shop has one soup, Tomato. A visitor opens page three of all dishes, chooses Soup and sees an empty list. The response still contains Tomato. Reproduce the problem without a browser and decide whether to change the search or the page.[^1]
+
+## Reproduce the split
+
+A page index counts from zero. `parseAsIndex` subtracts one when reading a page number and adds one when writing. Page 3 therefore looks up slot 2. In [[nuqs Writing Shareable Links#Change a link without losing its destination|the serializer lab]] the ordinary integer kept 3. Use its setup and run this comparison.
+
+Save this as `open.ts`. Run `npx tsx open.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createLoader, createSerializer, parseAsStringLiteral,
+  parseAsIndex } from 'nuqs/server'
+const model = {
+  kind: parseAsStringLiteral(['all', 'soup'] as const).withDefault('all'),
+  page: parseAsIndex.withDefault(0)
+}
+const read = createLoader(model)
+const link = createSerializer(model)
+const old = '/menu?page=3'
+for (const page of [undefined, 0]) {
+  const url = link(old, { kind: 'soup', page })
+  const state = read(new URL(url, 'https://example.org'))
+  console.log(url, state.page, ['Tomato'][state.page] ?? 'empty')
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with nuqs 2.10.3. The records and failures are invented for this exercise.
+
+`as const` keeps the two allowed names precise. `??` supplies a label for a missing slot. The first link keeps `page=3`, reads 2 and prints `empty`. The second omits the default page, reads 0 and prints `Tomato`. The same row survived both searches.
+
+## Decide under pressure
+
+#level/mid
+
+A missing row could have meant no matches. Check the returned count before changing the server. A stale position could also be at fault. Compare the requested index with the number of rows. With only one row even index 1 is outside the list. A reset on every render would also destroy a valid direct link to page three. Reset only when the collection changes.
+
+#level/senior
+
+For a bookmarked result that shrank overnight, offer a link to page one alongside the empty state. Retain the original link for diagnosis. If the new filter handler regresses, switch back to plain precomputed first-page links while preserving old direct reads. Check zero matches separately so the recovery never redirects endlessly.
+
+## Thirty second answer
+
+The filter produced one row. The old page selected its third slot. I would update the filter and first index together and replay a direct link, a filter change and a genuinely empty search.
+
+## Check yourself
+
+A ticket list uses `page=0` with this parser. What should you test before indexing?
+
+> [!tip]- Hint
+> Start with the displayed number. Subtract one before checking bounds.
+
+> [!success]- Answer
+> Zero becomes minus one. Reject or normalize the invalid external number and test `page=1` as the first valid case. See [[nuqs Reading Search Parameters#Which page did the reader request|the exact spelling check]].
+
+[^1]: [[src 2026-12-29 nuqs state lab]].
+
+> [!lesson-nav] nuqs · 5 of 6
+> [[nuqs What Is New|← Previous]] · [[_nuqs|Topic map]] · [[nuqs Capstone - A Shareable Catalogue|Next → Capstone - A Shareable Catalogue]]

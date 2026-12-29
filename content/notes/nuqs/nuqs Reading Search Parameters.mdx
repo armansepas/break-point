@@ -1,0 +1,128 @@
+---
+id: nuqs/reading-search-parameters
+title: "nuqs Reading Search Parameters"
+description: "A link ending in `?p=2x` opens page two with the integer parser. Decide whether the whole spelling must be valid."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 nuqs state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nuqs, enriched, concept]
+---
+
+# nuqs Reading Search Parameters
+
+## 80/20
+
+A link ending in `?p=2x` opens page two with the integer parser. Decide whether the whole spelling must be valid.[^focus]
+
+## Which page did the reader request
+
+Lee sends a friend `https://example.org/menu?p=2`. The [[Programming Fundamentals First Words#URL|address]] names a menu. After `?`, a search parameter pairs the name `p` with the text `2`. A parser turns that [[Programming Fundamentals First Words#String|string]] into the number 2 so the menu can calculate the next page, 3.
+
+Try writing 1, 2 and 3 on paper. Circle 2. Now cross out the number in the address and write `2x`. Would you still circle 2? A forgiving reader can take the numeric beginning. Our three-page catalogue instead accepts exactly one of those three spellings.
+
+Read `import { createLoader }` as [[JavaScript Modules#Loading a helper file|bring in a named helper]]. The `nuqs/server` entry lets the same description run without a browser. A loader reads a whole set of fields. In the [[Programming Fundamentals First Words#Object|record]] `{ p: page.withDefault(1) }` the left side names the field and the right supplies its rule. With no usable value, show 1. Without a default the missing result is `null`.
+
+The [[Programming Fundamentals First Words#Function|function]] `text => …` takes the supplied spelling. `includes` checks membership, `?` chooses the conversion when true and `:` supplies `null` when false. The reverse operation, serialization, calls `String` to turn 2 back into text. Predict both columns for zero.[^focus]
+
+## Run the experiment
+
+In a new empty folder with Node 24 and npm, run these commands once. The first two create a project that can load named exports. The last installs the lab tools locally.
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install nuqs@2.10.3 react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 @types/react-dom@19.3.0 @types/node@26.6.12 typescript@5.9.3 tsx@4.23.16
+```
+
+Save this as `pages.ts`. Run `npx tsx pages.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createLoader, createParser, parseAsInteger } from 'nuqs/server'
+const page = createParser({
+  parse: text => ['1', '2', '3'].includes(text) ? Number(text) : null,
+  serialize: String
+})
+const loose = createLoader({ p: parseAsInteger.withDefault(1) })
+const safe = createLoader({ p: page.withDefault(1) })
+for (const p of ['2', '2x', '0', 'oops']) {
+  console.log(p, loose({ p }).p, safe({ p }).p)
+}
+try { safe({ p: '2x' }, { strict: true }) }
+catch { console.log('rejected') }
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with nuqs 2.10.3. The records and failures are invented for this exercise.
+
+Read the first column as input. `2 2 2` means both accepted it. `2x 2 1` and `0 0 1` separate reading digits from enforcing the catalogue range. `oops 1 1` hides two failures behind the same fallback. The last call prints `rejected` because strict mode throws when the custom rule fails. A missing field still gets its default.
+
+Replace `'3'` with `'03'` in the list and try `03`. The number becomes 3 and serializes to `3`, which that modified list rejects. Include the canonical spelling whenever you accept an alias. Test both directions, including values your own buttons generate.
+
+```mermaid
+flowchart LR
+ A[2x] --> B[Integer reads 2]
+ A --> C[Catalogue rejects]
+ C --> D[Default 1 or strict error]
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+The upstream loader guide tries `count=banana`. That catches a value with no numeric prefix. Add `2x` to catch a different problem. Strict mode cannot detect a mistake the parser already accepted. In an archive `?year=0024` may identify a literal label. Keep it as text so writing the link preserves both zeros. In a calendar with numeric years normalize to 24 only when that is the intended meaning.
+
+## Repeated fields and partial success
+
+A repeated field carries several values under one name. `tag=a&tag=b` selects two tags. A comma inside one tag may belong to its name. The other list in this lab, `seats`, uses commas as separators.
+
+Save this as `facets.ts`. Run `npx tsx facets.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createLoader, createSerializer, parseAsString,
+  parseAsNativeArrayOf, parseAsArrayOf, parseAsInteger } from 'nuqs/server'
+const model = { tag: parseAsNativeArrayOf(parseAsString),
+  seats: parseAsArrayOf(parseAsInteger), p: parseAsInteger }
+const read = createLoader(model)
+const write = createSerializer(model)
+for (const query of ['?tag=a&tag=b&seats=2,3', '?tag=a,b&seats=2,bad', '?p=2x', '?p=no']) {
+  try {
+    const value = read(query, { strict: true })
+    console.log(value, write(value))
+  } catch { console.log('rejected', query) }
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with nuqs 2.10.3. The records and failures are invented for this exercise.
+
+The first line returns two tags and seats 2 and 3. The second returns one tag named `a,b` and just seat 2. The new link ends in `seats=2`. Under strict mode the list itself succeeded even though a member disappeared. With no tags the native list defaults to `[]`. The ordinary missing seats field returns `null`. The last two runs normalize `2x` to 2 and reject `no`.
+
+#level/senior
+
+For a music search, discarding a retired filter can be acceptable if the remaining choices are visible. For a booking request, silently dropping a seat changes the order. Inspect every raw member before accepting the group. For example split `2,bad` into two spellings, check each against the available seat labels and reject the whole request at `bad`. Comparing only lengths misses `2x`. If a booking screen already discarded the spelling, return to the original URL and ask for confirmation. The normalized list cannot reconstruct it.
+
+## Check yourself
+
+A report accepts only `1` and `2`. How would you reject `02` but still open page one for a missing field?
+
+> [!tip]- Hint
+> Compare the text before converting. Then choose how the loader should report failure.
+
+> [!success]- Answer
+> Use the two exact spellings with `withDefault(1)` and strict loading. Missing yields 1, `02` throws, `2` yields 2. Checking only the converted number loses the leading zero. Revisit [[nuqs Reading Search Parameters#Which page did the reader request|the worked decision]].
+
+Continue with [[_nuqs#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 nuqs state lab#Parsing|nuqs 2.10.3 evidence and upstream example]].
+
+> [!lesson-nav] nuqs · 1 of 6
+> [[_nuqs|← Previous]] · [[_nuqs|Topic map]] · [[nuqs Writing Shareable Links|Next → Writing Shareable Links]]

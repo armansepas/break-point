@@ -1,0 +1,66 @@
+---
+id: source/2026-12-29-saffron-field-experiments
+title: "src 2026-12-29 saffron field experiments"
+description: "Controlled service stops, replay tests, input boundaries, courier conflicts and support evidence."
+type: source
+status: draft
+sources: []
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "GPT-6 · unknown · Codex"
+levels: []
+aliases: []
+tags: [saffron, source]
+---
+
+# src 2026-12-29 saffron field experiments
+
+## Seven services
+
+On 2026-12-29 an isolated [Saffron lab](https://github.com/armansepas/break-point/tree/825e58a/labs/saffron) ran with Docker Compose 5.8.1, Docker Engine 29.10.1, Node 24.24.0, PostgreSQL 17.11, Python 3.13.18, FastAPI 0.121.3, Pydantic 2.14.4, psycopg 3.2.13, Apache Kafka 4.1.1 and confluent-kafka 2.12.2. The running Python files matched `labs/saffron/{eta,events,kitchen}.py` by SHA-256. `check.py` printed “Delivery, stale actions, stock race, analytics and ETA passed.” Four same-key submissions returned receipt 42. The competing eight-portion requests left two portions. The first delivery contributed 2,000 cents. No external payments were made.
+
+In the same project a three-portion request under `failed-3` returned 409. One portion under that same key succeeded as 44 at 1,100 cents. This lab stores accepted requests only. `GET /menu?x=1` returned 404. A POST with `application/json; charset=utf-8` received 415. A 4,097-character ASCII input got 413 while a 3,008-code-unit object with 6,008 UTF-8 bytes reached validation and got 422. These measurements describe `gateway.mjs` and `kitchen.py`, not a general HTTP contract.
+
+## Outage observations
+
+Each trial submitted one plain dish 8 for 900 cents with a distinct key. Read `kitchen.track` and `events.relay`, `events.consume` and `events.worker` alongside the results. Each order progressed without a new POST after the corresponding service was restarted.
+
+| Receipt | Controlled intervention | Snapshot before recovery | Eventual observation |
+| --- | --- | --- | --- |
+| 45 | Stop relay | No publish time or job | Accepted, done |
+| 46 | Stop consumer | Published, no job | A 30-second polling window elapsed without acceptance. A later read showed accepted and one attempt |
+| 47 | Stop worker while consumer recovery was still incomplete | Published, no job | Accepted with one attempt after both recovered |
+| 48 | Stop worker after confirming consumer recovery | Published, pending, zero attempts | Accepted, done |
+
+After receipt 47 the dispatch group's reported current and log-end offsets were 6 and 6. The measurements do not identify the precise reason for the recovery duration. Delays are observations from this run. In a separate transaction `now()` returned the same timestamp before and after `pg_sleep(0.02)`, while `clock_timestamp()` advanced. The project and its own scratch volumes were removed after testing.
+
+## Independent exercises
+
+The repository's `apps/docs/scripts/saffron.test.mjs` passed three tests against the browser basket reducer, `apps/docs/src/app/saffron/order.ts`. In `labs/saffron-study` the Go dispatch race suite passed ten repetitions. The transaction in `claims.sql` on PostgreSQL 17.11 returned one winner, zero late updates and “courier 7 still holds 42” before release and rollback. Four Python tests passed against `report.py` and `support.py` using the pinned dependencies. These fixtures are independent of the seven services. See [[src 2026-12-27 saffron go dispatch]], [[src 2026-12-27 saffron report reconciliation]] and [[src 2026-12-27 saffron support tools]].
+
+## Incomplete imports
+
+On 2026-12-29 an isolated PostgreSQL 17.11 container with networking disabled loaded `labs/saffron/schema.sql`, then the following artificial rows. Run only in an empty scratch database after loading the schema. These are deliberately inconsistent inspection fixtures. Stock was left untouched. Discard the scratch database afterward.
+
+```sql
+INSERT INTO orders(request_key,dish_id,quantity,topping,total_cents)
+VALUES ('a',8,1,'plain',900), ('b',8,1,'plain',900), ('c',8,1,'plain',900), ('d',8,1,'plain',900);
+INSERT INTO outbox VALUES ('order-43-placed','{}',NULL), ('order-44-placed','{}',now()), ('order-45-placed','{}',now());
+INSERT INTO jobs(event_id) VALUES ('order-45-placed');
+```
+
+The [[Saffron Capstone - Run the City#Keep a missing event visible|inspection query]] returned four rows. Only 45 had a job, with status “pending” and attempts 0. Only 42 lacked an event. The first two publication flags were false. The container was removed after testing.
+
+## Official references
+
+Fetched 2026-12-29 under `raw/2026-12-29-saffron-book`. The project-specific results above control where current reference pages differ from installed versions.
+
+- [Compose startup](https://docs.docker.com/compose/how-tos/startup-order/) says Compose “does not wait until a container is "ready", only until it's running.” See [networking](https://docs.docker.com/compose/how-tos/networking/), [release notes](https://docs.docker.com/compose/releases/release-notes/) and [ss](https://man7.org/linux/man-pages/man8/ss.8.html), where `-l` means “Display only listening sockets”.
+- [Node globals](https://nodejs.org/docs/latest-v24.x/api/globals.html) describes a signal “which will be aborted in delay milliseconds.” Compare [HTTP](https://nodejs.org/docs/latest-v24.x/api/http.html), [Node 24 changes](https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V24.md) and [String length](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/length), measured in “UTF-16 code units.”
+- [FastAPI bodies](https://fastapi.tiangolo.com/tutorial/body/) says “A request body is data sent by the client to your API.” [Pydantic strict mode](https://docs.pydantic.dev/latest/concepts/strict_mode/) contrasts the default attempt to “coerce values to the desired type when possible.” See [FastAPI changes](https://fastapi.tiangolo.com/release-notes/).
+- [PostgreSQL SELECT](https://www.postgresql.org/docs/17/sql-select.html) warns of “an inconsistent view of the data” with skipped locks. The [time functions](https://www.postgresql.org/docs/17/functions-datetime.html) describe “the start time of the current transaction”. See [locking](https://www.postgresql.org/docs/17/explicit-locking.html), [RETURNING](https://www.postgresql.org/docs/17/dml-returning.html), [isolation](https://www.postgresql.org/docs/17/transaction-iso.html), [backup](https://www.postgresql.org/docs/17/backup-dump.html), [17.11 release](https://www.postgresql.org/docs/17/release-17-11.html) and [psycopg transactions](https://www.psycopg.org/psycopg3/docs/basic/transactions.html), where a transaction “is rolled back if an exception is raised inside the block.”
+- [Kafka design](https://kafka.apache.org/41/design/design/) explains why “the message may be written to the log again during resending”. The [client API](https://docs.confluent.io/platform/current/clients/confluent-kafka-python/html/index.html) says “committed offsets reflect the next message” and [Kafka releases](https://kafka.apache.org/downloads/) identify available versions.
+- [Python statistics](https://docs.python.org/3.13/library/statistics.html) describes the “Slope and intercept for simple linear regression.” See [Python 3.13 changes](https://docs.python.org/3.13/whatsnew/changelog.html).
+- [Stripe refunds](https://docs.stripe.com/refunds) says “You can issue more than one refund against a charge”. The source limits the combined amount to the original charge. [Webhook delivery](https://docs.stripe.com/webhooks) warns against depending on “receiving events in a specific order”. See [idempotent requests](https://docs.stripe.com/api/idempotent_requests) and [changelog](https://docs.stripe.com/changelog). These are provider examples for hypothetical extensions. The service lab has no payment account.

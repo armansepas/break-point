@@ -1,0 +1,95 @@
+---
+id: turborepo/cache
+title: "Turborepo Cache Keys and Outputs"
+description: "Distinguish a wrong cache key from missing output files by replaying a build on an empty display."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 turborepo official guides and releases]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [turborepo, enriched]
+---
+
+# Turborepo Cache Keys and Outputs
+
+The sign installer sees a successful build and an empty screen. The cashier sees an old unit on a working screen. These symptoms need different tests. Start with the unchanged [[Turborepo Workspaces and Task Graphs#Build the counter|counter fixture]] in Bash.
+
+## 80/20
+
+A [[Programming Fundamentals First Words#Cache|cache]] keeps results for reuse. A key identifies a particular computation, such as printing 800 in cents. Declare what changes the answer and which files the next reader needs. A replayed log proves neither that the script just ran nor that its file was saved.[^focus]
+
+## Restore the file
+
+An output is a file a task promises to produce. The pattern `dist/**` captures files below each package’s dist directory. Delete only the two disposable outputs and repeat the test.
+
+```bash
+rm packages/menu/dist/cents packages/sign/dist/display
+run_local run test --filter=sign
+echo 1000 > packages/menu/price
+run_local run test --filter=sign
+UNIT=minor run_local run test --filter=sign
+```
+
+Two hits restore 800 and cents. Test runs because its cache is disabled. A changed price changes the menu fingerprint, a compact identifier computed from inputs. That change flows into the downstream sign fingerprint. You now read 1000. The last command supplies a temporary label and both builds miss again because both inherit the same build settings.[^focus]
+
+#level/mid Predict what happens if the output declaration disappears. In this disposable checkout keep a backup above the root.
+
+```bash
+cp turbo.json ../good.json
+sed 's/"outputs":\["dist\/\*\*"\],//' ../good.json > turbo.json
+run_local run test --filter=sign
+rm packages/sign/dist/display
+run_local run test --filter=sign
+cp ../good.json turbo.json
+run_local run test --filter=sign
+```
+
+The first run under the changed definition can write a perfectly good display. The second restores logs and lacks the file. Two successful builds precede a failed test. Restore the output declaration and require a test after deletion. For a linter producing only diagnostics, saving no files is entirely reasonable.
+
+## Separate visibility from identity
+
+An environment variable gives a process a named value. Here the shell supplies `UNIT=cents`. A pass-through setting lets the script read the value while leaving changes to it out of the key.[^focus]
+
+```bash
+sed 's/"env"/"passThroughEnv"/' ../good.json > turbo.json
+run_local run test --filter=sign
+UNIT=minor run_local run test --filter=sign
+UNIT=minor ./node_modules/.bin/turbo run test --filter=sign --cache=local:w
+cp ../good.json turbo.json
+UNIT=minor run_local run test --filter=sign
+run_local run test --filter=sign
+```
+
+Before bypassing reads, the second test still prints cents. The write-only run executes the command and can replace the cached result. Do not append `--force` to `run_local`. Turbo 2.11.18 rejects it alongside the helper’s explicit `--cache`. If the write-only test prints minor, the script can read the label. Fix the identity with `env`, then alternate both inputs. In default strict mode simply removing the declaration can instead make `printenv` fail. Broadening visibility alone will not make the fingerprint depend on the label.
+
+## Count the cost of sharing
+
+A shared input can invalidate unrelated tasks. With menu, sign and [[Turborepo Workspaces and Task Graphs#A broadcast bulletin|radio]], changing the generic build label can invalidate all three builds even though only sign prints it.
+
+#level/senior For a second application, a newsroom publishes a bulletin and a website. Put a shared spelling guide in the root. A correction from “harbor” to “harbour” should change both edited reports. With only package-local source inputs, neither job need notice the root edit. Add the root guide to the inputs of the editorial jobs alongside `$TURBO_DEFAULT$` to retain ordinary inputs, following the repository’s `$TURBO_ROOT$/labs/saffron/**` example. Check a guide edit, a local article edit and a change to an unrelated package independently. A truly universal policy can use `globalDependencies` at the cost of broader misses.[^focus]
+
+A radio broadcast itself has an external effect. Restoring yesterday’s audio file is useful. Replaying yesterday’s “sent” log cannot transmit it again. Separate generation from an uncached delivery step. Give the delivery system a way to recognize repeated sends before retrying. If stale artifacts escaped, pause distribution, identify affected builds by inputs, rebuild in isolation and replace the published files. Clearing one runner’s cache cannot recall a bulletin.
+
+## Check yourself
+
+A bulletin is correct on disk but its publication time changes on every run. Should the time enter the key?
+
+> [!tip]- Hint
+> Compare the published bytes and the delivery record separately.
+
+> [!success]- Answer
+> A timestamp printed inside the bulletin changes its bytes. Supply the intended edition time as an input or skip reuse. A time recorded only when delivery succeeds belongs to the delivery step. Try [[Turborepo Capstone - Opening Shift#Prove the handoff|a clean handoff]].
+
+> [!ai] Verified
+> Turbo 2.11.18 restored both files, propagated 1000, replayed stale cents with pass-through and failed the uncached test after deleting an undeclared output. The newsroom is a paper design.
+
+
+[^focus]: [[src 2026-12-29 turborepo official guides and releases]]
+
+> [!lesson-nav] Turborepo · 2 of 6
+> [[Turborepo Workspaces and Task Graphs|← Previous]] · [[_Turborepo|Topic map]] · [[Turborepo Selection and Shipping|Next → Selection and Shipping]]

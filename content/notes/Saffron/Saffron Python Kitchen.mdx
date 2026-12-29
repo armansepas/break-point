@@ -4,11 +4,11 @@ title: "Saffron Python Kitchen"
 description: "Follow a checkout request into FastAPI, reject invalid baskets and decide when an order is durable."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron checkout]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron checkout]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -193,6 +193,45 @@ The server rounds an input quantity of 1.7 to 2. Why is the resulting valid-look
 >
 > [[Saffron Python Kitchen#Check one field at a time|Review the reasoning]].
 
+## Read a refusal before editing the recipe
+
+A shopper reports a failed bowl purchase. Start by asking which value the kitchen actually received. In `labs/saffron/kitchen.py`, `Basket` declares a strict integer quantity between 1 and 8, a dish identifier and an allowed topping. Extra fields are forbidden. The separate `place` function reserves inventory and chooses a server-side price.[^field-1384]
+
+Run these cases inside the kitchen container in an isolated project. They instantiate only the input model. No row is inserted. Begin with a valid bowl, change exactly one property, and inspect the field named by the validation error.
+
+```sh
+docker compose exec -T kitchen python - <<'PY'
+from kitchen import Basket
+from pydantic import ValidationError
+base = dict(dish_id=7, quantity=2, topping="tofu")
+for change in [{"quantity": "2"}, {"quantity": True}, {"quantity": 9},
+               {"topping": "onion"}, {"total_cents": 1}]:
+    try:
+        Basket(**(base | change))
+    except ValidationError as error:
+        print(error.errors()[0]["loc"], error.errors()[0]["type"])
+    else:
+        raise AssertionError(change)
+assert Basket(**(base | {"quantity": 8})).quantity == 8
+assert Basket(**(base | {"dish_id": 999})).dish_id == 999
+PY
+```
+
+The last assertion is intentionally surprising. A positive-looking identifier can have the right type without denoting a real dish. The input model accepts 999. The stock update finds no qualifying row, and this service returns the same 409 as for insufficient stock. A customer-facing “unavailable” may be appropriate. Internal support may need separate inventory and unknown-product evidence. Never conclude from a passing schema test that a purchase can be fulfilled.
+
+### Compare a catalog import with a public checkout
+
+A CSV import supplies quantities as text. Applying the same strict basket model directly would reject every well-formed row written as `"2"`. A dedicated import adapter can first require a documented decimal format, convert a valid token to an integer and then invoke the same range rule. A checkout API with an explicit numeric JSON contract should reject the string and return the field location. The two interfaces share the rule and differ in who owns conversion. Test leading zeroes, a blank cell, decimal fractions and a number above the maximum as separate cases.
+
+### Distinguish an attempted purchase from an accepted purchase
+
+When two bowls remain, a buyer may request three. That value passes the quantity rule but fails the inventory update. The measured three-portion request got 409 with no receipt. A later one-portion purchase with the same test key then succeeded. The [[Saffron Order Journey#Reproduce three kinds of retry|retry trace]] demonstrates why this differs from an already accepted purchase.
+
+> [!question]- A restaurant now permits tofu on rice only. Which test is missing?
+> Check the dish and topping pair against a server-owned menu rule before committing inventory. The current literal choice allows tofu independently of dish number. A wrap with tofu can therefore be structurally valid even if the new menu forbids it. Test both permitted and refused combinations and prove a refusal changes neither stock nor outbox rows.
+
+[^field-1384]: [[src 2026-12-29 saffron field experiments#Seven services]].
+
 ## Check yourself
 
 > [!question]- The client supplies a total of one cent. Which line stops it?
@@ -210,5 +249,5 @@ The server rounds an input quantity of 1.7 to 2. Why is the resulting valid-look
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron checkout]]
 
-> [!lesson-nav] Saffron · 8 of 16
+> [!lesson-nav] Saffron · 8 of 18
 > [[Saffron Node Gateway|← Previous]] · [[_Saffron|Topic map]] · [[Saffron PostgreSQL Orders|Next → PostgreSQL Orders]]

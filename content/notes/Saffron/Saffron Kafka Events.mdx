@@ -4,11 +4,11 @@ title: "Saffron Kafka Events"
 description: "Trace one saved receipt through a Kafka partition and reproduce a crash between processing and recording progress."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron kafka]]", "[[src 2026-12-27 saffron jobs and reports]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron kafka]]", "[[src 2026-12-27 saffron jobs and reports]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -217,6 +217,41 @@ Two distinct updates to order 7 share its order ID. A duplicate check suppresses
 >
 > [[Saffron Kafka Events#Read an event|Review the reasoning]].
 
+## Lose the acknowledgement at two different boundaries
+
+A relay is the process that forwards a saved event to Kafka. A consumer reads it and creates a durable kitchen job. Receipt 45 in the isolated lab had the event `order-45-placed` but initially no publication time or job because its relay was deliberately stopped. Restoring that relay eventually produced an accepted order. Receipt 46 already had the publication time but no job while the consumer was stopped. The two receipts had the same visible order state and different recovery paths.[^field-1139]
+
+Read `labs/saffron/events.py` from the two ends of the handoff. In `relay`, `producer.produce` supplies an order ID as the Kafka key and a JSON event with a stable event ID. A delivery callback records the result. After `flush(11)` only the expected successful callback allows the SQL publication marker to be written. That marker and the Kafka append take place in separate systems.
+
+| Stop point | Durable fact already present | What the next process may repeat |
+| --- | --- | --- |
+| Before Kafka acknowledges | Original SQL outbox row | Sending the same event |
+| After acknowledgement but before marker commit | Kafka may already hold the event | A new publisher can send the same business event again |
+| After job commit but before reader position commit | Job exists | The consumer can encounter the record again |
+| After reader position commit | Position reflects completed job insertion | The separate worker can still be pending |
+
+The consumer uses `INSERT ... ON CONFLICT DO NOTHING` under a unique event ID. It leaves the database transaction before committing the Kafka message position. Reverse those operations and an interruption between them can leave a committed reader position with no job. With the implemented order a duplicate attempt can encounter the existing job and still finish. This protects insertion of a job. A separate courier notification needs its own protection.
+
+### Read a position without mistaking it for an order number
+
+From the isolated service project inspect the consumer group after placing a few orders. This program reports positions per partition. A partition is one ordered sequence within the topic.
+
+```sh
+docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server kafka:9092 --group dispatch --describe
+```
+
+The captured output for partition zero showed current offset 6, log end 6 and lag 0 after receipt 47. The position points to the next record. Receipt numbers began at 42 and need not track Kafka offsets. Zero lag also says nothing about pending jobs *after* ingestion. An idle consumer and a healthy consumer can both show zero lag when no events were published. Check the oldest unpublished row and job age independently.
+
+### Change the destination from a job to a report
+
+A report consuming order events cannot simply sum every amount read. A second delivery of the same event would add the same sale twice. Store the event identity with the projection update in the same database decision. If two records share an ID but differ in amount, stop and record the conflict rather than silently discarding either version. Compare [[Saffron Data Analytics#Which lunch counts as completed|the receipt-based report]].
+
+> [!question]- If the consumer is stopped for 30 seconds, should you reset its offsets?
+> In the lab the first polling window expired after a restart, but later the same receipt became accepted without offset edits or new checkout. Check group membership, position changes and the exact job before intervening. Resetting positions while effects are uncertain can replay unrelated work. A delay alone cannot prove that an event was lost.
+
+[^field-1139]: [[src 2026-12-29 saffron field experiments#Outage observations]].
+
 ## Check yourself
 
 > [!question]- Should reporting share dispatch’s group if both need every order?
@@ -235,5 +270,5 @@ Two distinct updates to order 7 share its order ID. A duplicate check suppresses
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron kafka]] · [[src 2026-12-27 saffron jobs and reports]]
 
-> [!lesson-nav] Saffron · 10 of 16
+> [!lesson-nav] Saffron · 10 of 18
 > [[Saffron PostgreSQL Orders|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Queue Workers|Next → Queue Workers]]

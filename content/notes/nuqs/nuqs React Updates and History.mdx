@@ -1,0 +1,109 @@
+---
+id: nuqs/react-updates-and-history
+title: "nuqs React Updates and History"
+description: "A search box can replace each draft while an applied filter deserves a separate Back step. Test the history instruction alongside the actual query."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 nuqs state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nuqs, enriched, concept]
+---
+
+# nuqs React Updates and History
+
+## 80/20
+
+A search box can replace each draft while an applied filter deserves a separate Back step. Test the history instruction alongside the actual query.[^focus]
+
+## What Back should undo
+
+Dana opens page four and applies a search for rice. The screen must show page one. Back should return to the earlier choice. Browser history is a list of visited addresses. Replace revises the current entry. Push adds another entry.
+
+A React hook reads values while React prepares the screen. Compare [[React State and Rendering#Who owns a filter|local and shareable state]]. `useQueryState('q')` handles one key. `useQueryStates` groups several. The adapter connects these calls to navigation. This test substitutes a recorder so we can see each instruction. `result.current[0]` reads the latest state and `[1]` picks its update function, counting from zero. `act` lets React process the change. `await` waits for the [[Programming Fundamentals First Words#Promise|promised result]] of the URL write.
+
+After the first lab setup run `npm install jsdom@31.3.0 @types/jsdom@30.0.0 @testing-library/react@16.3.3 @testing-library/dom@10.4.2`. JSDOM gives this test a temporary document. The [[Programming Fundamentals First Words#Callback|callback]] passed as `onUrlUpdate` stores each query and history instruction. Predict the length of that list.[^focus]
+
+## Run the experiment
+
+Use the [[nuqs Reading Search Parameters#Run the experiment|empty project setup]] from the first lab.
+
+Save this as `filters.ts`. Run `npx tsx filters.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { JSDOM } from 'jsdom'
+import { useQueryStates, parseAsInteger, parseAsString } from 'nuqs'
+import { withNuqsTestingAdapter } from 'nuqs/adapters/testing'
+const dom = new JSDOM('<body></body>', { url: 'https://example.org/' })
+Object.assign(globalThis, { location: dom.window.location, window: dom.window, document: dom.window.document })
+const { renderHook, act } = await import('@testing-library/react')
+const changes: string[] = []
+const wrapper = withNuqsTestingAdapter({
+  searchParams: '?p=4',
+  onUrlUpdate: e => changes.push(e.queryString + ' ' + e.options.history)
+})
+const view = renderHook(() => useQueryStates({
+  q: parseAsString, p: parseAsInteger.withDefault(1)
+}), { wrapper })
+console.log(view.result.current[0].p)
+await act(async () => {
+  await view.result.current[1]({ q: 'rice', p: 1 }, { history: 'push' })
+})
+console.log(view.result.current[0].p, changes)
+view.unmount()
+dom.window.close()
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with nuqs 2.10.3. The records and failures are invented for this exercise.
+
+The run starts at 4 and ends at `1 [ '?q=rice push' ]`. Remove the second argument and use just `{ q: 'rice' }`. The measured result becomes `4 [ '?p=4&q=rice replace' ]`. Restore the page alone and the page is right but Back still lacks a separate entry. Restore push alone and the previous page number still contaminates this search. Assert both independently.
+
+```mermaid
+flowchart LR
+ A[Page 4] --> B[Apply rice]
+ B --> C[Render page 1]
+ B --> D[Push query without p]
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+In the upstream coordinates example the latitude and longitude setters run together. They can share one queued write. For a map at 42,12, a second longitude of 14 before the flush can leave only 42,14 in the final address. Await the returned result and inspect both fields before offering Copy. Do not infer two useful history entries from two function calls.
+
+## Typing faster than navigation
+
+Debouncing waits for a quiet period. With a 300 ms debounce, typing `r` at 0 ms and `ri` at 100 ms moves the planned send to about 400 ms. The local input can already show `ri`. Throttling spaces writes apart while typing continues. nuqs normally throttles at 50 ms with longer Safari intervals. For a continuous slider, waiting for silence would hide every intermediate update.
+
+Use `limitUrlUpdates: debounce(300)` from `nuqs` for drafts and `limitUrlUpdates: defaultRateLimit` for an explicit submit. The latter restores the ordinary rate limit. If Apply must be the only change, keep a local draft until Apply. Otherwise replacing the current entry during typing already loses the original search even if Apply pushes.
+
+#level/senior
+
+By default updates are shallow, meaning the client can change its view without asking a supporting framework to rerun server work. Scrolling stays put. A server-rendered results list may therefore lag even after the correct URL appears. Compare the address and request log. With a supporting adapter use `shallow: false` for server work and opt into `scroll: true` when starting at the top is important. A plain React adapter supplies no such server loader.
+
+The test adapter normally disables rate limits and does not retain successive writes as navigation history. Use `hasMemory: true` for evolving query inputs and `rateLimitFactor: 1` to exercise timing. For mixed number displays, the official troubleshooting example writes 1.234 through a float hook and even its integer sibling sees 1.234. Share one parser for that key and derive the rounded label separately. Reload the same URL to catch disagreement.
+
+## Check yourself
+
+A writer types three letters then opens a result. Back must restore the original unedited query. Where should the letters live?
+
+> [!tip]- Hint
+> Sketch the current entry after one replace. Decide when navigation begins.
+
+> [!success]- Answer
+> Keep letters in local state and push the chosen destination once. Replacing three times then pushing preserves the last draft instead of the starting point. Revisit [[nuqs React Updates and History#What Back should undo|the worked decision]].
+
+Continue with [[_nuqs#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 nuqs state lab#Navigation|nuqs 2.10.3 evidence and upstream example]].
+
+> [!lesson-nav] nuqs · 3 of 6
+> [[nuqs Writing Shareable Links|← Previous]] · [[_nuqs|Topic map]] · [[nuqs What Is New|Next → What Is New]]

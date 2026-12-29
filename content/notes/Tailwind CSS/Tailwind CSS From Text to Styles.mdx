@@ -1,0 +1,126 @@
+---
+id: tailwind-css/build
+title: "Tailwind CSS From Text to Styles"
+description: "Mina sees Pay $13 with no background. Compare the class in the page with the rules in the downloaded stylesheet before changing a color."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 tailwind-css field guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [tailwind-css, enriched]
+---
+
+# Tailwind CSS From Text to Styles
+
+## 80/20
+
+Mina sees Pay $13 with no background. Compare the class in the page with the rules in the downloaded stylesheet before changing a color.[^focus]
+
+## Build a receipt
+
+HTML describes the objects on a page. In `<button>Pay $13</button>` the opening tag creates a button, the closing slash ends it and the words between them label it. CSS supplies rules for drawing those objects. A class is a name attached to an object. Tailwind turns a recognized name like `p-4` into a rule for padding, the space **inside** its edges.[^1]
+
+> [!ai] Added context
+> This isolated mock uses [[_Saffron]] prices from `apps/docs/src/app/saffron/order.ts`, symbols `menu` and `lines`. One $8 bowl plus $2 tofu and $3 delivery gives $13. Clicking this sample sends no order. The amount is fixed so a pricing bug cannot masquerade as a styling bug.
+
+Use Node.js 24.22.3 with npm, its package installer. In a terminal, run one line at a time. The first two create and enter a clean folder. The third creates a package record. The last installs the styling rules and a command-line program to compile them.
+
+```sh
+mkdir receipt
+cd receipt
+npm init -y
+npm install -D tailwindcss@4.3.5 @tailwindcss/cli@4.3.5
+```
+
+Save this as `index.html`. Each space in `class` separates names. The viewport line asks phones to use their device width for layout. The link tells the browser which file to load. Start with the button and leave the [[Tailwind CSS Responsive Receipts#Measure the available space|grid]] in place for the next test.
+
+```html
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="out.css">
+<section class="@container" data-shop="sea">
+  <div class="grid gap-4 @md:grid-cols-2">
+    <p class="wrap-anywhere">Lemon rice bowl + roasted tofu</p>
+    <button class="bg-action p-4 text-white focus-visible:outline-2 disabled:opacity-50">Pay $13</button>
+  </div>
+</section>
+```
+
+Save this as `input.css` beside it. An instruction starting with `@` tells the compiler what to include. Import loads Tailwind, `source(none)` switches off automatic discovery and `@source` names exactly one file relative to this sheet. The remaining lines define a [[Tailwind CSS Responsive Receipts#Resolve the shop color|shop color]].
+
+```css
+@import "tailwindcss" source(none);
+@source "./index.html";
+@theme inline {
+  --color-action: var(--shop);
+}
+:root { --shop: #14532d; }
+[data-shop="sea"] { --shop: #1e3a8a; }
+```
+
+Run `npx @tailwindcss/cli -i input.css -o out.css` here. Read `-i` as input and `-o` as output. Open `index.html` in a browser. Expect white writing on blue. After each edit rerun the command and reload. Append `--watch` to rebuild on edits during development. Stop with Ctrl+C. Restore the two files above and rebuild to reset. Edited output disappears during that step.[^1]
+
+```mermaid
+flowchart LR
+  A[HTML text] --> B[Recognized names]
+  B --> C[Generated stylesheet]
+  C --> D[Browser matches elements]
+  E[Current page] --> D
+```
+
+The compiler reads text once per build. The browser can match a different set of elements later.[^1]
+
+## Find the absent rule
+
+A selector tells the browser which elements a rule applies to. For example, `.bg-action` matches the class `bg-action`. Inspect the button with browser developer tools, then search the loaded `out.css` for that selector. A missing file, a missing rule and a rule that loses to another declaration need different repairs.[^1]
+
+#level/mid
+
+Replace only `bg-action` with the literal text `bg-${tone}`. Rebuild. Predict whether the compiler evaluates the word between braces. The button becomes transparent. The padding remains 16 pixels. That second observation rules out a completely missing stylesheet. The scanner reads characters, including text inside comments, and cannot execute the expression. Even if another program later sets the class to `bg-action`, the browser has no matching rule. In the console run `document.querySelector("button").className = "bg-action p-4 text-white"` to see the difference between changing the page and rebuilding it.
+
+Restore the complete name, rebuild and reload. Blue returns. For a logistics dashboard with two known states, put **both complete choices** in a scanned script inside the page before building.
+
+```html
+<script>
+  const late = true
+  const badge = document.querySelector("button")
+  badge.classList.add(late ? "bg-red-800" : "bg-green-900")
+</script>
+```
+
+Remove the original background class for this test. The question mark chooses red when true and green otherwise. Flip the value. Both rules should exist in the same output. In a separate script file, this setup would require another `@source`. For unbounded customer colors use [[Tailwind CSS Responsive Receipts#Resolve the shop color|one variable]] instead. Generating a class per possible color makes the file grow with the palette.
+
+## Choose the build boundary
+
+A build boundary is the list of files one output depends on. Our receipt uses one file. A shared library might supply every button while the page contains only a component name. Tailwind normally ignores dependencies in `node_modules`, ignored files, CSS, binary files and lockfiles. Explicitly register a library directory such as `@source "../node_modules/@acme/ui";` relative to the stylesheet when that directory really contains the classes.[^1]
+
+#level/senior
+
+A CMS, a tool where an editor writes pages after deployment, may promise exactly two badge styles. Add `@source inline("bg-red-800 bg-green-900");` to the input for that finite contract. Rebuild with no badge in HTML and search for both rules. Each additional combination costs output. If editors only choose a percentage, keep a single rule and validate the number in the application. When two storefronts ship separate CSS, isolate each input with `source(none)` and deliberately include shared templates in both. Delete a local example of a shared class and rebuild cleanly to expose accidental coverage.
+
+The CLI fits standalone files. A Vite project can put `tailwindcss()` from `@tailwindcss/vite` in its build plugins and import the CSS from its entry module. A PostCSS pipeline instead registers `@tailwindcss/postcss` in its processor configuration. Choose one owner for the transformation. Inspect the final served asset after switching. Restore the old HTML and CSS together if a deployment references a stale asset.[^1]
+
+## Check yourself
+
+An editor adds a badge after deployment. Its literal name exists only in saved articles. How can the existing build support two permitted colors without scanning production data?
+
+> [!tip]- Hint
+> Check when articles exist. Then decide where both complete names can live at build time.
+
+> [!success]- Answer
+> Use the finite inline source above or ship both literals in a scanned mapping. Build before creating either article and verify both selectors. Watching local HTML cannot observe later database writes. Try [[Tailwind CSS Scenario - Missing Badge#Release check|the release investigation]].
+
+> [!ai] Verified
+> Tailwind CSS and CLI 4.3.5 · Chromium gave transparent black with zero alpha for the incomplete name and blue after restoring the full name. The delivery dashboard variation is an extension.
+
+[^focus]: [[src 2026-12-29 tailwind-css field guide]]
+
+[^1]: [[src 2026-12-29 tailwind-css field guide]]
+
+> [!lesson-nav] Tailwind CSS · 1 of 5
+> [[_Tailwind CSS|← Previous]] · [[_Tailwind CSS|Topic map]] · [[Tailwind CSS Responsive Receipts|Next → Responsive Receipts]]

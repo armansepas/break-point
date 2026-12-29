@@ -1,0 +1,93 @@
+---
+id: nuqs/writing-shareable-links
+title: "nuqs Writing Shareable Links"
+description: "Changing a search on page four can leave the reader on an empty page. Write the new search and its starting page together."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 nuqs state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nuqs, enriched, concept]
+---
+
+# nuqs Writing Shareable Links
+
+## 80/20
+
+Changing a search on page four can leave the reader on an empty page. Write the new search and its starting page together.[^focus]
+
+## Change a link without losing its destination
+
+A visitor at `/menu?ref=ad&p=4#list` types `tea & rice`. The address already records an ad referral and a page. The fragment `#list` points inside the page. A serializer makes a new address from values, so you can inspect the destination before anybody follows it.
+
+Start with [[nuqs Reading Search Parameters#Which page did the reader request|the two directions of a parser]]. Here `q` holds search text and `p` holds a number starting at 1. An ampersand separates pairs in an address, so directly joining `?q=` and the words would give the ampersand in the meal name the wrong job. Predict which parts should survive.[^focus]
+
+## Run the experiment
+
+Use the [[nuqs Reading Search Parameters#Run the experiment|empty project setup]] from the first lab.
+
+Save this as `share.ts`. Run `npx tsx share.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createSerializer, parseAsInteger, parseAsString } from 'nuqs/server'
+const model = { q: parseAsString, p: parseAsInteger.withDefault(1) }
+const write = createSerializer(model)
+const start = '/menu?ref=ad&p=4#list'
+console.log(write(start, { q: 'tea & rice' }))
+console.log(write(start, { q: 'tea & rice', p: 1 }))
+console.log(write(start, { p: null }))
+console.log(createSerializer(model, { clearOnDefault: false })({ p: 1 }))
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with nuqs 2.10.3. The records and failures are invented for this exercise.
+
+The first result is `/menu?ref=ad&p=4&q=tea+%26+rice#list`. The spaces became plus signs and `%26` carries a literal ampersand. Only q changed. On the second line the page key disappears because writing 1 matches the default. Reading the result returns 1. The third starts from the original again and explicitly deletes p, leaving `/menu?ref=ad#list`. The fourth builds from scratch and prints `?p=1`.
+
+Try using `undefined` instead of `null` on line three. Now page four survives. An omitted update leaves that key untouched. Clearing all owned keys with a null update and deleting just one field have different consequences when q already exists.
+
+```mermaid
+flowchart LR
+ A[Page 4] --> B[Change q only]
+ B --> C[Page 4 survives]
+ A --> D[Write q and page 1]
+ D --> E[No page key]
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+The upstream serializer test starts from an empty object and gets an empty string. Repeat with an existing link. Empty changes now keep existing fields. If an ad referral disappeared, compare the base you supplied with the generated string before investigating the router. If the string is correct but the destination changed, inspect the navigation step.
+
+## Preserve a published choice
+
+A report pinned to 10 rows must stay at 10 when next year's default becomes 25. With automatic default removal a saved empty query will then read 25. Set `clearOnDefault: false` when writing that report and explicitly supply 10. The new link carries `?limit=10`. Use the ordinary omission policy for a reader who always wants the site's current recommendation.
+
+#level/senior
+
+A short public link can include a few filters. For a playlist of hundreds of tracks, try copying the longest link through the actual sharing channel and comparing the last track at the receiver. A truncated but still readable list can hide the loss. A stored playlist identifier makes the address shorter but requires another lookup and a decision about whether later edits should change the shared view. Preserve an immutable revision when the exact list matters. An old empty link cannot reveal whether the sender meant 10 or the current default. Keep a legacy route with its original interpretation if that distinction matters.
+
+## Check yourself
+
+Starting at `/books?p=7&q=old#top`, produce a link for the literal words `A & B` at page one. What survives?
+
+> [!tip]- Hint
+> Identify which keys you own. Apply the default rule after setting the page.
+
+> [!success]- Answer
+> Write `{ q: 'A & B', p: 1 }` against that base. Expect `/books?q=A+%26+B#top`. Omitting p silently keeps 7. Revisit [[nuqs Writing Shareable Links#Change a link without losing its destination|the worked decision]].
+
+Continue with [[_nuqs#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 nuqs state lab#Serialization|nuqs 2.10.3 evidence and upstream example]].
+
+> [!lesson-nav] nuqs · 2 of 6
+> [[nuqs Reading Search Parameters|← Previous]] · [[_nuqs|Topic map]] · [[nuqs React Updates and History|Next → React Updates and History]]

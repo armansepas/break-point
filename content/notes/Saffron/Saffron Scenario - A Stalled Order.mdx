@@ -4,12 +4,12 @@ title: "Saffron Scenario - A Stalled Order"
 description: "Use the receipt, outbox and job to find one stopped service and verify recovery."
 type: scenario
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [saffron, enriched]
@@ -97,6 +97,39 @@ The consumer catches up and creates a second job for receipt 42. What evidence w
 >
 > [[Saffron Queue Workers#Turn an event into a job|Review the underlying decision]].
 
+## Compare four controlled stops
+
+A stopped worker can coexist with an earlier failure. On receipt 47 the worker was stopped, yet there was no job for it to claim. Ask which handoff has actually happened before predicting what a restart can change.
+
+Run the [[Saffron Capstone - Run the City#Keep a missing event visible|receipt inspection]] in your own private project before starting. For each trial use one plain wrap, dish 8. It costs 600 cents plus 300 for delivery. Give each trial a fresh key. A retry within one trial keeps its key. From `labs/saffron` use `docker compose stop relay` for the first trial. Submit through the form, record the new number, inspect the rows and then run `docker compose start relay`. Keep tracking that number until accepted. Repeat with `consumer` and then `worker` in place of `relay`. Keep earlier services running. Four runs starting from eight wraps should leave four. Record the initial stock if other trials have already used some.
+
+These observations came from a private run. The extra trial on 47 shows why you should wait for recovery before isolating the next fault.[^stops]
+
+| Receipt | Intervention | Observation before recovery | What remains possible |
+| --- | --- | --- | --- |
+| 45 | Relay stopped | Event present, publication blank | An acknowledged send could also lose its local update |
+| 46 | Consumer stopped | Publication recorded, no job | A reader may be restarting or unable to save |
+| 47 | Worker stopped during consumer recovery | Publication recorded, no job | Starting the worker alone cannot create its input |
+| 48 | Worker stopped after reader recovered | Pending job with zero attempts | Check availability and worker health |
+
+On 46 a 30-second observation window ended without acceptance. A later check found one attempt and an accepted receipt. The observation establishes delay. It cannot tell us how much was startup, waiting for an assignment or a slow database. After 47 the reader and end positions both showed 6. That is evidence of catching up at that instant. The [[Saffron Kafka Events#Find your place in the log|reader position]] says nothing about whether a downstream worker completed each job.
+
+Ask what to tell Mina. “We have your receipt. Kitchen confirmation is still pending. Please keep this order number” is supportable. “It failed, order again” turns an incomplete observation into another stock change. After recovery compare the original event ID, the one job, its attempt count, order state and stock. If only the newest order advances, keep the incident open.
+
+## Decide when to reduce intake
+
+A stadium kiosk has 90 waiting orders, five new orders per second and capacity for eight per second. Ten seconds later one cook leaves and capacity falls to four. The oldest unclaimed meal needs attention within another 20 seconds. Calculate the queue at both times and decide whether its size proves that individual meal met the deadline. This is a paper exercise with constant rates and enough work to keep all cooks busy. #level/senior
+
+> [!tip]- Hint
+> Count new and finished orders separately in each interval. Then consider a locked record that workers repeatedly skip.
+
+> [!success]- Incident decision
+> In ten seconds 50 arrive and 80 finish, leaving 60. In another twenty seconds 100 arrive and 80 finish, leaving 80. Even a shrinking line could hide one skipped job. Check the identified meal’s availability, claim and actual finish time. At four completions per second intake must fall below four to drain the queue. Pausing new sales would drain 60 eligible orders in 15 seconds under these assumptions. It cannot repair a blocked row.
+>
+> Protect existing receipts, show a delay before accepting new orders and restore intake gradually after the oldest eligible jobs advance. Check the new arrival rate and error count together. More workers help only if the next dependency can serve them. See [[Saffron Queue Workers#Claim before calling anyone|how a claim can skip a row]].
+
+[^stops]: [[src 2026-12-29 saffron field experiments#Outage observations]].
+
 ## Check yourself
 
 > [!question]- Does the absence of a published timestamp prove the message never reached Kafka?
@@ -111,5 +144,5 @@ The consumer catches up and creates a second job for receipt 42. What evidence w
 
 [^lab]: [[src 2026-12-27 saffron service lab]]
 
-> [!lesson-nav] Saffron · 15 of 16
+> [!lesson-nav] Saffron · 17 of 18
 > [[Saffron Capstone - Run the City|← Previous]] · [[_Saffron|Topic map]] · [[Saffron What Is New|Next → What Is New]]

@@ -1,0 +1,111 @@
+---
+id: project-architectures/sagas-and-compensation
+title: "Project Architectures Sagas and Compensation"
+description: "Recover a partially booked trip, distinguish an unknown result from a rejection and deliver a committed message twice safely."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 architecture change labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [project-architectures, concept, enriched]
+---
+
+# Project Architectures Sagas and Compensation
+
+## 80/20
+
+A saga coordinates several independent commitments. Keep enough evidence to resume each step. When the next step fails, choose between finishing the work and making a new corrective change.[^focus]
+
+Aya asks one desk to hold a coach seat and reserve a cabin. The coach says yes. The cabin service goes silent. If the desk immediately gives away Aya’s seat, what happens if the cabin was actually booked?
+
+> [!ai] Worked model
+> The identifiers, rules and timings below form a paper simulation. Use a fresh sheet for each run. The architecture patterns come from the Azure and AWS guides.[^ref]
+
+## Separate rejection from silence
+
+A [[Programming Fundamentals First Words#Transaction|transaction]] groups changes that succeed or fail together. A coach company can save hold H8 and reduce its own available seats from two to one together. That change cannot undo a booking already saved by a separate cabin company.
+
+Draw three columns for desk, coach and cabin. Start with trip T7 pending, two seats and one cabin. Write a durable step identifier before sending each instruction. Durable here means it survives the desk restarting.
+
+1. Record T7-seat, then ask the coach to hold one. Store its reply H8. A repeated T7-seat with the same details must return H8. This property is [[Programming Fundamentals First Words#Idempotency|idempotency]].
+2. Record T7-cabin and send it. In run A the cabin owner reports sold out. Record rejected, request release of H8 and wait for the release result. The final desk state is cancelled, with two coach seats available if nobody else bought one.
+3. In run B the owner records cabin C3 before the reply disappears. Write unknown at the desk. Search the cabin owner by T7-cabin. Finding C3 allows the desk to confirm both parts. A fresh booking identifier could create another reservation.
+4. In run C even the search is unavailable. Show pending with T7 as the support reference. Schedule a bounded [[Programming Fundamentals First Words#Retry|retry]] and escalate before H8 expires. A delayed search copy returning empty cannot prove rejection. If H8 already expired, confirm neither package nor refund until the owners establish which obligations remain.
+
+If a single hotel owns both rooms and breakfast in one database, save both locally in one transaction. The desk above must tolerate intermediate visible states because two owners can finish at different times.
+
+## Correct only your own effect
+
+Compensation makes a new change to offset a prior commitment. H8 consumed one seat. Releasing that specific live hold returns one seat even if another traveller bought the other seat in the meantime.[^ref]
+
+#level/mid
+
+Start at two. H8 leaves one. H9 leaves zero. A naive restore of two makes the sold H9 seat available again. Instead check H8’s owner, current status and quantity together with marking it released. Add one only on the transition from held to released. Retrying that release still leaves one. If the coach already departed, a refund or human resolution may be the only meaningful remedy. Keep the departure in the record.
+
+A **pivot** marks a commitment after which the process must finish forward. Suppose a printer permanently issues a numbered boarding pass at confirmation. Validate holds before issuance. After issuance, a broken email service should leave the ticket available for retrieval and retry notification. Voiding the trip because the email failed would punish a passenger who already has a valid ticket.
+
+What if the release itself times out? Keep a separate release-pending state, query H8 and retry under the same release identity. A terminal cancelled label before that confirmation would hide inventory still tied up.
+
+## Keep a committed message recoverable
+
+An outbox is a table of messages awaiting delivery. Saving ticket P4 and its outgoing message E4 in one local transaction leaves a sender something to find after a crash.[^ref]
+
+First try two independent writes. Save P4, stop before notifying the station and restart. A search for pending notifications finds none. Reverse those writes and a station can admit someone before the ticket save fails. The outbox closes that gap.
+
+With a blank SQLite database, run the following once. The first attempt simulates abandoning unfinished work. The second commits. The station then receives E4 twice. The final table represents one admission entitlement per message. Start again in a new database to reset.
+
+```sql
+CREATE TABLE ticket(id TEXT PRIMARY KEY);
+CREATE TABLE outbox(event TEXT PRIMARY KEY, ticket_id TEXT NOT NULL);
+BEGIN;
+INSERT INTO ticket VALUES ('P4');
+INSERT INTO outbox VALUES ('E4','P4');
+ROLLBACK;
+SELECT count(*) FROM outbox;
+BEGIN;
+INSERT INTO ticket VALUES ('P4');
+INSERT INTO outbox VALUES ('E4','P4');
+COMMIT;
+SELECT * FROM outbox;
+CREATE TABLE entitlement(event TEXT PRIMARY KEY, ticket_id TEXT NOT NULL);
+INSERT INTO entitlement SELECT * FROM outbox;
+INSERT OR IGNORE INTO entitlement SELECT * FROM outbox;
+SELECT count(*) FROM entitlement;
+```
+
+Read BEGIN as opening a unit of work, ROLLBACK as discarding it and COMMIT as making it permanent. The first count is zero. The saved pair is E4 and P4. The second insertion meets an existing [[Programming Fundamentals First Words#Primary key|unique event key]], so the count stays one. The teaching database stands in for two owners. It tests local writes and duplicate delivery, without simulating network timing. A real consumer must also reject a reused identifier with changed details. Ignoring every kind of insertion failure would mask bad input.
+
+## Choose who drives recovery
+
+An orchestrator is a coordinator that records what to do next. Choreography distributes that decision among participants reacting to facts. A desk can tell the cabin company to reserve, or the company can react to SeatHeld.[^ref]
+
+#level/senior
+
+A photo archive publishes PhotoReady. Search indexing and thumbnail generation are independent. Each can retry without holding the other back. Choreography works well here. In contrast a visa appointment has a deadline, a payment hold and an approval that can arrive late. A coordinator can show which step is pending and which deadline won. It also needs its own durable history and restart procedure. A second worker must check the current step before acting on an old instruction.
+
+## Reconstruct a double delivery
+
+An award system has one prize record, one pending event E2 and two identical certificates in the print tray. Design a recovery record, explain the duplicate and change the design for a printer that cannot look up earlier jobs.
+
+> [!tip]- First observation
+> Compare the count of facts with the count of effects. Where can a process stop after the paper moves?
+
+> [!success]- Follow the physical effect
+> Keep E2, job identity, requested quantity and last confirmed outcome. A sender may have crashed after printing and before marking E2 delivered. A printer that remembers job identities can return its earlier outcome. With no such support, flag the uncertain request for reconciliation against physical stock before printing again. Marking delivered first converts duplicates into missing awards. Test by stopping on both sides of the print operation.
+
+Try [[Project Architectures Scenario - Migrate a Booking Desk#Lose the reply during cutover|a lost reply during a migration]].
+
+
+> [!ai] Verified locally
+> SQLite 3.55.0 reported zero pending rows after rollback, E4 paired with P4 after commit and one entitlement after repeated delivery.
+
+[^focus]: [[src 2026-12-29 architecture change labs#Process recovery]]
+[^ref]: [[src 2026-12-29 architecture change labs#Process recovery]]
+
+> [!lesson-nav] Project Architectures · 18 of 22
+> [[Project Architectures CQRS and Event Sourcing|← Previous]] · [[_Project Architectures|Topic map]] · [[Project Architectures Frontend Integration|Next → Frontend Integration]]

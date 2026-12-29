@@ -1,0 +1,121 @@
+---
+id: turborepo/task-graphs
+title: "Turborepo Workspaces and Task Graphs"
+description: "Build a price display from an empty workspace and prove which tasks must finish first."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 turborepo official guides and releases]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [turborepo, enriched]
+---
+
+# Turborepo Workspaces and Task Graphs
+
+Olive Kitchen changes a bowl from 800 to 1000 cents. The menu editor sees the new number. The sign above the counter still shows 800. Which program last wrote the sign, and did it read the new menu?
+
+## 80/20
+
+A workspace groups local [[Programming Fundamentals First Words#Package|packages]] such as a menu and a sign. A package dependency says the sign uses the menu. A task dependency says when work may begin. Declare both, then ask for the sign test and check that the plan includes producing its inputs.[^focus]
+
+## Build the counter
+
+A task is a named command in a package. Here the menu’s build copies a price into a file and the sign’s build reads it. The test displays the result so you can judge it. It cannot detect a wrong price by itself.
+
+> [!ai] Local teaching model
+> The 800 comes from the lemon rice bowl in `apps/docs/src/app/saffron/order.ts`, symbol `menu`. Adding tofu costs 200. The sign and radio below are invented. They never contact the ordering app.
+
+Use Bash on Linux with Node 24.22.3 and npm 11.19.1. In an empty parent directory paste this block once. Installation downloads the pinned runner. The helper forwards each argument separately with `"$@"` and limits cache reads and writes to the local machine. Keep this shell open. To reset, start in another empty parent.
+
+```bash
+mkdir kitchen && cd kitchen
+mkdir -p packages/{menu,sign,radio}
+printf 'node_modules/\n.turbo/\ndist/\nout/\n' > .gitignore
+echo '{"name":"kitchen","private":true,"workspaces":["packages/*"],"packageManager":"npm@11.19.1"}' > package.json
+echo '{"name":"menu","version":"1.0.0","scripts":{"build":"mkdir -p dist && cat price > dist/cents"}}' > packages/menu/package.json
+echo '{"name":"sign","version":"1.0.0","dependencies":{"menu":"1.0.0"},"scripts":{"build":"mkdir -p dist && cat ../menu/dist/cents > dist/display && printenv UNIT >> dist/display","test":"cat dist/display"}}' > packages/sign/package.json
+echo '{"name":"radio","version":"1.0.0","scripts":{"build":"echo on-air"}}' > packages/radio/package.json
+echo 800 > packages/menu/price
+echo '{"tasks":{"build":{"dependsOn":["^build"],"outputs":["dist/**"],"env":["UNIT"]},"test":{"dependsOn":["build"],"cache":false}}}' > turbo.json
+npm install --save-dev --save-exact turbo@2.11.18 --no-audit --no-fund
+export TURBO_TELEMETRY_DISABLED=1 UNIT=cents
+run_local() { ./node_modules/.bin/turbo "$@" --cache=local:rw; }
+run_local run test --filter=sign
+```
+
+Read the [[Programming Fundamentals First Words#JSON|JSON]] inside the single quotes as settings. The root lists package folders matched by `packages/*`. npm installs the runner and writes a lockfile, a record of resolved package versions. The matching name and version let npm use the local menu. A directory sitting beside the sign would not declare that relationship.
+
+Each script starts in its own package. `mkdir -p` ensures a folder exists. `&&` continues on success. `>` replaces a file and `>>` appends. Thus the first write copies the line 800 and the second adds the word cents from the shell variable `UNIT`. Check the two lines underneath `sign:test`. A zero exit from `cat` means it could read the file. Change 800 to 999 and even a wildly wrong price can still pass.
+
+## Read the plan
+
+A graph records things and their connections. For this [[Programming Fundamentals Graphs, BFS and DFS#How it works|graph]], read each arrow as “must finish before”. A node like `sign#test` combines a package name and a script.
+
+```mermaid
+flowchart LR
+ M["menu#build"] --> S["sign#build"] --> T["sign#test"]
+```
+The three jobs selected by the counter test, in prerequisite order.[^focus]
+
+```bash
+run_local run test --filter=sign --dry=json
+run_local run build --filter=...menu --dry=json
+```
+
+In the first plan find each task’s `dependencies`. Plain `build` on test means this package’s build. The caret in `^build` on build crosses to packages it depends on. Menu has none. The second command starts at menu and includes its consumers with the leading dots. Expect menu and sign builds, no test. Filtering selects starting work. Dependencies can still add jobs outside the initial selection.[^focus]
+
+Predict the effect of removing `"^build"` while leaving an empty array. Save the original outside the workspace, then test.
+
+```bash
+cp turbo.json ../counter-original.json
+sed 's/"\^build"//' ../counter-original.json > turbo.json
+rm packages/menu/dist/cents
+run_local run test --filter=sign
+cp ../counter-original.json turbo.json
+run_local run test --filter=sign
+```
+
+The sign cannot open the cents file. An old copy could have concealed the error. Inspect the dry plan before changing paths. If the producer is absent, repair the edge. If it ran, inspect where it wrote the file. Restoring the edge gives 800 and cents again. Running one job at a time cannot schedule a missing job.
+
+## A broadcast bulletin
+
+A radio bulletin has its own source. Making it wait for a menu update would delay a storm warning for no reason. Run this in the same shell after restoring the graph.
+
+```bash
+echo '{"name":"radio","version":"1.0.0","scripts":{"build":"mkdir -p dist && cat bulletin > dist/audio.txt"}}' > packages/radio/package.json
+echo storm > packages/radio/bulletin
+run_local run build --filter=radio
+echo clear > packages/radio/bulletin
+run_local run build --filter=radio
+cat packages/radio/dist/audio.txt
+```
+
+Open the output after each run. The station switches from storm to clear. Neither job requires the sign. Now suppose the bulletin reads the daily menu aloud. A relative file read alone repeats the cold-start bug. Add menu as a dependency to radio, refresh the lockfile with npm install, then have the script read the generated cents too. The shared caret now introduces an edge. Verify by predicting the two consumers in the second dry plan.
+
+#level/mid A generator used only by one publication can instead be named explicitly in that task’s `dependsOn`, for example `menu#build`. That can schedule work without declaring ownership of the source. See [[Turborepo Selection and Shipping#Build a smaller checkout|what survives packaging]] before choosing it.
+
+#level/senior In Break Point’s root `turbo.json`, build waits for upstream builds and upstream `build:manifest` jobs. The latter write generated lesson data. A build that reads old lessons and a validator that never saw the edited source can look alike. Inspect the dependency’s script, the plan and the actual manifest separately. A server that runs until stopped cannot serve as a finishing prerequisite. Keep long-running development work persistent and uncached, and put required generation in a finite task.[^focus]
+
+## Check yourself
+
+You add an independent printer with a build script. Which command above selects it? What changes when it consumes menu?
+
+> [!tip]- Hint
+> Start with the two filters, then follow the direction of the dots.
+
+> [!success]- Answer
+> Neither selects an independent printer. A menu consumer appears in the second plan. The sign test still does not need the printer. Try [[Turborepo Scenario - The Empty Sign#Reconstruct the failure|repairing the sign]] without running every package.
+
+> [!ai] Verified
+> Linux, Turbo 2.11.18, Node 24.22.3, npm 11.19.1. Observed three tasks, the two-build consumer plan, missing cents after edge removal, restored display and changed bulletin. The proposed radio dependency is a design exercise.
+
+
+[^focus]: [[src 2026-12-29 turborepo official guides and releases]]
+
+> [!lesson-nav] Turborepo · 1 of 6
+> [[_Turborepo|← Previous]] · [[_Turborepo|Topic map]] · [[Turborepo Cache Keys and Outputs|Next → Cache Keys and Outputs]]

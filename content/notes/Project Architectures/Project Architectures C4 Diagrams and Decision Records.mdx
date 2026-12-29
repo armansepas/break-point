@@ -1,0 +1,97 @@
+---
+id: project-architectures/c4-diagrams-and-decision-records
+title: "Project Architectures C4 Diagrams and Decision Records"
+description: "Draw the right view of a service, trace a real lesson completion and preserve the reason for an architecture choice."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 architecture change labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [project-architectures, concept, enriched]
+---
+
+# Project Architectures C4 Diagrams and Decision Records
+
+## 80/20
+
+C4 gives a team four levels of detail for explaining software. An architecture decision record keeps the choice, its reasons and the consequences together so a later team can revisit it.[^focus]
+
+A librarian needs to explain why a book already marked returned still generates a reminder. Her colleague asks which company sends email. An engineer asks which program picked yesterday’s list. A third asks which comparison selected this reader. Would one drawing answer all three clearly?
+
+> [!ai] Case assumptions
+> The library, times and choices below are fictional. The C4 definitions come from Simon Brown’s model. The lesson completion example uses the repository files listed in the source note.[^ref]
+
+## Zoom in one scope at a time
+
+A system context diagram places one software system among its users and neighbours. A borrower receives reminders from a library system through a mail provider. That is enough detail to ask whether the provider knows the return date.
+
+```mermaid
+flowchart LR
+  A["Borrower (person)"] -->|Returns a loan| B["Library (system)"]
+  B -->|Requests reminder delivery| C["Mail provider (external system)"]
+  C -->|Delivers reminder| A
+```
+
+The arrows describe actions. The provider gets the completed message. To discover how a returned book made the list, open the library box. The next drawing shows **containers**, meaning applications or data stores. A database is a container in this vocabulary even if no packaging tool is involved.[^ref]
+
+```mermaid
+flowchart LR
+  A["Desk web application"] -->|Stores return time| B[("Loan database")]
+  C["Reminder worker"] -->|Reads overdue loans| B
+  C -->|Submits email| D["External mail provider"]
+```
+
+Inside the worker a **component** groups related responsibilities behind an interface. A selector obtains overdue loans, a composer builds messages and a sender calls the provider. A code view can narrow further to the selector’s function and the fields it reads. Open that level only if the question warrants it. Drawing every helper on the first page would make the mail provider harder to find.
+
+Predict the failure. The selector reads a list at 07:00, the desk records a return at 07:05 and the sender runs at 07:10. A correct comparison at 07:00 can still produce a stale reminder. Recheck before sending and test returns at 06:59 and 07:05. A return after the new check can still race the send. Include the list time in the message and provide an up-to-date account link.
+
+## Distinguish order from placement
+
+A dynamic diagram numbers interactions in one operation. A deployment diagram places running instances on machines or environments. Two worker copies on separate machines can both send reminder R3 unless one obtains the right to send it.[^ref]
+
+#level/mid
+
+Follow a real code path without using a player account. In `apps/game/src/app/api/lessons/complete/route.ts`, locate POST. Find the call into `recordAuthenticatedLessonCompletion` in `apps/game/src/lib/progress-service.ts`. Follow the branch that recognizes an existing completion. Compare its effect with the branch that awards new progress. Treat these as steps within the game application. A function call between files alone provides no evidence of a network boundary.
+
+Draw a hypothetical second application copy. Give both a request for the same learner and lesson. If both read an absent prior completion, what evidence would prove only one award? Look for a database constraint and a transaction tying the winning completion to its reward, then a concurrent test on disposable data. A static diagram showing one database establishes neither property. Distinguish the observed code from this proposed test.
+
+## Preserve a decision when circumstances change
+
+An architecture decision record, or ADR, preserves one significant choice. A record for reminders can say why the team checks returns just before sending and what delay it accepts.[^ref]
+
+#level/senior
+
+| Field | Library record 04 |
+| --- | --- |
+| Status | Accepted for the pilot |
+| Context | The list can wait ten minutes. Readers return books during that wait. |
+| Options | Read once for a fast batch, recheck each item, or keep a live cancellation feed |
+| Decision | The worker rechecks the loan before submitting each message. If the check fails, defer it. |
+| Consequences | One extra read per candidate. A return during delivery can still cross the reminder. |
+| Revisit | Measure queue age and complaints. Reconsider if the worker misses the morning deadline. |
+
+A later library branch requires reminders while the central desk is offline. Rechecking is then impossible. Record 05 can propose a branch-local return register, its synchronization risks and a policy for uncertain results. Mark 04 superseded only when its replacement is accepted. A new diagram can show the new store while the earlier record explains why it was absent.
+
+## Investigate a duplicate
+
+A farm sends one dispatch notice twice. One selection appears in the records. Two worker machines each report sending it. Draw the smallest two views that expose the failure and propose one acceptance test.
+
+> [!tip]- Trace one identifier
+> Place both workers, then number their reads and sends for the same dispatch.
+
+> [!success]- Explain the race
+> A deployment view locates both copies. A dynamic view shows each reading pending before either marks sent. Test two competing claims and one lost acknowledgement under the same dispatch identity. Require one recorded entitlement and a way to reconcile external delivery. A third application box alone cannot explain ordering. Revisit [[Project Architectures Sagas and Compensation#Keep a committed message recoverable|durable delivery]] before promising one external effect.
+
+Apply this record format to [[Project Architectures Scenario - Migrate a Booking Desk#Decide whether to switch back|a reversible migration]].
+
+
+[^focus]: [[src 2026-12-29 architecture change labs#Architecture communication]]
+[^ref]: [[src 2026-12-29 architecture change labs#Architecture communication]]
+
+> [!lesson-nav] Project Architectures · 20 of 22
+> [[Project Architectures Frontend Integration|← Previous]] · [[_Project Architectures|Topic map]] · [[Project Architectures Scenario - Migrate a Booking Desk|Next → Scenario - Migrate a Booking Desk]]

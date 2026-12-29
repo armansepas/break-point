@@ -4,11 +4,11 @@ title: "Saffron Queue Workers"
 description: "Claim a dispatch job in PostgreSQL, recover an abandoned attempt and guard against a late worker."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron jobs and reports]]", "[[src 2026-12-27 saffron kafka]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron jobs and reports]]", "[[src 2026-12-27 saffron kafka]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -189,6 +189,45 @@ Two calls reached the courier despite the guarded completion. What was protected
 >
 > [[Saffron Queue Workers#When a courier has already been contacted|Review the reasoning]].
 
+## Distinguish waiting for a reader from waiting for a worker
+
+A worker can claim only an existing job. Order 47 initially appeared to disprove that the worker was at fault. We stopped the worker and saw no job at all. The prior consumer restart had not yet caught up. After that consumer recovered, repeating the experiment with order 48 produced a published event, a pending job and zero attempts. Starting the worker yielded a completed job and an accepted order.[^field-1298]
+
+This is a useful experimental mistake. If you change two components before measuring, the first unmet dependency can hide the second. Before another trial, wait for the earlier receipt to finish and inspect the reader position. Use a new order key for a deliberately new trial. Never use a new order to repair a customer's existing one.
+
+### Work through an expiring lease
+
+In `events.worker` the claim transaction increments `attempts` and reserves the job for 15 seconds. A different transaction checks event ID, current attempt, running status and remaining lease time before completing it. These illustrative times are relative to the claim.
+
+| Elapsed time | Action | Result |
+| --- | --- | --- |
+| 0 seconds | A takes attempt 1 | The row is running until second 15 |
+| 10 seconds | B searches | This unexpired row is unavailable |
+| 16 seconds | B takes attempt 2 | Its own lease runs to about second 31 |
+| 17 seconds | A tries to finish attempt 1 | The current attempt is 2. Zero rows change |
+| 19 seconds | B finishes attempt 2 | One job is marked done. A placed order can become accepted |
+
+Now remove B. A returning at second 17 still fails the time check when it starts its completion transaction after expiry. Expiration and replacement protect different cases. At equality the claim uses a strict earlier-than comparison and completion uses later-than. The next poll may be needed. Avoid promising an exact handoff instant.
+
+### Investigate which clock the SQL uses
+
+PostgreSQL `now()` records the beginning of the current transaction. It does not advance during that transaction. Run this read-only timing demonstration in a disposable session.
+
+```sql
+BEGIN;
+SELECT now() AS first_time;
+SELECT pg_sleep(0.02);
+SELECT now() AS transaction_time, clock_timestamp() AS wall_clock;
+ROLLBACK;
+```
+
+In the captured run both `now()` values ended in `45.364747` while the wall clock advanced to `45.385167`. That observation explains why a long-open completion transaction starting before expiration can see an earlier time than the time a human reads on the clock. Keep the decision short, recheck the ownership token and define exactly which instant the system promises to enforce. A timestamp predicate alone cannot retract an external call already made.
+
+> [!question]- Transfer this design to a printer
+> Suppose A prints a kitchen ticket before losing its lease. B can lawfully own the database row and print again. A conditional completion prevents a stale database update, but the printer has already produced paper. Give the printer a stable ticket identity with deduplication if possible. Otherwise record ambiguous acknowledgements for reconciliation before a second irreversible print. Compare [[Hono Payloads and Deadlines#Time the response and the work separately|the controlled late print]].
+
+[^field-1298]: [[src 2026-12-29 saffron field experiments#Outage observations]].
+
 ## Check yourself
 
 > [!question]- Why not delete every completed row immediately?
@@ -205,5 +244,5 @@ Two calls reached the courier despite the guarded completion. What was protected
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron jobs and reports]] · [[src 2026-12-27 saffron kafka]]
 
-> [!lesson-nav] Saffron · 11 of 16
-> [[Saffron Kafka Events|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Data Analytics|Next → Data Analytics]]
+> [!lesson-nav] Saffron · 11 of 18
+> [[Saffron Kafka Events|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Courier Offers and Reassignment|Next → Courier Offers and Reassignment]]

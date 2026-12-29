@@ -1,0 +1,112 @@
+---
+id: project-architectures/context-maps-and-translation
+title: "Project Architectures Context Maps and Translation"
+description: "Trace one order through two vocabularies, translate a legacy record and choose which facts can safely be shared."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 architecture change labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [project-architectures, concept, enriched]
+---
+
+# Project Architectures Context Maps and Translation
+
+## 80/20
+
+A bounded context owns the meaning of its terms. A context map records who supplies information and who depends on it. At a boundary, translate only facts the sender actually knows and make unsupported meanings visible.[^focus]
+
+Support tells Mina that her order was accepted. The courier app says nobody has claimed the trip. Can both be correct? Put a real record between the screens before deciding whether one team has a bug.
+
+## Give a fact one owner
+
+A bounded context is the part of a system in which a model has a particular meaning. For order O7, Ordering can say “the restaurant agreed to prepare dinner.” Dispatch can say “courier C3 agreed to collect trip T9.” These are different agreements, with different people, times and reasons for cancellation.[^ref]
+
+A context map records relationships between those models. Draw the supplier and consumer, name what crosses, and record who controls changes to it. An upstream context can determine the meaning of a fact that downstream code uses. That dependency direction can differ from the direction of the initial network request. Dispatch may ask Ordering for O7, while Ordering still owns what accepted means.
+
+| Fact at 12:05 | Owner | What the receiver may infer |
+| --- | --- | --- |
+| O7 approved at 12:01 | Ordering | Preparation authorized |
+| T9 created for O7 at 12:02 | Dispatch | A delivery is needed |
+| T9 has no courier | Dispatch | No confirmed claim in this revision |
+| Receipt R2 stores 700 cents | Billing | Original charge amount, independent of today's menu |
+
+Trace an update at 12:06. Courier C3 accepts T9. Dispatch records the courier ID and claim time. Ordering need not rewrite the restaurant approval. If support needs one timeline, combine records into a [[Project Architectures CQRS and Event Sourcing#Build two models in one store|read model]] that labels each decision. A single enum named accepted discards the distinction.
+
+## Translate a partner contract
+
+An anti-corruption layer is a translator protecting one model from another's assumptions. Azure illustrates a modern application still talking to legacy resources. Our legacy desk stores status A for approved, P for pending and X for cancelled. Its charge is a decimal string in dollars. The booking desk uses integer cents. Only USD with exactly two fractional digits is allowed in this exercise.[^ref]
+
+Save as `partner.mjs` and run `node partner.mjs` on Node 24.22.3. Each call returns a newly constructed value. No external service is involved.
+
+```js
+import assert from 'node:assert/strict'
+function translate(row) {
+  const names = new Map([['A','approved'], ['P','pending'], ['X','cancelled']])
+  if (!names.has(row.status)) throw new Error('unknown status')
+  if (row.currency !== 'USD' || typeof row.price !== 'string' ||
+      !/^[0-9]{1,8}\.[0-9]{2}$/.test(row.price)) throw new Error('amount')
+  const [whole, part] = row.price.split('.')
+  return {
+    order: row.order,
+    preparation: names.get(row.status),
+    cents: Number(whole) * 100 + Number(part)
+  }
+}
+const source = { order: 'O7', status: 'A', price: '7.05', currency: 'USD' }
+const local = translate(source)
+assert.deepEqual(local, { order: 'O7', preparation: 'approved', cents: 705 })
+assert.equal('courier' in local, false)
+assert.throws(() => translate({ ...source, status: 'R' }), /unknown/)
+assert.throws(() => translate({ ...source, price: '7.5' }), /amount/)
+console.log(local)
+```
+
+The period in the regular expression is escaped so it names a literal decimal separator. Two final digits mean five cents in 7.05. If the partner introduces R for refunded, guessing cancelled would confuse returned money with stopped preparation. Hold unsupported records for review, alert on the new code and keep known records flowing if their ordering permits. Add a fixture for the confirmed new meaning and replay by stable source identity. This small example assumes order IDs have already been validated. A real boundary must check identity, scope, units and source revision too.
+
+## Choose the relationship deliberately
+
+A shared kernel is a small model jointly maintained by multiple contexts. Two teams could share a precise integer-cent USD amount if they agree on units, acceptable ranges, review ownership and release tests. Sharing a complete order record would also join their unrelated decisions.[^ref]
+
+#level/mid
+
+Try a changed requirement. A Japanese partner supplies amounts without two fractional digits. An unconditional multiply-by-100 starts inventing money. A shared money library would now require coordinated semantics and migration across consumers. A partner-specific adapter can make the exceptional units explicit while keeping the existing USD-only subsystem closed to unsupported input. Reject a currency the business cannot settle.
+
+For a disposable internal report, conforming directly to a stable supplier format can be economical. For a reservation authority whose rules diverge from the partner's, pay the cost of a translation layer and maintain contract fixtures. Where teams negotiate a published language together, define required fields and meanings with example inputs and outputs. A versioned schema with a field called status still needs a behavioral contract.
+
+## Protect an aggregate during a change
+
+An aggregate groups information that must obey a rule together. Suppose a class has two seats and three students request reservations. A repository for that class loads the facts needed to decide, and its save operation must reject a stale revision. A repository that exposes only unconditional writes can preserve object shapes while losing the final seat.[^ref]
+
+#level/senior
+
+Two requests read revision 8 with one remaining seat. One appends a reservation at expected revision 8 and moves the class to 9. The other's save must report a conflict. Reload, then apply the business rule again. A report listing all classes need not load each aggregate and run the reservation behavior. Read a suitable projection. A repository here is a domain-facing collection abstraction, distinct from a Git source repository.
+
+A local domain event such as SeatReserved lets another handler in that application react. Publishing a cross-system notification requires considering commit and replay. Persist an intent with the reservation, publish after commit and handle duplicate delivery. See [[Project Architectures Sagas and Compensation#Keep a committed message recoverable|the outgoing record]]. A shared process alone does not make a remote call transactional.
+
+## Repair two misleading labels
+
+A hospital imports a partner's discharge complete flag into a bed-availability dashboard. Cleaning must finish before another admission. What does your translator emit, and how would you test it?
+
+> [!success]- Map only the observed fact
+> Emit a discharge milestone tied to the admission. Cleaning owns its own completion, and bed allocation combines the required evidence. Test completed discharge with missing cleaning, cleaning attached to a previous admission and a fresh matching completion. Only the last combination can justify an available bed under this rule.
+
+Two teams share an address library. Delivery requires a map coordinate, but tax requires a jurisdiction. Should the coordinate become mandatory on every address?
+
+> [!success]- Find the common meaning
+> Preserve shared validated components where the teams agree. Add coordinates in the delivery model and jurisdiction in the tax model. Test an invoice-only address without a coordinate and a delivery stop with no tax responsibility. A shared requirement that rejects either valid case has crossed a context boundary.
+
+
+> [!ai] Verified locally
+> The translator and its failure assertions ran under Node 24.22.3. The accepted example returned order O7, preparation approved and 705 cents.
+
+[^focus]: [[src 2026-12-29 architecture change labs#Domain ownership]]
+[^ref]: [[src 2026-12-29 architecture change labs#Domain ownership]]
+
+> [!lesson-nav] Project Architectures · 16 of 22
+> [[Project Architectures Extracting Dispatch|← Previous]] · [[_Project Architectures|Topic map]] · [[Project Architectures CQRS and Event Sourcing|Next → CQRS and Event Sourcing]]

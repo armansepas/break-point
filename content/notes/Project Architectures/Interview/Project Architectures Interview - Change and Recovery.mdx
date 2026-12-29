@@ -1,0 +1,200 @@
+---
+id: project-architectures/interview/change-and-recovery
+title: "Project Architectures Interview - Change and Recovery"
+description: "Twelve cases about meaning, stale views, release compatibility and recovering incomplete work."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 architecture change labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+questions: 12
+aliases: []
+tags: [project-architectures, interview, enriched]
+---
+
+# Project Architectures Interview - Change and Recovery
+
+Try each case before revealing the hint. Give a decision, the observation that supports it and a check that could disprove it.
+
+## Easy
+
+### Q1 · easy · A depot reports a parcel packed. Can support say it left the building?
+
+> [!tip]- Hint
+> Identify the last observed action. Who can observe collection?
+
+> [!success]- Answer
+> **Short answer:** Report packed and await collection evidence.
+>
+> **Why:** A labelled box may sit overnight. The carrier can supply a pickup scan tied to this parcel.
+>
+> **Common wrong answer:** Treating packed as shipped starts a delivery promise too soon.
+>
+> **Learn it:** [[Project Architectures Context Maps and Translation#Give a fact one owner]]
+
+### Q2 · easy · A hall opens with 12 seats and accepts reservations for 3 and 2. What does a fresh availability view show?
+
+> [!tip]- Hint
+> Start with 12. Apply each accepted change once.
+
+> [!success]- Answer
+> **Short answer:** Seven free seats.
+>
+> **Why:** The first booking leaves nine. The second leaves seven. Rebuilding the count has no reason to send tickets.
+>
+> **Common wrong answer:** Counting three records as three sales ignores the opening and the quantities.
+>
+> **Learn it:** [[Project Architectures CQRS and Event Sourcing#Replay facts without repeating effects]]
+
+### Q3 · easy · A school wants a picture of who exchanges information with its registry. Which C4 view should it start with?
+
+> [!tip]- Hint
+> Identify the audience. Which interactions cross the registry boundary?
+
+> [!success]- Answer
+> **Short answer:** Use the system context view.
+>
+> **Why:** Draw the school, registry and external reporting service. Label what each sends so missing neighbours become visible.
+>
+> **Common wrong answer:** A source file diagram hides the external agreement.
+>
+> **Learn it:** [[Project Architectures C4 Diagrams and Decision Records#Zoom in one scope at a time]]
+
+## Medium
+
+### Q4 · medium · A shop edits its welcome text daily but releases checkout monthly. Does the text require a separate application? #level/mid
+
+> [!tip]- Hint
+> Identify whether the behaviour changes. Try editing content independently.
+
+> [!success]- Answer
+> **Short answer:** Keep the app together if publishing content meets the need.
+>
+> **Why:** A text change can leave checkout untouched. Test with a changed headline and the same purchase journey.
+>
+> **Common wrong answer:** An independently loaded application adds a failure point for a copy change.
+>
+> **Learn it:** [[Project Architectures Frontend Integration#Choose a release boundary]]
+
+### Q5 · medium · A rink has five skates. A holds two and B holds one. A cancels twice. How many skates are free? #level/mid
+
+> [!tip]- Hint
+> Calculate after both holds. Which state transition can happen once?
+
+> [!success]- Answer
+> **Short answer:** Four remain available.
+>
+> **Why:** Five falls to three then two. Releasing A once restores two. The second message finds A already released.
+>
+> **Common wrong answer:** Restoring five forgets B. Adding twice produces six.
+>
+> **Learn it:** [[Project Architectures Sagas and Compensation#Correct only your own effect]]
+
+### Q6 · medium · The stock writer confirms revision 40. A board shows 37. How long will catch-up take? #level/mid
+
+> [!tip]- Hint
+> Read the units. What extra observation connects revisions to time?
+
+> [!success]- Answer
+> **Short answer:** Three revisions remain through 40. Time is unknown.
+>
+> **Why:** The next records could be quick or expensive. Measure processing time and remaining work before estimating delay.
+>
+> **Common wrong answer:** Three seconds assumes one event per second without evidence.
+>
+> **Learn it:** [[Project Architectures CQRS and Event Sourcing#Catch up a display without corrupting it]]
+
+### Q7 · medium · The second visit to a seat picker sends two requests immediately on one click. Where do you look first? #level/mid
+
+> [!tip]- Hint
+> Compare opening with leaving. Count handlers before the next click.
+
+> [!success]- Answer
+> **Short answer:** Inspect registration and cleanup of click handlers.
+>
+> **Why:** An old handler plus a new one yields two sends. After cleanup, visiting twice must still leave one active handler.
+>
+> **Common wrong answer:** Increasing a network timeout does nothing for two immediate local sends.
+>
+> **Learn it:** [[Project Architectures Frontend Integration#Give a screen one owner]]
+
+## Hard
+
+### Q8 · hard · A membership is saved. The process stops before sending its welcome task. How do you make the task recoverable? #level/senior
+
+> [!tip]- Hint
+> List the two writes. Which records should survive together?
+
+> [!success]- Answer
+> **Short answer:** Save an outgoing task with the membership in one transaction.
+>
+> **Why:** After commit a sender finds the task even after restart. Use its stable identity for repeated delivery.
+>
+> **Common wrong answer:** Sending first may welcome someone whose membership never commits.
+>
+> **Learn it:** [[Project Architectures Sagas and Compensation#Keep a committed message recoverable]]
+
+### Q9 · hard · A team replaces a nightly report with immediate checks. How can support still explain yesterday’s stale figures? #level/senior
+
+> [!tip]- Hint
+> Separate the former constraints from the current decision. Preserve both dates.
+
+> [!success]- Answer
+> **Short answer:** Accept a new decision record and link the superseded one.
+>
+> **Why:** The older record explains the overnight delay. The new one documents the extra read cost and the start of the new behaviour.
+>
+> **Common wrong answer:** Rewriting the original record makes earlier incidents difficult to explain.
+>
+> **Learn it:** [[Project Architectures C4 Diagrams and Decision Records#Preserve a decision when circumstances change]]
+
+### Q10 · hard · Old freight records contain counts alone. Management wants historical weight after a packaging change. What can replay recover? #level/senior
+
+> [!tip]- Hint
+> List stored units. Which measurement is absent?
+
+> [!success]- Answer
+> **Short answer:** Recover counts and mark historic weight unknown without trustworthy historical data.
+>
+> **Why:** A shipment of two boxes could have weighed four or six kilograms. Either history fits the same count.
+>
+> **Common wrong answer:** Using current package weight silently rewrites earlier shipments.
+>
+> **Learn it:** [[Project Architectures CQRS and Event Sourcing#Change a historical interpretation]]
+
+## Expert
+
+### Q11 · expert · A reservation times out and a delayed read replica shows nothing. Can you safely submit a new booking key? #level/senior
+
+> [!tip]- Hint
+> Locate the authoritative writer. Which outcome is still possible?
+
+> [!success]- Answer
+> **Short answer:** Keep the original key and reconcile with the booking owner.
+>
+> **Why:** A saved reservation can precede both its reply and the replica update. Keep the user informed while checking and escalate before the hold expires.
+>
+> **Common wrong answer:** A new key may book twice even though the replica looked empty.
+>
+> **Learn it:** [[Project Architectures Sagas and Compensation#Separate rejection from silence]]
+
+### Q12 · expert · A replacement writer accepts hold H5 at revision 17. The previous system ends at 16 and its screen is healthy. What may roll back? #level/senior
+
+> [!tip]- Hint
+> Separate display from write permission. Find where H5 can be recovered.
+
+> [!success]- Answer
+> **Short answer:** Restore a compatible screen while keeping the current writer authoritative.
+>
+> **Why:** Returning writes requires draining requests, transferring H5 and retry identities, reconciling revision 17 and fencing the current writer. Verify H5 survives a retry.
+>
+> **Common wrong answer:** Routing writes to revision 16 can sell the same seat again.
+>
+> **Learn it:** [[Project Architectures Scenario - Migrate a Booking Desk#Decide whether to switch back]]
+
+> [!lesson-nav] Project Architectures Interview · 2 of 2
+> [[Project Architectures Interview - Saffron Boundaries|← Previous]] · [[_Project Architectures Interview|Interview map]] · [[_System Design|Next → System Design]]

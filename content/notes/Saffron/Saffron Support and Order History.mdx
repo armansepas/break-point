@@ -1,0 +1,124 @@
+---
+id: saffron/support-history
+title: "Saffron Support and Order History"
+description: "Resolve private receipt questions and time-sensitive restaurant policy without inventing missing facts."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 saffron field experiments]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched]
+---
+
+# Saffron Support and Order History
+
+## 80/20
+
+Support must distinguish a fact about one person's order from a policy about a restaurant. A caller may be allowed to read receipt 42 while the applicable pickup policy is uncertain. Give the verified order status and escalate the unresolved policy separately. Never infer a refund or a delivery from a plausible answer.[^focus] [Check yourself](#check-yourself)
+
+## Start from the question the customer asked
+
+Mina asks “Where is 42, and what should I bring?” The first part asks about changing order state. The second asks about instructions valid at a particular restaurant on a particular day. The [support fixture](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/support.py) answers both through different functions with synthetic data. It has no model calls, payment account or live kitchen connection.
+
+A tool here is a named function with a restricted set of accepted inputs. `tools_for("mina")` prepares one lookup bound to Mina. The example caller is supplied by the test. In an application the server would obtain it from [[Hono Identity and Access#Verify a caller and then check ownership|a verified session and ownership check]]. An order ID selects the record to ask about. It provides no proof of who is asking.
+
+From the repository root prepare an isolated environment with Python 3.13 available. Activate it in this shell. Save each Python example in the same `labs/saffron-study` directory and run it with the activated interpreter, or paste the lines into an interactive session launched there.
+
+```sh
+cd labs/saffron-study
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest -v
+```
+
+The four existing tests include the support lookup and policy scope cases. Run the following to trace the same order through two callers. Each run starts with newly constructed records.[^focus]
+
+```python
+from support import tools_for
+from pydantic import ValidationError
+
+mina = tools_for("mina")
+ali = tools_for("ali")
+assert mina.invoke({"order_id": 42}) == "accepted"
+assert ali.invoke({"order_id": 42}) == "unavailable"
+assert ali.invoke({"order_id": 43}) == "delivered"
+assert mina.invoke({"order_id": 99}) == "unavailable"
+for wrong in [{"order_id": "42"}, {"order_id": 0},
+              {"order_id": 43, "customer_id": "ali"}]:
+    try:
+        mina.invoke(wrong)
+    except ValidationError:
+        continue
+    raise AssertionError(wrong)
+```
+
+Read the lookup as a pair. `("mina", 42)` is present. `("ali", 42)` is absent even though the order exists. The same visible unavailability covers a missing record. A malformed input fails the schema before lookup. This distinction lets support repair a form sending text instead of a number while keeping another person's record private. Review [[LangChain Saffron Support Tools#Bind the caller once|where the caller is bound]].
+
+## Which policy applies at midnight
+
+A policy has a restaurant, subject and period of validity. An inclusive start means a rule is already active on its start day. An exclusive end means it no longer applies on its end day. Two neighboring periods can then meet at midnight without overlapping. #level/mid
+
+```python
+from support import evidence
+
+old = dict(restaurant=7, subject="pickup", id="R7-v2",
+           start="2026-12-01", end="2027-01-01",
+           text="Bring the order number.")
+new = dict(old, id="R7-v3", start="2027-01-01", end="2027-02-01",
+           text="Show the pickup code.")
+rules = [old, new]
+assert evidence(7, "pickup", "2026-12-31", rules)["source"] == "R7-v2"
+assert evidence(7, "pickup", "2027-01-01", rules)["source"] == "R7-v3"
+assert evidence(8, "pickup", "2027-01-01", rules)["decision"] == "review"
+assert evidence(7, "refund", "2027-01-01", rules)["decision"] == "review"
+overlap = [dict(old, end="2027-01-03"), new]
+assert evidence(7, "pickup", "2027-01-01", overlap)["decision"] == "review"
+```
+
+The fixture compares fixed-width ISO calendar dates as text. January 1 is already outside the old interval. Extending the old rule through January 2 creates two candidates. Picking whichever appears first would give a different answer after sorting. Return review, retain the two revision identifiers for an authorized reviewer and correct the overlap at publication. An empty result also returns review. To diagnose one case versus the other count eligible records internally.
+
+Choose the effective date deliberately. An instruction for collecting tonight's meal may follow today's local restaurant date. A refund entitlement may follow the policy accepted when the order was placed. A user in another time zone can already be on the next date. Agree on the policy clock and preserve the accepted revision when it matters. The toy function receives a preselected date and assumes valid input. It does not answer these product questions.
+
+## Combine independent evidence
+
+For Mina on December 31 the two successful lookups support “Your order is accepted. Restaurant 7 asks you to bring the order number under R7-v2.” Neither record says the meal is ready. If the policy overlaps, retain the verified order fact and say the pickup instructions need review. If an order is unavailable, stop before using its alleged restaurant or schedule to retrieve personal details. #level/senior
+
+| Status evidence | Policy evidence | Response boundary |
+| --- | --- | --- |
+| Accepted | One matching instruction | Quote both and identify the revision |
+| Accepted | No rule or conflicting rules | Give the status and request policy review |
+| Unavailable | Any | Avoid disclosing a private order, owner or restaurant |
+| Timeout | One general public rule | Label the rule as general and keep live order state unknown |
+
+A second application is equipment lending. A verified member may see “camera reserved” but two collection policies overlap after a branch move. Keep the reservation, refer pickup to the desk and avoid promising that equipment is present. If branch selection itself comes from a private reservation, verify access before disclosing it. This transfers the separation between a current private fact and a public rule.
+
+## Resolve contradictory histories
+
+A support operator sees “accepted” while a report says order 42 was delivered. One hypothesis is a stale service. Another is that the records describe different exercises. Read the source and time of each observation. The local `support.py` fixture is static, `report.py` uses separate event rows, and `kitchen.track` reads the running database. The shared identifier was chosen for teaching. Joining these three as if they came from one live system would invent a timeline.[^focus]
+
+In a real deployment, compare environment, tenant, order identifier, state version and observation time. A newer delivered event can legitimately follow an earlier acceptance. A later acceptance that overwrote confirmed delivery points to a stale update or projection. Freeze automated replies for the affected state, preserve the event sequence and rebuild a read model from verified facts. If a user saw a wrong answer, correcting the stored value does not correct that conversation. Route it for follow-up.
+
+For a payment dispute consult [[Saffron Payment and Refund Lifecycle#Reconcile two partial refunds|the payment ledger]]. A delivered status and a successful refund are compatible. Keep any tool that can change money separate from the read-only lookup. Require its own authorization, amount checks and stable request identity.
+
+## Check yourself
+
+1. Add two records for the same restaurant with adjacent dates. Test the day before the change, the change date and the day after the final interval.
+2. A wrong customer sees the right order number but an unavailable response. Is this necessarily an outage?
+3. A tool answered “refunded” because it found a refund policy and a delivered meal. Which evidence is missing?
+
+> [!tip]- Hint
+> Write each factual assertion beside the record that proves it. Mark anything still unknown.
+
+> [!success]- Answer
+> With the dates above expect R7-v2 on December 31, R7-v3 on January 1 and review on February 1. An unavailable result is also the intentional response for the wrong customer. Check a permitted control case without revealing other people's data. A policy establishes a rule. A successful refund needs the specific operation, amount and provider outcome. A delivery event alone establishes no money movement.
+
+[^focus]: [[src 2026-12-29 saffron field experiments#Independent exercises]] and [[src 2026-12-27 saffron support tools]].
+
+> [!lesson-nav] Saffron · 15 of 18
+> [[Saffron AI Predictions|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Capstone - Run the City|Next → Capstone - Run the City]]

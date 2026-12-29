@@ -1,0 +1,90 @@
+---
+id: nuqs/capstone/shareable-catalogue
+title: "nuqs Capstone - A Shareable Catalogue"
+description: "Run a two-button catalogue and check the address after each action."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 nuqs state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nuqs, enriched, capstone]
+---
+
+# nuqs Capstone - A Shareable Catalogue
+
+Build a tiny catalogue starting at `/menu?page=3`. One row fits on a page. The full list is Rice, Wrap, Tomato. Soup contains only Tomato. Can the label remain unchanged while the address changes correctly?[^1]
+
+## Make the address observable
+
+Use [[nuqs React Updates and History#What Back should undo|the React lab dependencies]] and its linked initial setup. Replace the recording adapter with the React adapter around the menu. This time inspect the document and address independently. A screen-only test would see Tomato even if the button did nothing.
+
+## Implement the two actions
+
+#level/mid
+
+The first attempt sets only the kind. It preserves index 2 as in [[nuqs Scenario - The Empty Soup Menu#Reproduce the split|the empty menu]]. Put the page reset in the click handler. The second button passes `null` to clear the group's keys. `waitFor` retries the check until the address catches up or the test fails.
+
+Save this as `catalogue.tsx`. Run `npx tsx catalogue.tsx` from the project folder. Each run starts with fresh in-memory data.
+
+```tsx
+import { JSDOM } from 'jsdom'
+import React from 'react'
+import { parseAsIndex, parseAsStringLiteral, useQueryStates } from 'nuqs'
+import { NuqsAdapter } from 'nuqs/adapters/react'
+const dom = new JSDOM('<body></body>', { url: 'https://example.org/menu?page=3' })
+const { window } = dom
+Object.assign(globalThis, { window, document: window.document,
+  location: window.location, history: window.history })
+const { render, fireEvent, waitFor } = await import('@testing-library/react')
+const model = {
+  kind: parseAsStringLiteral(['all', 'soup'] as const).withDefault('all'),
+  page: parseAsIndex.withDefault(0)
+}
+function Menu() {
+  const [view, change] = useQueryStates(model)
+  const dishes = view.kind === 'all' ? ['Rice', 'Wrap', 'Tomato'] : ['Tomato']
+  return <main>
+    <output>{dishes[view.page] ?? 'empty'}</output>
+    <button onClick={() => void change({ kind: 'soup', page: 0 },
+      { history: 'push' })}>Soup</button>
+    <button onClick={() => void change(null)}>Reset</button>
+  </main>
+}
+const app = render(<NuqsAdapter><Menu /></NuqsAdapter>)
+for (const [label, expected] of [['Soup', '?kind=soup'], ['Reset', '']]) {
+  fireEvent.click(app.getByText(label))
+  await waitFor(() => {
+    if (location.search !== expected) throw Error(location.href)
+  })
+  console.log(label, location.href, app.getByRole('status').textContent)
+}
+app.unmount()
+window.close()
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with nuqs 2.10.3. The records and failures are invented for this exercise.
+
+Soup prints `https://example.org/menu?kind=soup Tomato`. Reset prints `https://example.org/menu Rice`. The test checks the search string and prints the visible label. Change the first handler to omit page and watch the address check time out. Revert and rerun from the same address.
+
+## Extend the acceptance test
+
+#level/senior
+
+Add an unrelated `ref=mail` to the start. Predict both search strings and decide whether Reset should let Back return to Soup.
+
+> [!tip]- Hint
+> Mark which keys belong to the group. Count entries for replace and push separately.
+
+> [!success]- Answer
+> Expect `?ref=mail&kind=soup` and `?ref=mail`. The current Reset replaces Soup. To revisit Soup, pass `{ history: 'push' }` as the second Reset argument. Check Back and Forward in a real browser. The simulated clicks alone establish neither browser traversal nor server rendering. See [[nuqs React Updates and History#Typing faster than navigation|the timing checks]].
+
+[^1]: [[src 2026-12-29 nuqs state lab]].
+
+> [!lesson-nav] nuqs · 6 of 6
+> [[nuqs Scenario - The Empty Soup Menu|← Previous]] · [[_nuqs|Topic map]] · [[_nuqs Interview|Next → nuqs Interview]]

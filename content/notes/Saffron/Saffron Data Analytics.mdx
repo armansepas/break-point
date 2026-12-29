@@ -4,11 +4,11 @@ title: "Saffron Data Analytics"
 description: "Build a lunch report from order records, catch duplicate totals and explain whose waiting time is missing."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron jobs and reports]]"]
+sources: ["[[src 2026-12-29 saffron field experiments]]", "[[src 2026-12-27 saffron marketplace workflow]]", "[[src 2026-12-27 saffron jobs and reports]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -192,6 +192,40 @@ A report divides deliveries by placements and calls it the completion rate of th
 >
 > [[Saffron Data Analytics#Choose what one row means|Review the reasoning]].
 
+## Reconcile the live report and an offline export
+
+Two reports mention receipt 42. The seven-service `kitchen.report` sums delivered receipts in its own database. The separate `labs/saffron-study/report.py` transforms a fixed historical example. The identical number is a teaching convention. It cannot establish that one dataset is a snapshot of the other.[^field-1346]
+
+In the live integration check two orders existed after the competition for eight bowls. One had been delivered at 2,000 cents. The other receipt for 8,000 was still undelivered, so the report showed two orders, one delivery and 2,000 delivered cents. A total of 10,000 would describe booked order amounts under that definition, not completed delivery revenue.
+
+### Recreate the offline discrepancy
+
+Use the [[Saffron Support and Order History#Start from the question the customer asked|study environment]] in `labs/saffron-study`. Start a Python session there. The fixture contains three receipts and four events. Two deliveries of event `b` describe the same completed trip. Grouping only by event kind leaves both copies.
+
+```python
+from report import example, report
+orders, events = example()
+wrong = orders.merge(events[events.kind == "delivered"], on="order_id")
+assert wrong.total_cents.sum() == 5100
+assert report(orders, events) == {
+    "orders": 3, "delivered": 2, "cents": 3100, "p90": 38.0
+}
+assert report(orders, events.iloc[:0])["p90"] is None
+```
+
+The incorrect join repeats 2,000 for receipt 42 and adds 1,100 for 43. The function first validates receipt identities and event IDs, removes identical event copies, rejects contradictory records, then merges deliveries with a one-to-one check. Receipt 44 remains in the denominator even though it has no delivery time. An empty set of completed trips has no measured duration. Replacing that missing result with zero would claim instantaneous delivery.
+
+The two completed durations are 20 and 40 minutes. The fixture's interpolated 90th percentile lies nine tenths of the way between them, `20 + 0.9 × (40 - 20) = 38`. Neither actual trip took 38 minutes. With only two completed observations a percentile is a description of this sample, a poor basis for a service promise.
+
+### Try a disagreement instead of a duplicate
+
+Change the second copy of event `b` to a different delivery time. Removing duplicates by identifier alone would arbitrarily keep the first time. `report` rejects the conflict. Change its ID instead and now there are two distinct delivery records for one receipt, which violates the expected join cardinality. If a product supports split deliveries, define a trip table and a specific completion rule before changing the check.
+
+> [!question]- One bag arrives at 20 minutes and the second at 40. How many deliveries count?
+> For courier workload there are two trips. For the customer's “everything arrived” measure there is one order completing at 40 minutes. Summing the full receipt on each trip would double revenue. Keep receipt value at order granularity, record each trip separately and join only after reducing trips to the intended order measure.
+
+[^field-1346]: [[src 2026-12-29 saffron field experiments#Independent exercises]].
+
 ## Check yourself
 
 > [!question]- Three courier updates and one order arrive. How many observations belong in a model predicting one delivery time per order?
@@ -209,5 +243,5 @@ A report divides deliveries by placements and calls it the completion rate of th
 
 [^focus]: [[src 2026-12-27 saffron marketplace workflow]] · [[src 2026-12-27 saffron jobs and reports]]
 
-> [!lesson-nav] Saffron · 12 of 16
-> [[Saffron Queue Workers|← Previous]] · [[_Saffron|Topic map]] · [[Saffron AI Predictions|Next → AI Predictions]]
+> [!lesson-nav] Saffron · 13 of 18
+> [[Saffron Courier Offers and Reassignment|← Previous]] · [[_Saffron|Topic map]] · [[Saffron AI Predictions|Next → AI Predictions]]

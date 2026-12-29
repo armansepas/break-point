@@ -101,6 +101,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Web Platform
 
+- `web-platform/concurrent-http-edits` · Draft added — Web Platform Concurrent HTTP Edits · Independent review pending.
+
 - `web-platform/cors-and-preflight` · Applied practice — Did the update leave the browser
 - `web-platform/cookies` · Applied practice — Explain a cookie that survives logout
 - `web-platform/fetch-api` · Applied practice — Read a body exactly once
@@ -372,6 +374,9 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Saffron
 
+- `saffron/courier-offers` · Draft added — Saffron Courier Offers and Reassignment · Independent review pending.
+- `saffron/support-history` · Draft added — Saffron Support and Order History · Independent review pending.
+
 - `saffron/interview/order` · Unread
 - `saffron/interview/running-a-marketplace` · Unread
 - `saffron/interview/index` · Unread
@@ -446,6 +451,9 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `node-backend/index` · Map links added · Links repaired
 
 ## Auth Concepts
+
+- `auth-concepts/interview/identity-and-access` · Draft added — Auth Concepts Interview - Identity and Access · Independent review pending.
+- `auth-concepts/interview/index` · Draft added — _Auth Concepts Interview · Independent review pending.
 
 - `auth-concepts/device-sessions-and-access-decisions` · Draft added — Auth Concepts Device Sessions and Access Decisions · Independent review pending.
 
@@ -827,6 +835,14 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Project Architectures
 
+- `project-architectures/interview/change-and-recovery` · Draft added — Project Architectures Interview - Change and Recovery · Independent review pending.
+- `project-architectures/c4-diagrams-and-decision-records` · Draft added — Project Architectures C4 Diagrams and Decision Records · Independent review pending.
+- `project-architectures/cqrs-and-event-sourcing` · Draft added — Project Architectures CQRS and Event Sourcing · Independent review pending.
+- `project-architectures/context-maps-and-translation` · Draft added — Project Architectures Context Maps and Translation · Independent review pending.
+- `project-architectures/frontend-integration` · Draft added — Project Architectures Frontend Integration · Independent review pending.
+- `project-architectures/sagas-and-compensation` · Draft added — Project Architectures Sagas and Compensation · Independent review pending.
+- `project-architectures/scenario-migrate-a-booking-desk` · Draft added — Project Architectures Scenario - Migrate a Booking Desk · Independent review pending.
+
 - `project-architectures/interview/saffron-boundaries` · Unread
 - `project-architectures/interview/index` · Unread
 - `project-architectures/choosing-an-architecture` · Applied practice — Decide whether the exporter deserves a service
@@ -1124,3 +1140,41 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `tanstack-query/stock-invalidation` · Draft added — TanStack Query Stock Invalidation · Independent review pending.
 - `tanstack-query/what-is-new` · Draft added — TanStack Query What Is New · Independent review pending.
 - `tanstack-query/index` · Draft added — _TanStack Query · Independent review pending.
+
+## Tailwind CSS
+
+- `tailwind-css/interview/build-and-layout` · Draft added — Tailwind CSS Interview - Build and Layout · Independent review pending.
+- `tailwind-css/interview/index` · Draft added — _Tailwind CSS Interview · Independent review pending.
+- `tailwind-css/checkout-panel` · Draft added — Tailwind CSS Capstone - Checkout Panel · Independent review pending.
+- `tailwind-css/build` · Draft added — Tailwind CSS From Text to Styles · Independent review pending.
+- `tailwind-css/responsive-receipts` · Draft added — Tailwind CSS Responsive Receipts · Independent review pending.
+- `tailwind-css/missing-badge` · Draft added — Tailwind CSS Scenario - Missing Badge · Independent review pending.
+- `tailwind-css/what-is-new` · Draft added — Tailwind CSS What Is New · Independent review pending.
+- `tailwind-css/index` · Draft added — _Tailwind CSS · Independent review pending.
+
+
+## Turborepo
+
+- `turborepo/interview/cache` · Draft added — Turborepo Interview - Cache Correctness · Independent review pending.
+- `turborepo/interview/scheduling` · Draft added — Turborepo Interview - Scheduling and Delivery · Independent review pending.
+- `turborepo/interview/index` · Draft added — _Turborepo Interview · Independent review pending.
+- `turborepo/cache` · Draft added — Turborepo Cache Keys and Outputs · Independent review pending.
+- `turborepo/capstone-opening-shift` · Draft added — Turborepo Capstone - Opening Shift · Independent review pending.
+- `turborepo/scenario-empty-sign` · Draft added — Turborepo Scenario - The Empty Sign · Independent review pending.
+- `turborepo/shipping` · Draft added — Turborepo Selection and Shipping · Independent review pending.
+- `turborepo/what-is-new` · Draft added — Turborepo What Is New · Independent review pending.
+- `turborepo/task-graphs` · Draft added — Turborepo Workspaces and Task Graphs · Independent review pending.
+- `turborepo/index` · Draft added — _Turborepo · Independent review pending.
+
+
+## nuqs
+
+- `nuqs/interview/index` · Draft added — _nuqs Interview · Independent review pending.
+- `nuqs/interview/url-state` · Draft added — nuqs Interview - URL State · Independent review pending.
+- `nuqs/index` · Draft added — _nuqs · Independent review pending.
+- `nuqs/capstone/shareable-catalogue` · Draft added — nuqs Capstone - A Shareable Catalogue · Independent review pending.
+- `nuqs/react-updates-and-history` · Draft added — nuqs React Updates and History · Independent review pending.
+- `nuqs/reading-search-parameters` · Draft added — nuqs Reading Search Parameters · Independent review pending.
+- `nuqs/scenario/empty-soup-menu` · Draft added — nuqs Scenario - The Empty Soup Menu · Independent review pending.
+- `nuqs/what-is-new` · Draft added — nuqs What Is New · Independent review pending.
+- `nuqs/writing-shareable-links` · Draft added — nuqs Writing Shareable Links · Independent review pending.

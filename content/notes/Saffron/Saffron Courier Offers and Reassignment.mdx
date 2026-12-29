@@ -1,0 +1,108 @@
+---
+id: saffron/courier-offers
+title: "Saffron Courier Offers and Reassignment"
+description: "Race two couriers, prevent double booking, and reject old offers after a handoff."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 saffron field experiments]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [saffron, enriched]
+---
+
+# Saffron Courier Offers and Reassignment
+
+## 80/20
+
+A courier claiming order 42 makes two promises. Nobody else gets that order, and this courier cannot take another active trip. A claim that won but lost its reply should succeed again for the same courier. A stale offer from before a reassignment must fail. Prove each case independently.[^focus] [Check yourself](#check-yourself)
+
+## Trace a claim from the phone
+
+Mina has one order. Two phones display “Collect 42”. An offer is a chance to accept work. A claim is a decision recorded by the service that owns assignments. A stale screen can still show an offer after another rider has claimed it. The interface alone cannot choose a winner.
+
+Open [the dispatch board](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/dispatch/dispatch.go). `NewBoard("42", "43")` creates two open orders in memory. The [[Go Saffron Dispatch Board#Two questions, two maps|two lookups]] answer “who owns this order?” and “which order occupies this courier?”. Start with both orders unclaimed and no active riders. Follow one possible sequence through `Board.Claim`.
+
+| Incoming action | Check that decides it | Result | State after the call |
+| --- | --- | --- | --- |
+| A asks for 42 | Free order and free courier | Success | Owner of 42 is A, A is on 42 |
+| A repeats 42 | A already owns 42 | Success again | Unchanged |
+| B asks for 42 | Another rider owns it | Taken | Unchanged |
+| A asks for 43 | A is already busy | Busy | 43 stays free |
+| B asks for 43 | Both are available | Success | A on 42, B on 43 |
+
+Swapping the owner replay and busy checks breaks row two. A legitimate retry finds A busy precisely because the first request worked. Put the same-owner check ahead of the busy check. A successful replay should not start another trip or send another pickup alert. A different order with the same rider still needs a separate decision.
+
+## Run the race and change the invariant
+
+In the downloaded repository enter the dispatch fixture. Use a Go installation with race detection available. These tests create a new board each time and need no accounts, database or running kitchen.
+
+```sh
+cd labs/saffron-study/dispatch
+go test -race -count=10 ./...
+go test -run '^TestHTTP$' -v
+```
+
+`TestRace` starts two independent tasks that wait on a shared signal. Closing that signal releases both. A mutex is a gate allowing one task at a time to inspect and change the two maps. The test accepts either winner, checks the loser received `ErrTaken`, retries the winner's first claim, refuses that winner a second order and lets the loser take the remaining one. The observed run passed ten repetitions. The race detector checks unsafe shared-memory access during those runs. It cannot prove your rule about trips by itself.[^focus]
+
+Run the same sequence on paper with a change. Put a separate lock around each map lookup and release it before writing. A reads empty. B reads empty. A writes A and B writes B. Every individual map access can be protected while both requests still report success. The whole decision must be indivisible. Compare a ticket shop where a buyer is allowed two distinct seats. Keep one owner per seat, but remove the one-active-order restriction. Reusing the courier rule unchanged would reject a legitimate second purchase.
+
+## Read the HTTP result
+
+`Handler` accepts an identity function. The fixture supplies a test identity instead of implementing login. One HTTP request includes an order ID and gets a response status. A caller without an identity gets 401. A known courier asking for missing order 99 gets 404. Successful initial and repeated claims get 204, an empty success. A competing rider gets 409, signaling the requested change conflicts with current state. #level/mid
+
+Read `TestHTTP` in [the tests](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/dispatch/dispatch_test.go). It sends requests to an in-process recorder. A phone receiving 409 should refresh the offer. If the connection dies before receiving any status, read the current assignment or retry with the same verified identity. Changing the caller or generating another pickup notification turns uncertain success into a new operation.
+
+`TestCancellation` supplies an already cancelled request. The board checks cancellation after taking the lock and leaves the order available for B. That test says nothing about a cancellation that happens after assignments are written. A cancellation is a request to stop, not proof that nothing happened. Reconcile the authoritative state as in [[Saffron Order Journey#The second tap|a lost checkout reply]].
+
+## Persist ownership across instances
+
+Copy this paper exercise onto two application servers. Both start with an empty local board. A on server one and B on server two can each win order 42. Their locks never meet. Once claims must survive multiple processes or restarts, put the decision in shared storage.[^focus] #level/senior
+
+Start an isolated [[Saffron Capstone - Run the City#Open the workshop|service workshop]]. From `labs/saffron` run this command with the same Compose project selected. It creates a temporary table in one connection and ends by rolling back.
+
+```sh
+docker compose exec -T db psql -U saffron -v ON_ERROR_STOP=1 < ../saffron-study/claims.sql
+```
+
+In [claims.sql](https://github.com/armansepas/break-point/blob/main/labs/saffron-study/claims.sql), `version` is a number that changes when a decision changes. An offer seen at version 0 can be accepted only if it still names the open version. A conditional update changes the row only while all conditions remain true.
+
+```sql
+UPDATE assignments SET courier_id = 7, version = version + 1
+WHERE order_id = 42 AND courier_id IS NULL
+  AND version = 0 AND released_at IS NULL
+RETURNING order_id, courier_id, version;
+```
+
+The first update returns `42, 7, 1`. Courier 8's old version returns zero rows. That observation alone cannot tell missing order from expired offer or a successful earlier claim whose reply was lost. Read the current assignment under the caller's permitted scope. If this is the same accepted operation, return its original result. The SQL fixture demonstrates a rejected stale update. It does not implement the Go board's replay response.
+
+The partial unique index `one_active_trip` includes rows where `released_at IS NULL`. Trying to put courier 7 on order 43 before releasing 42 raises a uniqueness error. The script handles that expected error, releases 42 and succeeds on 43. The observed final rows have versions 2 and 1 respectively. This sequence tests constraints, not parallel network timing. The earlier Go experiment covers independent arrivals on one board.
+
+## Reassign without resurrecting an old offer
+
+A rider's bicycle breaks before pickup. Customer support needs to transfer the job while the old phone is offline. This extension is a design exercise. The existing SQL fixture releases one order and assigns the rider to a different one. Its primary key permits only one current row per order. #level/senior
+
+Start with 42 owned by courier 7 at version 1. A release authorized against that exact owner and version writes version 2 and records the reason. Reopen the assignment only under an explicit policy, clear its active owner and advance the version again. A fresh offer to courier 8 carries that new version. After acceptance, a delayed pickup from 7 still names version 1. Require both the current owner and current version on pickup, so this old message changes zero rows.
+
+Keep an append-only history of transfers if support must explain them. Resetting the version to zero when reopening would allow a different stale offer to appear current. If food has already been collected, a simple electronic reassignment may strand the package. Require a confirmed physical handoff and keep the last known custodian visible. A rollback can disable new assignment attempts while leaving confirmed handoffs readable. It cannot put a physical order back in the kitchen.
+
+## Check yourself
+
+1. Starting empty, run B42, B43, B42, A42 and A43. Give each outcome and the final ownership maps.
+2. A SQL retry updates zero rows but the driver saw no first response. Which evidence would let you safely show success?
+3. Dispatch now permits two orders per rider only when both share a pickup. Which existing guarantee becomes too strong?
+
+> [!tip]- Hint
+> Separate the uniqueness of an order from the capacity of a rider. Consider a different operation that happens to name the same two parties.
+
+> [!success]- Answer
+> B wins 42, is busy for 43, successfully repeats 42 and blocks A from 42. A wins 43. Match the authenticated caller, order, original operation and current assignment history before claiming a replay succeeded. An old release followed by a new offer to the same rider is a different operation. For paired orders retain one owner per order, replace the one-active-trip constraint with a shared trip carrying an explicit capacity and pickup, and enforce both conditions during the same claim. Race three eligible arrivals and assert no more than two are accepted.
+
+[^focus]: [[src 2026-12-29 saffron field experiments#Independent exercises]], [[src 2026-12-29 saffron field experiments#Official references]] and [[src 2026-12-27 saffron go dispatch]].
+
+> [!lesson-nav] Saffron · 12 of 18
+> [[Saffron Queue Workers|← Previous]] · [[_Saffron|Topic map]] · [[Saffron Data Analytics|Next → Data Analytics]]
