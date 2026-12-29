@@ -3,12 +3,12 @@ id: fastapi/outbox-worker
 title: "FastAPI Outbox Worker"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]"]
+sources: ["[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]", "[[src 2026-12-29 fastapi production workflows]]", "[[src 2026-12-29 postgresql production workflows]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, fastapi]
@@ -19,6 +19,12 @@ tags: [enriched, fastapi]
 ## 80/20
 
 Record pending work in the same transaction as the order. A worker can find the event after a restart. If it crashes after delivery but before recording completion, repeating the effect must be safe.[^focus] [Check yourself](#check-yourself)
+
+## A second process needs a durable reason to run
+
+A route can start a background function after returning a response. If the process disappears before that function finishes, the next process may have no record of what was promised. An outbox row represents unfinished work in storage the next worker can inspect independently of the request that created it.
+
+The worker’s database transaction and its call to another service have separate outcomes. A successful remote delivery followed by a local interruption can leave the instruction pending. Sending it again with the same event identity lets a cooperating destination recognize the repeat. Marking it complete before delivery instead creates a window in which the instruction can be lost.[^mechanism]
 
 > [!ai] Saffron · Try it
 > The order was saved but the confirmation email was lost. What can be recorded together?
@@ -173,6 +179,8 @@ with TestClient(app, raise_server_exceptions=False) as c:
 
 > [!ai] Apply it elsewhere
 > For essential work save intent in the same transaction as business state, retry from a durable worker and deduplicate the destination effect. A local task is suitable for optional work. Follow [[FastAPI Order Workflow#Bind a reference to its contents]].
+
+[^mechanism]: [[src 2026-12-29 postgresql production workflows#Dispatch]]
 
 [^probe]: [[src 2026-12-29 fastapi production workflows]] · Local experiment on 0.170.2.
 

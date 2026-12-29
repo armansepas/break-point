@@ -36,6 +36,14 @@ A temporary overload can pass. For a retryable request, respect the server’s r
 The saffron crawl of 10 pages dies on page 3 with `429 Too Many Requests`. Rerun, and it dies on page 6. The data is fine, the server is just busy, or asking you to slow down.
 Retrying instantly makes it worse: you hit a struggling server harder. Retrying after a growing, slightly random pause gives it room to recover.
 
+## Why a second attempt can make a busy service slower
+
+A temporary failure creates more potential work. If ten importers each send another request immediately after a busy response, the server has ten additional requests to handle just when it has asked for relief. Waiting longer after repeated failures reduces the rate. Varying the delay across clients, called jitter, reduces the chance that they all wake together.
+
+A retry policy needs separate answers about eligibility and time. A missing page may remain missing no matter how long the caller waits. A busy page may become available later. A server asking for a minute’s delay puts the next attempt outside a job with only ten seconds left.
+
+An attempt counter limits repeated work. A deadline limits how long the caller can keep waiting. Combining them prevents a small attempt count from stretching across an unexpectedly long pause. Every new attempt also goes through the publisher’s normal pacing rules.[^explain]
+
 ## The picture
 
 ```mermaid
@@ -218,6 +226,8 @@ At seven, starts are `[0, 2, 5]` and the result is saved. At six the starts are 
 [^4]: [[src 2026-11-29 web-scraping docs]]: RFC 9110 §10.2.3 (Retry-After)
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
+
+[^explain]: [[src 2026-12-29 web scraping application trials#Permission and timing]] · [[src 2026-11-29 web-scraping docs]].
 
 > [!lesson-nav] Web Scraping · 6 of 12
 > [[Web Scraping Politeness and Legality|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Pagination|Next → Pagination]]

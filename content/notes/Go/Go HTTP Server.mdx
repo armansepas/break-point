@@ -35,6 +35,14 @@ An HTTP handler translates a business outcome into a response. If the winning ri
 `menu` needs four [[Programming Fundamentals First Words#Endpoint|endpoints]] for Saffron: list dishes, get one, create one, and a health check for the load balancer.
 Older Go tutorials reach for a third-party router because the old mux couldn't match methods or read `{id}`. Today's standard mux can do both, which means one less dependency.
 
+## The moment an HTTP response becomes committed
+
+A request reaches a handler with a method, a path and a body. Routing picks the operation. The handler validates the input, looks up any required state and chooses the response. The writer supplied by the server is the point where those choices become visible outside the handler.
+
+Before writing, the handler can set a content type and decide on a status. Writing body bytes without an explicit status normally commits a successful 200 response. A later attempt to report a missing dish cannot change that first status into 404. A client can receive an error sentence attached to a success code.
+
+For a small JSON answer, performing fallible lookup and encoding steps before writing gives the handler room to choose an error response. Streaming a large body changes that tradeoff because a later failure may arrive after the first bytes have already gone out.[^explain]
+
 ## The picture
 
 ```mermaid
@@ -413,6 +421,8 @@ A dashboard counts one request while a proxy counts three. Which denominators sh
 [^3]: [[src 2026-11-29 go docs]]: net/http Server.ListenAndServe package doc
 
 [^focus]: [[src 2026-12-27 saffron go dispatch]] · [[src 2026-11-29 go docs]]
+
+[^explain]: [[src 2026-12-29 go application trials#Requests and ownership]] · [[src 2026-11-29 go docs]].
 
 > [!lesson-nav] Go · 11 of 16
 > [[Go JSON|← Previous]] · [[_Go|Topic map]] · [[Go Testing and Tooling|Next → Testing and Tooling]]

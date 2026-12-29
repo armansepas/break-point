@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [mid, senior]
 aliases: [nginx upstream, nginx load balancing, TLS termination, proxy_cache, limit_req, add_header, HSTS, nginx keepalive]
 tags: [networking, nginx, load-balancing, tls, caching, rate-limiting]
@@ -36,6 +36,14 @@ Test configuration before reloading. Compare total request time with upstream ti
 Launch week. Saffron's `/api/dishes` gets hammered by a dish-alert bot, so you run **two** `apps/api` copies. Search results only change every half minute, so the API shouldn't recompute them for every visitor. HTTPS is mandatory.
 You set it all up, and then see three surprises: "round-robin" sends everything to one server, the HSTS header is missing on API responses, and when both API copies crash, visitors get a 502 instead of the last known dishes list.
 This note builds the config that avoids all three.
+
+## What a proxy can know after a backend stops responding
+
+A proxy sees the progress of a network exchange. It may be able to tell whether it established a connection or received response headers. It cannot infer an application’s durable business outcome from a missing reply alone.[^mechanism]
+
+A client asks to reserve place 18. If the old backend has stopped listening before a connection is made, choosing another available backend may let the request proceed. If the backend saved the reservation and restarted before replying, a second attempt could create another reservation unless the service recognizes the original intent.
+
+A safe retry policy therefore depends on the operation and how far the exchange progressed. A repeated public timetable read has different consequences from a repeated booking. A shared operation identifier and a way to retrieve the saved outcome let the service resolve uncertainty across backend instances. Health information helps select a destination but cannot reconstruct a lost reply.
 
 ## The picture
 
@@ -327,6 +335,8 @@ For a public menu, an eligible cached response during a dependency outage can pr
 > [!ai]- Earlier checks (2026-11-29, `nginx:1.31.10` Docker image with host networking, two Go backends as `apps/api`, curl 8.23.0)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > The full config above passed `nginx -t` and ran, on ports 28080/28443 with backends on 54001/54002/53000 instead of 80/443/4001/4002/3000. Real results: round-robin without `zone` (all api-1) and with `zone` (alternating); failover with api-2 killed; MISS → HIT → STALE, and 502 for an uncached URL with both backends down; 11×200 then 9×429; HSTS missing under `location /api/` until `add_header_inherit merge`; upstream requests arriving as HTTP/1.1 with no `Connection` header.
+
+[^mechanism]: [[src 2026-12-29 networking delivery labs]]
 
 ## Related
 

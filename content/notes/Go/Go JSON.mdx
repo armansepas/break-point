@@ -36,6 +36,14 @@ JSON field tags connect Go names such as `RestaurantID` to public names such as 
 Saffron's web app expects `{"id":…,"restaurantId":…,"priceMin":…}` in camelCase, but Go fields are `ID`, `RestaurantID`, `PriceMin`.
 A partner posts `{"titel": "SRE"}` with a typo, and v1 silently drops it, so you store a dish with no title. And a dish with no tags goes out as `"tags": null`, which crashes the frontend's `.map()`.
 
+## What disappears between JSON and a struct
+
+An encoder starts from exported Go fields. A JSON tag associates a field such as `RestaurantID` with the external name `restaurantId`. The name in the document is an agreement with the client. Renaming a Go field or changing its tag can therefore change what another program receives.
+
+A zero price illustrates two directions of information loss. During encoding, an omission rule such as `omitempty` on an integer can remove a legitimate free price. During decoding, an absent field in a fresh integer record can look exactly like an explicit zero. The original distinction has disappeared by the time a handler reads the record.
+
+An optional integer pointer can retain a supplied zero while allowing absence. An update that distinguishes an omitted key from an explicit null needs another presence signal because both can produce a nil pointer in a fresh struct.[^explain]
+
 ## The picture
 
 ```mermaid
@@ -260,6 +268,8 @@ An edit contract says omission keeps stock, null clears it and zero means sold o
 [^4]: [[src 2026-11-29 go docs]]: encoding/json Unmarshal package doc (interface values, case-insensitive match)
 
 [^focus]: [[src 2026-12-27 saffron go dispatch]] · [[src 2026-11-29 go docs]]
+
+[^explain]: [[src 2026-12-29 go application trials#Requests and ownership]] · [[src 2026-11-29 go docs]].
 
 > [!lesson-nav] Go · 10 of 16
 > [[Go Sync and Context|← Previous]] · [[_Go|Topic map]] · [[Go HTTP Server|Next → HTTP Server]]

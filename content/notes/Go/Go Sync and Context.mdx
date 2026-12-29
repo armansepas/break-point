@@ -36,6 +36,14 @@ Hold the same lock while checking and updating shared assignments. A canceled re
 Every [[Programming Fundamentals First Words#HTTP|HTTP]] request to `menu` runs in its own goroutine, and they all read and write one map of dishes. Without a lock, that's a data race that corrupts the map.
 And when a user closes the tab mid-request, or the [[Programming Fundamentals First Words#Server|server]] is shutting down, the feed fetches and store calls below should **stop** instead of finishing work nobody will read.
 
+## A request can stop waiting while its work continues
+
+A mutex protects a region of work that must appear indivisible to other users of the same lock. A context carries information about the lifetime of an operation, including cancellation and deadlines. They address different failures that can occur during the same request.
+
+A handler reads an order owner, sees an empty slot and prepares to write. Another handler could make the same observation before the write. Holding one mutex across both the check and the change prevents that interleaving. Locking the read and the write separately still leaves the gap.
+
+Meanwhile the client may disconnect. Cancellation signals that the result is no longer wanted. The worker must observe that signal or call an operation that does. A completed ownership change is still a completed change. The next request needs to discover its outcome safely.[^explain]
+
 ## The picture
 
 ```mermaid
@@ -282,6 +290,8 @@ Remove the check after acquiring the lock and rely on a check before waiting. Wh
 [^4]: [[src 2026-11-29 go docs]]: net/http Request.Context package doc
 
 [^focus]: [[src 2026-12-27 saffron go dispatch]] · [[src 2026-11-29 go docs]]
+
+[^explain]: [[src 2026-12-29 go application trials#Requests and ownership]] · [[src 2026-11-29 go docs]].
 
 > [!lesson-nav] Go · 9 of 16
 > [[Go Goroutines and Channels|← Previous]] · [[_Go|Topic map]] · [[Go JSON|Next → JSON]]

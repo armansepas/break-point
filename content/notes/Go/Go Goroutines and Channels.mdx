@@ -35,6 +35,14 @@ Starting two goroutines lets two claims proceed concurrently. Send each rider’
 `menu` pulls from three partners: Acme answers in 100 ms, Globex fails after 200 ms, and SlowCorp sometimes hangs for minutes.
 Fetched one after another, one hang blocks everything. You want all three fetched **at once**, every result collected, and a hard stop at 2 seconds.
 
+## Where a sender waits for a receiver
+
+A goroutine runs a function independently of the caller’s next instruction. Starting one per partner lets a slow response overlap a faster request. The result still needs to get back to the caller. A channel provides a typed route for that handoff.
+
+On an unbuffered channel, the first partner finishing can reach a send before the collector is ready. That goroutine waits until a receiver accepts the result. A buffer with one free slot lets that send complete sooner. Once all slots are occupied, further sends wait again. A buffer therefore changes when a producer encounters a slow consumer.
+
+If the collector leaves after the first failure, the remaining partners may wait indefinitely to deliver results. A cancellation path gives those senders another way to finish. Including a partner identifier in each result preserves its origin even when arrival order changes.[^explain]
+
 ## The picture
 
 ```mermaid
@@ -308,6 +316,8 @@ Change the channel capacity to one. Which results after the exit gate must a val
 [^4]: [[src 2026-11-29 go docs]]: doc/go1.27 (Goroutine leak profile)
 
 [^focus]: [[src 2026-12-27 saffron go dispatch]] · [[src 2026-11-29 go docs]]
+
+[^explain]: [[src 2026-12-29 go application trials#Requests and ownership]] · [[src 2026-11-29 go docs]].
 
 > [!lesson-nav] Go · 8 of 16
 > [[Go Generics|← Previous]] · [[_Go|Topic map]] · [[Go Sync and Context|Next → Sync and Context]]

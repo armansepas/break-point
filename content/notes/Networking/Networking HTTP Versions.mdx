@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: [HTTP/1.1, HTTP/2, HTTP/3, QUIC, head-of-line blocking, ALPN, Alt-Svc, multiplexing]
 tags: [networking, http, quic]
@@ -36,6 +36,14 @@ Separate the request from its transport. The same menu request can use different
 Saffron's search page loads the [[Programming Fundamentals First Words#HTML|HTML]], a [[Programming Fundamentals First Words#CSS|CSS]] file, a few scripts, `/api/dishes?tag=react` and twenty restaurant logos.
 On café Wi-Fi with some packet loss, HTTP/1.1 waits for each [[Programming Fundamentals First Words#Response|response]] before sending the next request on a connection, so the browser opens several connections.
 HTTP/2 sends everything at once on one connection, until a single lost packet freezes all of it. HTTP/3 fixes that last part. All three run on Saffron's NGINX at the same time.
+
+## What it means for two responses to share a connection
+
+HTTP gives a request and its response meaning. The way bytes are carried determines whether two independent responses have to wait for each other. A **stream** is one identifiable conversation within a connection that may carry several at once.[^mechanism]
+
+Imagine a page fetching a large background image and a tiny heading. With HTTP/2 the server can interleave pieces of both responses. A stream identifier tells the browser where each piece belongs. The underlying TCP connection still delivers one ordered sequence of bytes. A missing earlier segment can delay delivery of later heading bytes even when those bytes arrived at the machine.
+
+HTTP/3 uses QUIC streams with separate delivery ordering. A gap confined to the image stream need not hold back complete heading data on another stream. The streams still share network capacity and may depend on other protocol information. Changing versions removes one source of waiting without making every resource independent.
 
 ## The picture
 
@@ -211,6 +219,8 @@ A proxy may negotiate HTTP/3 externally and speak HTTP/1.1 internally. Compare t
 > [!ai]- Earlier checks (2026-11-29, curl 8.23.0 with nghttp2 1.71.0 and ngtcp2 1.26.0/nghttp3 1.19.0, `nginx:1.31.10`)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > All three versions returned 200 from the same NGINX `server` (`listen … ssl` + `listen … quic reuseport` + `http2 on`). The HTTP/1.1 exchange is a real raw socket capture, the stream IDs 1/3/5 and the pseudo-headers are real `curl -v` output, and the `Alt-Svc` header was present on every response. The lab ran on port 28443 instead of 443.
+
+[^mechanism]: [[src 2026-12-29 networking delivery labs]]
 
 ## Related
 
