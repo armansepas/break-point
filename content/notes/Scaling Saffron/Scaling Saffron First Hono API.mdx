@@ -32,17 +32,11 @@ From `~/olive` install Hono, the library matching incoming addresses to function
 npm i -E hono@5.0.6 @hono/node-server@2.2.0
 npm i -DE typescript@6.0.3 @types/node@24.19.5
 npm pkg set scripts.api="node api/server.ts"
-cp "$REF/price.ts" .
+mkdir -p api
 node --input-type=module -e "import {quote} from './price.ts'; console.log(quote(1),quote(2))"
 ```
 
-> [!example]- price.ts
-> ```ts
-> export function quote(quantity: number) {
->   const food = quantity * 1000
->   return food + (food < 2000 ? 300 : 0)
-> }
-> ```
+You already wrote this in chapter one. Expect `1300 2000`. If the second amount is 2,300, fix the delivery condition before creating a network listener.
 
 Read `quantity: number` as “the caller should supply a number.” The [[Programming Fundamentals First Words#Function|function]] names a repeatable calculation. `export` lets another file import it. `?` chooses the amount before `:` when food is below the threshold and the amount after it otherwise.
 
@@ -50,7 +44,42 @@ Now try `quote(0)`. It returns 300. Our arithmetic assumes a valid basket. The [
 
 ## Answer one address
 
-Create `api/app.ts` for the starter routes. Keeping the listener in its own file lets a test send a request without occupying a port. A [[Programming Fundamentals First Words#Request|request]] includes a verb and a path. `GET /live` asks for a fact. `POST /quote` submits a basket. Each handler gets a context named `c` for this particular exchange.[^honoapi]
+### Make one process answer one question
+
+In terminal A run `cd ~/olive` and `nvm use`. Use terminal B for sending requests. On a fresh terminal where `nvm` is unknown, load `. "$HOME/.nvm/nvm.sh"` first. A listener occupies its terminal until you press Ctrl+C.
+
+**Create `api/app.ts`**
+
+```ts
+import { Hono } from 'hono'
+
+export function createApi() {
+  const api = new Hono()
+  api.get('/live', c => c.json({ alive: true }))
+  return api
+}
+```
+
+**Create `api/server.ts`**
+
+```ts
+import { serve } from '@hono/node-server'
+import { createApi } from './app.ts'
+
+serve({ fetch: createApi().fetch, hostname: '127.0.0.1', port: 4000 })
+```
+
+Start `npm run api` in A. An empty line with no prompt can mean the process is waiting. In B run `curl -i http://127.0.0.1:4000/live`. Find status 200 and `{"alive":true}`. Change `live` to `quote`. Expect 404. That answer proves something is listening even when the address is wrong.
+
+`new Hono()` makes a fresh router. `api.get` registers a rule. The arrow function runs later when a request arrives. `return api` hands the configured router back to the listener. The listener's `fetch` field points to the function that handles each incoming message.
+
+### Add one order calculation
+
+Press Ctrl+C in A. The node command reads the file when it starts. Until you restart, a saved edit alone will not change this running program.
+
+Keep `api/server.ts` unchanged. Add a second handler to `api/app.ts` before `return api`. Keeping the listener in its own file lets a test send a request without occupying a port. A [[Programming Fundamentals First Words#Request|request]] includes a verb and a path. `GET /live` asks for a fact. `POST /quote` submits a basket. Each handler gets a context named `c` for this particular exchange.[^honoapi]
+
+**Replace `api/app.ts`**
 
 ```ts
 import { Hono } from 'hono'
@@ -72,14 +101,7 @@ export function createApi() {
 }
 ```
 
-Now create `api/server.ts`. This file starts the listener once. Each call to `createApi()` builds a separate application with the same routes.
-
-```ts
-import { serve } from '@hono/node-server'
-import { createApi } from './app.ts'
-
-serve({ fetch: createApi().fetch, hostname: '127.0.0.1', port: 4000 })
-```
+The only new import points one folder up to `price.ts`. Keep both routes inside `createApi`. A handler placed after `return api` would never be registered.
 
 `async` allows the handler to wait for a body with `await`. A failed parse becomes `null`. `||` means any failing condition is enough. Returning early stops an invalid order before pricing. [[Programming Fundamentals First Words#JSON|JSON]] uses quoted keys. The number `2` and the string `"2"` are different inputs.
 
@@ -107,6 +129,8 @@ A caller offers one cent for two bowls. Ask the real Hono route for a quote and 
 
 Create `tests/unit/api.test.ts` with this first test. Later we will add examples for readiness and the database. Start with a working handler, then deliberately let `body.cents` override the answer and see why the test fails.
 
+**Create `tests/unit/api.test.ts`**
+
 ```ts
 import { expect, test } from 'vitest'
 import { createApi } from '../../api/app.ts'
@@ -126,16 +150,21 @@ Run `npm test -- -t "a client cannot set the price"`. The separator forwards the
 
 Add this example below the first. Deliberately supply broken JSON, a string representing a number, a fraction and a number beyond the six-bowl limit. Each failure should be a client error. A server crash or an unexpected success fails the same check.
 
+**Append `tests/unit/api.test.ts`**
+
 ```ts
-test.each(['{', '{"quantity":"2"}', '{"quantity":1.5}', '{"quantity":7}'])(
-  'rejects %s', async body => {
-    const reply = await createApi().request('/quote', { method: 'POST', body })
-    expect(reply.status).toBe(400)
+test.each(['{', '{}', '{"quantity":"2"}', '{"quantity":0}', '{"quantity":1.5}', '{"quantity":7}'])(
+  'rejects invalid basket %s', async body => {
+    expect((await createApi().request('/quote', { method: 'POST', body })).status).toBe(400)
   })
 ```
 
 > [!question]- All route tests pass but curl gets connection refused. Where do you look?
 > The tests never open a socket. Check the command that starts `api/server.ts`, the bound address and the port. Keep one real network check in the deployment suite.
+
+### Stop and check the whole API
+
+Run `npm test`. Four price examples plus one forged quote and six invalid bodies should give eleven passes. Now send the valid quote from terminal B with the wrong verb. A GET to `/quote` should fail while a POST succeeds. That distinction will matter when the web form arrives.
 
 ## Check yourself
 

@@ -31,6 +31,16 @@ Imagine losing the server at 12:05. A usable copy from midnight still loses the 
 > [!ai] Rehearsal policy
 > Suppose ten minutes of lost orders and an hour offline are the limits. A nightly dump cannot meet the first target. Before launch choose continuous log archiving with tested point-in-time recovery or a managed service offering it. Rehearse the second target with a stopwatch and realistic data. The exercise below teaches a logical copy, not continuous recovery.
 
+### Freeze your starting point
+
+Stop Hono and Next with Ctrl+C in their respective terminals. Leave PostgreSQL running. Work in B from `~/olive`. Do not close this terminal until you complete the comparison. Record the last receipt ID and the remaining count on paper.
+
+```bash
+psql -h 127.0.0.1 -U olive -d lunch -c 'SELECT id,quantity,cents FROM orders ORDER BY id DESC LIMIT 1; TABLE stock;'
+```
+
+If the first result is empty, return to [[Scaling Saffron Checkout Under Contention#Make the first sale from your own page|the working checkout]]. Restoring an empty shop will not demonstrate that you can recover a purchase.
+
 ## Take a copy before the change
 
 Pause practice writes for an exact comparison. These commands use the native Ubuntu database. Each client prompts for the practice password. Keep backups outside the project. `umask 077` makes new files private to your user. The custom archive format allows `pg_restore` to inspect and restore selected objects.[^pgdump][^pgrestore]
@@ -69,20 +79,32 @@ No difference is expected. Changed stock with matching receipts suggests a separ
 
 Study `db/002.sql`. Existing receipts have no payment record. They stay valid. One payment row can later reference one receipt. A job records a durable request to tell the kitchen. Both tables start empty.
 
-> [!example]- db/002.sql
-> ```sql
-> BEGIN;
-> CREATE TABLE IF NOT EXISTS payments (
->   order_id integer PRIMARY KEY REFERENCES orders(id),
->   session_id text UNIQUE NOT NULL,
->   paid_at timestamptz
-> );
-> CREATE TABLE IF NOT EXISTS kitchen_jobs (
->   order_id integer PRIMARY KEY REFERENCES payments(order_id),
->   completed_at timestamptz
-> );
-> COMMIT;
-> ```
+Open `nano db/002.sql`. Give each payment a link to exactly one existing receipt. A null payment time means we lack confirmation.
+
+**Create `db/002.sql`**
+
+```sql
+BEGIN;
+CREATE TABLE IF NOT EXISTS payments (
+  order_id integer PRIMARY KEY REFERENCES orders(id),
+  session_id text UNIQUE NOT NULL,
+  paid_at timestamptz
+);
+```
+
+Add the waiting work in the same migration. An order can have at most one kitchen job. The optional worker fields will be added later.
+
+**Continue `db/002.sql`**
+
+```sql
+CREATE TABLE IF NOT EXISTS kitchen_jobs (
+  order_id integer PRIMARY KEY REFERENCES payments(order_id),
+  completed_at timestamptz
+);
+COMMIT;
+```
+
+Stay in the terminal that holds the restore name. Run `echo "$restore"` first. If it is empty, use `psql -h 127.0.0.1 -U olive -d lunch -l` to find the rehearsal database and set `restore` to that exact name. Make sure it is the copy you compared above.
 
 ```bash
 for db in "$restore" lunch; do
@@ -103,19 +125,23 @@ Record each applied filename and checksum in a migration history and allow one r
 
 A migration can pass on an empty database while refilling sold stock on an existing one. Create a real receipt first, apply both migrations twice and retry the original key. The restored answer must be the original receipt, with ten remaining and no invented payment.
 
-Read the final example in `tests/integration/orders.test.ts`. Its [[Scaling Saffron PostgreSQL and Drizzle#Test a constraint at the database door|shop fixture]] starts on migration 001, which represents an older release.[^testvitestfixtures]
+Append this third test after the final closing parenthesis in `tests/integration/orders.test.ts`. Its [[Scaling Saffron PostgreSQL and Drizzle#Test a constraint at the database door|shop fixture]] starts on migration 001. The `sqlFile` import from chapter five now reads both numbered files.[^testvitestfixtures]
+
+**Append `tests/integration/orders.test.ts`**
 
 ```ts
-const key = crypto.randomUUID()
-const first = await reserve(shop, key, 2)
-expect(first.status).toBe(201)
-for (const name of ['001', '002', '001', '002']) {
-  await shop.query(await sqlFile(name))
-}
-expect(await reserve(shop, key, 2)).toEqual({ status: 200, body: first.body })
+test('a populated shop survives two migration runs and an old retry', async ({ shop }) => {
+  const key = crypto.randomUUID()
+  const first = await reserve(shop, key, 2)
+  expect(first.status).toBe(201)
+  for (const name of ['001', '002', '001', '002']) await shop.query(await sqlFile(name))
+  expect(await reserve(shop, key, 2)).toEqual({ status: 200, body: first.body })
+  expect((await shop.query('SELECT remaining FROM stock')).rows).toEqual([{ remaining: 10 }])
+  expect((await shop.query('SELECT * FROM payments')).rows).toEqual([])
+})
 ```
 
-This is an excerpt inside the existing test. Use `npm run test:integration` after the Docker checkpoint. Try changing the seed in a scratch copy to overwrite the remaining quantity on conflict. A working table with twelve remaining should fail the ten-bowl assertion. Restore the original before continuing.
+Run `npm run check`. Use `npm run test:integration` after the Docker checkpoint. In a scratch copy, try changing the seed to overwrite remaining quantity on conflict. A working table with twelve remaining should fail the ten-bowl assertion. Restore the original before continuing.
 
 ### Test the recovery path separately
 

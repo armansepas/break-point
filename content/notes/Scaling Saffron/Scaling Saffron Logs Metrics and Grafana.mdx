@@ -24,9 +24,49 @@ Count responses by status and compare them with receipts. One creation and one r
 > [!abstract] “The checkout was slow” is three different questions
 > Did the browser reach us? How often did we refuse an order? Were all customers waiting or only one? Collect a different kind of evidence for each.
 
+## Add one observation around the existing route
+
+Keep the practice shop local. In `api/app.ts` find `const api = new Hono()` inside `createApi`. Insert these lines immediately below it, before the body size limit. The indentation places the counter inside this application's lifetime. Creating it inside the callback would start at zero on every request.
+
+**Insert `api/app.ts`**
+
+```ts
+  const counts = new Map<number, number>()
+  api.use('/orders', async (c, next) => {
+    const start = performance.now()
+    await next()
+    const status = c.res.status
+    counts.set(status, (counts.get(status) ?? 0) + 1)
+    console.log(JSON.stringify({ event: 'checkout', requestId: crypto.randomUUID(),
+      status, ms: Math.round(performance.now() - start) }))
+  })
+```
+
+`await next()` lets the rest of the route run. A clock reading before it and a second after it give the elapsed time. For the first 201 result the map has no count, so `?? 0` supplies zero. Then the addition stores one. A replay increments the separate 200 count.
+
+In the same file find `api.get('/menu'`. Insert this block immediately **above** that line, after the readiness handler closes.
+
+**Insert `api/app.ts`**
+
+```ts
+  api.get('/metrics', c => c.text('# TYPE checkout_requests_total counter\n' +
+    Array.from(counts, ([code, n]) => `checkout_requests_total{code="${code}"} ${n}\n`).join(''),
+    200, { 'Content-Type': 'text/plain; version=0.0.4' }))
+```
+
+The first line names the counter type. The remaining lines print one series per status. Save the file. Rebuild the image so the running API uses your new code.
+
+```bash
+cd ~/olive
+npm run check
+sudo docker compose up --build -d
+```
+
+Open `http://127.0.0.1:3080`, choose one bowl and place one sample order. The checkout behavior should be unchanged. Now you have evidence for the next step.
+
 ## Inspect one call
 
-A log is a record of one event. Make an order at port 3080 and run `sudo docker compose logs --tail=20 api`. Read the fields written by the Hono middleware. The following is an illustrative line.
+A log is a record of one event. After that order, run `sudo docker compose logs --tail=20 api`. Read the fields written by the Hono middleware. The following is an illustrative line.
 
 ```json
 {"event":"checkout","requestId":"example","status":201,"ms":32}
@@ -40,14 +80,15 @@ Do not log raw request bodies, payment signatures, full upload URLs, cookies or 
 
 A metric summarizes many calls. The API increments a counter grouped by a bounded set of response codes. Each scrape is a visit from Prometheus to read these numbers. Our `prometheus.yml` overrides the interval to five seconds. Give the collector time for two samples.[^prom]
 
-> [!example]- prometheus.yml
-> ```yaml
-> scrape_configs:
->   - job_name: olive
->     scrape_interval: 5s
->     static_configs:
->       - targets: ['api:4000']
-> ```
+**Create `prometheus.yml`**
+
+```yml
+scrape_configs:
+  - job_name: olive
+    scrape_interval: 5s
+    static_configs:
+      - targets: ['api:4000']
+```
 
 ```bash
 cd ~/olive
@@ -94,43 +135,41 @@ When searching files on multiple hosts becomes painful, ship redacted logs to Lo
 
 Start a fresh Hono application without a database. The process can answer `/live` but must return 503 for `/ready`. Correlate a malformed order with a 400 counter and a valid request during the outage with a 503 counter.
 
+Open `tests/unit/api.test.ts`. Keep the imports and validation examples you wrote in chapter two. Append this third test below them.
+
+**Append `tests/unit/api.test.ts`**
+
+```ts
+test('a running API can be unready for orders', async () => {
+  const app = createApi()
+  expect((await app.request('/live')).status).toBe(200)
+  expect((await app.request('/ready')).status).toBe(503)
+  const order = (attempt: string) => app.request('/orders', {
+    method: 'POST', body: JSON.stringify({ quantity: 1, attempt })
+  })
+  expect((await order('wrong')).status).toBe(400)
+  expect((await order(crypto.randomUUID())).status).toBe(503)
+  const metrics = await (await app.request('/metrics')).text()
+  expect(metrics).toContain('checkout_requests_total{code="400"} 1')
+  expect(metrics).toContain('checkout_requests_total{code="503"} 1')
+})
+```
+
+Now make the deployed smoke check look for the new counter. In `tests/stack.sh` insert this line directly after the indented `playwright test` command. Keep it inside the browser branch.
+
+**Insert `tests/stack.sh`**
+
+```bash
+  curl -fsS "$TEST_API/metrics" | grep -F 'checkout_requests_total{code="201"}'
+```
+
 ```bash
 cd ~/olive
 npm test -- -t "running API"
+npm run test:e2e
 ```
 
-> [!example]- tests/unit/api.test.ts
-> ```ts
-> import { expect, test } from 'vitest'
-> import { createApi } from '../../api/app.ts'
->
-> test('a client cannot set the price', async () => {
->   const response = await createApi().request('/quote', {
->     method: 'POST', body: JSON.stringify({ quantity: 2, cents: 1 })
->   })
->   expect(response.status).toBe(200)
->   expect(await response.json()).toEqual({ cents: 2000 })
-> })
->
-> test.each(['{', '{}', '{"quantity":"2"}', '{"quantity":0}', '{"quantity":1.5}', '{"quantity":7}'])(
->   'rejects invalid basket %s', async body => {
->     expect((await createApi().request('/quote', { method: 'POST', body })).status).toBe(400)
->   })
->
-> test('a running API can be unready for orders', async () => {
->   const app = createApi()
->   expect((await app.request('/live')).status).toBe(200)
->   expect((await app.request('/ready')).status).toBe(503)
->   const order = (attempt: string) => app.request('/orders', {
->     method: 'POST', body: JSON.stringify({ quantity: 1, attempt })
->   })
->   expect((await order('wrong')).status).toBe(400)
->   expect((await order(crypto.randomUUID())).status).toBe(503)
->   const metrics = await (await app.request('/metrics')).text()
->   expect(metrics).toContain('checkout_requests_total{code="400"} 1')
->   expect(metrics).toContain('checkout_requests_total{code="503"} 1')
-> })
-> ```
+Expect a passing example and, in the second run, a line containing `code="201"` before the restore comparison.
 
 The last example asks the actual metrics endpoint for text. This exercises the handler wrapping the route as well as the route itself.[^testhono] Fresh applications start with empty counters. Checking for the exact status label avoids accepting an error that was counted as a sale.
 

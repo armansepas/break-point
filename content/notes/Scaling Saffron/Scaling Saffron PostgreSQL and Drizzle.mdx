@@ -61,33 +61,52 @@ unset pw encoded
 cd ~/olive
 npm i -E pg@8.23.1 drizzle-orm@0.45.4
 npm i -DE @types/pg@8.23.1
-cp "$REF"/db/{001.sql,schema.ts} db/
-psql -h 127.0.0.1 -U olive -d lunch -v ON_ERROR_STOP=1 -f db/001.sql
-psql -h 127.0.0.1 -U olive -d lunch -c 'TABLE stock; TABLE orders;'
+mkdir -p db tests/integration
 ```
+
+Terminal A will eventually run Hono with this `DATABASE_URL`. Run `test -n "$DATABASE_URL" && echo configured` there. Expect `configured`. A new terminal does not inherit changes made in an already running sibling. Never paste the actual connection string into a source file.
 
 ## Read the first change like a receipt
 
 A [[Programming Fundamentals First Words#Migration|migration]] is a recorded change from one database shape to the next. `db/001.sql` creates two tables and adds the opening inventory. Run it twice. There should still be exactly one stock row for dish 7 and twelve available on an untouched database.
 
-> [!example]- db/001.sql
-> ```sql
-> BEGIN;
-> CREATE TABLE IF NOT EXISTS stock (
->   dish integer PRIMARY KEY,
->   remaining integer NOT NULL CHECK (remaining >= 0)
-> );
-> INSERT INTO stock VALUES (7, 12) ON CONFLICT DO NOTHING;
-> CREATE TABLE IF NOT EXISTS orders (
->   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
->   attempt uuid UNIQUE NOT NULL,
->   dish integer NOT NULL REFERENCES stock(dish),
->   quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 6),
->   cents integer NOT NULL CHECK (cents > 0),
->   placed_at timestamptz NOT NULL DEFAULT now()
-> );
-> COMMIT;
-> ```
+Open `nano db/001.sql`. Start the transaction and write the current inventory. The two numbers in `VALUES (7, 12)` follow the declaration order. Seven identifies the dish. Twelve counts portions. A repeated initialization must leave a partially sold batch alone.
+
+**Create `db/001.sql`**
+
+```sql
+BEGIN;
+CREATE TABLE IF NOT EXISTS stock (
+  dish integer PRIMARY KEY,
+  remaining integer NOT NULL CHECK (remaining >= 0)
+);
+INSERT INTO stock VALUES (7, 12) ON CONFLICT DO NOTHING;
+```
+
+Many buyers can order dish 7, so the dish cannot be the receipt's primary key. Give each receipt a generated number and preserve the independent identifier supplied for the purchase. End the file with `COMMIT;`.
+
+**Continue `db/001.sql`**
+
+```sql
+CREATE TABLE IF NOT EXISTS orders (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  attempt uuid UNIQUE NOT NULL,
+  dish integer NOT NULL REFERENCES stock(dish),
+  quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 6),
+  cents integer NOT NULL CHECK (cents > 0),
+  placed_at timestamptz NOT NULL DEFAULT now()
+);
+COMMIT;
+```
+
+Save the file. A semicolon ends a SQL statement. The file is a recipe on disk until a client sends it to PostgreSQL. Run the first command twice from the folder containing `db/`. `-f` reads the file. `ON_ERROR_STOP` stops at the first SQL failure.
+
+```bash
+psql -h 127.0.0.1 -U olive -d lunch -v ON_ERROR_STOP=1 -f db/001.sql
+psql -h 127.0.0.1 -U olive -d lunch -c 'TABLE stock; TABLE orders;'
+```
+
+Look for one row with `7 | 12` and an empty orders table. A notice about an existing table on the second run is expected. A missing file points to your current folder. A missing relation after running the file means check both database names and the first SQL error.
 
 | Declaration | Concrete job | Try to break it |
 | --- | --- | --- |
@@ -103,28 +122,39 @@ Run `UPDATE stock SET remaining=-1 WHERE dish=7;` in the practice database. The 
 
 `pg` speaks PostgreSQL's protocol. Its pool lends open connections to callers. Drizzle is an [[Programming Fundamentals First Words#ORM|object-relational mapper]] that lets us describe tables and construct queries in TypeScript. `db/schema.ts` describes the existing tables. Merely importing it does not run our SQL file.
 
-> [!example]- db/schema.ts
-> ```ts
-> import { sql } from 'drizzle-orm'
-> import { check, integer, pgTable, timestamp, uuid } from 'drizzle-orm/pg-core'
->
-> export const stock = pgTable('stock', {
->   dish: integer().primaryKey(),
->   remaining: integer().notNull()
-> }, t => [check('nonnegative', sql`${t.remaining} >= 0`)])
->
-> export const orders = pgTable('orders', {
->   id: integer().generatedAlwaysAsIdentity().primaryKey(),
->   attempt: uuid().unique().notNull(),
->   dish: integer().notNull().references(() => stock.dish),
->   quantity: integer().notNull(),
->   cents: integer().notNull(),
->   placedAt: timestamp('placed_at', { withTimezone: true }).defaultNow().notNull()
-> }, t => [
->   check('basket_size', sql`${t.quantity} BETWEEN 1 AND 6`),
->   check('positive_price', sql`${t.cents} > 0`)
-> ])
-> ```
+Start with `stock` because `orders` will refer to it. `pgTable` connects a SQL table name to a TypeScript object. Each field describes a column. The callback receives the declared table as `t`.
+
+**Create `db/schema.ts`**
+
+```ts
+import { sql } from 'drizzle-orm'
+import { check, integer, pgTable, timestamp, uuid } from 'drizzle-orm/pg-core'
+
+export const stock = pgTable('stock', {
+  dish: integer().primaryKey(),
+  remaining: integer().notNull()
+}, t => [check('nonnegative', sql`${t.remaining} >= 0`)])
+```
+
+Continue with the order record. The arrow inside `references` points back to the dish column. The tagged SQL text in each check uses the actual column reference from the declaration.
+
+**Continue `db/schema.ts`**
+
+```ts
+export const orders = pgTable('orders', {
+  id: integer().generatedAlwaysAsIdentity().primaryKey(),
+  attempt: uuid().unique().notNull(),
+  dish: integer().notNull().references(() => stock.dish),
+  quantity: integer().notNull(),
+  cents: integer().notNull(),
+  placedAt: timestamp('placed_at', { withTimezone: true }).defaultNow().notNull()
+}, t => [
+  check('basket_size', sql`${t.quantity} BETWEEN 1 AND 6`),
+  check('positive_price', sql`${t.cents} > 0`)
+])
+```
+
+Run `npm run check`. Try changing `stock.dish` inside `references` to `stock.dishes`. A spelling error in application code is visible to TypeScript. Put it back. Changing only the quoted database column name is a different mistake. It can survive this check, so we also exercise a real database.
 
 Follow `placedAt` to `placed_at`. One is how TypeScript spells the property, the other how SQL names the column. A fresh migration test catches a spelling mistake that static checking against the same mistaken declaration may miss. Study [[Drizzle Schema Declarations#The shared schema|the declaration]] and [[Drizzle Kit Generate and Migrate]] if you later switch to generated changes. Use one migration history.
 
@@ -153,37 +183,53 @@ A successful insert reaches the deliberate exception and fails the exercise. A c
 
 A [[Programming Fundamentals First Words#Fixture|fixture]] is the known starting situation. The automated version creates a private schema, a named space for tables, inside a disposable database. Twelve bowls in one test stay independent of the one bowl in another. Vitest passes the prepared pool to the test through `use`.[^testvitestfixtures]
 
-> [!example]- tests/integration/shop.ts
-> ```ts
-> import { readFile } from 'node:fs/promises'
-> import { Pool } from 'pg'
-> import { test as base } from 'vitest'
->
-> export function sqlFile(name: string) {
->   return readFile(new URL('../../db/' + name + '.sql', import.meta.url), 'utf8')
-> }
->
-> export const test = base.extend<{ shop: Pool }>({
->   shop: async ({}, use) => {
->     const url = process.env.TEST_DATABASE_URL
->     if (!url || !/^postgres:\/\/postgres:practice@127\.0\.0\.1:\d+\/lunch$/.test(url))
->       throw Error('Run npm run test:integration to create disposable services')
->     const schema = 'test_' + crypto.randomUUID().replaceAll('-', '')
->     const pool = new Pool({ connectionString: url, options: '-c search_path=' + schema })
->     try {
->       await pool.query('CREATE SCHEMA ' + schema)
->       await pool.query(await sqlFile('001'))
->       await use(pool)
->     } finally {
->       try {
->         await pool.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE')
->       } finally {
->         await pool.end()
->       }
->     }
->   }
-> })
-> ```
+Create the file loader. When the caller gives it `001`, the path goes up two directories from the test helper and ends at `db/001.sql`.
+
+**Create `tests/integration/shop.ts`**
+
+```ts
+import { readFile } from 'node:fs/promises'
+import { Pool } from 'pg'
+import { test as base } from 'vitest'
+
+export function sqlFile(name: string) {
+  return readFile(new URL('../../db/' + name + '.sql', import.meta.url), 'utf8')
+}
+```
+
+Define what each test receives. The guard rejects missing settings and connection strings outside the local practice pattern. Do not configure these variables manually.
+
+**Continue `tests/integration/shop.ts`**
+
+```ts
+export const test = base.extend<{ shop: Pool }>({
+  shop: async ({}, use) => {
+    const url = process.env.TEST_DATABASE_URL
+    if (!url || !/^postgres:\/\/postgres:practice@127\.0\.0\.1:\d+\/lunch$/.test(url))
+      throw Error('Run npm run test:integration to create disposable services')
+    const schema = 'test_' + crypto.randomUUID().replaceAll('-', '')
+    const pool = new Pool({ connectionString: url, options: '-c search_path=' + schema })
+```
+
+Create the schema, apply the first change, hand control to the example, then clean up. Finish the file and run `npm run check`. The database tests will run once the isolated services exist in chapter seven.
+
+**Continue `tests/integration/shop.ts`**
+
+```ts
+    try {
+      await pool.query('CREATE SCHEMA ' + schema)
+      await pool.query(await sqlFile('001'))
+      await use(pool)
+    } finally {
+      try {
+        await pool.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE')
+      } finally {
+        await pool.end()
+      }
+    }
+  }
+})
+```
 
 Follow `search_path`. A query for `orders` resolves inside this example's space. The outer `finally` removes the generated schema, and its inner `finally` closes connections even if cleanup fails. Only the test harness should generate these names and connection strings. Never substitute a real shop.
 

@@ -31,3 +31,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] lesson | Add 80/20 explanations to 589 concept and how-to lessons across 41 topics, expand ten starter guides and align the Rust filter example.
 - [2026-12-29] capstone | Add Scaling Saffron, a 13-chapter Ubuntu, Hono, Drizzle, PostgreSQL and Next.js build with a runnable checkout, recovery and scaling drills.
 - [2026-12-29] testing | Teach Vitest and Playwright in all 13 Scaling Saffron chapters with disposable PostgreSQL and Redis, deployment checks, recovery and CI.
+- [2026-12-29] enrich | Rebuilt Scaling Saffron as a 13-chapter hand-built project with staged file edits, runnable tests, recovery drills and a standalone CI workflow.

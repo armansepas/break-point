@@ -4,7 +4,7 @@ title: "Scaling Saffron React and Next.js Basket"
 description: "Build a React basket and route a browser request through Next.js."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale react]]", "[[src 2026-12-29 scale next]]", "[[src 2026-12-29 scale nextapi]]", "[[src 2026-12-29 scale storage]]", "[[src 2026-12-29 scale uuid]]", "[[src 2026-12-29 testing testinglibrary]]", "[[src 2026-12-29 testing userevent]]", "[[src 2026-12-29 testing jsdom]]"]
+sources: ["[[src 2026-12-29 scale react]]", "[[src 2026-12-29 scale next]]", "[[src 2026-12-29 scale nextapi]]", "[[src 2026-12-29 scale storage]]", "[[src 2026-12-29 scale uuid]]", "[[src 2026-12-29 testing testinglibrary]]", "[[src 2026-12-29 testing userevent]]", "[[src 2026-12-29 testing jsdom]]", "[[src 2026-12-29 olive tsconfig]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -35,95 +35,225 @@ cd ~/olive
 npm i -E next@16.5.3 react@19.3.1 react-dom@19.3.1
 npm i -DE @types/react@19.3.4 @types/react-dom@19.3.0
 npm pkg set scripts.dev="next dev -H 127.0.0.1" scripts.build="next build --webpack" scripts.start="next start" scripts.check="tsc --noEmit"
-cp "$REF/tsconfig.json" .
-cp "$REF"/app/*.tsx app/
-cp "$REF/app/api/orders/route.ts" app/api/orders/
-npm run dev
+mkdir -p app/api/orders
 ```
 
-Open `http://127.0.0.1:3000`. Choose two, then one. Wait to place a real practice order until chapter five. If you try now, expect an unconfirmed result. Keep this tab to retry later.
+### Set up the checker before adding a page
+
+Open `nano tsconfig.json` in `~/olive`. This is a new file next to `package.json`. The keys inside `compilerOptions` control how TypeScript reads your source. `include` and `exclude` select files.[^tsconfig]
+
+**Create `tsconfig.json`**
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "types": ["node"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": true,
+    "incremental": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}
+```
+
+| Setting | Why we set it here |
+| --- | --- |
+| `strict` and `noEmit` | Include Node names such as §process§, report mistakes such as calling `quote("2")` and leave JavaScript output to the framework. |
+| `target` and `lib` | Describe the JavaScript version and the browser APIs we expect to use. DOM entries describe things like form controls. |
+| `module`, `moduleResolution`, `allowImportingTsExtensions` | Keep imports for the bundler and allow explicit `.ts` paths in files that Node executes directly. |
+| `jsx` and `plugins` | Let the checker understand the markup and the Next project. |
+| `skipLibCheck` and `incremental` | Avoid rechecking library declarations and let the checker reuse prior work. |
+| `allowJs`, `esModuleInterop`, `resolveJsonModule`, `isolatedModules` | Accommodate framework tooling and files processed one at a time. |
+
+Run `npm run check`. Success can look like a command that simply gives your prompt back. To see a diagnostic, temporarily add `quote("2")` below the function in `price.ts`. Expect a complaint about a string where a number belongs. Remove the line and check again.
+
+### Render just a heading
+
+**Create `app/layout.tsx`**
+
+```tsx
+import type { ReactNode } from 'react'
+
+export default function Layout({ children }: { children: ReactNode }) {
+  return <html lang="en"><body><main>{children}</main></body></html>
+}
+```
+
+`Layout` receives an object. The inner braces pick out its `children` field. The annotation after the colon describes what that field can hold. Place the page inside `main`. This outer structure can stay the same while the page changes.
+
+**Create `app/page.tsx`**
+
+```tsx
+export default function Page() {
+  return <h1>Olive Kitchen</h1>
+}
+```
+
+In terminal C, run `cd ~/olive`, `nvm use` and `npm run dev`. Visit `http://127.0.0.1:3000`. Expect only the heading. Edit the text to “Olive Kitchen is open” and save. The browser should update. If you see JSON, check the port. Port 4000 is Hono.
+
+### Give the screen one piece of memory
+
+**Create `app/basket.tsx`**
+
+```tsx
+'use client'
+import { useState } from 'react'
+import { quote } from '../price'
+
+export default function Basket() {
+  const [quantity, setQuantity] = useState(1)
+  return <>
+    <button onClick={() => setQuantity(quantity === 1 ? 2 : 1)}>
+      Switch between one and two
+    </button>
+    <p>Total ${quote(quantity) / 100}</p>
+  </>
+}
+```
+
+Nothing changes yet. No page has asked React to display this component. Add it to the page next. `<>` and `</>` group several elements. The dollar sign is literal text. Braces tell React to compute the number after it.
 
 ## Follow the files from the outside in
 
 `app/layout.tsx` wraps every route in one HTML document. The `children` slot receives the current page. `app/page.tsx` owns the heading and the offer at `/`. A component is a function describing a piece of screen. `<Basket />` inserts the interactive part. The `.tsx` extension allows HTML-like markup inside TypeScript.
 
-> [!example]- app/layout.tsx
-> ```tsx
-> import type { ReactNode } from 'react'
->
-> export default function Layout({ children }: { children: ReactNode }) {
->   return <html lang="en"><body><main>{children}</main></body></html>
-> }
-> ```
-> [!example]- app/page.tsx
-> ```tsx
-> import Basket from './basket'
->
-> export default function Page() {
->   return <>
->     <h1>Olive Kitchen</h1>
->     <p>Lemon rice with tofu · $10 each. Delivery $3, free from $20.</p>
->     <Basket />
->   </>
-> }
-> ```
+
+**Replace `app/page.tsx`**
+
+```tsx
+import Basket from './basket'
+
+export default function Page() {
+  return <>
+    <h1>Olive Kitchen</h1>
+    <p>Lemon rice with tofu · $10 each. Delivery $3, free from $20.</p>
+    <Basket />
+  </>
+}
+```
+
+Click the switch twice. Expect $13, $20, $13. Trace the first click. The handler sees 1, chooses 2 and requests another render. The next call to `quote` receives 2. Using `onClick={setQuantity(2)}` would call the setter while rendering. The arrow delays it until the click.
+
+### Add the checkout in five small pieces
+
+The switch proves the calculation works. Now allow one through six bowls and protect an unanswered order. Replace only `app/basket.tsx`. Work through the following five blocks in one editor session. Save after the last closing brace.
 
 `app/basket.tsx` begins with `'use client'` because selecting and clicking require browser event handlers. Start at `useState(1)`. Its first result is the current count. The second is how to request a new count. A select supplies text, so `Number("2")` produces 2 before pricing.[^react][^next]
 
-> [!example]- app/basket.tsx
-> ```tsx
-> 'use client'
-> import { useEffect, useState } from 'react'
-> import { quote } from '../price'
->
-> type Attempt = { attempt: string, quantity: number }
-> const key = 'olive.practice.pending'
-> export default function Basket() {
->   const [quantity, setQuantity] = useState(1)
->   const [pending, setPending] = useState<Attempt | null>(null)
->   const [busy, setBusy] = useState(true)
->   const [message, setMessage] = useState('')
->   useEffect(() => {
->     const saved = sessionStorage.getItem(key)
->     if (saved) {
->       const order = JSON.parse(saved)
->       setPending(order)
->       setQuantity(order.quantity)
->     }
->     setBusy(false)
->   }, [])
->   async function order() {
->     const body = pending ?? { attempt: crypto.randomUUID(), quantity }
->     sessionStorage.setItem(key, JSON.stringify(body))
->     setPending(body)
->     setBusy(true)
->     try {
->       const response = await fetch('/api/orders', {
->         method: 'POST', headers: { 'Content-Type': 'application/json' },
->         body: JSON.stringify(body)
->       })
->       const receipt = await response.json()
->       if (!response.ok && response.status !== 409) throw new Error()
->       setMessage(response.ok ? 'Receipt ' + receipt.id + ' · $' + receipt.cents / 100 : receipt.error)
->       sessionStorage.removeItem(key)
->       setPending(null)
->     } catch {
->       setMessage('No confirmed result. Retry this order.')
->     } finally {
->       setBusy(false)
->     }
->   }
->   return <>
->     <label>Bowls <select disabled={busy || !!pending} value={quantity}
->       onChange={event => setQuantity(Number(event.target.value))}>
->       {[1,2,3,4,5,6].map(n => <option key={n}>{n}</option>)}
->     </select></label>
->     <p>Total ${quote(quantity) / 100}</p>
->     <button disabled={busy} onClick={order}>{pending ? 'Retry order' : 'Place new order'}</button>
->     <p role="status">{message}</p>
->   </>
-> }
-> ```
+**1. Name what the browser must remember.** An attempt is a pair of values. A pending order is either that pair or `null`, meaning none. Start busy while the browser looks for an earlier purchase. Starting enabled would allow a new click before recovery.
+
+**Replace `app/basket.tsx`**
+
+```tsx
+'use client'
+import { useEffect, useState } from 'react'
+import { quote } from '../price'
+
+type Attempt = { attempt: string, quantity: number }
+const key = 'olive.practice.pending'
+export default function Basket() {
+  const [quantity, setQuantity] = useState(1)
+  const [pending, setPending] = useState<Attempt | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [message, setMessage] = useState('')
+```
+
+**2. Recover the tab.** The effect runs on the browser after rendering. `getItem` returns saved text or nothing. `JSON.parse` turns the saved text back into an object. If the previous count was two, both the saved request and the visible count must say two.
+
+**Continue `app/basket.tsx`**
+
+```tsx
+  useEffect(() => {
+    const saved = sessionStorage.getItem(key)
+    if (saved) {
+      const order = JSON.parse(saved)
+      setPending(order)
+      setQuantity(order.quantity)
+    }
+    setBusy(false)
+  }, [])
+```
+
+**3. Save before sending.** `pending ?? ...` means use the pending pair if there is one. Only a fresh purchase needs a random name. `JSON.stringify` turns the object into text for storage and transport. This block leaves `try` open.
+
+**Continue `app/basket.tsx`**
+
+```tsx
+  async function order() {
+    const body = pending ?? { attempt: crypto.randomUUID(), quantity }
+    sessionStorage.setItem(key, JSON.stringify(body))
+    setPending(body)
+    setBusy(true)
+    try {
+      const response = await fetch('/api/orders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      })
+```
+
+**4. Decide when it is safe to forget.** A successful response contains a receipt. A 409 contains a definite refusal. Either lets the shopper start again. An exception or uncertain server error leaves the saved pair intact. `finally` releases the busy flag in both cases.
+
+**Continue `app/basket.tsx`**
+
+```tsx
+      const receipt = await response.json()
+      if (!response.ok && response.status !== 409) throw new Error()
+      setMessage(response.ok ? 'Receipt ' + receipt.id + ' · $' + receipt.cents / 100 : receipt.error)
+      sessionStorage.removeItem(key)
+      setPending(null)
+    } catch {
+      setMessage('No confirmed result. Retry this order.')
+    } finally {
+      setBusy(false)
+    }
+  }
+```
+
+**5. Draw the controls.** `map` creates one option for each number. `!!pending` converts the presence of a pending object into a yes-or-no flag. Disable editing for an unresolved purchase but keep retry available after the request finishes. The status paragraph gives the result a predictable home.
+
+**Continue `app/basket.tsx`**
+
+```tsx
+  return <>
+    <label>Bowls <select disabled={busy || !!pending} value={quantity}
+      onChange={event => setQuantity(Number(event.target.value))}>
+      {[1,2,3,4,5,6].map(n => <option key={n}>{n}</option>)}
+    </select></label>
+    <p>Total ${quote(quantity) / 100}</p>
+    <button disabled={busy} onClick={order}>{pending ? 'Retry order' : 'Place new order'}</button>
+    <p role="status">{message}</p>
+  </>
+}
+```
 
 | Value | At rest | While awaiting an answer | After a lost reply |
 | --- | --- | --- | --- |
@@ -138,17 +268,22 @@ Do not store a separate total. It can disagree with quantity after an edit. The 
 
 A relative address such as `/api/orders` uses the website's own host. `app/api/orders/route.ts` receives that request on the Next.js server. Its `POST` function sends only the body and a content type to a fixed destination, then preserves the returned status.[^nextapi]
 
-> [!example]- app/api/orders/route.ts
-> ```ts
-> export async function POST(request: Request) {
->   const origin = process.env.API_ORIGIN ?? 'http://127.0.0.1:4000'
->   const response = await fetch(origin + '/orders', {
->     method: 'POST', headers: { 'Content-Type': 'application/json' },
->     body: await request.text(), signal: AbortSignal.timeout(5000)
->   })
->   return Response.json(await response.json(), { status: response.status })
-> }
-> ```
+**Create `app/api/orders/route.ts`**
+
+```ts
+export async function POST(request: Request) {
+  const origin = process.env.API_ORIGIN ?? 'http://127.0.0.1:4000'
+  const response = await fetch(origin + '/orders', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: await request.text(), signal: AbortSignal.timeout(5000)
+  })
+  return Response.json(await response.json(), { status: response.status })
+}
+```
+
+Read the request path from left to right. A browser submits to `/api/orders` on port 3000. The matching folder under `app` contains `route.ts`. Only this server file knows the address on port 4000. `request.text()` consumes the body once. The returned status must survive the trip back, or the screen could mistake a refusal for a receipt.
+
+Try changing the selector to six. Expect $60. Hold off on clicking **Place new order** until chapter five. The quote handler exists, but the kitchen still has nowhere to store a purchase.
 
 A five-second timeout ends our wait. It cannot undo work already committed elsewhere. The client saves a random UUID, a long identifier like `48e8224e-0d58-426a-aea9-dddac4c997b2`, before sending. `sessionStorage` survives reloading that tab. Closing it or changing devices requires a different recovery design, such as signed-in order history.[^storage][^uuid]
 
@@ -166,47 +301,67 @@ React Testing Library renders the component and finds elements by the names peop
 ```bash
 cd ~/olive
 npm i -DE jsdom@31.3.0 @testing-library/react@16.3.3 @testing-library/dom@10.4.2 @testing-library/user-event@14.6.15
-cp "$REF/tests/unit/basket.test.tsx" tests/unit/
-npm test -- -t "delivery disappears"
-npm test -- -t "lost response"
 ```
 
-> [!example]- tests/unit/basket.test.tsx
-> ```tsx
-> // @vitest-environment jsdom
-> import { afterEach, expect, test, vi } from 'vitest'
-> import { cleanup, render, screen } from '@testing-library/react'
-> import userEvent from '@testing-library/user-event'
-> import Basket from '../../app/basket'
->
-> afterEach(() => {
->   cleanup()
->   sessionStorage.clear()
->   vi.unstubAllGlobals()
-> })
->
-> test('delivery disappears at two bowls and returns at one', async () => {
->   const user = userEvent.setup()
->   render(<Basket />)
->   const count = screen.getByRole('combobox', { name: 'Bowls' })
->   await user.selectOptions(count, '2')
->   expect(screen.getByText('Total $20')).toBeTruthy()
->   await user.selectOptions(count, '1')
->   expect(screen.getByText('Total $13')).toBeTruthy()
-> })
->
-> test('a lost response locks the basket until a definite conflict', async () => {
->   const user = userEvent.setup()
->   vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('offline'))
->     .mockResolvedValueOnce(Response.json({ error: 'Too few bowls' }, { status: 409 })))
->   render(<Basket />)
->   await user.click(screen.getByRole('button', { name: 'Place new order' }))
->   expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(true)
->   await user.click(screen.getByRole('button', { name: 'Retry order' }))
->   expect(screen.getByRole('status').textContent).toBe('Too few bowls')
->   expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(false)
-> })
-> ```
+Keep the environment comment as the very first line. It selects the simulated browser just for this file.
+
+**Create `tests/unit/basket.test.tsx`**
+
+```tsx
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import Basket from '../../app/basket'
+
+afterEach(() => {
+  cleanup()
+  sessionStorage.clear()
+  vi.unstubAllGlobals()
+})
+```
+
+Start with the switch you already tested by hand. A named dropdown gives the test the same starting point as a shopper.
+
+**Continue `tests/unit/basket.test.tsx`**
+
+```tsx
+test('delivery disappears at two bowls and returns at one', async () => {
+  const user = userEvent.setup()
+  render(<Basket />)
+  const count = screen.getByRole('combobox', { name: 'Bowls' })
+  await user.selectOptions(count, '2')
+  expect(screen.getByText('Total $20')).toBeTruthy()
+  await user.selectOptions(count, '1')
+  expect(screen.getByText('Total $13')).toBeTruthy()
+})
+```
+
+Now force the two answers the kitchen cannot yet send. A lost answer and an explicit refusal must leave different controls enabled.
+
+**Continue `tests/unit/basket.test.tsx`**
+
+```tsx
+test('a lost response locks the basket until a definite conflict', async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ error: 'Too few bowls' }, { status: 409 })))
+  render(<Basket />)
+  await user.click(screen.getByRole('button', { name: 'Place new order' }))
+  expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'Retry order' }))
+  expect(screen.getByRole('status').textContent).toBe('Too few bowls')
+  expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(false)
+})
+```
+
+```bash
+npm test -- -t "delivery disappears"
+npm test -- -t "lost response"
+npm test
+```
+
+Expect thirteen passing examples overall. If one test reports a missing button, check that you finished replacing the temporary switch and saved `app/basket.tsx`.
 
 The comment on line one selects a browser-like environment for this file only. `render` mounts the basket. A single-selection dropdown has the role `combobox`. Its label supplies the name **Bowls**. Removing the label can break this test while leaving the visible numbers unchanged. Repair the label before reaching for a CSS selector.
 
@@ -244,6 +399,8 @@ A **stub** gives a chosen answer at a boundary. Here `vi.stubGlobal` temporarily
 [^testuserevent]: [[src 2026-12-29 testing userevent]] · Testing Library user-event 14.6.15.
 
 [^testjsdom]: [[src 2026-12-29 testing jsdom]] · jsdom 31.3.0.
+
+[^tsconfig]: [[src 2026-12-29 olive tsconfig]].
 
 > [!lesson-nav] Scaling Saffron · 3 of 13
 > [[Scaling Saffron First Hono API|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron PostgreSQL and Drizzle|Next → PostgreSQL and Drizzle]]

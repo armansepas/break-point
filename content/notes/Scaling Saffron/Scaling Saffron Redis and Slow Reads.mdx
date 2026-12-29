@@ -28,6 +28,8 @@ Cache the menu hint for five seconds and let PostgreSQL decide each sale. Test w
 
 A slow query might be doing unnecessary work. Suppose the kitchen wants only the newest 20 receipts. Open the restored practice copy from [[Scaling Saffron Migrations and Recovery]] with `psql -h 127.0.0.1 -U olive "$restore"` in the same shell. The automated tests remove their own schemas.
 
+If you reopened the terminal, list databases with `psql -h 127.0.0.1 -U olive -d lunch -l` first. Set `restore` to the actual `lunch_restore_…` name from the recovery exercise. Inside psql run `\conninfo` and check that name before making an index. Close the results pager with `q` if it opens.
+
 ```sql
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, cents FROM orders ORDER BY placed_at DESC, id DESC LIMIT 20;
@@ -40,15 +42,140 @@ Read the plan from the scan upward. Look for how many rows were visited, whether
 
 Two rows may still favor reading the whole table. Measure with representative data before accepting extra disk and write costs. `ANALYZE` here executes the query. Restrict this exercise to the shown reads on a disposable copy.
 
+Type `\q` to return to your shell. The new index helps a history listing. Our menu reads one dish by its key, so this index does nothing for the menu.
+
 ## Install a disposable cache
 
 A [[Programming Fundamentals First Words#Cache|cache]] keeps a reusable answer close by. Redis stores a value under a key. Here the value is an advisory stock count. The Compose profile supplies Redis and `CACHE_URL` sets the API's `REDIS_URL`. Start Redis first because our small client stops reconnecting after failure.[^redisclient]
+
+Start in your project root. Install the library that speaks to Redis. The Redis process itself will run in the container you described in `compose.yaml`.
+
+```bash
+cd ~/olive
+npm i -E redis@5.12.5
+```
+
+Open `nano api/server.ts`. Preserve the pool limits and import the new client.
+
+**Replace `api/server.ts`**
+
+```ts
+import { serve } from '@hono/node-server'
+import { Pool } from 'pg'
+import { createClient } from 'redis'
+import { createApi } from './app.ts'
+
+const pool = process.env.DATABASE_URL ? new Pool({
+  connectionString: process.env.DATABASE_URL, max: 5, connectionTimeoutMillis: 1500,
+  statement_timeout: 2500, idle_in_transaction_session_timeout: 5000
+}) : undefined
+pool?.on('error', () => console.error('Idle database connection failed'))
+```
+
+Only create a client when there is an address. Register the error listener before connecting. With the offline queue disabled, a request during an outage can fail quickly. Pass the client into the application even while it is connecting.
+
+**Continue `api/server.ts`**
+
+```ts
+const cache = process.env.REDIS_URL ? createClient({
+  url: process.env.REDIS_URL, disableOfflineQueue: true, socket: { reconnectStrategy: false }
+}) : undefined
+cache?.on('error', () => console.warn('Cache unavailable'))
+void cache?.connect().catch(() => {})
+const api = createApi(pool, cache)
+serve({ fetch: api.fetch, hostname: process.env.HOST_BIND ?? '127.0.0.1',
+  port: Number(process.env.PORT ?? 4000) })
+```
+
+Rebuild `api/app.ts` in four parts. `ReturnType<typeof createClient>` asks TypeScript for the kind of object the factory returns. The question mark lets earlier tests call the factory without a cache. Keep your checkout log.
+
+**Replace `api/app.ts`**
+
+```ts
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { quote } from '../price.ts'
+import { reserve } from './orders.ts'
+import type { Pool } from 'pg'
+import type { createClient } from 'redis'
+
+export function createApi(pool?: Pool, cache?: ReturnType<typeof createClient>) {
+  const api = new Hono()
+  const counts = new Map<number, number>()
+  api.use('/orders', async (c, next) => {
+    const start = performance.now()
+    await next()
+    const status = c.res.status
+    counts.set(status, (counts.get(status) ?? 0) + 1)
+    console.log(JSON.stringify({ event: 'checkout', requestId: crypto.randomUUID(),
+      status, ms: Math.round(performance.now() - start) }))
+  })
+```
+
+Keep the probes and metrics. If Redis disappears, a working database still makes the shop ready.
+
+**Continue `api/app.ts`**
+
+```ts
+  api.use('*', bodyLimit({ maxSize: 1024, onError: c => c.json({ error: 'Too large' }, 413) }))
+  api.onError((_, c) => c.json({ error: 'Retry the same attempt' }, 503))
+  api.get('/live', c => c.json({ alive: true }))
+  api.get('/ready', async c => {
+    if (!pool) return c.json({ ready: false }, 503)
+    await pool.query('SELECT id FROM orders LIMIT 0')
+    return c.json({ ready: true })
+  })
+  api.get('/metrics', c => c.text('# TYPE checkout_requests_total counter\n' +
+    Array.from(counts, ([code, n]) => `checkout_requests_total{code="${code}"} ${n}\n`).join(''),
+    200, { 'Content-Type': 'text/plain; version=0.0.4' }))
+```
+
+Change only the menu read. A missing key gives `null`. A cached zero is the string `"0"` and is a real answer. On a miss, return the database count and start a five-second cache fill. `void` means the response can leave before that write finishes. The catch handles a failed fill.
+
+**Continue `api/app.ts`**
+
+```ts
+  api.get('/menu', async c => {
+    if (!pool) return c.json({ error: 'Connect PostgreSQL' }, 503)
+    const key = 'saffron:v1:dish:7:stock'
+    const hit = cache?.isReady ? await cache.get(key).catch(() => null) : null
+    if (hit !== null) return c.json({ remaining: Number(hit), source: 'cache' })
+    const { rows: [dish] } = await pool.query('SELECT remaining FROM stock WHERE dish=7')
+    if (cache?.isReady) void cache.set(key, String(dish.remaining), { EX: 5 }).catch(() => {})
+    return c.json({ remaining: dish.remaining, source: 'database' })
+  })
+```
+
+Finish with the original order handler. Trace a request for six bowls. It reaches `reserve` without looking at the cached number, even if that number is twelve.
+
+**Continue `api/app.ts`**
+
+```ts
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  api.on('POST', ['/quote', '/orders'], async c => {
+    const body = await c.req.json().catch(() => null)
+    if (!body || typeof body !== 'object' || !('quantity' in body)) return c.json({ error: 'Missing quantity' }, 400)
+    const n = body.quantity
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 6)
+      return c.json({ error: 'Choose one through six bowls' }, 400)
+    if (c.req.path === '/quote') return c.json({ cents: quote(n) })
+    if (!('attempt' in body) || typeof body.attempt !== 'string' || !uuid.test(body.attempt))
+      return c.json({ error: 'Missing or invalid attempt' }, 400)
+    if (!pool) return c.json({ error: 'Connect PostgreSQL' }, 503)
+    const result = await reserve(pool, body.attempt, n)
+    return c.json(result.body, result.status)
+  })
+  return api
+}
+```
+
+Save both files. Run `npm run check && npm test`. If TypeScript says the factory takes only one argument, compare the function signature with the line that passes `cache`. Rebuild the image so Docker runs the code you just saved.
 
 ```bash
 cd ~/olive
 sudo docker compose --profile cache up -d cache
 sudo docker compose exec cache redis-cli ping
-sudo env CACHE_URL=redis://cache:6379 docker compose --profile cache --profile observe up -d
+sudo env CACHE_URL=redis://cache:6379 docker compose --profile cache --profile observe up -d --build
 sudo docker compose exec api node --input-type=module -e '
   for (const path of ["menu","menu"]) {
     const r = await fetch("http://127.0.0.1:4000/" + path)
@@ -84,47 +211,73 @@ sudo docker compose exec api node --input-type=module -e '
 
 Stop `cache` and repeat a menu read. A failed connection should fall back to PostgreSQL. Start the cache and restart the API to reconnect. A stalled connection differs from an immediate error. A production client needs a short deadline, limited retries and capacity to handle misses without overwhelming the store.
 
+```bash
+sudo docker compose stop cache
+sudo docker compose exec api node -e 'fetch("http://127.0.0.1:4000/menu").then(r=>r.json()).then(console.log)'
+sudo docker compose start cache
+sudo docker compose exec cache redis-cli ping
+sudo docker compose restart api
+```
+
+Wait for `PONG` before restarting the API. During the outage look for `source: 'database'`. If you get a connection error to port 4000, check `sudo docker compose logs api` first. The request has to reach Hono to exercise its fallback.
+
 A popular key expiring can send many callers to the same query. Combine simultaneous fills for that key, vary expiration across keys and measure database load with the cache off. If displaying an exact last portion matters, skip the advisory count or label it as an estimate.
 
 ## Test a stale read against a real write
 
 Warm Redis while twelve bowls are available. Change the practice database to zero. A buyer who saw the old count must receive a refusal. Then disconnect the client and verify the menu can still read zero directly from PostgreSQL.
 
-```bash
-cd ~/olive
-npm run test:integration
+
+
+Connect to the temporary service supplied by the test script. Keep the loopback check so a typo cannot target the deployed cache.
+
+**Create `tests/integration/menu.test.ts`**
+
+```ts
+import { createClient } from 'redis'
+import { expect } from 'vitest'
+import { createApi } from '../../api/app.ts'
+import { test } from './shop.ts'
+
+test('stale Redis cannot approve a sale and losing the cache still permits reads', async ({ shop }) => {
+  const url = process.env.TEST_REDIS_URL
+  if (!url || !/^redis:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Use the disposable Redis service')
+  const cache = createClient({ url })
+  await cache.connect()
+  try {
 ```
 
-> [!example]- tests/integration/menu.test.ts
-> ```ts
-> import { createClient } from 'redis'
-> import { expect } from 'vitest'
-> import { createApi } from '../../api/app.ts'
-> import { test } from './shop.ts'
->
-> test('stale Redis cannot approve a sale and losing the cache still permits reads', async ({ shop }) => {
->   const url = process.env.TEST_REDIS_URL
->   if (!url || !/^redis:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Use the disposable Redis service')
->   const cache = createClient({ url })
->   await cache.connect()
->   try {
->     const app = createApi(shop, cache)
->     const menu = async () => (await app.request('/menu')).json()
->     expect(await menu()).toEqual({ source: 'database', remaining: 12 })
->     await expect.poll(menu).toEqual({ source: 'cache', remaining: 12 })
->     await shop.query('UPDATE stock SET remaining=0')
->     const response = await app.request('/orders', {
->       method: 'POST', body: JSON.stringify({ attempt: crypto.randomUUID(), quantity: 1 })
->     })
->     expect(response.status).toBe(409)
->     expect(await response.json()).toEqual({ error: 'Too few bowls' })
->     cache.destroy()
->     expect(await menu()).toEqual({ source: 'database', remaining: 0 })
->   } finally {
->     if (cache.isOpen) cache.destroy()
->   }
-> })
-> ```
+Wait until the response actually came from Redis. Now simulate another buyer emptying the kitchen.
+
+**Continue `tests/integration/menu.test.ts`**
+
+```ts
+    const app = createApi(shop, cache)
+    const menu = async () => (await app.request('/menu')).json()
+    expect(await menu()).toEqual({ source: 'database', remaining: 12 })
+    await expect.poll(menu).toEqual({ source: 'cache', remaining: 12 })
+    await shop.query('UPDATE stock SET remaining=0')
+```
+
+Try one order. Check the exact reason it failed, disconnect and read again. Always release an open socket in `finally`.
+
+**Continue `tests/integration/menu.test.ts`**
+
+```ts
+    const response = await app.request('/orders', {
+      method: 'POST', body: JSON.stringify({ attempt: crypto.randomUUID(), quantity: 1 })
+    })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: 'Too few bowls' })
+    cache.destroy()
+    expect(await menu()).toEqual({ source: 'database', remaining: 0 })
+  } finally {
+    if (cache.isOpen) cache.destroy()
+  }
+})
+```
+
+Run `npm run test:integration`. Find the menu test in the output. Change the expected cached count to eleven once to see the failed comparison, then restore twelve and rerun.
 
 `expect.poll` repeats the read until the asynchronous cache fill becomes visible or the check times out. A fixed delay can be too short on a busy machine and needlessly long on a quiet one. Look for both the value and the source. Reading twelve from PostgreSQL twice would not exercise the cache.[^testvitest]
 

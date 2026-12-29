@@ -38,6 +38,8 @@ Expect a completed migration, a healthy database and passing fast and integratio
 
 Create `rush.mjs` in your practice directory. This temporary load generator asks the private menu for 120 answers. The workers below are concurrent loops in one Node process. They do not create orders. `performance.now()` measures elapsed milliseconds. Sort the timings numerically before choosing the 95th percentile, the observation at or above 95 percent of the sample.
 
+**Create `rush.mjs`**
+
 ```js
 const width = Number(process.argv[2] ?? 1)
 if (![1, 6, 12].includes(width)) throw Error('Use 1, 6 or 12')
@@ -152,6 +154,103 @@ Keep the results, release revision, restore time and rollback instructions. The 
 
 Mina buys two bowls. The server saves the receipt and the phone loses the answer. To test that exact failure, let the real write finish before cutting off the response. Aborting an outgoing request immediately would test a different story.[^testplaywrightnet]
 
+
+
+Open `nano tests/e2e/checkout.spec.ts`. Keep the import and single-bowl test from the deployment chapter. Start a second test below its closing line.
+
+**Append `tests/e2e/checkout.spec.ts`**
+
+```ts
+test('a phone recovers the committed receipt after a lost reply and reload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const count = page.getByRole('combobox', { name: 'Bowls' })
+  await count.selectOption('2')
+  await expect(page.getByText('Total $20')).toBeVisible()
+```
+
+Let the real server commit. Save its answer in the test and withhold it from the page exactly once.
+
+**Continue `tests/e2e/checkout.spec.ts`**
+
+```ts
+  let committed: { id: number, cents: number } | undefined
+  await page.route('**/api/orders', async route => {
+    // Send the real write first. Drop only the answer on the way back.
+    const result = await route.fetch()
+    expect(result.status()).toBe(201)
+    committed = await result.json()
+    await route.abort()
+  }, { times: 1 })
+```
+
+Reload while the buyer is uncertain. The saved quantity must survive and editing it must be disabled.
+
+**Continue `tests/e2e/checkout.spec.ts`**
+
+```ts
+  await page.getByRole('button', { name: 'Place new order' }).click()
+  await expect(page.getByRole('status')).toContainText('No confirmed result')
+  expect(committed).toMatchObject({ id: expect.any(Number), cents: 2000 })
+  await page.reload()
+  await expect(count).toHaveValue('2')
+  await expect(count).toBeDisabled()
+```
+
+Listen before clicking so even a fast reply is captured. Compare the entire receipt. Confirm the pending state clears on a fresh page.
+
+**Continue `tests/e2e/checkout.spec.ts`**
+
+```ts
+  const replay = page.waitForResponse('**/api/orders')
+  await page.getByRole('button', { name: 'Retry order' }).click()
+  const response = await replay
+  expect(response.status()).toBe(200)
+  expect(await response.json()).toEqual(committed)
+  await expect(page.getByRole('status')).toHaveText('Receipt ' + committed!.id + ' · $20')
+  await expect(count).toBeEnabled()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Place new order' })).toBeEnabled()
+})
+```
+
+Add a third case. Bypass the form and send an invalid amount, a valid purchase and a changed retry through Next.js. This catches a proxy that accidentally turns every response into a success.
+
+**Continue `tests/e2e/checkout.spec.ts`**
+
+```ts
+test('the public route rejects invalid input and conflicting reuse', async ({ request }) => {
+  const attempt = crypto.randomUUID()
+  const buy = (quantity: number) => request.post('/api/orders', { data: { attempt, quantity } })
+  expect((await buy(0)).status()).toBe(400)
+  expect((await buy(1)).status()).toBe(201)
+  const conflict = await buy(2)
+  expect(conflict.status()).toBe(409)
+  expect(await conflict.json()).toEqual({ error: 'Attempt already used' })
+})
+```
+
+Keep `playwright.config.ts` from the first deployment. Add the Vitest configuration at the project root. The coverage tool was installed with Vitest in chapter one.
+
+**Create `vitest.config.ts`**
+
+```ts
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  test: {
+    include: ['tests/unit/**/*.test.{ts,tsx}', 'tests/integration/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      include: ['price.ts', 'api/*.ts', 'app/**/*.tsx', 'app/api/**/*.ts'],
+      reporter: ['text', 'html']
+    }
+  }
+})
+```
+
+Save your work and stop the local development server. `npm ci` installs a clean set of packages from your lockfile. From here expect three Playwright checks, including the original single-bowl sale.
+
 ```bash
 cd ~/olive
 npm ci
@@ -163,61 +262,6 @@ npm run test:stack
 
 Use the [[Scaling Saffron Docker and the First VPS#Test the deployed shop in Chromium|private deployment prerequisites]]. These checks create their own environment. You can also run `npm run test:e2e` to repeat only the deployment and browser checks.
 
-> [!example]- tests/e2e/checkout.spec.ts
-> ```ts
-> import { expect, test } from '@playwright/test'
->
-> test('the deployed shop can sell a single bowl', async ({ page }) => {
->   await page.goto('/')
->   await expect(page.getByText('Total $13')).toBeVisible()
->   await page.getByRole('button', { name: 'Place new order' }).click()
->   await expect(page.getByRole('status')).toHaveText(/^Receipt \d+ · \$13$/)
-> })
->
-> test('a phone recovers the committed receipt after a lost reply and reload', async ({ page }) => {
->   await page.setViewportSize({ width: 390, height: 844 })
->   await page.goto('/')
->   const count = page.getByRole('combobox', { name: 'Bowls' })
->   await count.selectOption('2')
->   await expect(page.getByText('Total $20')).toBeVisible()
->
->   let committed: { id: number, cents: number } | undefined
->   await page.route('**/api/orders', async route => {
->     // Send the real write first. Drop only the answer on the way back.
->     const result = await route.fetch()
->     expect(result.status()).toBe(201)
->     committed = await result.json()
->     await route.abort()
->   }, { times: 1 })
->   await page.getByRole('button', { name: 'Place new order' }).click()
->   await expect(page.getByRole('status')).toContainText('No confirmed result')
->   expect(committed).toMatchObject({ id: expect.any(Number), cents: 2000 })
->   await page.reload()
->   await expect(count).toHaveValue('2')
->   await expect(count).toBeDisabled()
->
->   const replay = page.waitForResponse('**/api/orders')
->   await page.getByRole('button', { name: 'Retry order' }).click()
->   const response = await replay
->   expect(response.status()).toBe(200)
->   expect(await response.json()).toEqual(committed)
->   await expect(page.getByRole('status')).toHaveText('Receipt ' + committed!.id + ' · $20')
->   await expect(count).toBeEnabled()
->   await page.reload()
->   await expect(page.getByRole('button', { name: 'Place new order' })).toBeEnabled()
-> })
->
-> test('the public route rejects invalid input and conflicting reuse', async ({ request }) => {
->   const attempt = crypto.randomUUID()
->   const buy = (quantity: number) => request.post('/api/orders', { data: { attempt, quantity } })
->   expect((await buy(0)).status()).toBe(400)
->   expect((await buy(1)).status()).toBe(201)
->   const conflict = await buy(2)
->   expect(conflict.status()).toBe(409)
->   expect(await conflict.json()).toEqual({ error: 'Attempt already used' })
-> })
-> ```
-
 ### Read the failure in sequence
 
 1. A mobile-width Chromium window selects two bowls. The browser sees $20. This is a small viewport, not a physical phone.
@@ -228,24 +272,7 @@ Use the [[Scaling Saffron Docker and the First VPS#Test the deployed shop in Chr
 
 The Playwright configuration restricts the destination to a local test port, keeps a trace on failure and uses one worker for this shared twelve-bowl deployment. Each journey has its own browser state. Add separate inventory fixtures before increasing parallel writers.[^testplaywright]
 
-> [!example]- playwright.config.ts
-> ```ts
-> import { defineConfig } from '@playwright/test'
->
-> const baseURL = process.env.TEST_WEB
-> if (!baseURL || !/^http:\/\/127\.0\.0\.1:\d+$/.test(baseURL)) {
->   throw new Error('Use npm run test:e2e to start a private test deployment')
-> }
-> export default defineConfig({
->   testDir: './tests/e2e',
->   workers: 1,
->   forbidOnly: true,
->   use: {
->     baseURL, trace: 'retain-on-failure',
->     launchOptions: { executablePath: process.env.CHROMIUM_PATH }
->   }
-> })
-> ```
+
 
 ### Diagnose a failure before adding retries
 
@@ -261,72 +288,78 @@ Open a failed run with `npx playwright show-trace path/to/trace.zip` using the p
 
 ### Put the checks in continuous integration
 
-Continuous integration, or CI, repeats the same checks on a clean machine when code changes. The repository workflow runs for changes to the companion or its workflow and can also be started manually. It installs the locked dependencies, checks TypeScript, runs the fast suite, installs Chromium and then runs the disposable stack.[^testactions][^testplaywrightci]
+Continuous integration, or CI, repeats the same checks on a clean machine when code changes. Your workflow runs on pushes to main and on pull requests. You can also start it manually. It installs the locked dependencies, checks TypeScript, runs the fast suite, installs Chromium and then runs the disposable stack.[^testactions][^testplaywrightci]
 
-> [!example]- .github/workflows/scale.yml
-> ```yml
-> name: Scaling Saffron
-> on:
->   push:
->     branches: [main]
->     paths: ['labs/scale/**', '.github/workflows/scale.yml']
->   pull_request:
->     paths: ['labs/scale/**', '.github/workflows/scale.yml']
->   workflow_dispatch:
->
-> permissions:
->   contents: read
->
-> jobs:
->   checkout-tests:
->     runs-on: ubuntu-24.04
->     timeout-minutes: 20
->     defaults:
->       run:
->         working-directory: labs/scale
->     steps:
->       - uses: actions/checkout@v7
->         with:
->           persist-credentials: false
->       - uses: actions/setup-node@v7
->         with:
->           node-version: 24.22.3
->           cache: npm
->           cache-dependency-path: labs/scale/package-lock.json
->       - run: npm ci
->       - run: npm run check
->       - run: npm run test:coverage
->       - run: npx playwright install --with-deps chromium --only-shell
->       - run: npm run test:stack
-> ```
+Create the hidden directory in your own project. GitHub looks here for workflow definitions. Each dash under `steps` starts a step on the same temporary Ubuntu machine. The job has read access to the repository and uses disposable services.
 
-If building a separate repository with `package.json` at its root, remove the workflow's `working-directory` setting, use `package-lock.json` as the cache path and adapt the path filters. Keep the original layout when contributing to Break Point.
+```bash
+mkdir -p .github/workflows
+```
+
+**Create `.github/workflows/scale.yml`**
+
+```yml
+name: Scaling Saffron
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checkout-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run test:coverage
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npm run test:stack
+```
+
+This version assumes `package.json` is at the root of your repository. The Break Point companion lives in a subdirectory and uses different paths. Review `git status --short` and commit the workflow alongside your saved tests. Keep credentials, archives, coverage output and Playwright traces out of Git. Once you push to your own GitHub repository, open Actions → Scaling Saffron and expand the first failing step. Reproduce that command locally before changing the workflow.
 
 ### Read coverage honestly
 
 `vitest.config.ts` selects test files and V8 coverage. Open `coverage/index.html` after `npm run test:coverage`. Pick one missed branch and write a changed input that would fail if that branch disappeared. The report shows which lines ran in the fast suite. The separate Docker and browser runs do not feed this report.[^testvitestcoverage]
 
-> [!example]- vitest.config.ts
-> ```ts
-> import { defineConfig } from 'vitest/config'
->
-> export default defineConfig({
->   test: {
->     include: ['tests/unit/**/*.test.{ts,tsx}', 'tests/integration/**/*.test.ts'],
->     coverage: {
->       provider: 'v8',
->       include: ['price.ts', 'api/*.ts', 'app/**/*.tsx', 'app/api/**/*.ts'],
->       reporter: ['text', 'html']
->     }
->   }
-> })
-> ```
+
 
 > [!ai] Local verification
 > A clean install passed 16 fast Vitest examples, six PostgreSQL and Redis integration examples and three Playwright checks, followed by a comparison of the restored stock and receipts. The Playwright download endpoint returned HTTP 403 on the development host, so the local runs used an already installed Chromium executable via `CHROMIUM_PATH`. CI installs its own browser. Stripe and S3 checks use offline fixtures.
 
 > [!question]- All functional tests passed. Can you promise six checkouts per second?
 > No. The tests establish specific outcomes. Use the separate timed load exercise with realistic arrivals and record latency, error rate and saturation before promising capacity.
+
+## Check your own build
+
+From `~/olive` run `git ls-files` after committing. Compare your files by responsibility. You can have extra notes or the temporary load script.
+
+| Location | Files you should recognize |
+| --- | --- |
+| Root | `package.json`, `package-lock.json`, `price.ts`, `tsconfig.json`, `.gitignore` |
+| Browser and proxy | `app/layout.tsx`, `app/page.tsx`, `app/basket.tsx`, `app/api/orders/route.ts` |
+| HTTP and business rules | `api/server.ts`, `api/app.ts`, `api/orders.ts`, `api/extensions.ts` |
+| Storage | `db/schema.ts`, `db/001.sql` through `db/003.sql`, `db/claim.sql`, `db/complete.sql` |
+| Operations | `Dockerfile`, `.dockerignore`, `compose.yaml`, `prometheus.yml` |
+| Test setup | `vitest.config.ts`, `playwright.config.ts`, `tests/compose.yaml`, `tests/stack.sh`, `.github/workflows/scale.yml` |
+| Fast checks | `tests/unit/` with `price.test.ts`, `api.test.ts`, `basket.test.tsx`, `providers.test.ts` |
+| Real dependencies | `tests/integration/` with `shop.ts`, `orders.test.ts`, `payment.test.ts`, `menu.test.ts`, `jobs.test.ts` |
+| Browser | `tests/e2e/checkout.spec.ts` |
+
+Close the guide. Find where a second click could create a duplicate, where the last portion is protected and where the receipt survives a reload. Check your answer by tracing the saved attempt from `basket.tsx` through `route.ts` and `api/app.ts` into `api/orders.ts`. The browser remembers the attempt. PostgreSQL holds the receipt. The conditional stock update guards the last bowl. Only now compare a troublesome file with the [finished implementation](https://github.com/armansepas/break-point/tree/main/labs/scale).
 
 ## Check yourself
 

@@ -28,28 +28,21 @@ Record the kitchen instruction alongside payment. A worker can retry with a fres
 
 A [[Programming Fundamentals First Words#Queue|queue]] is work waiting for a handler. A worker is a program that picks it up. The payment statement already writes a kitchen job in the same transaction as the paid transition. That closes the gap between saving payment and remembering the work.[^drizzletx]
 
-For this rehearsal use a restored practice database containing a receipt and both migrations. Connect with `psql -h 127.0.0.1 -U olive "$restore"`. The following creates a **fictional** paid example for the first receipt. Never synthesize a payment in a real store.
+In `~/olive` create three files. The migration adds a deadline, an ownership token and a count of tries. A new row starts at zero with no owner. This is an optional migration for the worker exercise. Leave the base shop at 002.
+
+**Create `db/003.sql`**
 
 ```sql
 BEGIN;
-INSERT INTO payments(order_id,session_id,paid_at)
-SELECT id, 'practice-' || id, now() FROM orders ORDER BY id LIMIT 1
-ON CONFLICT DO NOTHING;
-INSERT INTO kitchen_jobs(order_id)
-SELECT order_id FROM payments WHERE paid_at IS NOT NULL
-ON CONFLICT DO NOTHING;
 ALTER TABLE kitchen_jobs ADD COLUMN IF NOT EXISTS lease_until timestamptz;
 ALTER TABLE kitchen_jobs ADD COLUMN IF NOT EXISTS claim uuid;
 ALTER TABLE kitchen_jobs ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;
 COMMIT;
-TABLE kitchen_jobs;
 ```
 
-An empty table means there was no paid example. Check your restored orders before proceeding. A **lease** is permission to work until a deadline. It lets a replacement worker recover a task when the first worker disappears.
+Pick one unfinished job. `SKIP LOCKED` lets another worker pass a row while the first worker is updating it. After that update commits, the deadline protects the row. Each successful claim generates a fresh token.
 
-## Race two workers
-
-Open two psql sessions on that same copy. Run the statement in A and immediately again in B. Copy the UUID returned in A. The database claims a job in a short statement and releases its locks before any network call.
+**Create `db/claim.sql`**
 
 ```sql
 WITH candidate AS (
@@ -66,6 +59,49 @@ WHERE job.order_id = candidate.order_id
 RETURNING job.order_id, job.claim, job.attempts;
 ```
 
+Finish only if the caller still owns the lease. `$1` is the first value the Node database driver supplies. Save this file for the automated test. In the terminal you will use a prompt in its place.
+
+**Create `db/complete.sql`**
+
+```sql
+UPDATE kitchen_jobs SET completed_at = now()
+WHERE claim = $1::uuid AND completed_at IS NULL AND lease_until > now()
+RETURNING order_id;
+```
+
+Use the restored database from [[Scaling Saffron Migrations and Recovery#Restore somewhere else|the recovery rehearsal]]. If you closed the shell, run `psql -h 127.0.0.1 -U olive -d lunch -l` and set `restore` to your actual `lunch_restore_…` name. Start psql from `~/olive` so it can find the files.
+
+```bash
+cd ~/olive
+psql -h 127.0.0.1 -U olive -d "$restore" -v ON_ERROR_STOP=1
+```
+
+Inside psql run `\conninfo`. Stop unless this is the restored copy. Run `\dt` and `TABLE orders;`. You need a receipt and the tables from migration 002. If the payment tables are absent run `\i db/002.sql`. Now type `\i db/003.sql`. Expect three `ALTER TABLE` messages and a commit. The following creates a **fictional** paid example for the first receipt. Never synthesize a payment in a real store.
+
+```sql
+BEGIN;
+INSERT INTO payments(order_id,session_id,paid_at)
+SELECT id, 'practice-' || id, now() FROM orders ORDER BY id LIMIT 1
+ON CONFLICT DO NOTHING;
+INSERT INTO kitchen_jobs(order_id)
+SELECT order_id FROM payments WHERE paid_at IS NOT NULL
+ON CONFLICT DO NOTHING;
+COMMIT;
+TABLE kitchen_jobs;
+```
+
+An empty table means there was no paid example. Check your restored orders before proceeding. A **lease** is permission to work until a deadline. It lets a replacement worker recover a task when the first worker disappears.
+
+## Race two workers
+
+Keep the first terminal open as A. In another terminal B, change to `~/olive` and connect to the same restored database using its literal name. Check both with `\conninfo`. In A type the following psql command, then immediately type it in B.
+
+```sql
+\i db/claim.sql
+```
+
+Save the claim UUID printed in A. The database releases its row lock at the end of the statement. Both terminals must be outside any explicit transaction.
+
 With one job, B gets nothing while A's lease is current. Pretend A crashed. Wait past 30 seconds and repeat in B. The same job now has a different claim. Try completing it with the old claim in A, using psql's prompt to enter the UUID.
 
 ```sql
@@ -76,6 +112,8 @@ RETURNING order_id;
 ```
 
 A gets zero rows. Complete using B's current claim before its deadline. If it too expired, claim again. After five attempts this example leaves the unfinished row for human inspection. Alert on those rows and on the oldest waiting job. See [[Saffron Queue Workers#Recover a lost worker|lease recovery]].
+
+Repeat the prompt and update in B with its new UUID. Look for `UPDATE 1` and the original order number. Run `\i db/claim.sql` again. With no unfinished jobs you get zero rows. Exit both terminals with `\q`.
 
 ## Account for the outside world
 
@@ -104,31 +142,48 @@ One worker claims a paid order. Its lease expires while it is busy. A replacemen
 
 The lab keeps the column additions in `db/003.sql`, the selection and lease update in `db/claim.sql` and the conditional finish in `db/complete.sql`. These are the optional worker exercise files. The base shop still migrates through 002. In the finish statement `$1` binds the worker's claim instead of prompting interactively.
 
-> [!example]- tests/integration/jobs.test.ts
-> ```ts
-> import { expect } from 'vitest'
-> import { test, sqlFile } from './shop.ts'
->
-> test('only the replacement worker can finish an expired claim', async ({ shop }) => {
->   await shop.query(await sqlFile('002'))
->   await shop.query(await sqlFile('003'))
->   await shop.query(`
->     INSERT INTO orders(attempt,dish,quantity,cents) VALUES(gen_random_uuid(),7,1,1300);
->     INSERT INTO payments VALUES(1,'cs_test_job',now());
->     INSERT INTO kitchen_jobs(order_id) VALUES(1)`)
->   const claim = await sqlFile('claim')
->   const complete = await sqlFile('complete')
->   const workers = await Promise.all([shop.query(claim), shop.query(claim)])
->   expect(workers.map(r => r.rowCount).sort()).toEqual([0, 1])
->   const [old] = workers.flatMap(r => r.rows)
->   await shop.query("UPDATE kitchen_jobs SET lease_until=now()-interval '1 second'")
->   const [fresh] = (await shop.query(claim)).rows
->   expect(fresh.attempts).toBe(2)
->   expect((await shop.query(complete, [old.claim])).rowCount).toBe(0)
->   expect((await shop.query(complete, [fresh.claim])).rowCount).toBe(1)
->   expect((await shop.query(claim)).rowCount).toBe(0)
-> })
-> ```
+Set up a single job in the isolated schema. The fixture already applied migration 001.
+
+**Create `tests/integration/jobs.test.ts`**
+
+```ts
+import { expect } from 'vitest'
+import { test, sqlFile } from './shop.ts'
+
+test('only the replacement worker can finish an expired claim', async ({ shop }) => {
+  await shop.query(await sqlFile('002'))
+  await shop.query(await sqlFile('003'))
+  await shop.query(`
+    INSERT INTO orders(attempt,dish,quantity,cents) VALUES(gen_random_uuid(),7,1,1300);
+    INSERT INTO payments VALUES(1,'cs_test_job',now());
+    INSERT INTO kitchen_jobs(order_id) VALUES(1)`)
+```
+
+Launch both claims before waiting. Sort their row counts because we cannot predict which worker wins.
+
+**Continue `tests/integration/jobs.test.ts`**
+
+```ts
+  const claim = await sqlFile('claim')
+  const complete = await sqlFile('complete')
+  const workers = await Promise.all([shop.query(claim), shop.query(claim)])
+  expect(workers.map(r => r.rowCount).sort()).toEqual([0, 1])
+  const [old] = workers.flatMap(r => r.rows)
+```
+
+Force expiry in the database and compare both tokens. The final query checks that a completed job stays completed.
+
+**Continue `tests/integration/jobs.test.ts`**
+
+```ts
+  await shop.query("UPDATE kitchen_jobs SET lease_until=now()-interval '1 second'")
+  const [fresh] = (await shop.query(claim)).rows
+  expect(fresh.attempts).toBe(2)
+  expect((await shop.query(complete, [old.claim])).rowCount).toBe(0)
+  expect((await shop.query(complete, [fresh.claim])).rowCount).toBe(1)
+  expect((await shop.query(claim)).rowCount).toBe(0)
+})
+```
 
 Run `npm run test:integration`. The [[Scaling Saffron PostgreSQL and Drizzle#Test a constraint at the database door|fresh shop fixture]] starts empty. It creates one paid order and one waiting job. Two simultaneous claim statements must return one row between them.[^testvitestfixtures]
 
