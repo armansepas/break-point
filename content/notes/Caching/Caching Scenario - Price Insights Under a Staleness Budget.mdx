@@ -1,7 +1,7 @@
 ---
 id: caching/scenario-salary-insights-under-a-staleness-budget
 title: "Caching Scenario - Price Insights Under a Staleness Budget"
-description: "Price statistics may be ten minutes old. Does a ten-minute cache always meet the rule?"
+description: "Price statistics may be 15 minutes old. Does a 15-minute cache always meet the rule?"
 type: scenario
 status: draft
 sources: ["[[src 2026-11-29 caching docs]]"]
@@ -9,7 +9,7 @@ topics: ["[[_Caching|Caching]]"]
 uses: ["[[_PostgreSQL|PostgreSQL]]", "Redis / Valkey (no topic yet)", "redis (node-redis) (no topic yet)", "lru-cache (no topic yet)"]
 level: mid
 created: 2026-11-29
-updated: 2026-12-27
+updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -21,7 +21,7 @@ tags: [scenario, caching, redis, valkey, http]
 # Caching Scenario - Price Insights Under a Staleness Budget
 
 > [!ai] Saffron · Try it
-> Price statistics may be ten minutes old. Does a ten-minute [[Programming Fundamentals First Words#Cache|cache]] always meet the rule?
+> Price statistics may be 15 minutes old. Does a 15-minute [[Programming Fundamentals First Words#Cache|cache]] always meet the rule?
 
 > [!example]- Walk through the answer
 > The source report might already be old when cached. Measure age from the underlying data and include refresh time.
@@ -613,6 +613,33 @@ ETag: "r70mU6H0rUfTOE-wRzUSYFkDD1c"
 > - Outage: stop Redis, check requests still answer and the DB load stays bounded.
 >
 > These are exactly the runs in the Verified callout.
+
+## Spend the last 90 seconds deliberately
+
+A 15-minute freshness budget is 900 seconds. A recorded worst case of 810 seconds leaves 90 seconds for any additional age that the model omitted.
+
+> [!ai] Failure rehearsal
+> The longest fresh interval is 330 seconds. Add 300 seconds of stale serving in the application and 180 at the edge to obtain 810. The browser uses the same HTTP age, so its 60 seconds do not restart when the response arrives. If a new reporting source can supply results already 120 seconds old, the worst case becomes 930. The extra age belongs before every cache.
+
+Keep the reporting delay at 120 seconds and the edge allowance at 180. Find the largest application stale interval that preserves the 900-second promise with fresh time at 330.
+
+> [!tip]- Hint
+> Remove the fixed costs first. A budget is shared even when different teams own the layers.
+
+> [!success]- Expected observations
+> Subtract 120, 180 and 330 from 900. That leaves 270 seconds for application stale serving, with no margin. Choose less if transit and computation still need room. Test the maximum fresh interval, not the average.
+>
+> Review [[Caching TTL and Invalidation#Carry a freshness budget across layers|carrying the original deadline]].
+
+A dashboard reports zero age whenever the origin rebuilds a response from an old report. Which timestamps would expose the false reset?
+
+> [!tip]- Hint
+> Compare when the underlying observations were current with when the HTTP response was generated.
+
+> [!success]- Recovery decision
+> Preserve the report’s data cutoff and record the response creation and observation times. A 12:00 report packaged at 12:12 and viewed at 12:16 is 16 minutes old even if the HTTP response is only four minutes old. Verify the widget suppresses or refreshes an over-budget result under the agreed policy.
+>
+> Review [[Caching CDNs and Shared Caches#Account for time already spent at the edge|accounting for response age]].
 
 ## Say it in 30 seconds
 

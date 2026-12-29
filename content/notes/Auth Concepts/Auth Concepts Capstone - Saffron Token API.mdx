@@ -8,7 +8,7 @@ sources: ["[[src 2026-11-29 auth-concepts docs]]"]
 topics: ["[[_Auth Concepts|Auth Concepts]]"]
 uses: ["[[Scaling Saffron First Hono API#Match a Hono route|Hono]]", "[[_PostgreSQL|PostgreSQL]]", "[[_Node Backend|Node Backend]]", "jose (no topic yet)", "pg (no topic yet)", "argon2 (no topic yet)", "Vitest (no topic yet)"]
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -23,7 +23,7 @@ tags: [capstone, auth, security, jwt, tokens, rbac]
 > After sign-out an old [[Programming Fundamentals First Words#Request|request]] still tries to save a dish. What should the [[Programming Fundamentals First Words#API|API]] do?
 
 > [!example]- Walk through the answer
-> Check the [[Programming Fundamentals First Words#Session|session]] or credential according to the revocation policy. Reject invalid access and leave the saved list unchanged.
+> This capstone ends renewal for the signed-out device. An already issued access token can still work until it expires. For immediate refusal, compare [[Auth Concepts Scenario - Revoke Access Immediately#The plan|the alternative revocation policy]].
 
 > [!abstract] What we're building
 > Saffron’s API's sign-in for the mobile app: a 10-minute [[Auth Concepts JWT|JWT]] access token, a rotating refresh token with reuse detection, and role + ownership checks so customers and owners only touch what's theirs. A 19-test suite against real PostgreSQL proves it.
@@ -1186,6 +1186,33 @@ npm run dev         # http://localhost:8787/api
 - **Rate-limit `/login` and `/refresh`** (OWASP's throttling guidance isn't in the source set yet).
 - **Swap `stub-data.ts`** for the [[_Drizzle ORM|Drizzle ORM]] slice's queries, and move the users table's role and `restaurant_id` there.
 - **Sender-constrained tokens** (DPoP), the other option RFC 9700 allows instead of rotation, which this topic doesn't cover yet.
+
+## Check both devices after sign-out
+
+In this capstone sign-out ends a device’s ability to renew. An access token already issued to that device can still pass its local checks until expiry. The distinction matters if the product promises immediate loss of access.
+
+> [!ai] Failure rehearsal
+> Use invented credentials and a controlled clock. A phone signs in at minute 0, a tablet at minute 2. Both receive ten-minute access tokens in separate refresh families. The phone signs out at minute 4. At minute 5 its renewal fails, yet a permitted request with its original access token still succeeds. The tablet can still renew. Assume no clock tolerance and make no renewal requests that would change these times outside the specified checks.
+
+Write the expected results at minute 11 for the two original access tokens and the two devices’ renewal rights.
+
+> [!tip]- Hint
+> Mark each issuance and expiry on a line. Apply the logout to only the family presented.
+
+> [!success]- Expected observations
+> The phone’s original pass expired at 10 and its renewal right ended at 4. The tablet’s pass remains usable until 12 and its family can still renew. Treating phone logout as an account-wide action would fail this test.
+>
+> Review [[Auth Concepts Access and Refresh Tokens#2. Rotation and reuse detection|rotation within a family]].
+
+A new requirement forbids a protected update from the phone immediately after sign-out. Which result at minute 5 must change, and what server check could support it without ending the tablet session?
+
+> [!tip]- Hint
+> A pass issued earlier cannot describe a logout that happened later.
+
+> [!success]- Recovery decision
+> Reject the phone’s update and check that the stored value did not change. Bind access to a device session the service checks for current validity on protected requests. An account-wide generation change would also affect the tablet, so test the two devices separately.
+>
+> Review [[Auth Concepts Sessions and Cookies#5. Expire on the server: idle, absolute, logout|checking current session state]].
 
 ## Check yourself
 

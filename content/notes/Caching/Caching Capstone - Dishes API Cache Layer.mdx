@@ -8,7 +8,7 @@ sources: ["[[src 2026-11-29 caching docs]]", "[[src 2026-11-29 caching capstone 
 topics: ["[[_Caching|Caching]]"]
 uses: ["[[Scaling Saffron First Hono API#Match a Hono route|Hono]]", "[[_PostgreSQL|PostgreSQL]]", "Redis / Valkey", "node-redis", "lru-cache"]
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -1352,6 +1352,33 @@ npm run dev                 # dishes API on http://localhost:3001
 - **Close the stale-set race:** store `updatedAt` in each entry and refuse to overwrite a newer one (see the note in [[Caching TTL and Invalidation]]).
 - **Measure it:** hit rate from `INFO stats` and per-layer [[Programming Fundamentals First Words#Latency|latency]] as metrics, with [[System Design Observability#Follow an OpenTelemetry trace|OpenTelemetry]].
 - **The real stack:** swap the stand-ins for `packages/db` ([[_Drizzle ORM|Drizzle ORM]]) and a Zod schema for the `PATCH` body ([[_Zod|Zod]]), and put a CDN in front with a purge on write ([[Caching CDNs and Shared Caches]]).
+
+## Reproduce a stale miss after creating a dish
+
+A saved “not found” result is still a cache entry. Creating the missing dish can leave a different process returning the old absence even after the shared store is cleared.
+
+> [!ai] Failure rehearsal
+> On an isolated fixture, let process B read missing dish 71 at second 0 and save that answer locally for ten seconds. At second 2 process A creates it and clears the shared copy. Assume B receives no invalidation and its local lifetime is fixed. At second 3 A reads the new dish while B can still answer “not found”. Bypass browser and edge caches for this exercise.
+
+Plan observations at seconds 3 and 11 that distinguish B’s local entry from a failed database write. Assume the shared store is healthy and the new row remains present.
+
+> [!tip]- Hint
+> Read the authoritative row once and route the two later reads to B itself.
+
+> [!success]- Expected observations
+> Confirm the saved row exists. At 3 B can return its local miss without contacting the shared store. At 11 that entry has expired, so B should reload and return dish 71. A persistent miss now warrants checking the shared key and lookup path.
+>
+> Review [[Caching In-Memory LRU vs Redis#3. Two tiers and cross-process invalidation|local and shared copies]].
+
+The product allows no false absence after a successful create for the creator. Shortening every local lifetime to one second still fails a test at 0.2 seconds after creation. How can the creator get a correct result without flushing every menu?
+
+> [!tip]- Hint
+> Separate a confirmation read from unrelated public traffic.
+
+> [!success]- Recovery decision
+> Return the committed dish in the creation response and direct any required confirmation read to an authoritative path that bypasses older negative entries. Test it through B immediately after creation. A shorter timer reduces the exposure but leaves a window.
+>
+> Review [[Caching TTL and Invalidation#3. Invalidation strategies|retiring a known stale answer]].
 
 ## Check yourself
 

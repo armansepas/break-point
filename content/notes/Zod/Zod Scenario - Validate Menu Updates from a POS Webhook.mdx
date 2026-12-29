@@ -9,7 +9,7 @@ topics: ["[[_Zod|Zod]]"]
 uses: ["hono (no topic yet)", "[[_Node Backend|Node Backend]]", "[[_TypeScript|TypeScript]]", "[[_Web Platform|Web Platform]]"]
 level: mid
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -37,11 +37,11 @@ tags: [scenario, zod, validation, api]
 > Last week a partner sent `"priceMin": "85000"`, left out `priceMax`, and sent `postedAt` as a string. We stored it, and the dishes page crashed with `postedAt.toLocaleDateString is not a function`.
 > How would you make this boundary safe?"
 
-An **ATS** (customer tracking system) is the ordering software an owner already uses. A **webhook** is a [[Programming Fundamentals First Words#URL|URL]] on our side that their system calls when something happens.
+A **point-of-sale system** (POS) is the software the restaurant uses to record sales and manage its menu. A **webhook** is a [[Programming Fundamentals First Words#URL|URL]] on our side that their system calls when something happens.
 
 - **What exists today:** [[_Saffron|Saffron]] monorepo. `apps/api` is a Hono app on Node, and the webhook does `const dish = (await c.req.json()) as Dish` and stores the result.
 - **What "done" means**, all checkable:
-  - the exact [[Programming Fundamentals Requests and Waiting#Payload|payload]] that crashed production gets a `422` that names `priceMin`, `priceMax` and `postedAt`, and nothing is stored;
+  - a [[Programming Fundamentals Requests and Waiting#Payload|payload]] missing `priceMax` gets a `422` and nothing is stored. The separate three-error fixture below omits `priceMin`, supplies `"lots"` for `priceMax` and uses an invalid date. It must name all three fields;
   - a messy but valid payload (`"85000"`, `"Hot "`, `"eur"`, a `+01:00` date, extra keys) is stored as a clean row with a real `number` and a real `Date`;
   - a payload can't overwrite `restaurantId` or add fields we never confirmed;
   - `tsc --strict` proves the stored row matches the `Dish` type, with no casts.
@@ -312,16 +312,16 @@ sequenceDiagram
   participant DB as dishes store
   POS->>R: POST /webhooks/pos/acme/dishes
   alt body isn't JSON
-    R-->>ATS: 400 invalid_json
+    R-->>POS: 400 invalid_json
   else JSON
     R->>Z: body (unknown)
     alt issues
       Z-->>R: ZodError
-      R-->>ATS: 422 { fields: { priceMin: [...] } }
+      R-->>POS: 422 { fields: { priceMin: [...] } }
     else valid
       Z-->>R: data (numbers, Date, no extra keys)
       R->>DB: set(acme:req-481, dish)
-      R-->>ATS: 201 { id }
+      R-->>POS: 201 { id }
     end
   end
 ```
@@ -452,7 +452,7 @@ Zod leaves input values out of issues by default, so the log doesn't leak the li
 | Test | Sends | Gets (real) |
 |---|---|---|
 | messy but valid | `"85000"`, `"Hot "`, `"eur"`, `+01:00`, `restaurantId`, `featured` | `201`, clean row (Step 2) |
-| the production payload | no `priceMin`, `priceMax: "lots"`, `postedAt: "20/11/2026"` | `422`, three fields, nothing stored |
+| three-error fixture | no `priceMin`, `priceMax: "lots"`, `postedAt: "20/11/2026"` | `422`, three fields, nothing stored |
 | range | `priceMax: 50000` \< `priceMin` | `422` on `priceMax` |
 | rejected, not guessed | `85000.5`, `-1`, `""`, `"85,000"`, `null` | `422` each ("Can't be negative" for `-1`) |
 | not JSON | `{oops` | `400 invalid_json` |
@@ -654,6 +654,26 @@ Zod leaves input values out of issues by default, so the log doesn't leak the li
 
 > [!question]- "Partners want a contract file, not TypeScript."
 > `z.toJSONSchema(MenuItem, { io: "input" })` describes what they may *send*. The default describes the output type instead.[^11] Transforms have no JSON Schema form, so check the result before publishing it. Not covered by the lessons yet.
+
+## Preserve the last publishable listing
+
+The kitchen already lists a wrap from 800 to 1,000 cents. Its point-of-sale system resends the same external identifier with minimum text 900 and maximum text 850. Both values are digit strings. After conversion the range is reversed.
+
+> [!ai] Practice case
+> Start with a complete valid update. Change only the two prices as above. Then resend with a maximum of 950. Predict the field error, the stored range after each request and the number of distinct listings.
+
+> [!example]- Compare your result
+> The reversed range produces a 422 tied to `priceMax`. The earlier 800 to 1,000 listing survives. The corrected update stores numeric 900 and 950 under the same restaurant and external identifier. There is still one listing.
+
+The sender omits the maximum. A new parser turns the absence into zero and complains about an inverted range. Why would increasing the minimum make the advice worse?
+
+> [!tip]- Hint
+> Separate the check for a required input from the later comparison of two known numbers.
+
+> [!success]- Worked diagnosis
+> The maximum was never supplied. Report that missing field before comparing the pair. Preserve a supplied numeric zero as a distinct input and test zero against zero, which satisfies the range rule. Keep the old listing unchanged for every invalid update.
+>
+> [[Zod Error Messages#3. Format the issues for your UI|Inspect the field-level error response]].
 
 ## Say it in 30 seconds
 

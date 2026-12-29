@@ -4,7 +4,7 @@
 
 Applied practice means a dedicated decision and a failure case with answers were added to this lesson. Separate review of every official branch, individual example and prerequisite remains open.
 
-The initial cross-topic fetch left Go package pages and Google ML Crash Course pages inaccessible. Revisit those before certifying the respective branches.
+The Go package site was inaccessible. The Go 1.27.5 source files for the six referenced packages were fetched from the official repository. Google ML Crash Course requests still returned access errors. Treat those source reviews as open.
 
 ## Programming Fundamentals
 
@@ -16,7 +16,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `programming-fundamentals/concurrency-and-parallelism` · Applied practice — Two cooks reserve one bowl
 - `programming-fundamentals/conversion-and-coercion` · Applied practice — Separate a quantity from a locker code
 - `programming-fundamentals/error-handling` · Applied practice — Keep a failed lookup distinct from an empty menu
-- `programming-fundamentals/first-words` · Unread
+- `programming-fundamentals/first-words` · Applied practice — Read one purchase in ordinary words
 - `programming-fundamentals/graphs-bfs-and-dfs` · Applied practice — Fewer stops or fewer minutes
 - `programming-fundamentals/hash-maps-and-sets` · Applied practice — Group receipts without losing repeats
 - `programming-fundamentals/how-programs-run` · Applied practice — Find which program actually ran
@@ -31,7 +31,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `programming-fundamentals/testing-basics` · Applied practice — Catch the one-cent boundary
 - `programming-fundamentals/text-and-bytes` · Applied practice — Fit a label into five bytes
 - `programming-fundamentals/trees-heaps-and-tries` · Applied practice — Choose the next urgent delivery
-- `programming-fundamentals/start-here` · Unread
+- `programming-fundamentals/start-here` · Applied practice — Pack orders by table
 - `programming-fundamentals/index` · Map links added
 
 ## Git
@@ -76,7 +76,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `networking/routing-nat-and-proxies` · Applied practice — Choose where to route by path
 - `networking/tcp-and-udp` · Applied practice — Reassemble two tickets from a byte stream
 - `networking/tls-and-certificates` · Applied practice — A certificate belongs to a name
-- `networking/start-here` · Unread
+- `networking/start-here` · Applied practice — Move one kitchen display
 - `networking/index` · Map links added · Links repaired
 
 ## Web Platform
@@ -89,7 +89,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `web-platform/http-status-codes` · Applied practice — Follow a redirect after an order
 - `web-platform/indexeddb` · Applied practice — Save a draft and its pending change together
 - `web-platform/overview` · Applied practice — Which windows share an origin
-- `web-platform/scenario-sign-in-works-in-postman-but-not-in-the-browser` · Links repaired only
+- `web-platform/scenario-sign-in-works-in-postman-but-not-in-the-browser` · Applied practice — Find the first missing request in a browser trace
 - `web-platform/web-storage` · Applied practice — Remember a basket without changing its meaning
 - `web-platform/index` · Map links added · Links repaired
 
@@ -118,7 +118,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `javascript/backtracking-and-subsets` · Applied practice — Pick two sides
 - `javascript/binary-data-and-typed-arrays` · Applied practice — Decode a length field
 - `javascript/binary-search-and-boundaries` · Applied practice — Insert beside duplicates
-- `javascript/capstone-searchable-job-feed` · Unread
+- `javascript/capstone-searchable-job-feed` · Applied practice — Replay one broken snapshot
 - `javascript/collections-and-immutability` · Applied practice — Copy a weekly menu
 - `javascript/complexity-and-correctness-proofs` · Applied practice — Preserve the earliest winner
 - `javascript/concurrency-and-backpressure` · Applied practice — Cap the kitchen queue
@@ -154,16 +154,16 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `javascript/proxy-and-reflect` · Applied practice — Delegate a getter
 - `javascript/regular-expressions` · Applied practice — Repeat a validation
 - `javascript/retry-and-cancellation-policy` · Applied practice — Budget a retry
-- `javascript/scenario-a-failing-company-batch` · Unread
-- `javascript/scenario-cache-eviction-under-load` · Unread
-- `javascript/scenario-disposing-a-live-feed` · Unread
-- `javascript/scenario-duplicate-jobs-across-pages` · Unread
-- `javascript/scenario-expiring-an-interview-deadline` · Unread
-- `javascript/scenario-importing-sparse-salaries` · Unread
-- `javascript/scenario-prerequisite-cycle-report` · Unread
-- `javascript/scenario-stale-search-results` · Unread
-- `javascript/scenario-unicode-search-highlights` · Unread
-- `javascript/scenario-unstable-ranked-pages` · Unread
+- `javascript/scenario-a-failing-company-batch` · Applied practice — Retry only the failed restaurant
+- `javascript/scenario-cache-eviction-under-load` · Applied practice — Evict after a free-price lookup
+- `javascript/scenario-disposing-a-live-feed` · Applied practice — Reopen a live panel
+- `javascript/scenario-duplicate-jobs-across-pages` · Applied practice — Break a revision tie
+- `javascript/scenario-expiring-an-interview-deadline` · Applied practice — Compare two identical clock labels
+- `javascript/scenario-importing-sparse-salaries` · Applied practice — Reconcile a sparse mean
+- `javascript/scenario-prerequisite-cycle-report` · Applied practice — Return just the closed path
+- `javascript/scenario-stale-search-results` · Applied practice — Protect the busy indicator
+- `javascript/scenario-unicode-search-highlights` · Applied practice — Find the second accented letter
+- `javascript/scenario-unstable-ranked-pages` · Applied practice — Hold a page boundary steady
 - `javascript/scope-and-closures` · Applied practice — Separate two counters
 - `javascript/search-trees-and-tries` · Applied practice — Separate a prefix from a word
 - `javascript/stable-merge-sort` · Applied practice — Preserve arrival order
@@ -194,7 +194,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `typescript/interview/interview-type-level-algorithms` · Unread
 - `typescript/interview/index` · Unread
 - `typescript/assertion-functions` · Applied practice — Reject a blank identifier
-- `typescript/capstone-job-board-domain-and-api-client` · Unread
+- `typescript/capstone-job-board-domain-and-api-client` · Applied practice — Separate transport failures from broken dishes
 - `typescript/classes-and-mixins` · Applied practice — Keep methods on the instance
 - `typescript/compatibility-and-variance` · Applied practice — Send the wider input
 - `typescript/declaration-files` · Applied practice — Check the declared result
@@ -212,7 +212,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `typescript/package-exports` · Applied practice — Test the packed package
 - `typescript/project-references` · Applied practice — Rebuild downstream projects
 - `typescript/recursive-types` · Applied practice — Choose a leaf case
-- `typescript/scenario-type-safe-analytics-events` · Unread
+- `typescript/scenario-type-safe-analytics-events` · Applied practice — Keep a queued event paired with its data
 - `typescript/template-literal-types` · Applied practice — Construct event names
 - `typescript/tuples-and-rest-parameters` · Applied practice — Keep the leading argument
 - `typescript/type-tests` · Applied practice — Prove a rejection survives
@@ -231,7 +231,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `react/interview/saffron-client` · Unread
 - `react/interview/index` · Unread
 - `react/actions-and-forms` · Applied practice — Show one pending action
-- `react/saffron-checkout-and-tracking` · Unread
+- `react/saffron-checkout-and-tracking` · Applied practice — Recover the receipt before editing again
 - `react/compiler` · Applied practice — Catch impure menu rendering
 - `react/components-and-props` · Applied practice — Keep the right draft
 - `react/effects` · Applied practice — Calculate instead of synchronizing
@@ -254,26 +254,26 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 ## Zod
 
 - `zod/basics` · Applied practice — Use the parsed title
-- `zod/capstone-job-board-shared-validators` · Unread
+- `zod/capstone-job-board-shared-validators` · Applied practice — Check the price range after a partial edit
 - `zod/error-messages` · Applied practice — Keep two errors separate
 - `zod/objects-and-arrays` · Applied practice — Validate a delivery choice
 - `zod/overview` · Applied practice — Reject an invalid response early
 - `zod/primitives-and-strings` · Applied practice — Trim before measuring
 - `zod/refinements-and-transforms` · Applied practice — Convert a positive quantity
-- `zod/scenario-validate-job-postings-from-an-ats-webhook` · Unread
+- `zod/scenario-validate-job-postings-from-an-ats-webhook` · Applied practice — Preserve the last publishable listing
 - `zod/index` · Map links added
 
 ## TanStack Form
 
-- `tanstack-form/capstone-multi-step-job-application` · Unread
+- `tanstack-form/capstone-multi-step-job-application` · Applied practice — Change delivery without erasing the meal plan
 - `tanstack-form/composition` · Applied practice — Reuse one control twice
 - `tanstack-form/core-concepts` · Applied practice — Keep a quantity numeric
 - `tanstack-form/listeners-and-linked-fields` · Applied practice — Recheck a linked field
-- `tanstack-form/options-cheatsheet` · Unread
+- `tanstack-form/options-cheatsheet` · Applied practice — Choose which state should drive a button
 - `tanstack-form/overview` · Applied practice — Trace a controlled input
 - `tanstack-form/project-structure` · Applied practice — Place a policy change
 - `tanstack-form/reactivity` · Applied practice — Watch one total
-- `tanstack-form/scenario-standardize-forms-across-an-app` · Unread
+- `tanstack-form/scenario-standardize-forms-across-an-app` · Applied practice — Migrate the second form without copying the first rule
 - `tanstack-form/setup` · Applied practice — Verify the smallest form
 - `tanstack-form/validation` · Applied practice — Choose feedback timing
 - `tanstack-form/index` · Map links added
@@ -352,7 +352,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `saffron/interview/running-a-marketplace` · Unread
 - `saffron/interview/index` · Unread
 - `saffron/ai` · Applied practice — Compare two forecasts made at different times
-- `saffron/capstone` · Unread
+- `saffron/capstone` · Applied practice — Reconcile two customers and one retry
 - `saffron/analytics` · Applied practice — Which lunch counts as completed
 - `saffron/docker` · Applied practice — Replace a service without losing a file
 - `saffron/from-one-kitchen-to-a-marketplace` · Applied practice — Separate three promises at checkout
@@ -365,13 +365,13 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `saffron/python` · Applied practice — Reject the wrong unit at the kitchen door
 - `saffron/queues` · Applied practice — A late result from an old worker
 - `saffron/restaurant-menus-and-order-changes` · Applied practice — Refund only the topping that was bought
-- `saffron/recovery` · Unread
-- `saffron/changes` · Unread
+- `saffron/recovery` · Applied practice — Two delayed orders with different causes
+- `saffron/changes` · Applied practice — Choose a lab for a restart experiment
 - `job-board/index` · Map links added
 
 ## Scaling Saffron
 
-- `scaling-saffron/lunch-rush` · Unread
+- `scaling-saffron/lunch-rush` · Applied practice — A fast retry that hid a slow checkout
 - `scaling-saffron/checkout` · Applied practice — Resolve a retry while stock is zero
 - `scaling-saffron/deploy` · Applied practice — Do not confuse starting with serving
 - `scaling-saffron/hono` · Applied practice — Keep the health route independent
@@ -388,7 +388,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Node Backend
 
-- `node-backend/one-ticket-after-a-retry` · Local rollback, duplicate delivery, restart and partial input tested.
+- `node-backend/one-ticket-after-a-retry` · Applied practice — Separate confirmation from consumption
 
 - `node-backend/worker-threads` · Applied practice — A delayed result belongs to an earlier job
 - `node-backend/interview/index` · New bank map
@@ -412,13 +412,13 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 - `auth-concepts/access-and-refresh-tokens` · Applied practice — A renewal finishes after the screen closes
 - `auth-concepts/csrf-and-samesite` · Applied practice — A link that should only open a form
-- `auth-concepts/capstone-job-board-token-api` · Links repaired only
+- `auth-concepts/capstone-job-board-token-api` · Applied practice — Check both devices after sign-out
 - `auth-concepts/jwt` · Applied practice — Decide when a pass is usable
 - `auth-concepts/oauth-and-oidc` · Applied practice — Keep two identity providers apart
 - `auth-concepts/overview` · Applied practice — A public menu and a private draft
 - `auth-concepts/password-hashing` · Applied practice — Upgrade a stored password record gradually
 - `auth-concepts/rbac` · Applied practice — A temporary shift has an end
-- `auth-concepts/scenario-revoke-access-immediately` · Links repaired only
+- `auth-concepts/scenario-revoke-access-immediately` · Applied practice — Separate a lost role from an expired identity
 - `auth-concepts/sessions-and-cookies` · Applied practice — Two clocks on one session
 - `auth-concepts/token-storage-and-xss` · Applied practice — A private cookie and a public review
 - `auth-concepts/index` · Map links added · Links repaired
@@ -452,7 +452,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `sql/views-and-materialized-views` · Applied practice — Choose a freshness promise
 - `sql/what-is-new` · Applied practice — Choose the preceding measurement
 - `sql/window-functions` · Applied practice — Restart a running count
-- `sql/start-here` · Unread
+- `sql/start-here` · Applied practice — Trace a room change
 - `sql/index` · Map links added
 
 ## PostgreSQL
@@ -495,17 +495,17 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 ## Caching
 
 - `caching/cdns-and-shared-caches` · Applied practice — Account for time already spent at the edge
-- `caching/capstone-jobs-api-cache-layer` · Links repaired only
+- `caching/capstone-jobs-api-cache-layer` · Applied practice — Reproduce a stale miss after creating a dish
 - `caching/http-cache-control` · Applied practice — Choose the right response for a saved draft
 - `caching/http-validation-with-etag` · Applied practice — A menu changes without changing its row count
 - `caching/in-memory-lru-vs-redis` · Applied practice — Work out which copy was evicted
 - `caching/keys` · Applied practice — One ingredient list in two orders
 - `caching/overview` · Applied practice — Estimate the value of a saved answer
 - `caching/patterns` · Applied practice — A slow reader puts the old value back
-- `caching/scenario-salary-insights-under-a-staleness-budget` · Unread
+- `caching/scenario-salary-insights-under-a-staleness-budget` · Applied practice — Spend the last 90 seconds deliberately
 - `caching/stampede-protection` · Applied practice — Count the loads behind a popular request
 - `caching/ttl-and-invalidation` · Applied practice — Carry a freshness budget across layers
-- `caching/start-here` · Unread
+- `caching/start-here` · Applied practice — Save a translated menu
 - `caching/index` · Map links added · Links repaired
 
 ## Elasticsearch
@@ -709,7 +709,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `ai-fundamentals/interview/interview-search-and-reasoning` · Unread
 - `ai-fundamentals/interview/interview-training-and-evaluation` · Unread
 - `ai-fundamentals/interview/index` · Unread
-- `ai-fundamentals/start-here` · Unread
+- `ai-fundamentals/start-here` · Applied practice — Pick a delivery locker
 - `ai-fundamentals/index` · Map links added
 
 ## FastAPI
@@ -800,14 +800,14 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `project-architectures/overview` · Applied practice — Separate four choices behind one change
 - `project-architectures/saffron-module-boundaries` · Applied practice — Resolve a conflict between support and dispatch
 - `project-architectures/what-is-new` · Applied practice — Read an old order on a new support screen
-- `project-architectures/start-here` · Unread
+- `project-architectures/start-here` · Applied practice — Give two counters one parcel rule
 - `project-architectures/index` · Map links added · Links repaired
 
 ## System Design
 
 - `system-design/interview/saffron-at-scale` · Unread
 - `system-design/interview/index` · Unread
-- `system-design/start-here` · Unread
+- `system-design/start-here` · Applied practice — Count every screen refresh
 - `system-design/caching-and-cdns` · Applied practice — Keep an old photograph out of a new menu
 - `system-design/consistency-and-cap` · Applied practice — Keep a booking promise during a network split
 - `system-design/databases-and-sharding` · Applied practice — Find the query that crosses every restaurant
@@ -822,7 +822,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `system-design/reliability-patterns` · Applied practice — Fit retries inside the remaining time
 - `system-design/requirements-and-estimates` · Applied practice — Budget the traffic from a map screen
 - `system-design/scaling-and-load-balancing` · Applied practice — Drain a server during a rolling restart
-- `system-design/scenario-daily-job-alert-emails` · Unread
+- `system-design/scenario-daily-job-alert-emails` · Applied practice — Recover a batch without changing its meaning
 - `system-design/search` · Applied practice — Repair a delayed search update
 - `system-design/tracking-during-outages` · Applied practice — Reconnect without rolling back the map
 - `system-design/what-is-new` · Applied practice — Match each release claim to its evidence
@@ -923,7 +923,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `nextjs/interview/olive-kitchen` · Unread
 - `nextjs/interview/index` · Unread
 - `nextjs/caching-and-revalidation` · Applied practice — Refresh a price everywhere
-- `nextjs/capstone-olive-kitchen` · Unread
+- `nextjs/capstone-olive-kitchen` · Applied practice — Test a price change that moves the threshold
 - `nextjs/failure-recovery` · Applied practice — Keep uncertainty visible
 - `nextjs/first-page` · Applied practice — Move a shared footer
 - `nextjs/forms-and-server-actions` · Applied practice — Ignore a submitted total
@@ -932,7 +932,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `nextjs/server-and-client-components` · Applied practice — Keep the button small
 - `nextjs/static-and-live-deployments` · Applied practice — Place the checkout write
 - `nextjs/streaming-a-menu` · Applied practice — Remove an early wait
-- `nextjs/what-is-new` · Unread
+- `nextjs/what-is-new` · Applied practice — Keep the route identity through a migration
 - `nextjs/index` · Map links added
 
 ## Data Analysis
@@ -946,7 +946,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `data-analysis/what-is-new` · Applied practice — Protect a leading zero
 - `data-analysis/interview/reading-a-delivery-report` · Unread
 - `data-analysis/interview/index` · Unread
-- `data-analysis/start-here` · Unread
+- `data-analysis/start-here` · Applied practice — Count admissions once
 - `data-analysis/index` · Map links added
 
 ## Data Science
@@ -960,7 +960,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `data-science/what-is-new` · Applied practice — Count extreme outcomes
 - `data-science/interview/testing-a-kitchen-change` · Unread
 - `data-science/interview/index` · Unread
-- `data-science/start-here` · Unread
+- `data-science/start-here` · Applied practice — Compare two kinds of practice
 - `data-science/index` · Map links added
 
 ## Machine Learning
@@ -976,7 +976,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `machine-learning/trees-and-forests` · Applied practice — Average the trees
 - `machine-learning/validation-through-time` · Applied practice — Delay the training cutoff
 - `machine-learning/what-is-new` · Applied practice — Compare fitted reference values
-- `machine-learning/start-here` · Unread
+- `machine-learning/start-here` · Applied practice — Score a bakery forecast
 - `machine-learning/index` · Map links added
 
 ## SQLite
@@ -987,7 +987,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `sqlite/readers-writers-and-backups` · Applied practice — Schedule a second writer
 - `sqlite/receipts-on-a-tablet` · Applied practice — Keep identical bowls distinct from repeats
 - `sqlite/reservations-and-rollback` · Applied practice — Reserve several portions
-- `sqlite/what-is-new` · Unread
+- `sqlite/what-is-new` · Applied practice — Separate the shell from the tablet
 - `sqlite/index` · Map links added
 
 ## MongoDB
@@ -998,7 +998,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `mongodb/documents-and-receipts` · Applied practice — Freeze a purchase price
 - `mongodb/indexes-for-the-kitchen` · Applied practice — Change the kitchen screen
 - `mongodb/sales-pipelines` · Applied practice — Count portions and tickets separately
-- `mongodb/what-is-new` · Unread
+- `mongodb/what-is-new` · Applied practice — Compare an upgrade on two dimensions
 - `mongodb/index` · Map links added
 
 ## RabbitMQ
@@ -1008,7 +1008,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `rabbitmq/acknowledgements-and-retries` · Applied practice — Distinguish a duplicate from a second meal
 - `rabbitmq/exchanges-and-routes` · Applied practice — Count destinations before consumers
 - `rabbitmq/first-kitchen-ticket` · Applied practice — Separate acceptance from preparation
-- `rabbitmq/what-is-new` · Unread
+- `rabbitmq/what-is-new` · Applied practice — Rehearse two independent upgrades
 - `rabbitmq/worker-capacity-and-recovery` · Applied practice — Count invisible work
 - `rabbitmq/index` · Map links added
 
@@ -1023,5 +1023,5 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `kafka/first-order-stream` · Applied practice — Distinguish a second reader from a restart
 - `kafka/keys-and-partitions` · Applied practice — Choose the ordering boundary before the key
 - `kafka/replay-and-delivery-guarantees` · Applied practice — Separate a replay from a second side effect
-- `kafka/what-is-new` · Unread
+- `kafka/what-is-new` · Applied practice — Distinguish an upgrade check from a clean installation
 - `kafka/index` · Map links added

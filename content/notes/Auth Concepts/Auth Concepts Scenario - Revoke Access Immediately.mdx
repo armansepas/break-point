@@ -9,7 +9,7 @@ topics: ["[[_Auth Concepts|Auth Concepts]]"]
 uses: ["jose (no topic yet)", "pg (no topic yet)", "[[_PostgreSQL|PostgreSQL]]", "[[_Caching|Caching]]"]
 level: senior
 created: 2026-11-29
-updated: 2026-12-26
+updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -452,6 +452,33 @@ Run against PostgreSQL 19 with the real files (`scripts/scenario.ts` in the scra
 
 > [!question]- "What would you test?"
 > The table above, as [[Programming Fundamentals Testing Basics|integration tests]] against a real database: the 403 after removal, all three credentials dead after sign-out, the legacy token, and the race. The race is the one people skip.
+
+## Separate a lost role from an expired identity
+
+A person can lose authority over a restaurant while remaining signed in to their own account. A global sign-out is different. It must invalidate the previous login on every device.
+
+> [!ai] Failure rehearsal
+> Model a user at authorization generation 6 with two valid devices. At 12:00 remove the user’s only restaurant assignment without changing the generation. At 12:01 a profile read still succeeds but a restaurant edit must fail. At 12:02 global sign-out advances the generation to 7. Both old devices now fail the login check even for profile reads.
+
+Fill a two-device test table for profile reads, restaurant edits and token renewal just after 12:02. Assume global sign-out also revokes all old refresh families.
+
+> [!tip]- Hint
+> Mark whether the request can establish a current identity before considering the restaurant rule.
+
+> [!success]- Expected observations
+> Every old device must fail all three operations. A fresh sign-in can restore the personal profile but cannot restore the removed assignment. Verify no restaurant row changed during either phase.
+>
+> Review [[Auth Concepts RBAC#3. Deny by default, check every request|permission checks on each action]].
+
+One process continues to allow edits for 30 seconds after removal. Another refuses immediately. Both receive the same token. Which test distinguishes a stale permission copy from a missed global sign-out?
+
+> [!tip]- Hint
+> Run the permission-only change first and keep generation 6 constant.
+
+> [!success]- Recovery decision
+> Send the same permitted profile read and prohibited edit to each process. Compare the restaurant assignment each one used. A stale permission copy explains divergent edits despite equal generations. Repeat after sign-out to check generation handling independently.
+>
+> Review [[Auth Concepts Sessions and Cookies#Two clocks on one session|why time limits alone are insufficient]].
 
 ## Say it in 30 seconds
 

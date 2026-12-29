@@ -9,7 +9,7 @@ topics: ["[[_System Design|System Design]]"]
 uses: ["[[_PostgreSQL|PostgreSQL]]", "[[_Node Backend|Node Backend]]", "Resend (no topic yet)"]
 level: mid
 created: 2026-11-29
-updated: 2026-12-27
+updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
@@ -558,7 +558,7 @@ In production, give the digest less than the whole budget (say 8 of 10 requests/
 >
 > export async function runWorker(db: pg.Pool, { exitWhenIdle = false } = {}) {
 >   const pace = pacer(PROVIDER_RPS / WORKERS)                         // each worker gets its share of the provider limit
->   // anything still pending from a past day is past Resend's 24 h idempotency window: stop, don't risk duplicates
+>   // expire past-day work under our product policy, even if the provider might still remember it
 >   await db.query(`UPDATE alert_batches SET status = 'dead', last_error = 'expired'
 >                   WHERE status = 'pending' AND digest_date < current_date`)
 >   for (;;) {
@@ -629,6 +629,33 @@ In production, give the digest less than the whole budget (say 8 of 10 requests/
 
 > [!question]- "Why not just make the worker exactly-once?"
 > You can't across two systems: the provider can send and the response can still be lost. You get *effectively* once by making the receiver dedupe, which is what the key does.[^6]
+
+## Recover a batch without changing its meaning
+
+A daily email batch has a fixed identity and a fixed body. A repeated call with the same name but a freshly selected menu may represent different work.
+
+> [!ai] Failure rehearsal
+> Use a local fake provider and a frozen batch containing recipients A and B in that order. The provider accepts the first call but the worker loses the reply. Before the retry a dish title changes. Rebuilding the message from the current menu would now produce different bytes under the same key. Reload the saved batch instead.
+
+The worker restarts five minutes later, inside the documented retention window. Specify the retry inputs and the two separate counters that demonstrate safe recovery.
+
+> [!tip]- Hint
+> Count calls received by the provider separately from accepted sending operations.
+
+> [!success]- Expected observations
+> Resend the same batch key and frozen body in the same order. The fake should observe two requests and one accepted sending operation. Record the recovered result once. This verifies provider acceptance, not delivery to either inbox.
+>
+> Review [[System Design Idempotency and Rate Limiting#2. Idempotency keys|recognizing one logical operation]].
+
+A second uncertain batch is discovered 26 hours after submission. Its test provider remembers keys for only 24 hours. Why is an unchanged retry no longer sufficient?
+
+> [!tip]- Hint
+> Check which party still remembers the earlier key and which evidence remains locally.
+
+> [!success]- Recovery decision
+> The provider may treat the request as new after its retention window. Keep this expired batch out of automatic sending, reconcile available provider records and record the unresolved outcome if evidence is missing. A fresh daily batch needs its own identity. Crossing midnight alone does not establish that 24 hours elapsed.
+>
+> Review [[System Design Queues and Events#3. Poison messages and dead-letter queues|isolating unresolved work]].
 
 ## Say it in 30 seconds
 
