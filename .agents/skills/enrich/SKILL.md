@@ -28,6 +28,15 @@ For a whole-vault pass use the Library collections in `apps/docs/src/app/page.ts
 
 For each document inspect the actual lesson, follow its prerequisites and source branches, author and run the cases, then record the evidence and remaining gaps by immutable ID. Before moving on, check its inbound and outbound learning path. Preserve a resumable handoff for unfinished branches. The coordinator owns shared navigation, cross-topic changes, integration and release checks. A completed assignment, page count or passing build alone never closes a category.
 
+### Audit what changed before closing a pass
+
+Use the [Library review](library-review.md) to recover unfinished work and the [page ledger](vault-review.md) for immutable IDs. Rebuild the inventory from the current Library, official sources and manifest. The dated report describes a past pass and must never limit the next one.
+
+- Save the starting revision. Compare chapter bodies after stripping frontmatter, generated navigation and whitespace. Review unchanged files and link-only edits individually. Report maps, lists, interview files, teaching chapters and games separately. A new link can help discovery but cannot supply missing instruction where the learner first needs it.
+- For each chapter sample the actual decision that changed. State the input, expected observation, alternative, failure and evidence. If changing a number or swapping an application name leaves the reasoning identical, construct a different decision. Include the full setup or an exact link to a runnable setup, and re-run the code as printed.
+- Reconcile the previous manifest with the result. Every published lesson, journey and question must still resolve to the same identity. Check prompts, hints, difficulty, rewards and targets separately from answer improvements. A case added beside a question does not imply the other answers were reviewed.
+- Verify exported section links from every article. Exercise representative previews, keyboard navigation, touch and script-free links across the groups. Report the difference between file coverage, reference coverage, local evidence and deployment evidence. List specific remaining branches and their next tests, including those that require a provider, browser or topology absent from the lab.
+
 ## 1. Derive the syllabus independently
 
 Before using the vault as a checklist, build two inventories from scratch.
