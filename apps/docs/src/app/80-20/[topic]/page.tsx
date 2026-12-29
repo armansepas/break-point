@@ -20,38 +20,56 @@ export async function generateMetadata(props: Props) {
   return { title, description };
 }
 
+function inline(text: string) {
+  return text.split("`").map((part, i) => i % 2 ? <code key={i}>{part}</code> : part);
+}
+
 export default async function EssentialsPage(props: Props) {
-  const { topic, guide, title } = await guideFor(props);
-  const lessons = guide.lessons.map((id) => {
+  const { topic, guide, title, remaining } = await guideFor(props);
+
+  function takeaway(id: string, core: boolean) {
     const lesson = registry.byId.get(id);
     // Keep a single source of truth for the takeaway and its evidence.
     const text = lesson?.body.match(/^## 80\/20\s+(.+?)\[\^focus\]/m)?.[1];
     if (!lesson || lesson.topicId !== topic.id || !text) {
       throw new Error("Missing 80/20 excerpt for " + id);
     }
-    return { lesson, text };
-  });
+    const label = noteLabel(lesson, topic);
+    const Heading = core ? "h2" : "h3";
+    return (
+      <section key={id}>
+        <Heading id={id.split("/").at(-1)}>{label}</Heading>
+        <p>{inline(text)}</p>
+        <a href={lesson.docsUrl + "#8020"} aria-label={`Read the full lesson on ${label}`}>
+          Read the full lesson →
+        </a>
+      </section>
+    );
+  }
+
   return (
     <article className="essentials">
       <h1>{title}</h1>
       <div className="byline">
-        {lessons.length} {lessons.length === 1 ? "essential idea" : "essential ideas"} · 1 practice question
+        {guide.lessons.length} {guide.lessons.length === 1 ? "core lesson" : "core lessons"} out of {guide.lessons.length + remaining.length} · 1 worked example
       </div>
       <div className="prose">
-        <blockquote>{guide.question}</blockquote>
-        {lessons.map(({ lesson, text }) => (
-          <section key={lesson.id}>
-            <h2 id={lesson.id.split("/").at(-1)}>{noteLabel(lesson, topic)}</h2>
-            <p>{text.split("`").map((part, i) => i % 2 ? <code key={i}>{part}</code> : part)}</p>
-            <a href={lesson.docsUrl + "#8020"}>Read the full lesson →</a>
-          </section>
-        ))}
-        <h2 id="practice">Check yourself</h2>
-        <p>{guide.question}</p>
+        <p>{inline(guide.principle)}</p>
+        <blockquote>
+          <strong>Work through it</strong>
+          <p>{inline(guide.example)}</p>
+        </blockquote>
         <details>
-          <summary>Show the answer</summary>
-          <p>{guide.answer}</p>
+          <summary><strong>Try it. </strong>{inline(guide.question)}</summary>
+          <p>{inline(guide.answer)}</p>
         </details>
+        {guide.lessons.map(id => takeaway(id, true))}
+        {remaining.length > 0 && (
+          <details className="more-lessons">
+            <summary>More lesson summaries ({remaining.length})</summary>
+            {remaining.map(id => takeaway(id, false))}
+          </details>
+        )}
         <p><a href={topic.docsUrl}>Full {topic.title} reading order →</a></p>
       </div>
     </article>

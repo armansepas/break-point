@@ -75,7 +75,11 @@ for (const topicId of new Set(lessons.map(l => l.topicId))) {
   assert.equal(library.filter(n => n.topicId === topicId && n.docsUrl === url).length, 1, url);
   const guide = page(url);
   const links = [...guide.matchAll(/href="(\/docs\/[^"]+#8020)"/g)];
-  assert.ok(links.length && guide.includes("Show the answer"), url);
+  const expected = lessons.filter(l => l.topicId === topicId && ["concept", "howto"].includes(l.type));
+  assert.deepEqual(links.map(match => match[1]).sort(), expected.map(l => l.docsUrl + "#8020").sort(), url);
+  assert.ok(guide.includes("Work through it") && guide.includes("<summary"), url);
+  const core = guide.split('class="more-lessons"')[0].match(/href="\/docs\/[^"]+#8020"/g) ?? [];
+  assert.equal(core.length, Math.max(1, Math.round(expected.length / 5)), url);
   for (const [, href] of links) {
     assert.ok(lessons.some(l => l.topicId === topicId && l.docsUrl + "#8020" === href), href);
     page(href);
