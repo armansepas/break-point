@@ -1,5 +1,9 @@
 # Review an enrichment batch
 
+## Can the reader learn without opening a single exercise?
+
+Apply the [practice-hidden reading test](../TEACHING.md#read-the-chapter-with-the-practice-hidden) to every concept and how-to. Record missing explanations separately from missing practice. For example, a middleware chapter should explain why the outer function resumes last, why that depends on the contract of the next function, and why a response object can exist while the client still has no bytes. A passing server test alone leaves those questions open.
+
 Use these as rejection tests. Apply the same questions to the subject in front of you. The examples are prompts for investigation, never a substitute for checking current primary sources.
 
 ## Could a whole branch disappear?

@@ -43,3 +43,11 @@ Give **each operation multiple full stories**. Several examples elsewhere in the
 For each story show the user action, starting records, code or calculation, intermediate evidence, visible outcome, changed condition, wrong prediction, correction and regression test. Ground at least one path in a real application with an exact file and symbol or a pinned upstream example. Identify which details are observed, guaranteed, or invented for teaching. Let readers follow the same value across boundaries and return via precise links. Teach the integration locally even when another chapter owns the dependency.
 
 Review by deleting one story mentally. Which skill or possible failure would the reader lose? If none, replace the repetition with an uncovered case. Now open any option or nested heading directly. If the reader can copy it but cannot predict when it breaks, explain why and choose an alternative, keep writing. Apply the [worked coverage tests](enrich/review.md#follow-one-operation-through-an-application) before closing a row.
+
+## Read the chapter with the practice hidden
+
+Temporarily hide questions, exercises, answer callouts, code blocks, diagrams, summaries and links. Read the remaining narrative in order. Can a beginner reconstruct why the abstraction exists, what it represents, who owns each value, how it changes and where the explanation stops applying? Rewrite the first missing explanation in the body before adding practice. An answer key cannot be the first place a concept is taught.
+
+Work through a decision in slow motion. Explain the attractive simpler model and show precisely where it gives the wrong prediction. Carry the same values into a second setting, changing one constraint that makes a different approach sensible. Explain what the reader could observe to distinguish the two. Choose the details that matter for this subject. Avoid a recurring set of generic paragraphs.
+
+Restore the examples. Explain the relationship between each important line and the mechanism before asking anyone to run it. A command transcript demonstrates an outcome. The surrounding prose must explain what caused it, what else could produce it and which conclusion the evidence supports.

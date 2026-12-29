@@ -5,6 +5,8 @@ description: Write or rewrite engineering learning notes (.mdx) in content/notes
 
 # Lesson
 
+Write the explanatory chapter first. Apply the teaching guide’s practice-hidden test to each major idea before designing the first exercise. Open with the problem and its mechanism. Move any early quiz that requires untaught knowledge behind the explanation.
+
 Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing any material.
 
 A lesson is a self-contained teaching page compiled into the static Fumadocs site (`apps/docs`) and referenced by quests in `apps/game`. It must teach a reader from cold while staying clean and readable inside Obsidian (`content/`).
