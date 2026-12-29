@@ -4,7 +4,7 @@ title: "Machine Learning What Is New"
 description: "Test a fitted preprocessing step when upgrading scikit-learn to 1.10."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 scikit learn workflows]]"]
+sources: ["[[src 2026-12-29 decision examples]]", "[[src 2026-12-27 scikit learn workflows]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -42,6 +42,33 @@ With three values, the old cap would have allowed only three positions. This fit
 Keep a small reference batch containing common inputs, missing data, an unseen category and an extreme trip. Compare the transformed inputs and final estimates independently. A shift in the first tells you to inspect [[Machine Learning Preprocessing Pipelines|preparation]] first. Compare future errors using [[Machine Learning Validation Through Time]] before replacing a deployed model.
 
 The same release also changes how histogram-based gradient boosting samples a subset of features when `max_features` is below one. This is a tree ensemble that builds corrections in successive steps. Even with a fixed seed, fitting may produce different trees across releases.
+
+## Test the gap between reference points
+
+An upgrade can preserve every training example's [[Machine Learning What Is New#Inspect the fitted result|transformed value]] and change a real decision. A parcel sorter trained on weights 1, 2 and 3 kilograms sends a parcel for inspection when its transformed position is at least 0.30. Use the five requested positions above. Would testing only the three original parcels reveal a change?[^grid]
+
+In 1.9.0 the fitted references sit at positions 0, 0.5 and 1. A 1.5-kilogram parcel sits halfway between the first two, giving 0.25. In 1.10.0 the last reference at weight one has position 0.25 and weight two has position 0.5. Halfway now gives 0.375. Only the new service diverts this parcel.
+
+```python
+weights = [[0], [1], [1.5], [2], [2.5], [3], [4]]
+positions = step.transform(weights).ravel()
+print(positions)
+print(positions >= .30)
+```
+
+Run the first block and this one together in a fresh file. In separate [[_Machine Learning#Run the examples|study environments]], pin `scikit-learn==1.9.0` and `scikit-learn==1.10.0` respectively. The older fit warns about the cap. Compare the positions before examining the yes-or-no flags.
+
+| Version | Positions in weight order | Parcels diverted |
+| --- | --- | --- |
+| 1.9.0 | 0, 0, 0.25, 0.5, 0.75, 1, 1 | 4 |
+| 1.10.0 | 0, 0, 0.375, 0.5, 0.625, 1, 1 | 5 |
+
+The 2.5-kilogram position also moves but stays above the cutoff. If only four inspection slots exist, keep the previous service available while measuring the extra load. Do not raise the cutoff blindly. Check which hazardous or damaged parcels the changed policy would miss using independently recorded outcomes.
+
+> [!question]- A new rule must distinguish a three-kilogram parcel from one weighing four. Can a threshold on this position do that?
+> Both map to one because the fitted range ends at three. Keep the measured weight for that rule. Adding reference positions to the same three examples cannot recover a difference beyond the maximum.
+
+[^grid]: [[src 2026-12-29 decision examples#Forecast checks|QuantileTransformer and version changes]] · Synthetic inspection rule, tested on both releases.
 
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.

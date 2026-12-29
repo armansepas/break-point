@@ -4,13 +4,13 @@ title: "Node Backend Streams"
 description: "A dish export is larger than available memory. Must it fit in memory at once?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Node streams, backpressure, stream.pipeline, highWaterMark, NDJSON export, Readable.from]
 tags: [node, backend, streams]
 ---
@@ -28,12 +28,12 @@ Let the slower side set the pace. When a write returns false, that chunk was acc
 > Read and send chunks. If the receiver slows down, wait before loading the next chunk.
 
 > [!abstract] In one breath
-> A stream moves data in chunks instead of all at once, so memory stays flat whatever the size. Connect streams with `pipeline()` from `node:stream/promises`: it handles **backpressure** (a slow reader slows the writer) and destroys every stage if one fails.
+> A stream moves data in chunks. Memory stays bounded only if producers, transformations and consumers also bound their work. Connect streams with `pipeline()` from `node:stream/promises`: it handles **backpressure** (a slow reader slows the writer) and destroys every stage if one fails.
 
 ## The story
 
 A partner wants **every open dish** from Saffron as a file. `JSON.stringify(allDishes)` on 200 000 dishes builds one huge string, blocks the event loop while doing it, and holds it all in memory until a slow [[Programming Fundamentals First Words#Client|client]] has downloaded it.
-Streaming writes one dish per line as the client reads, so the [[Programming Fundamentals First Words#Server|server]] never holds more than a small buffer.
+Streaming one dish per line lets a slow reader regulate output. The [[Programming Fundamentals First Words#Server|server]] must also avoid loading every dish before it starts.
 
 ## The picture
 
@@ -64,7 +64,7 @@ All streams are `EventEmitter`s, so an unhandled `'error'` event crashes the pro
 Each stream has a buffer. `writable.write(chunk)` returns `false` once the buffer reaches `highWaterMark`; a well-behaved producer then waits for `'drain'`.[^1]
 The default is **64 KiB** for [[Programming Fundamentals Bits and Overflow#Byte|byte]] streams on Linux/macOS (16 KiB on Windows) and **16 objects** in object mode. It's "a threshold, not a limit".[^1]
 
-Real output (a `Writable` with `highWaterMark: 4`, writing `'abc'` three times):
+Real output (a `Writable` with `highWaterMark: 4`, writing `'abc'` three times and deliberately ignoring the first warning):
 ```text
 write() returned: [ true, false, false ]
 drain: safe to write again
@@ -109,6 +109,80 @@ router.get('/dishes/export.ndjson', async ({ res }) => {
 ### 5. Reading streams
 - Whole body, small: `await text(req)` / `json(req)` from `node:stream/consumers` ([[Node Backend HTTP Server]]).
 - Chunk by chunk: `for await (const chunk of req) { … }`. Readable streams are async [[Programming Fundamentals First Words#Iterable|iterables]].[^1]
+
+## Test a slow destination and an interrupted publication
+
+A cook receives the same label twice whenever the printer slows down. The second write returned false, so the producer sent it again. Test whether the first copy was actually accepted. A [[Programming Fundamentals First Words#Callback|callback]] named `done` tells the stream when its current write finishes. Scheduling it with `setImmediate` leaves the first two submissions queued long enough to observe pressure.
+
+There are two independent trials. The printer handles bytes. The catalogue handles rows as objects, one entry per unit of capacity. The catalogue keeps new rows private until the pipeline completes. A deliberate failure on B tests what a customer can still see.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `export.mjs` and run `node export.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import { Writable, Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+
+const seen = []
+const desk = new Writable({
+  highWaterMark: 4,
+  write(chunk, enc, done) {
+    seen.push(chunk.toString())
+    setImmediate(done)
+  }
+})
+assert.equal(desk.write('abc'), true)
+assert.equal(desk.write('def'), false)
+assert.equal(desk.writableLength, 6)
+await once(desk, 'drain')
+desk.end('ghi')
+await once(desk, 'finish')
+assert.deepEqual(seen, ['abc', 'def', 'ghi'])
+
+async function publish(failAt) {
+  const staged = []
+  const sink = new Writable({
+    objectMode: true, highWaterMark: 1,
+    write(row, enc, done) {
+      if (row === failAt) return done(new Error('disk full'))
+      staged.push(row)
+      setImmediate(done)
+    }
+  })
+  await pipeline(Readable.from(['A', 'B', 'C']), sink)
+  return staged
+}
+let live = ['old']
+await assert.rejects(async () => { live = await publish('B') }, /disk full/)
+assert.deepEqual(live, ['old'])
+live = await publish(null)
+assert.deepEqual(live, ['A', 'B', 'C'])
+console.log(seen, live)
+```
+
+The printer accepts three bytes, below four. It accepts three more, reaches six and returns false. The assertion on `writableLength` exposes why four is a threshold. The writer waits for drain and finishes with ghi. The output is abc, def, ghi exactly once. Repeating def after drain would create the duplicate. The manual wait assumes this particular printer cannot fail or close while waiting. Prefer a pipeline for real transfers with multiple possible failures.
+
+The catalogue stages A. B reports an error through its callback. The promise rejects before the assignment to `live`, so customers still see old. A second run starts with an empty staging list and installs A, B, C together. A direct write to the live list would leave a partial catalogue. A direct write to a remote printer might be irreversible.
+
+### Bound more than the writer
+
+The staging array grows with the export. For a catalogue larger than memory, use [[Node Backend Files and Atomic Publication#Fail just before publication|a temporary file and publication step]]. Page the source too. If a source query loads 200,000 rows up front, downstream pressure cannot unallocate them. In object mode one object may itself be a multi-megabyte photo. Limit each record, total temporary storage, concurrent jobs and how far ahead the source may read. #level/senior
+
+A live match commentary has the opposite requirement. Waiting for the final whistle before publishing the first score makes the feed useless. Publish complete individually identified updates, keep a resume position and explicitly signal gaps. After headers leave, a broken connection cannot become a fresh HTTP error document. Compare [[Node Backend HTTP Server#Read a request split across boundaries|the request boundary exercise]].
+
+An export worker has three concurrent pipelines. Each can queue four 2 MiB records at a stage. Estimate the queued payload at that stage, then explain why this is insufficient for a process memory limit.
+
+> [!tip]- Hint
+> Count pipelines, objects and bytes separately. Look for references held before and after the measured stage.
+
+> [!success]- Worked answer
+> Three times four times two gives 24 MiB if every queue holds exactly four records of that size. Input pages, other stages, transformations, the staging area, oversized records and runtime overhead remain. Test slow clients plus large records together and bound each stage before setting concurrency.
+>
+> [[Node Backend Streams#Test a slow destination and an interrupted publication|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Observation and flow]].
 
 ## Gotchas
 

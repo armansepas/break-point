@@ -4,7 +4,7 @@ title: "React Measuring Render Work"
 description: "Measure a basket update, distinguish render cost from network time and design a fair comparison."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -71,6 +71,87 @@ The second run also displayed twice as many dishes. What comparison is missing?
 > [!success]- Worked answer
 > Repeat both runs with the same dataset, interaction and profiling setup. Check the displayed result before interpreting duration changes.
 
+## Locate a costly commit
+
+A newsroom dashboard updates the time beside an unchanged story list. Two measurements arrive for one click. Did the editor trigger two updates, or did two instruments watch the same one? A commit is the step where React applies a finished result. Nested instruments can report the same commit.[^decision]
+
+> [!ai] Use [[React Overview#Run a screen experiment|the development fixture]]. A sample is one callback record. This experiment checks the shape of the evidence and counts actual list executions. It makes no speed claim.
+
+```jsx
+import { Profiler, memo } from "react"
+const samples = []
+let runs = 0
+function record(id, phase, actual, base, start, commit) {
+  samples.push({ id, phase, actual, base, start, commit })
+}
+function Stories({ titles }) {
+  runs++ // test instrumentation only
+  return <p>{titles.join(",")}</p>
+}
+const Stable = memo(Stories)
+const titles = ["Rain","Sun"]
+function Page({ List, minute }) {
+  return <Profiler id="page" onRender={record}>
+    <time>{minute}</time>
+    <Profiler id="list" onRender={record}>
+      <List titles={titles} />
+    </Profiler>
+  </Profiler>
+}
+for (const List of [Stories, Stable]) {
+  await draw(null)
+  runs = 0
+  await draw(<Page List={List} minute={1} />)
+  samples.length = 0
+  await draw(<Page List={List} minute={2} />)
+  check(box.textContent, "2Rain,Sun")
+  check(samples.map(s => s.id).sort(), ["list","page"])
+  check(new Set(samples.map(s => s.commit)).size, 1)
+  check(runs, List === Stable ? 1 : 2)
+  console.table(samples)
+}
+```
+
+The first draw mounts the screen. Clearing `samples` removes that startup cost while leaving the execution counter intact. On the second draw the clock changes. Both instruments report the same commit time. In this run the ordinary list executed twice across both draws and the memoized one once. A callback for the list region does not prove the list function ran. Keep the counter out of application logic. Development rehearsals can add calls.[^decision]
+
+Read `actual` as milliseconds spent rendering this region for this update. `base` estimates the cost of rendering the whole region from recent component costs. Neither measures a request or the browser painting pixels. If a page sample reads 12 ms and its nested list reads 9 ms, adding them double-counts the list. Investigate the list first. If the page reads 12 and the list reads 1, first isolate a sibling. These numbers are hypothetical.[^decision]
+
+#level/senior
+
+Change `titles={titles}` to `titles={[...titles]}`. Copying creates a different array and defeats this skip. A real article edit should also produce a new array, this time intentionally. Require the changed headline before crediting a speedup. Repeat an identical interaction with the same data on the same device. Use a profiling-enabled production build for deployment measurements. Ordinary production builds disable profiling by default.[^decision]
+
+### Separate a copy from an edit
+
+A live sports ticker refreshes scores beside a fixed fixture list. Its adapter copies the fixture names on every refresh. Append this experiment to the profiler case. Count executions for an unchanged copy, then change the data for real.[^decision]
+
+```jsx
+await draw(null)
+runs = 0
+await draw(<Stable titles={titles} />)
+await draw(<Stable titles={[...titles]} />)
+check(runs, 2)
+check(box.textContent, "Rain,Sun")
+await draw(<Stable titles={["Rain","Wind"]} />)
+check(runs, 3)
+check(box.textContent, "Rain,Wind")
+```
+
+Both updates opened the comparison because both arrays had new identities. One bought no visible change. To avoid that work, keep the previous array for unchanged inputs. Mutating it in place would also keep the identity for genuine edits. Require the Wind result after every optimization.
+
+**Try it.** A search takes 800 ms from keypress to result. Every measured render is under 5 ms. What extra observations would separate a slow server from a delayed request?
+
+> [!tip]- First hint
+> Which interval lies outside the render callback?
+
+> [!tip]- Follow the rule
+> Put the request’s start and end on the same timeline as the interaction.
+
+> [!success]- Worked answer
+> Record the keypress, request departure, reply and commit on a common clock. A long first interval suggests work or delay before sending. A long middle interval includes transport and service time. Neither can be diagnosed by subtracting the list’s estimated base cost from 800. See [[React Measuring Render Work#Locate a costly commit|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- The results list is slow but the counter is fast. What did we measure?
@@ -82,6 +163,8 @@ The second run also displayed twice as many dishes. What comparison is missing?
 [^guide]: [[src 2026-12-27 react interaction lab]]
 
 [^focus]: [[src 2026-12-27 react interaction lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Locate a costly commit|React references and test scope]]
 
 > [!lesson-nav] React · 12 of 20
 > [[React Memoization|← Previous]] · [[_React|Topic map]] · [[React Transitions and Deferred Values|Next → Transitions and Deferred Values]]

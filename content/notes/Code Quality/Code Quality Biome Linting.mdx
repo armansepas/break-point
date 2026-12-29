@@ -4,13 +4,13 @@ title: "Code Quality Biome Linting"
 description: "A price formatter imports a helper it never calls. Why care if the page renders?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 code-quality docs]]"]
+sources: ["[[src 2026-12-29 quality checks]]", "[[src 2026-11-29 code-quality docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [Biome rules, Biome severity, biome-ignore, Biome domains, safe vs unsafe fixes]
 tags: [code-quality, tooling, biome, linting]
 ---
@@ -181,6 +181,51 @@ A mass fix leaves a clean lint report but customers stop getting receipts. Which
 > Inspect behaviour-changing edits separately. Restore the required call, then rerun the receipt test as well as lint. Passing a rule checks only the condition that rule understands.
 >
 > [[Code Quality Biome Linting#4. Safe vs unsafe fixes|Review the reasoning]].
+
+## Test what disappears with an import
+
+A module can do useful work as soon as another file loads it. An imported name may be unused even though loading the file registers a drawing tool. Biome labels automatic removal of unused imports unsafe because the change can alter behaviour.[^labs]
+
+#level/senior
+
+Open a new empty folder for each exercise with [[Code Quality Overview#Prepare an isolated check|the pinned tools]]. Run these commands from that folder. The message ready stands in for registration. A file ending in `.mjs` uses JavaScript modules. The first command writes two lines because `printf` applies the same line format to each supplied string. Each Node run starts a fresh process.
+
+```bash
+printf '%s\n' 'console.log("ready");' 'export const draw = () => {};' > register.mjs
+printf '%s\n' 'import { draw } from "./register.mjs";' 'export const id = 1;' > app.mjs
+node app.mjs
+./node_modules/.bin/biome lint --only=correctness/noUnusedImports app.mjs
+echo $?
+./node_modules/.bin/biome lint --only=correctness/noUnusedImports --error-on-warnings app.mjs
+echo $?
+./node_modules/.bin/biome lint --only=correctness/noUnusedImports --write app.mjs
+node app.mjs
+./node_modules/.bin/biome lint --only=correctness/noUnusedImports --write --unsafe app.mjs
+node app.mjs
+```
+
+> [!ai] Verified on Biome 2.6.12 and Node 24.22.3
+> The original module printed ready. Both checks found the unused import. The first status was zero and the second was one. Safe writes preserved ready. The unsafe write removed the import, and the next run was silent.
+
+The severity policy changed whether the warning blocked a release. The write policy changed whether a proposed repair could modify the file. Neither choice describes the intended runtime behaviour. Decide whether registration matters before judging the fix. See [[JavaScript Modules#Loading a helper file|how loading another file works]].
+
+If registration is required, request the effect directly without naming the unused function. Continue in the same temporary folder.
+
+```bash
+printf '%s\n' 'import "./register.mjs";' 'export const id = 1;' > app.mjs
+node app.mjs
+./node_modules/.bin/biome lint --only=correctness/noUnusedImports --error-on-warnings app.mjs
+echo $?
+```
+
+The repaired file prints ready and passes with status zero. If registration depends on user settings, an explicit function called after reading settings may be clearer. A startup effect fires whenever the module is loaded, including in tests that only wanted its exports.
+
+What observation would distinguish a successful cleanup from a missing registration in an actual drawing program?
+
+> [!success]- Check the capability
+> Open the tool list in a fresh process, choose the registered tool and draw a test line. Assert that the tool appears once and the drawing changes. A silent log can also mean logging was removed. A green lint run alone cannot prove the drawing feature still works.
+
+[^labs]: [[src 2026-12-29 quality checks#Biome checks]]
 
 ## Check yourself
 

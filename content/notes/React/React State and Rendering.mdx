@@ -4,13 +4,13 @@ title: "React State and Rendering"
 description: "Mina presses Save. Why does changing an ordinary local variable fail to update the badge?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [useState, re-rendering, render and commit, state snapshot, batching, updater function, lifting state up, key reset]
 tags: [react, saffron, enriched, frontend, hooks, state]
 ---
@@ -192,6 +192,89 @@ The click handler logs 10 after both updates. Does that prove neither change app
 > [!success]- Worked answer
 > The running handler still sees its render’s snapshot. Check the committed display after the event to distinguish the two strategies.
 
+## Reconcile a stock count
+
+A librarian has four copies on screen. A physical count finds ten, then two books leave. Another operator reports the same two events in reverse order. Predict whether both queues should end at eight.[^decision]
+
+> [!ai] Use [[React Overview#Run a screen experiment|the screen fixture]]. Each button press runs one batch. The label records what the handler could see when it began.
+
+```jsx
+import { useState } from "react"
+const seen = []
+function Shelf({ order }) {
+  const [n, set] = useState(4)
+  function scan() {
+    if (order === "first") {
+      set(10)
+      set(x => x - 2)
+    } else if (order === "last") {
+      set(x => x - 2)
+      set(10)
+    } else {
+      set(10)
+      set(n - 2)
+    }
+    seen.push(n)
+  }
+  return <button onClick={scan}>{n}</button>
+}
+for (const [order, result] of [["first","8"],["last","10"],["old","2"]]) {
+  await draw(<Shelf key={order} order={order} />)
+  await click()
+  check(box.textContent, result)
+}
+check(seen, [4,4,4])
+```
+
+Read `set(10)` as “replace whatever is pending with ten.” Read `x => x - 2` as a [[Programming Fundamentals First Words#Function|function]] waiting for the pending number. In the first queue it receives ten. In the second it receives four, produces two, then ten replaces two. In the last branch JavaScript calculates `n - 2` immediately from four and queues a replacement with two. Returning from `set` does not rewrite the handler’s local `n`. The official counter’s replace-then-increment example uses this same ordering.[^decision]
+
+For a volume control, dragging to 10 twice should still end at 10. Pressing “louder” twice from 10 should reach 12. Represent a destination with a value and a relative movement with an updater. Two separate deliberate clicks also give React opportunities to update between handlers. Test a single double-step button separately from pressing a single-step button twice.
+
+#level/senior
+
+If the screen briefly shows eight then returns to ten, log the incoming count’s revision alongside the click. A later server replacement and a stale calculation inside a single handler need different repairs. First run without incoming data. If eight holds, replay the old response and reject obsolete revisions at the data owner. If two appears immediately, fix the queued operation. While evidence is uncertain, refresh from the inventory authority before promising a copy. An updater knows nothing about another terminal.
+
+### Cap the result after the change
+
+A music teacher wants one button to raise a metronome by ten beats per minute without going above 120. Append this comparison. Start just below the limit, then far enough below that no correction is needed.[^decision]
+
+```jsx
+function Tempo({ start, capFirst }) {
+  const [bpm, set] = useState(start)
+  function faster() {
+    const cap = x => Math.min(x, 120)
+    if (capFirst) set(cap)
+    set(x => x + 10)
+    if (!capFirst) set(cap)
+  }
+  return <button onClick={faster}>{bpm}</button>
+}
+for (const [start, capFirst, result] of [
+  [115,true,"125"], [115,false,"120"], [80,false,"90"]
+]) {
+  await draw(<Tempo key={String(start) + capFirst}
+    start={start} capFirst={capFirst} />)
+  await click()
+  check(box.textContent, result)
+}
+```
+
+Taking the smaller of 115 and 120 first leaves 115 untouched. Adding ten then breaks the rule. Reversing the queue applies the limit to 125 instead. If these operations always belong together, one updater `set(x => Math.min(x + 10, 120))` expresses the rule without relying on a second call. Try repeated presses at 120 and require the display to stay there.
+
+**Try it.** Build a button that returns three copies and then caps the shelf at six. Start at four. Repeat from one. Why can the first check alone mislead?
+
+> [!tip]- First hint
+> How many copies would you have before the limit applies?
+
+> [!tip]- Follow the rule
+> Apply the ceiling to the pending result.
+
+> [!success]- Worked answer
+> Queue `set(x => x + 3)` and `set(x => Math.min(x, 6))`. Seven becomes six, four stays four on the second run starting at one. Replacing with six passes the first case and invents two books in the second. See [[React State and Rendering#Reconcile a stock count|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- Why does `setViews(views + 1)` three times only add 1?
@@ -224,6 +307,8 @@ The click handler logs 10 after both updates. Does that prove neither change app
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Reconcile a stock count|React references and test scope]]
 
 > [!lesson-nav] React · 4 of 20
 > [[React Components and Props|← Previous]] · [[_React|Topic map]] · [[React Events and Portals|Next → Events and Portals]]

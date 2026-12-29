@@ -4,13 +4,13 @@ title: "Code Quality CI"
 description: "Search passes locally but fails for a teammate. What should a shared check start from?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 linked tool guides]]", "[[src 2026-11-29 code-quality docs]]"]
+sources: ["[[src 2026-12-29 quality checks]]", "[[src 2026-12-29 linked tool guides]]", "[[src 2026-11-29 code-quality docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [biome ci, code quality GitHub Actions, lint in CI]
 tags: [code-quality, tooling, ci, github-actions]
 ---
@@ -208,6 +208,31 @@ A cached checkout test still passes after an intentionally broken tax rule. Whic
 > Include the shared rule and relevant generated inputs in invalidation. A fresh run must fail on the broken rule and turn green after its repair.
 >
 > [[Code Quality CI#4. Only the changed files (big repos)|Review the reasoning]].
+
+## Distinguish two kinds of skipped work
+
+A workflow is an automated run containing jobs. In GitHub Actions, filtering out an entire required workflow can leave its check pending. A job skipped because its condition is false reports success. These outcomes require different investigations.[^labs]
+
+#level/senior
+
+> [!ai] Predict the review screen
+> Three changes touch different files. Change A edits only a handbook. Change B edits a worker with a forbidden console statement. Change C edits a shared helper used by the worker. The team requires a check called worker-policy.
+
+**Design one.** Start the whole workflow only for files in the worker directory. A can wait on a required check that never starts. B starts the workflow and should fail if the intended rule is active. C also misses the trigger, although a shared dependency can change what the worker does. Look for an absent run before investigating the linter.
+
+**Design two.** Start the workflow for each proposal. Run the worker job only when the worker directory changed. A skipped job can satisfy the check without examining code. C can now pass while its effect remains untested. Require a decision that includes shared inputs and configuration. When the changed scope cannot be determined reliably, run the relevant tests.
+
+**Design three.** For a small project always run the worker check on the proposed revision. It costs time on A. It removes the path-selection failure on C. It still needs a test that exercises the shared helper and a known violation that confirms the right rule is enabled. Compare [[Code Quality Oxlint#When the stricter file disappears|the explicit configuration trap]].
+
+A review shows a successful job but a console statement shipped. The job log contains a warning for that exact line. Which failure does this evidence rule out?
+
+> [!tip]- Separate running from enforcing
+> Was there a run? Did the rule examine this file? Which command supplied the final status?
+
+> [!success]- Trace the status
+> A warning at that location establishes that the diagnostic ran in the logged check. Verify it was the proposed revision. Inspect warning thresholds, the command’s exit status and whether a later successful command replaced it. Repeat with the same failing fixture and a corrected one. Filtering alone cannot explain an observed diagnostic. See [[Code Quality Overview#Prepare an isolated check|how to read the immediately preceding status]].
+
+[^labs]: [[src 2026-12-29 quality checks#Workflow decisions]]
 
 ## Check yourself
 

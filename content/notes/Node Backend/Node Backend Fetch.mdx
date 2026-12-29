@@ -4,13 +4,13 @@ title: "Node Backend Fetch"
 description: "A restaurant service never replies. How long should the dish page wait?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [fetch in Node, undici, AbortSignal.timeout, AbortSignal.any, HTTP client]
 tags: [node, backend, http, fetch]
 ---
@@ -28,13 +28,13 @@ Distinguish an unavailable network from an HTTP error. A partner can answer with
 > Give the [[Programming Fundamentals First Words#Request|request]] a deadline and decide whether the card can display without restaurant details. Test a delayed reply.
 
 > [!abstract] In one breath
-> Node has the browser's `fetch()` built in (stable since v21, powered by undici). It **only rejects on network failures**: a 404 or 500 is a normal `Response`, so always check `res.ok`. Always pass a [[Programming Fundamentals Requests and Waiting#Timeout|timeout]] with `AbortSignal.timeout()`.
+> Node has the browser's `fetch()` built in (stable since v21, powered by undici). A 404 or 500 still supplies a `Response`. Check `res.ok`. Cancellation, invalid requests and network failures can reject the initial call. Reading the body can also fail later. Always pass a [[Programming Fundamentals Requests and Waiting#Timeout|timeout]] with `AbortSignal.timeout()`.
 
 ## The story
 
 Saffron imports dishes from partner restaurants, which publish a [[Programming Fundamentals First Words#JSON|JSON]] feed. The importer calls the feed [[Programming Fundamentals First Words#URL|URL]] from `apps/api`.
-Two things go wrong in production: a partner's [[Programming Fundamentals First Words#Server|server]] answers `500` and the importer happily parses an [[Programming Fundamentals First Words#HTML|HTML]] error page, and a partner's server hangs and the importer waits forever.
-Both are one line each to prevent.
+Consider two simulated failures. a partner's [[Programming Fundamentals First Words#Server|server]] answers `500` and the importer happily parses an [[Programming Fundamentals First Words#HTML|HTML]] error page, and a partner's server hangs and the importer waits forever.
+Check the response status and keep a deadline through the final read.
 
 ## The picture
 
@@ -78,7 +78,8 @@ export async function fetchPartnerDishes(feedUrl: string, signal?: AbortSignal):
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,   // whichever comes first
   })
   if (!res.ok) {
-    // The partner failed, not us: a 502 Bad Gateway for our own caller.
+    await res.body?.cancel()
+    // Map a failed dependency to our own gateway error.
     throw new HttpError(502, 'PARTNER_FEED', `Partner feed answered ${res.status}`)
   }
   const data = (await res.json()) as { dishes: PartnerDish[] }   // validate with Zod in real code
@@ -91,17 +92,207 @@ Run against a local fake feed on Node 26.13.1:
 
 | Situation | What you get |
 |---|---|
-| feed answers 200 | `[ { externalId: 'p1', title: 'SRE', restaurant: 'Acme' } ]` |
+| feed answers 200 | `[ { externalId: 'p1', title: 'Rice', restaurant: 'Olive' } ]` |
 | feed answers 500 | no rejection from `fetch`; our check throws `HttpError: Partner feed answered 500` |
 | feed never answers | `TimeoutError: The operation was aborted due to timeout` (after 5 s) |
 | nothing listening on the port | `TypeError: fetch failed`, with `err.cause.code === 'ECONNREFUSED'` |
 | caller's signal aborted | `AbortError` |
 
 > [!tip] Look in `err.cause`
-> `fetch failed` says nothing useful by itself. The real reason (a system error with a `code`) is in `err.cause`. Log the whole error with its cause ([[Node Backend Structured Logging]]).
+> `fetch failed` says nothing useful by itself. The real reason (a system error with a `code`) is in `err.cause`. Inspect it locally. Record selected diagnostic fields using [[Node Backend Structured Logging#Reconstruct a sale from interleaved lines|a restricted event shape]].
 
 ### 4. Tuning: dispatchers
 [[PostgreSQL Connection Pools and Session State|Connection pooling]], proxies and keep-alive settings live in undici's `Dispatcher`. Pass one per request (`fetch(url, { dispatcher })`) or install `undici` and call `setGlobalDispatcher()`.[^1] You don't need this until profiling says so.
+
+## Decide when a menu can replace its predecessor
+
+Mina still sees soup after a restaurant reports that rice is available. The import log says 200. That means the server began a successful response. Only a complete, usable menu should replace the current one. Label three checkpoints before investigating. Did a reply start, did its text decode as [[Programming Fundamentals First Words#JSON|JSON]], and did the values describe dishes?
+
+The local partner uses [[Node Backend HTTP Server#1. Create the server|a temporary HTTP listener]]. Port zero asks the system for a free port. Each path selects a failure. On `/slow`, writing an opening bracket sends headers but leaves the document open. The importer carries the same one-second signal through both waits. `Array.isArray` checks for a list and `every` checks each member. A string result is a diagnostic here. Only a list is eligible for publication.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `feed.mjs` and run `node feed.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+
+const api = createServer((req, res) => {
+  res.setHeader('content-type', 'application/json')
+  if (req.url === '/down') return res.writeHead(503).end('busy')
+  if (req.url === '/empty') return res.writeHead(204).end()
+  if (req.url === '/broken') return res.end('{"items":')
+  if (req.url === '/wrong') return res.end('{"items":[7]}')
+  if (req.url === '/slow') return res.write('{"items":[')
+  res.end('{"items":["rice"]}')
+})
+api.listen(0, '127.0.0.1')
+await once(api, 'listening')
+const base = 'http://127.0.0.1:' + api.address().port
+
+async function importMenu(path, signal) {
+  let phase = 'connect'
+  try {
+    const r = await fetch(base + path, { signal })
+    if (!r.ok || r.status === 204) {
+      await r.body?.cancel()
+      return 'status ' + r.status
+    }
+    phase = 'decode'
+    const body = await r.json()
+    if (!Array.isArray(body?.items) ||
+        !body.items.every(x => typeof x === 'string')) return 'shape'
+    return body.items
+  } catch (error) {
+    return phase + ' ' + (signal.aborted ? signal.reason.name : error.name)
+  }
+}
+try {
+  let current = ['soup']
+  for (const [path, expected] of [
+    ['/down', 'status 503'], ['/empty', 'status 204'],
+    ['/broken', 'decode SyntaxError'], ['/wrong', 'shape'],
+    ['/slow', 'decode TimeoutError'], ['/ok', ['rice']]
+  ]) {
+    const result = await importMenu(path, AbortSignal.timeout(1000))
+    assert.deepEqual(result, expected)
+    if (Array.isArray(result)) current = result
+    console.log(path, result, current)
+  }
+  const r = await fetch(base)
+  await r.text()
+  await assert.rejects(r.json(), TypeError)
+  assert.equal(await importMenu('/ok', AbortSignal.abort()), 'connect AbortError')
+} finally {
+  api.close()
+  api.closeAllConnections()
+}
+```
+
+Read the last column as the customer’s screen. The first two responses have explicit statuses. A 503 may be temporary. A 204 is successful HTTP but this contract needs a document. A 200 with incomplete JSON that ends normally fails parsing. A valid document containing a number instead of a name fails the shape check. An unfinished response reaches the timeout during decoding. All five leave soup in place. Only the complete list changes the display to rice.
+
+The final assertions exercise different mistakes. Reading the response as text for debugging consumes it, so the same response cannot then supply JSON. Parse once and pass the result onward. A signal cancelled before starting never reaches decoding. The label `decode TimeoutError` comes from inspecting the signal’s reason. A body reader may report cancellation under a different error name. A simultaneous network failure and timeout would require more evidence to assign cause.
+
+### When an empty success is correct
+
+A partner also accepts a request to hide an old listing. Its contract promises a 204 when deletion completes. Insisting on JSON now mislabels a successful deletion as a failure. That handler should stop at the documented status. In contrast, a menu containing `{"items":[]}` is a deliberate empty replacement under our rules. Treating a missing document as that empty list would close every dish during an outage.
+
+#level/senior
+
+Compare `labs/saffron/gateway.mjs`, which reads the kitchen reply as text and forwards its status. That gateway can preserve a kitchen refusal. An importer owns the new catalogue and must validate it. Both examples buffer whole replies. For a large or untrusted feed, add a byte ceiling and stage complete records before publishing. For a request that changes state, a timeout leaves the outcome uncertain. Follow [[Hono Scenario - The Slow Partner Import#Recover when the partner has already acted|the partner recovery drill]] before retrying.
+
+The restaurant adds a revision number. A slow import of revision 8 finishes after revision 9. Both return valid lists. Design the publication test and choose what to do if the partner reuses 9 for different contents.
+
+> [!tip]- Hint
+> Compare the stored revision before and after each completion. Consider two processes reading the same previous value.
+
+> [!success]- Worked answer
+> Start with 7, publish 9, then finish 8. Require the published value to remain 9. Protect comparison and replacement together in shared storage. Equal revision and identical contents are a replay. Equal revision with different contents needs investigation. A preflight comparison outside the write can race.
+>
+> [[Node Backend Fetch#Decide when a menu can replace its predecessor|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Requests and bodies]].
+
+## Send three forms of the same method
+
+A customer searches for “rice + lime”, reserves two portions and sends a three-byte file to a demonstration upload. Each operation uses POST. Only the reservation changes the purchase ledger. The method alone tells a retrying client too little about the consequences of sending it again.
+
+On a new page, draw three columns for outgoing bytes, the declared format and the server’s interpretation. The first submission sends JSON-looking text without declaring JSON. Predict whether the server will inspect the count. Then follow the reservation key K through a syntax failure, a missing count, a successful write, a replay and a changed payload.
+
+In an empty folder save `post.mjs` and run `node post.mjs` with Node 24.22.3. The local server reads these tiny controlled requests into memory. A `Response` object around the bytes gives us the built-in JSON and form readers without another dependency. The file contains the letters abc. No image is decoded or stored. Closing the program discards all receipts.[^case]
+
+```js
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { buffer } from 'node:stream/consumers'
+
+const receipts = new Map()
+const api = createServer(async (req, res) => {
+  function answer(status, text) { res.writeHead(status).end(text) }
+  try {
+    if (req.method !== "POST") return answer(405, "method")
+    if (!["/reserve", "/search", "/photo"].includes(req.url)) return answer(404, "path")
+    const type = req.headers['content-type'] ?? ''
+    const raw = await buffer(req)
+    const body = new Response(raw, { headers: {'content-type': type} })
+    if (req.url === '/search') {
+      const form = await body.formData()
+      return answer(200, form.get('q'))
+    }
+    if (req.url === '/photo') {
+      const form = await body.formData()
+      return answer(200, String(form.get('picture').size))
+    }
+    if (type !== 'application/json') return answer(415, 'expected JSON')
+    const { count } = await body.json()
+    const key = req.headers['idempotency-key']
+    if (!key || !Number.isInteger(count) || count < 1) return answer(422, 'invalid')
+    const old = receipts.get(key)
+    if (old && old.count !== count) return answer(409, 'changed')
+    if (old) return answer(200, old.id)
+    const id = String(42 + receipts.size)
+    receipts.set(key, {count, id})
+    answer(201, id)
+  } catch {
+    answer(400, 'malformed')
+  }
+})
+api.listen(0, '127.0.0.1')
+await once(api, 'listening')
+const base = 'http://127.0.0.1:' + api.address().port
+async function send(path, body, headers = {}) {
+  const r = await fetch(base + path, {
+    method: 'POST', body, headers, signal: AbortSignal.timeout(2000)
+  })
+  return [r.status, await r.text()]
+}
+try {
+  const text = '{"count":2}'
+  const headers = {'content-type':'application/json', 'idempotency-key':'K'}
+  assert.deepEqual(await send('/reserve', text), [415, 'expected JSON'])
+  assert.deepEqual(await send('/reserve', '{', headers), [400, 'malformed'])
+  assert.deepEqual(await send('/reserve', '{}', headers), [422, 'invalid'])
+  assert.deepEqual(await send('/reserve', text, headers), [201, '42'])
+  assert.deepEqual(await send('/reserve', text, headers), [200, '42'])
+  assert.deepEqual(await send('/reserve', '{"count":1}', headers), [409, 'changed'])
+  const terms = new URLSearchParams({q: 'rice + lime'})
+  assert.deepEqual(await send('/search', terms), [200, 'rice + lime'])
+  const form = new FormData()
+  form.set('picture', new Blob(['abc']), 'demo.txt')
+  assert.deepEqual(await send('/photo', form), [200, '3'])
+  assert.deepEqual(await send('/photo', form, {
+    'content-type':'multipart/form-data'
+  }), [400, 'malformed'])
+  console.log(terms.toString(), receipts.size)
+} finally {
+  api.close()
+  api.closeAllConnections()
+}
+```
+
+### Read the bytes and count the writes
+
+A media type names the encoding a reader should expect. For our plain text input Fetch supplies a text type, so the reservation handler refuses it with 415 before reading a quantity. Declaring JSON lets the parser run. A lone opening brace produces 400. An empty object parses successfully but lacks a count, so it produces 422. Each path leaves zero receipts.
+
+Two portions under K create receipt 42. Reconstructing a new request with the same text and key returns 42 again. Asking for one under K conflicts. Only one receipt survives. A deliberate second purchase needs a fresh key. This single-process map loses its history on restart. Compare [[Scaling Saffron Checkout Under Contention#Refill between two attempts|replay across independent handlers]] before applying the rule to durable writes.
+
+The search uses `URLSearchParams`, a way to encode named text fields. The output `q=rice+%2B+lime` uses plus signs for spaces and `%2B` for the literal plus. The receiving form reader recovers the original phrase. A hand-built `q=rice+lime` would search for “rice lime”. Repeating the search creates no reservation.
+
+The upload uses `FormData`, which lets a named field contain a file. Its multipart body separates fields with a generated delimiter called a boundary. Fetch supplies that boundary in the header too. Replacing the header with a bare media type loses the decoding instructions. The three-byte success turns into a malformed form. This demonstrates decoding only. For a publishable image enforce [[Scaling Saffron Private Photo Uploads#Publish an approved image only once|content checks and version ownership]].
+
+### Choose a replay boundary
+
+A previously read response cannot be consumed again. Likewise a consumed request stream cannot simply be sent a second time. Keep a validated description from which to build a fresh request. If a photo source cannot be reopened, a retry needs a retained copy or a new upload. Bound that storage. Use [[Node Backend HTTP Server#Reject bytes before making a ticket|incremental byte counting]] for inputs from outside this controlled experiment. A direct Node client does not establish what a browser may read across origins. Use [[Hono Browser Boundaries#Read a browser exchange|the browser exercise]] to test that separate constraint. #level/senior
+
+Turn the search into a paid report. Two identical queries from the same person may be new purchases or attempts to recover a lost download. Give one test that permits buying twice and one that prevents double charging.
+
+> [!tip]- Hint
+> Track the user’s purchase decision separately from both query text and file transfer.
+
+> [!success]- Worked answer
+> Use one stable operation identifier for the first purchase and retrieve its result on retry. Confirm one entitlement and one payment even after a lost download. Ask for a new purchase identifier when the user deliberately buys a new report. Expect two entitlements then. Query text alone merges those two purchases, while a fresh identifier on every transport retry can charge twice. See [[Saffron Payment and Refund Lifecycle#Give each operation a name|how operation identities differ]].
 
 ## Gotchas
 
@@ -112,7 +303,7 @@ Run against a local fake feed on Node 26.13.1:
 > Without a `signal`, a hanging upstream holds your request (and its memory) open. Every outbound call from a server gets a timeout.
 
 > [!warning] Unread bodies
-> If you skip reading a response body (e.g. on `!res.ok`), call `await res.body?.cancel()` or read it, so the connection can be reused.
+> If you skip reading a response body (e.g. on `!res.ok`), call `await res.body?.cancel()` or read it, to release resources. Cancellation can close the connection.
 
 > [!ai] Added context, not from a source
 > The "unread bodies" warning and the "validate with Zod" advice are general practice, not from the Node docs. The fetch learn guide also shows undici's lower-level `Pool` and `request()` APIs for heavy traffic; they need `npm i undici` and were not tested here.

@@ -4,13 +4,13 @@ title: "React Transitions and Deferred Values"
 description: "Typing is slow while thousands of dishes redraw. Which update should happen first?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [mid]
+levels: [junior, mid, senior]
 aliases: [useTransition, startTransition, useDeferredValue, Transition, isPending, Activity, concurrent rendering, non-blocking update]
 tags: [react, saffron, enriched, frontend, hooks, performance, concurrency]
 ---
@@ -186,6 +186,93 @@ An earlier network response overwrites the latest results. Does deferring the li
 > [!success]- Worked answer
 > No. Guard response identity independently of rendering priority. Deliver old and new replies in reverse order to test the distinction.
 
+## Hold an old timetable
+
+A traveller switches from route A to B. B’s timetable has yet to arrive. The route selector should acknowledge B immediately, the old departure should remain readable, and nobody should book A by mistake. Those are three separate requirements.[^decision]
+
+> [!ai] Run this departure board in [[React Overview#Run a screen experiment|the fixture]]. `use` reads a [[Programming Fundamentals First Words#Promise|future result]]. A pending read asks the nearest [[React Suspense and Error Boundaries#Waiting for one panel|Suspense boundary]] to handle the wait. The promises live outside rendering so another attempt reads the same work.
+
+```jsx
+import { Suspense, use, useDeferredValue, useState } from "react"
+const trips = { A: Promise.resolve("08:00"), B: Promise.withResolvers() }
+function Time({ route }) {
+  return <span>{route} {use(route === "A" ? trips.A : trips.B.promise)}</span>
+}
+function Board() {
+  const [route, choose] = useState("A")
+  const shown = useDeferredValue(route)
+  const old = route !== shown
+  return <>
+    <button onClick={() => choose("B")}>To {route}</button>
+    <Suspense fallback="loading"><Time route={shown} /></Suspense>
+    <button id="book" disabled={old}>{old ? "Wait" : "Book"}</button>
+  </>
+}
+await draw(<Board />)
+check(box.textContent, "To AA 08:00Book")
+await click()
+check(box.textContent, "To BA 08:00Wait")
+check(box.querySelector("#book").disabled, true)
+await act(async () => { trips.B.resolve("09:30") })
+check(box.textContent, "To BB 09:30Book")
+check(box.querySelector("#book").disabled, false)
+```
+
+`textContent` joins neighboring elements without punctuation. Read the middle observation as “To B”, “A 08:00”, “Wait”. The urgent render takes the new choice and the previous deferred value. React attempts B in the background. Its read suspends, leaving the old result until the new one can commit. There is no chosen delay in milliseconds. Deferring a value does not limit network requests.[^decision]
+
+Change `shown` to `route`. The new choice now reaches the waiting read immediately. Suspense can hide the previous content and show its fallback. Our equality check now always permits booking. For an initial slow A it also permits booking before **any** time is known. Put the actual booking button inside `Time` after a successful read and pass the stale flag to it. Disable it during a mismatch and send the displayed trip ID. Require the service to recheck availability.
+
+#level/senior
+
+If the chooser itself lags, inspect whether the selection update was marked as a Transition. When you own both setters, keep the input urgent and mark only the expensive results update with `startTransition`. When receiving a value from another component, defer the value where it is consumed. An already transitioned update does not gain another deferred pass from this Hook. If A belongs to a different customer, clear the old panel entirely on customer change.[^decision]
+
+### Put the command beside its evidence
+
+A ferry office cannot sell a departure until it knows a trip ID. Move the command into the reader so the first pending screen has no command at all. Append this second board to the first experiment. It also refuses a click while a newer route is pending.[^decision]
+
+```jsx
+const crossings = { A: Promise.withResolvers(), B: Promise.withResolvers() }
+const sold = []
+function Departure({ route, old }) {
+  const trip = use(crossings[route].promise)
+  return <button id="sell" disabled={old}
+    onClick={() => sold.push(trip)}>{trip}</button>
+}
+function Ferry({ route }) {
+  const shown = useDeferredValue(route)
+  return <Suspense fallback="Checking">
+    <Departure route={shown} old={shown !== route} />
+  </Suspense>
+}
+await draw(<Ferry route="A" />)
+check(box.querySelector("#sell"), null)
+await act(async () => { crossings.A.resolve("A-8") })
+await draw(<Ferry route="B" />)
+check(box.textContent, "A-8")
+check(box.querySelector("#sell").disabled, true)
+await click("#sell")
+check(sold, [])
+await act(async () => { crossings.B.resolve("B-9") })
+await click("#sell")
+check(sold, ["B-9"])
+```
+
+The first absence is structural. Reading a waiting result prevents the button from being returned. During the switch an existing button remains present, so the separate disabled check still matters. `sold` records local clicks only. A production reservation needs a server result before displaying confirmation.
+
+**Try it.** Select B then return to A before B settles. Which three observations rule out a late takeover?
+
+> [!tip]- First hint
+> Which route does the traveller want when B finally arrives?
+
+> [!tip]- Follow the rule
+> Inspect the selected route and the command target separately.
+
+> [!success]- Worked answer
+> Add an A button that calls `choose("A")`. Check the stale B selection first, then A with 08:00 and booking available, then the same A result after resolving B. A listener that writes any completed time into one shared slot could leave A beside 09:30. See [[React Transitions and Deferred Values#Hold an old timetable|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- Search typing freezes on a big list. `useTransition` or `useDeferredValue`?
@@ -217,6 +304,8 @@ An earlier network response overwrites the latest results. Does deferring the li
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Hold an old timetable|React references and test scope]]
 
 > [!lesson-nav] React · 13 of 20
 > [[React Measuring Render Work|← Previous]] · [[_React|Topic map]] · [[React Actions and Forms|Next → Actions and Forms]]

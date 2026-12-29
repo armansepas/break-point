@@ -4,7 +4,7 @@ title: "React Reading JSX"
 description: "Read your first component one symbol at a time and predict the receipt it will draw."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -81,6 +81,75 @@ Replacing the variable with an object breaks the label. Which value should be re
 > [!success]- Worked answer
 > Select the display field, such as the object’s numeric quantity. Keep the entire object for logic and pass a renderable value to the label.
 
+## Hide an empty badge
+
+An editor sees a stray zero next to “Inbox” when every letter has been read. The design calls for no badge at all. A finance screen, meanwhile, must show a balance of zero. The same number needs two different decisions.[^decision]
+
+> [!ai] Try these invented screens in [[React Overview#Run a screen experiment|case.jsx]]. A vertical bar in the expected text separates examples. Predict where the first zero appears.
+
+```jsx
+function Inbox({ count }) {
+  return <div>Inbox{count && <b>{count}</b>}|
+    Inbox{count > 0 && <b>{count}</b>}</div>
+}
+await draw(<Inbox count={0} />)
+check(box.textContent, "Inbox0| Inbox")
+check(box.querySelectorAll("b").length, 0)
+await draw(<Inbox count={3} />)
+check(box.textContent, "Inbox3| Inbox3")
+
+function Balance({ cents }) {
+  return <p title="cents">{cents ?? "unknown"}</p>
+}
+await draw(<Balance cents={0} />)
+check(box.textContent, "0")
+check(box.firstChild.title, "cents")
+await draw(<Balance cents={null} />)
+check(box.textContent, "unknown")
+```
+
+Read `a && b` as “if the left value fails the test, return that value, otherwise take the right one.” At zero the first expression hands React the number `0`. The second hands it the [[Programming Fundamentals First Words#Boolean|yes-or-no value]] `false`. React leaves a hole for that value. The line break between the bar and Inbox also becomes a space. Move Inbox directly after the bar and remove that space from both checks. Both omit the bold element, so a test counting badges alone misses the extra text. At three both expressions reach the tag. Compare the official packing list where a yes-or-no flag controls a checkmark.[^decision]
+
+In `Balance`, `null` means we received no amount. The [[JavaScript Operators and Destructuring#Keep zero when choosing a fallback|two question marks]] substitute only for `null` or `undefined`. Using `||` here would turn a settled account into “unknown”. Quoted `title="cents"` supplies the same literal label even when the amount changes. To show the actual number there, try `title={String(cents)}` and examine the title separately.
+
+#level/senior
+
+Suppose only imported mailboxes show an empty badge reading zero. Inspect the value **and** its type. Text `"0"` passes the first test and makes a bold child. Numeric zero leaves a bare text node. Validate the import before displaying it. For a count that must be a whole number at least zero, reject text, negative and fractional inputs with a visible data error. Silently treating a broken import as an empty inbox hides unread work.
+
+### Check an imported count before displaying it
+
+A museum accepts ticket counts from another system. A number, a line of text containing digits and a missing field can look alike after rendering. Append this version to the inbox case. The museum’s local rule accepts whole nonnegative numbers only.[^decision]
+
+```jsx
+function Tickets({ left }) {
+  if (!Number.isInteger(left) || left < 0) return <p>Check import</p>
+  return <p>{left === 0 ? "Full" : left}</p>
+}
+for (const [left, expected] of [
+  [0,"Full"], ["0","Check import"], [null,"Check import"],
+  [-1,"Check import"], [2.5,"Check import"], [4,"4"]
+]) {
+  await draw(<Tickets left={left} />)
+  check(box.textContent, expected)
+}
+```
+
+The exclamation point reverses the integer check. The two vertical bars say that either failure is enough. After that guard, the question mark chooses the label for zero and the colon introduces the other result. Converting every input to a number first would turn `null` into zero and falsely announce a full house. If the import agreement explicitly permits digit strings, parse those in the importer and keep this component’s input rule simple.
+
+**Try it.** Build a stock label for zero, five and missing stock. Zero must say “Sold out”, five must show 5 and missing must say “Check stock”. Which test runs first?
+
+> [!tip]- First hint
+> Which two inputs both fail a truth test?
+
+> [!tip]- Follow the rule
+> Separate absence before testing a known number.
+
+> [!success]- Worked answer
+> For inputs restricted to numbers and `null`, use `stock === null ? "Check stock" : stock === 0 ? "Sold out" : stock` inside braces. Read each question mark as a choice between the next two branches. Check all three text results. A single truth test merges two different customer actions. See [[React Reading JSX#Hide an empty badge|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- Why is `count="2"` different?
@@ -92,6 +161,8 @@ Replacing the variable with an object breaks the label. Which value should be re
 [^guide]: [[src 2026-12-27 react interaction lab]]
 
 [^focus]: [[src 2026-12-27 react interaction lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Hide an empty badge|React references and test scope]]
 
 > [!lesson-nav] React · 2 of 20
 > [[React Overview|← Previous]] · [[_React|Topic map]] · [[React Components and Props|Next → Components and Props]]

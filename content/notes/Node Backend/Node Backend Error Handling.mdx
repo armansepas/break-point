@@ -4,13 +4,13 @@ title: "Node Backend Error Handling"
 description: "The database fails while loading dish 8. Why would “Dish missing” mislead Mina?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Node errors, unhandledRejection, uncaughtException, error.cause, error.code, HttpError]
 tags: [node, backend, errors]
 ---
@@ -93,7 +93,7 @@ export class HttpError extends Error {
 export const notFound = (what: string) => new HttpError(404, 'NOT_FOUND', `${what} not found`)
 ```
 A route just throws: ``if (!dish) throw notFound(`Dish ${params.id}`)`` gives `404 {"error":{"code":"NOT_FOUND","message":"Dish j9 not found"}}`.
-Anything that is *not* an `HttpError` is a bug: log the full error, answer a generic 500 with the [[Programming Fundamentals First Words#Request|request]] id, and never leak the stack to the client.
+An unfamiliar error can be a bug or an unmapped dependency failure. Record approved diagnostic fields, answer a generic 500 with the [[Programming Fundamentals First Words#Request|request]] id when no safer mapping exists, and keep internal details private.
 
 > [!ai] Added context, not from a source
 > This split is often called *operational errors* (expected: bad input, a [[Programming Fundamentals Requests and Waiting#Timeout|timeout]], a missing row) vs *programmer errors* (bugs: `undefined is not a function`). Handle the first, report and fix the second.
@@ -130,6 +130,67 @@ process.on('uncaughtException', (err, origin) => {
 })
 ```
 *Why `writeSync`:* `process.exit()` doesn't wait for async writes to a pipe, so a normal log line could be lost ([[Node Backend Structured Logging]]).[^2]
+
+## Keep an outage out of the missing dish cache
+
+The phone displays “unknown dish” for everything after a store outage. A helper caught every database error and returned the same empty value used for an absent dish. A cache then remembered those false misses. Compare a successful lookup with no row to a failed lookup where the application never learned whether a row exists.
+
+This local substitute has one known dish, one confirmed miss and an unavailable dependency. `STORE_DOWN` is an invented application code. The wrapper attaches the original error as `cause`. The outer function uses that evidence to choose a public status and a short internal event.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `fault.mjs` and run `node fault.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import assert from 'node:assert/strict'
+const records = []
+async function lookup(id) {
+  if (id === 8) return {name: 'wrap'}
+  if (id === 9) return undefined
+  throw Object.assign(Error('private store detail'), {code: 'STORE_DOWN'})
+}
+async function read(id) {
+  try {
+    return await lookup(id)
+  } catch (cause) {
+    throw Error('lookup failed', {cause})
+  }
+}
+async function route(id) {
+  try {
+    const found = await read(id)
+    return found ? [200, found] : [404, 'unknown dish']
+  } catch (error) {
+    const offline = error.cause?.code === 'STORE_DOWN'
+    records.push({id, type: offline ? 'offline' : 'unexpected'})
+    return offline ? [503, 'try later'] : [500, 'unavailable']
+  }
+}
+assert.deepEqual(await route(8), [200, {name: 'wrap'}])
+assert.deepEqual(await route(9), [404, 'unknown dish'])
+assert.deepEqual(await route(10), [503, 'try later'])
+assert.deepEqual(records, [{id: 10, type: 'offline'}])
+console.log(records)
+```
+
+The three results differ. Dish 8 returns a wrap. Dish 9 produces 404 without an incident. Dish 10 produces 503 and one internal event with no private message. If the wrapper instead returns undefined after catching the failure, the third assertion catches an incorrect 404. If you change `return await lookup(id)` to `return lookup(id)`, the later rejection bypasses the local catch. The outer handler now lacks the wrapped cause and chooses its generic 500. Restore the await to retain that evidence.
+
+### Decide which absence is safe to remember
+
+A public directory may briefly remember a confirmed miss to reduce repeated work. A missing response during an outage has no such evidence. Remove any false misses introduced by the broken helper, keep independently verified entries under the agreed freshness rule and probe a known present and known absent record before reopening imports. #level/senior
+
+A support lookup has a different constraint. For [[Saffron Support and Order History#Start from the question the customer asked|a private receipt]], an unauthorized lookup and a missing receipt can intentionally share a public response. Do not store that viewer-specific outcome under a shared order number. A caller without access must never determine what a later authorized caller sees. Keep diagnostic reasons internal and limit which fields reach [[Node Backend Structured Logging#Reconstruct a sale from interleaved lines|the log]].
+
+The lookup returns a row, but formatting it throws. How do you distinguish that defect from the simulated outage and a genuine miss? State the public result and the regression checks.
+
+> [!tip]- Hint
+> Identify whether the failure reached the store wrapper. Which code is attached to the underlying error?
+
+> [!success]- Worked answer
+> A formatter failure is unexpected here. Use a generic 500 and an internal event identifying the formatting stage. Test found, absent, unavailable and broken rendering separately. A 503 on every exception would cause pointless retries of a deterministic formatter bug.
+>
+> [[Node Backend Error Handling#Keep an outage out of the missing dish cache|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Runtime decisions]].
 
 ## Gotchas
 

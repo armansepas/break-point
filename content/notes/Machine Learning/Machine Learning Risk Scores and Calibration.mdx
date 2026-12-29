@@ -4,7 +4,7 @@ title: "Machine Learning Risk Scores and Calibration"
 description: "Check whether a warning score of 80 percent means eight late orders in ten comparable cases."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 fixed decision thresholds]]", "[[src 2026-12-27 scikit learn workflows]]"]
+sources: ["[[src 2026-12-29 decision examples]]", "[[src 2026-12-29 fixed decision thresholds]]", "[[src 2026-12-27 scikit learn workflows]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -43,6 +43,30 @@ Each one means late. Multiplication repeats a list five times. A **bin** is a ra
 The higher group has more late orders, so its ordering looks useful. But 40% observed is well below 80% forecast. Five observations leave wide [[Data Science Confidence Intervals|uncertainty]]. Check more unseen trips before adjusting the scores.
 
 #level/senior A **threshold** is the score at which you take action. Assume a call costs two units, a missed delay costs ten and a call prevents the entire loss. With a trustworthy probability of 0.3, expected avoided loss is three. If calls prevent only half the damage, it falls to 1.5. The same forecast now leads to another decision. Measure effectiveness with [[Data Science Randomized Kitchen Trials]].
+
+## Detect a promise that cancels across districts
+
+A city can meet a forecast exactly while both districts miss it. Ten orders all receive 50% risk. Four of five northern orders and one of five southern orders arrive late. Five delays in ten appear to confirm the promise. A dispatcher working in just one district sees 80% or 20% instead.[^prob]
+
+For a second evaluation day, suppose a challenger frozen **before** that day predicts 80% north and 20% south. The same counts happen again. Score the two forecasts on those same ten orders. Write one for late and zero for on time. Subtract the outcome from the probability, square the difference and average. This is the binary **Brier score**. Smaller is better. It measures the accuracy of probabilities overall. To find which groups get misleading promises, still compare [[Machine Learning Risk Scores and Calibration#Count comparable forecasts|predicted and observed rates]] separately.
+
+The city forecast misses by 0.5 either way, so its score is 0.25. In the north four delays each cost 0.04 and one on-time trip costs 0.64. Their sum is 0.80. Divide by five for 0.16. The southern calculation reverses the outcomes and gives the same result.
+
+```python
+from sklearn.metrics import brier_score_loss
+outcomes = [1, 1, 1, 1, 0, 1, 0, 0, 0, 0]
+for scores in ([.5]*10, [.8]*5 + [.2]*5, [.2]*5 + [.8]*5):
+    print(round(brier_score_loss(outcomes, scores), 2))  # 0.25, 0.16, 0.52
+```
+
+### Diagnose a reversed lookup
+
+The last run deliberately swaps district names. The average probability remains 50%, but eight orders now miss by 0.8. Check an order's saved district against the lookup table and the returned score. If they agree, inspect the join between predictions and eventual outcomes. A reversed district key and a reordered outcome list can both damage the score. Reconstruct the pairs by order ID before replacing the model.
+
+> [!question]- With only three calls available, can the corrected score choose exactly which northern customers should get them?
+> Five people tie at 80%. Use an explicit tie rule such as earliest deadline and record who received help. A better score alone neither resolves ties nor measures how much a call helps. Test the policy on later orders and revisit [[Machine Learning Risk Scores and Calibration#Set the action threshold|the cost of calling]].
+
+[^prob]: [[src 2026-12-29 decision examples#Forecast checks|Brier loss]] · Invented districts and forecasts.
 
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.

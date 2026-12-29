@@ -4,13 +4,13 @@ title: "React Reducers and Context"
 description: "Three distant controls change one search. How can they agree on the result?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [useReducer, useContext, createContext, context provider, reducer, dispatch, prop drilling]
 tags: [react, saffron, enriched, frontend, hooks, state]
 ---
@@ -207,6 +207,87 @@ A counter advances twice even though the displayed state stays collected. What s
 > [!success]- Worked answer
 > Assert the count alongside the state and guard the transition using its starting condition. Keep external effects out of the reducer.
 
+## Route a dispatch desk
+
+A dispatcher closes ticket 7. A delayed second click still names 7 after ticket 8 takes its place. At the same time, a training panel must keep showing its own ticket. One decision concerns which update is legal. The other concerns who can see the result.[^decision]
+
+> [!ai] Try this local dispatch console in [[React Overview#Run a screen experiment|the fixture]]. A context carries one value down a branch. The reducer receives the latest number and the particular ticket the operator saw.
+
+```jsx
+import { createContext, useContext, useReducer } from "react"
+const Ticket = createContext("off")
+function NumberTag() {
+  const id = useContext(Ticket)
+  return <span>{String(id)}|</span>
+}
+function advance(current, seen) {
+  return current === seen ? current + 1 : current
+}
+function Console() {
+  const [id, send] = useReducer(advance, 7)
+  return <>
+    <NumberTag />
+    <Ticket value={id}>
+      <NumberTag />
+      <Ticket value={40}><NumberTag /></Ticket>
+      <Ticket value={undefined}><NumberTag /></Ticket>
+      <button onClick={() => send(7)}>Close 7</button>
+    </Ticket>
+  </>
+}
+await draw(<Console />)
+check(box.textContent, "off|7|40|undefined|Close 7")
+await click()
+await click()
+check(box.textContent, "off|8|40|undefined|Close 7")
+```
+
+Read the empty pair of tags as a group without an extra document element. Trace each `NumberTag` upwards to the **nearest** matching provider, the tag supplying `value`. The first finds none and gets the creation default. The last finds an explicit missing value. Converting it to a string exposes a mistake that would otherwise look blank. In React 19 the context itself can be the provider tag.[^decision]
+
+The stale button is intentional. Compute `advance(7, 7)` to get eight, then `advance(8, 7)` to stay at eight. A button that sends the latest `id` on every press would close two distinct tickets. Compare `update` in `apps/docs/src/app/saffron/order.ts`. Its `advance` action also checks the stage the sender observed, then checks basket and stock. Neither local guard coordinates two browsers.
+
+#level/senior
+
+For a single adjacent label, pass the number directly. A branch-wide training override earns context when many deeply nested controls must agree. If a training click changes the live ticket, inspect the action sender too. Overriding only a number leaves any outer dispatch function reachable. Give training its own reducer and provider for both number and sender, or remove its controls until isolated. Verify the live number before accepting further work.
+
+### Give training its own sender
+
+A school wants staff to rehearse dispatch without moving the public queue. Append this split console. Each provider carries both a current number and the function that advances that particular desk.[^decision]
+
+```jsx
+const Desk = createContext(null)
+function Close() {
+  const [id, send] = useContext(Desk)
+  return <button onClick={() => send(id)}>{id}</button>
+}
+function Station({ name }) {
+  const pair = useReducer(advance, 7)
+  return <section id={name}><Desk value={pair}><Close /></Desk></section>
+}
+await draw(<><Station name="public" /><Station name="practice" /></>)
+await click("#practice button")
+check(box.querySelector("#public").textContent, "7")
+check(box.querySelector("#practice").textContent, "8")
+await click("#practice button")
+check(box.querySelector("#practice").textContent, "9")
+```
+
+Why nine this time? Each deliberate click now reads the newly displayed ticket. The earlier replay exercise kept sending seven. The same reducer supports both behaviors. What the handler records determines whether the second message is a duplicate.
+
+**Try it.** Arrange two independent desks starting at 7. Close the left ticket twice with the same captured number. What should you read, and how would you expose a shared owner?
+
+> [!tip]- First hint
+> Did the second message name the old ticket or the next one?
+
+> [!tip]- Follow the rule
+> Trace one reducer per owner and compare the two displays.
+
+> [!success]- Worked answer
+> Render two `Console` instances as siblings. Click only the first button twice. Read eight and seven. Moving one reducer above both desks and supplying its result to both would show eight twice. A different label alone cannot provide independent state. See [[React Reducers and Context#Route a dispatch desk|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- What must a reducer never do?
@@ -239,6 +320,8 @@ A counter advances twice even though the displayed state stays collected. What s
 [^lab]: [[src 2026-12-27 saffron service lab]] · The local order contract.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Route a dispatch desk|React references and test scope]]
 
 > [!lesson-nav] React · 6 of 20
 > [[React Events and Portals|← Previous]] · [[_React|Topic map]] · [[React Effects|Next → Effects]]

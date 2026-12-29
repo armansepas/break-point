@@ -4,7 +4,7 @@ title: "Machine Learning Validation Through Time"
 description: "Test tomorrow’s model using only information that would have existed today."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 scikit learn workflows]]"]
+sources: ["[[src 2026-12-29 decision examples]]", "[[src 2026-12-27 scikit learn workflows]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -60,6 +60,36 @@ print(search.best_params_)  # alpha 0.1
 ```
 
 The search fits each setting on each fold. It maximizes negative error, so minus 3.38 beats minus 5.06. After selection it fits the winner on all ten development rows. A later untouched period is still needed to evaluate the final choice.
+
+## Test the gap against a busy minute
+
+A gap of one removes one row. It buys a day only when each row covers a day. At noon a dispatch team opens this invented log and prepares to predict the next order.[^split]
+
+| Order | Accepted | Final duration visible | Minutes on final record |
+| --- | --- | --- | --- |
+| A | 11:00 | 11:20 | 20 |
+| B | 11:40 | 12:20 | 40 |
+| C | 11:58 | 12:08 | 10 |
+| D | 11:59 | 12:05 | 6 |
+
+Cover the last column on rows still waiting for a report. Only A can teach the noon rule. Leaving out D alone keeps A, B and C. Their mean of 70 divided by three, about 23.33 minutes, uses two answers from the future. The honest mean is 20.
+
+A colleague suggests dropping the last three orders every time. At 12:10, assuming no additional orders, A, C and D are now available and B is still missing. Their mean is 36 divided by three, or 12. No cut that simply keeps the first few rows can select those three. Filter by when each answer became visible, then fit the preparation steps on those eligible rows.
+
+```python
+# Minutes after 11:00 when each answer appeared, paired with trip length.
+ledger = [(20, 20), (80, 40), (68, 10), (65, 6)]
+for cutoff in [60, 70]:
+    ready = [duration for seen, duration in ledger if seen < cutoff]
+    print(ready, sum(ready) / len(ready))
+```
+
+This replay uses records strictly before the cutoff. With none available, keep the previously approved rule instead of dividing by zero. Keep the validation requests themselves fixed so slow trips eventually enter scoring too.
+
+> [!question]- Suppose B finishes later instead, at 12:32 after 52 minutes. Its report arrives immediately. Which predictions must stay fixed?
+> Both the noon and 12:10 replays must still give 20 and 12. At 12:40 the four durations now sum to 88 and the mean becomes 22. If the later finish changes the earlier forecasts, inspect the input selection before tuning the model.
+
+[^split]: [[src 2026-12-29 decision examples#Forecast checks|TimeSeriesSplit gap]] · The clock rule belongs to this exercise.
 
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.

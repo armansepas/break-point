@@ -56,6 +56,27 @@ Each parenthesized triple gives a step name, a transformation and its input colu
 
 Seventeen is a computational result. No C trip appeared in training and the actual distance could be 20. Record unknown zones and missing measurements before filling them. A cautious product might display a wider estimate or switch to a verified fallback until enough trips exist. Learn the processing steps **inside** each training split to avoid [[AI Generalization and Overfitting#Prevent leakage|leakage]].
 
+## Catch two orders that become identical
+
+A substitution can erase evidence. A customer in C has a measured distance of three kilometres. Another in D has no measurement. Under the fitted steps above, both become `[3, 0, 0]`. Predict whether the final model can tell them apart.[^guide]
+
+```python
+probe = pd.DataFrame({"km": [3, None, 3, 3], "zone": ["C", "D", "A", "B"]})
+print(prepare.transform(probe))
+print(model.predict(probe))
+```
+
+The first two guesses are both 17. A keeps `[3, 1, 0]` and receives about 16.26 minutes. B keeps `[3, 0, 1]` and receives about 17.74. If all four become identical, check for a zone spelling change before fitting again. If only C and D collapse together, the known vocabulary and missing-value policy already explain the symptom.
+
+The support team needs to know which rider to contact. Save a yes-or-no “distance missing” field **before** imputation. It reads no, yes, no, no. Keep the incoming zone separately. That is enough for triage. Feeding a fourth column into an estimator trained on three would require a new fit and a fresh comparison.
+
+### Prevent one customer changing another's quote
+
+A rental desk trained on bookings of 1, 3 and 5 days fills a blank request with three. An overnight script accidentally learns the substitute from today's requests. A blank beside a 20-day booking becomes 20. Run the same blank beside a two-day booking and it becomes two. The customer's request never changed.
+
+> [!question]- How can the desk test its repair without knowing either customer's final rental length?
+> Fit once on the historical list. Transform the blank alone and in both batches. All three must give three. This tests consistency. To decide whether three is accurate, wait for actual rental lengths and score those cases separately. See [[Machine Learning Validation Through Time#Freeze one decision|the training boundary]].
+
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.
 

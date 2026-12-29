@@ -4,7 +4,7 @@ title: "React Events and Portals"
 description: "Trace a click through a card, a button and a panel attached elsewhere in the document."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -85,6 +85,79 @@ Selecting a dialog item also closes the surrounding view. What two remedies shou
 > [!success]- Worked answer
 > Stop propagation at the intended boundary or move the portal higher in the React tree. Check that deliberate outside clicks still close the view.
 
+## Trace a floating inspector
+
+A map editor presses “Pin” inside a floating inspector. The pin lands, then the underlying project closes. The button is outside the map in the document. How could the map’s own click handler have run?[^decision]
+
+> [!ai] Run this invented editor in [[React Overview#Run a screen experiment|case.jsx]]. `log` records handlers in order. Predict whether stopping the click at the button also removes the first entry.
+
+```jsx
+import { createPortal } from "react-dom"
+const log = []
+const aside = document.querySelector("aside")
+function MapPanel({ stop }) {
+  return <section onClickCapture={() => log.push("observed")}
+    onClick={() => log.push("close")}>
+    {createPortal(<button onClick={event => {
+      log.push("pin")
+      if (stop) event.stopPropagation()
+    }}>Pin</button>, aside)}
+  </section>
+}
+await draw(<MapPanel stop={false} />)
+check(box.querySelector("button"), null)
+await click("aside button")
+check(log, ["observed","pin","close"])
+log.length = 0
+await draw(<MapPanel stop />)
+await click("aside button")
+check(log, ["observed","pin"])
+```
+
+A **capture** handler sees the click on its trip down the React tree. Next comes the button, then ordinary handlers on the way back up, called **bubbling**. `createPortal` picks a physical destination for the button. Its React parent stays the section. The official portal example also puts an inner button outside its parent’s document node. The empty query under `main` rules out an accidental button nested there.[^decision]
+
+For a gallery that logs every interaction, the surviving capture entry is desirable. For an editor that closes in capture, stopping later comes too late. Move dismissal to a dedicated backdrop button, or return the portal alongside the section under a common parent. The latter removes the section from both paths. Keep any required shared context above both siblings. Changing the portal target itself can recreate its contents and cost a draft.[^decision]
+
+#level/senior
+
+If a save still navigates away after the close entry disappears, check for a form submission. Stopping propagation affects the handler path. A button intended solely to pin can declare `type="button"`. A form with a deliberate local submit handler can call `preventDefault()` to cancel the browser action. Test with the actual form owner. This fixture contains no form and makes no claim about native navigation.[^decision]
+
+### Give dismissal its own target
+
+A photo editor adds Rotate next to Pin. A new tool should work without remembering to stop every click. Append this variant. The inspector and Close button share an observer, with closing owned by the button alone.[^decision]
+
+```jsx
+function Gallery() {
+  return <div onClickCapture={() => log.push("seen")}>
+    <button id="close" onClick={() => log.push("close")}>Close</button>
+    {createPortal(<button onClick={() => log.push("rotate")}>
+      Rotate
+    </button>, aside)}
+  </div>
+}
+await draw(<Gallery />)
+log.length = 0
+await click("aside button")
+await click("#close")
+check(log, ["seen","rotate","seen","close"])
+```
+
+The new button can bubble freely. Moving dismissal off the ancestor also preserves the observer. A blanket stop at the inspector would make ordinary parent listeners miss legitimate actions such as selection changes.
+
+**Try it.** Keep the global observer, remove automatic closing for every inspector action, and allow a separate Close button. Where do the three handlers belong?
+
+> [!tip]- First hint
+> Which handler must see clicks before the tool runs?
+
+> [!tip]- Follow the rule
+> Separate observation from the action that changes the panel.
+
+> [!success]- Worked answer
+> Keep capture on the common ancestor. Remove the section’s ordinary handler and give Close its own handler. Assert observed then pin for Pin, observed then close for Close. Stopping only today’s Pin button leaves the next inspector action vulnerable. See [[React Events and Portals#Trace a floating inspector|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- A button inside a form should add a topping without submitting. What simple choice can you make?
@@ -96,6 +169,8 @@ Selecting a dialog item also closes the surrounding view. What two remedies shou
 [^guide]: [[src 2026-12-27 react interaction lab]]
 
 [^focus]: [[src 2026-12-27 react interaction lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Trace a floating inspector|React references and test scope]]
 
 > [!lesson-nav] React · 5 of 20
 > [[React State and Rendering|← Previous]] · [[_React|Topic map]] · [[React Reducers and Context|Next → Reducers and Context]]

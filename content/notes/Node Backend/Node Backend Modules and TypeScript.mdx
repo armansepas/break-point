@@ -4,13 +4,13 @@ title: "Node Backend Modules and TypeScript"
 description: "Put \"type\": \"module\" in package.json, write import/export with full file extensions, and Node 26 runs your .ts files directly by stripping the types. tsc only checks types; it doesn't build anything."
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Node ESM, ES modules in Node, type stripping, run TypeScript in Node, import.meta.dirname, subpath imports]
 tags: [node, backend, esm, typescript]
 ---
@@ -139,6 +139,56 @@ The docs recommend these options, so the checker rejects what Node can't strip.[
 
 > [!tip] When you need full TypeScript
 > Enums, decorators or `paths` need a real [[Programming Fundamentals First Words#Compiler|compiler]]. The docs point to a third-party runner such as `tsx` (`node --import=tsx file.ts`).[^3] More on the type system in [[_TypeScript|TypeScript]].
+
+## Make a type assertion fail in plain sight
+
+A kitchen receives the string “2” and adds a complimentary portion. The screen says 21. Even a function declared to return a number can produce text when a caller lies about its input. A type assertion tells the checker what to assume. A runtime check tests the value that actually arrived.
+
+The `.mts` suffix marks this TypeScript file as an ES module. `unknown` forces the reader to establish the shape before use. `as Order` skips that obligation in one deliberately wrong call. `checked` instead checks the object, field, numeric type and permitted whole range. Read the conditions separated by `||` as alternative reasons to refuse.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `types.mts` and run `node types.mts`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```ts
+import assert from 'node:assert/strict'
+
+type Order = { quantity: number }
+function total(order: Order): number {
+  return order.quantity + 1
+}
+function checked(input: unknown): Order {
+  if (typeof input !== 'object' || input === null || !('quantity' in input) ||
+      typeof input.quantity !== 'number' || !Number.isInteger(input.quantity) ||
+      input.quantity < 1 || input.quantity > 6) throw Error('quantity')
+  return { quantity: input.quantity }
+}
+const text = '{"quantity":"2"}'
+const data: unknown = JSON.parse(text)
+assert.equal(total(data as Order), '21')
+assert.throws(() => checked(data), /quantity/)
+assert.equal(total(checked(JSON.parse('{"quantity":2}'))), 3)
+console.log('checked and unchecked paths differ')
+```
+
+Node erases the declared types before execution. Parsing the first document still produces text. Under [[Programming Fundamentals Conversion and Coercion#Coercion|the addition rule]], text 2 followed by 1 becomes text 21. The assertion demonstrates the defect. The validator rejects that input. Parsing a numeric quantity then passes the validator and produces 3.
+
+### Preserve the distinction in a shared package
+
+A browser control often supplies text, while the API accepts numbers. The control can explicitly validate and convert a selected quantity before encoding the request. The service still checks the received number. For a badge code such as 002 keep text, because removing the zeroes changes the identifier. The same shared validator cannot safely convert all numeric-looking fields. Compare [[Hono Payloads and Deadlines#Validate the value the handler will use|validation at the handler boundary]]. #level/senior
+
+Use the earlier checker configuration to remove `as Order` and observe the type complaint when passing unknown directly. Restore the original example and then route every untrusted input through `checked`. A build step can handle syntax the runtime cannot erase, but it cannot inspect tomorrow’s JSON ahead of time.
+
+Try quantities zero, 1.5, 6 and 7. Which pass? What extra question would you ask if the kitchen can pack at most six portions including the complimentary one?
+
+> [!tip]- Hint
+> Separate the number purchased from the number packed. Check both sides of the boundary.
+
+> [!success]- Worked answer
+> Only 6 passes the current validator and it produces 7 after the bonus. If six is the packing limit, either restrict purchases to five for this offer or make the bonus conditional. Test five becoming six and define the expected outcome at six.
+>
+> [[Node Backend Modules and TypeScript#Make a type assertion fail in plain sight|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Runtime decisions]].
 
 ## Gotchas
 

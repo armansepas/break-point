@@ -4,13 +4,13 @@ title: "Node Backend Testing"
 description: "How can we test the missing-dish route without a live database?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [node:test, node --test, Node test runner, mock.fn, mock.timers, testing an HTTP server]
 tags: [node, backend, testing]
 ---
@@ -137,16 +137,97 @@ test('a retry fires after 30 s without waiting 30 s', (t) => {
 | `node --test --test-reporter=dot` | compact output[^1] |
 | `node --test --experimental-test-coverage` | line / branch / function coverage (still **experimental**)[^1] |
 
-Real summary for this project: `ℹ tests 8 · ℹ pass 8 · ℹ fail 0`, coverage over `src/`: 90.93 % lines, 73.17 % branches, 75.61 % functions.
+Historical summary for the earlier eight-test project: `ℹ tests 8 · ℹ pass 8 · ℹ fail 0`, coverage over `src/`: 90.93 % lines, 73.17 % branches, 75.61 % functions.
 
 ## Use it when / skip it when
 
-| Use `node:test` when | Reach for Vitest (*no topic yet*) when |
+| Use `node:test` when | Reach for [[Scaling Saffron First Hono API#Test a Hono request without starting a server|Vitest]] when |
 |---|---|
 | backend code, scripts, packages running on Node | you test browser/React code, need JSX, or want Vite's transform pipeline |
 
 > [!ai] Added context, not from a source
 > The comparison with Vitest is general knowledge, not from the Node docs, and Vitest was not tried here.
+
+## Detect a duplicate invisible in the response
+
+Mina sees receipt 42 after a retry. The kitchen prints two copies. A status check alone would pass. Observe the stored purchase, the reply and the printer separately. This fixture models a save with an in-memory map. It deliberately drops the first connection only after saving and printing. The order identifier must survive the missing response inside this running process.
+
+The first test uses a real loopback socket and a fake printer. `t.mock.fn()` records its calls. `t.after` registers cleanup even if an assertion fails. The second test uses a clock controlled by the test. It checks cancellation one millisecond before a scheduled retry. The network test uses real time because moving a mock clock cannot guarantee a server received bytes.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `replay.test.mjs` and run `node --test replay.test.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+
+test('commit survives a lost response', async t => {
+  const receipts = new Map()
+  const print = t.mock.fn()
+  const api = createServer((req, res) => {
+    const key = req.headers['idempotency-key']
+    if (!key) return res.writeHead(400).end()
+    if (receipts.has(key)) return res.end(receipts.get(key))
+    const id = String(42 + receipts.size)
+    receipts.set(key, id)
+    print(id)
+    if (key === 'first') return res.destroy()
+    res.writeHead(201).end(id)
+  })
+  api.listen(0, '127.0.0.1')
+  await once(api, 'listening')
+  t.after(() => new Promise(resolve => {
+    api.close(resolve)
+    api.closeAllConnections()
+  }))
+  const send = key => fetch('http://127.0.0.1:' + api.address().port, {
+    method: 'POST', headers: { 'idempotency-key': key },
+    signal: AbortSignal.timeout(2000)
+  })
+  await assert.rejects(send('first'), TypeError)
+  assert.equal(receipts.get('first'), '42')
+  const replay = await send('first')
+  assert.equal(replay.status, 200)
+  assert.equal(await replay.text(), '42')
+  const next = await send('second')
+  assert.equal(next.status, 201)
+  assert.equal(await next.text(), '43')
+  assert.deepEqual(print.mock.calls.map(c => c.arguments), [['42'], ['43']])
+})
+test('closing a kiosk cancels its queued retry', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const retry = t.mock.fn()
+  const task = setTimeout(retry, 300)
+  t.mock.timers.tick(299)
+  clearTimeout(task)
+  t.mock.timers.tick(1)
+  assert.equal(retry.mock.callCount(), 0)
+})
+```
+
+The expected result is two passes. A rejected call only proves that the caller lacks a response. Reading the map confirms the first request reached the intended failure point. The retry finds 42. Another purchase gets 43. Inspecting printer arguments catches both duplicate and missing tickets. In the timer test, removing `clearTimeout(task)` makes the callback run once at 300.
+
+### Prove that a test can fail for the intended reason
+
+In a second copy change the replay branch so it also calls `print(receipts.get(key))` immediately before returning the saved text. Enclose both operations inside the same condition. Run that file alone. The unchanged HTTP assertions pass, but the final comparison sees 42, 42, 43. Restore the original branch and run again. A test that still passed the altered implementation could not protect the printer.
+
+#level/senior
+
+The map forgets every purchase on restart. Real printers can also act before the application records their acknowledgement. Compare [[Saffron Queue Workers#When a courier has already been contacted|reconciling an external action]]. For a durable checkout, use [[Scaling Saffron Checkout Under Contention#Refill between two attempts|the two-instance database trial]]. For a phone, [[Scaling Saffron Capstone - Survive Lunch Rush#Recover a lost answer in Playwright|drop the reply in a browser]]. Choose the smallest test that still crosses the boundary where the error occurs.
+
+Modify the experiment so the first connection is lost before any save. Specify the required record count after the first attempt, the retry status and the final printer calls. Avoid making every attempt fail.
+
+> [!tip]- Hint
+> Separate the one-shot failure flag from the saved purchases. Which event makes the original experiment stop disconnecting?
+
+> [!success]- Worked answer
+> Use a per-test flag initially true. Clear it and destroy the first connection before changing the map. Remove the old post-save disconnect. Expect no receipt and no print on the failure. The same attempt then creates 42 with 201. A later replay returns 200 and a new purchase creates 43. Require printer arguments 42, 43.
+>
+> [[Node Backend Testing#Detect a duplicate invisible in the response|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Observation and flow]].
 
 ## Gotchas
 

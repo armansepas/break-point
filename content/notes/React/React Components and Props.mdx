@@ -4,13 +4,13 @@ title: "React Components and Props"
 description: "A component is a pure function: props (read-only inputs) in, JSX out. You nest components to build pages, pass content through children, render lists with a stable key, and choose what to show with plain if, && and ? :."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+levels: [junior, mid, senior]
 aliases: [JSX, props, children, React keys, rendering lists, conditional rendering, pure components]
 tags: [react, saffron, enriched, frontend, components]
 ---
@@ -202,6 +202,81 @@ The draft appears under A instead. Which old and new positions explain the sympt
 > [!success]- Worked answer
 > With index keys, position 1 belonged to B and now belongs to A. Reorder again after changing to stable keys and verify each draft.
 
+## Move a translation draft
+
+A translator writes a note beside the French caption. An editor sorts German above French. To keep the words with their language, React needs to identify the row across both lists. A position identifies a seat, which can change occupants.[^decision]
+
+> [!ai] Run this translation desk in [[React Overview#Run a screen experiment|the screen fixture]]. The first pass deliberately identifies seats. The second identifies languages.
+
+```jsx
+function Desk({ languages, bySeat }) {
+  return languages.map((code, i) =>
+    <label key={bySeat ? i : code}>
+      {code}<input defaultValue="" />
+    </label>)
+}
+for (const bySeat of [true, false]) {
+  await draw(<Desk key={String(bySeat)}
+    languages={["fr","de"]} bySeat={bySeat} />)
+  box.querySelector("input").value = "bonjour"
+  await draw(<Desk key={String(bySeat)}
+    languages={["de","fr"]} bySeat={bySeat} />)
+  const notes = Array.from(box.querySelectorAll("input"), n => n.value)
+  check(notes, bySeat ? ["bonjour",""] : ["","bonjour"])
+  await draw(<Desk key={String(bySeat)}
+    languages={["de"]} bySeat={bySeat} />)
+  await draw(<Desk key={String(bySeat)}
+    languages={["de","fr"]} bySeat={bySeat} />)
+  check(box.querySelectorAll("input")[1].value, "")
+}
+```
+
+`map` turns each language and its zero-based position `i` into a label. The outer key gives each experiment a clean desk. Inside one desk, position zero remains zero after sorting, so its input remains first. With language keys, React matches the old French child to the second new child. `Array.from` reads the current fields in document order. Sorting the data correctly can still produce the wrong pairing on screen.
+
+Now watch the final assertion. Even the language key loses the draft when French actually leaves the list. React’s official chat example deliberately discards a message when the recipient changes. Here the translator wants to return later. Keep drafts in the parent indexed by document **and** language, then supply each row its current text and a change handler. That costs memory until the parent clears saved or abandoned drafts. See [[React Actions and Forms#Owning the input text|who writes each keystroke]].[^decision]
+
+#level/senior
+
+If users report cross-language notes, suspend automatic saves while checking whether the label is wrong or the stored record already changed. Compare the requested document and language with the displayed row after a sort. Fix keys before reenabling saves. Restore persisted text only from confirmed revisions. Reordering again cannot identify which edits belonged to which author.
+
+### Preserve work across a filter
+
+A film editor temporarily hides captions marked complete. Their drafts must still be there when the filter clears. Append this version. The parent holds text by language and remains mounted even while one child leaves.[^decision]
+
+```jsx
+import { useState } from "react"
+function Captions({ visible }) {
+  const [drafts, save] = useState({})
+  return visible.map(code =>
+    <button key={code} id={code}
+      onClick={() => save(old => ({ ...old, [code]: "reviewed" }))}>
+      {code}:{drafts[code] ?? "new"}
+    </button>)
+}
+await draw(<Captions visible={["fr","de"]} />)
+await click("#fr")
+await draw(<Captions visible={["de"]} />)
+check(box.textContent, "de:new")
+await draw(<Captions visible={["de","fr"]} />)
+check(box.textContent, "de:newfr:reviewed")
+```
+
+The button records a fixed review note to keep the test independent of keyboard simulation. `...old` copies earlier entries. The brackets around `code` use its value as the field name. After the click the record has `fr` set to “reviewed”. When French returns, the new button reads that surviving record. Now switch films and require a clean desk by changing the parent key. Without that step, the same language could inherit another film’s note.
+
+**Try it.** Two columns each show French. Design keys if drafts belong to the left and right workspaces independently. Then move both rows under one parent.
+
+> [!tip]- First hint
+> Can two rows with the same language be siblings?
+
+> [!tip]- Follow the rule
+> Choose a key unique among the children of this parent.
+
+> [!success]- Worked answer
+> Separate lists may each use `fr`. Under one parent choose stable workspace and language pairs such as `left:fr` and `right:fr`. Reverse the rows and require both drafts to follow their workspace. If workspaces can trade screen positions, use their permanent IDs instead of visual sides. See [[React Components and Props#Move a translation draft|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- The list re-sorts and the wrong card shows "Saved". What's the likely bug?
@@ -233,6 +308,8 @@ The draft appears under A instead. Which old and new positions explain the sympt
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Move a translation draft|React references and test scope]]
 
 > [!lesson-nav] React · 3 of 20
 > [[React Reading JSX|← Previous]] · [[_React|Topic map]] · [[React State and Rendering|Next → State and Rendering]]

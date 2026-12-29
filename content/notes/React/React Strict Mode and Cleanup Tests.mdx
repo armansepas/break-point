@@ -4,7 +4,7 @@ title: "React Strict Mode and Cleanup Tests"
 description: "Find a leaking order subscription by testing what remains after setup, replacement and removal."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -109,6 +109,76 @@ A test fails merely because setup was called twice. Which assertion is more usef
 > [!success]- Worked answer
 > Track live subscriptions and duplicate deliveries. A missing cleanup leaves two live listeners and a leak after unmount.
 
+## Audit a node registry
+
+A museum kiosk keeps a list of mounted exhibit buttons so a guide can jump to one. One button is visible but the list contains two entries. Is the kiosk drawing duplicates or forgetting to unregister old ones?[^decision]
+
+> [!ai] Run the following in [[React Overview#Run a screen experiment|the development fixture]]. A registry is simply a collection of things we want to find later. Here the list stores actual button objects.
+
+```jsx
+import { StrictMode } from "react"
+const nodes = []
+function Exhibit({ clean }) {
+  return <button ref={node => {
+    if (!node) return
+    nodes.push(node)
+    if (clean) return () => {
+      const index = nodes.indexOf(node)
+      if (index >= 0) nodes.splice(index, 1)
+    }
+  }}>Moon</button>
+}
+for (const clean of [false, true]) {
+  nodes.length = 0
+  await draw(<StrictMode><Exhibit clean={clean} /></StrictMode>)
+  check(box.querySelectorAll("button").length, 1)
+  check(nodes.length, clean ? 1 : 2)
+  await draw(null)
+  check(nodes.length, clean ? 0 : 2)
+}
+```
+
+Read `ref` here as a [[Programming Fundamentals First Words#Callback|function React calls]] with the button when attaching it. In React 19 it can return a second function for detachment. `indexOf` finds this exact object. `splice(index, 1)` removes one entry. Checking for a nonnegative position prevents a missing entry from deleting the last unrelated button.[^decision]
+
+In this development run the root rehearsal attaches, detaches and attaches again. The leaky callback ignores detachment, leaving two references even after removal. The repaired one leaves one live entry, then zero. React’s official cat list uses a similar registry. A subscription test alone misses this path because it watches Effects, not ref callbacks.[^decision]
+
+#level/senior
+
+Remove the Strict Mode wrapper and draw the same exhibit twice. The inline callback is newly created each time. React can detach the previous callback and attach the new one even when the physical button stays put. A stable callback reduces that churn. It cannot repair a missing unregister on actual removal. If jumps land on detached buttons, temporarily disable registry navigation and leave ordinary buttons available. Rebuild from live nodes after repairing ownership.
+
+### Catch churn without a rehearsal
+
+A scoreboard refreshes every minute without adding or removing its one button. Append this ordinary render path to see why turning off Strict Mode can leave the production problem intact.[^decision]
+
+```jsx
+for (const clean of [false, true]) {
+  nodes.length = 0
+  await draw(<Exhibit clean={clean} />)
+  const original = box.firstChild
+  await draw(<Exhibit clean={clean} />)
+  check(box.firstChild === original, true)
+  check(nodes.length, clean ? 1 : 2)
+  await draw(null)
+  check(nodes.length, clean ? 0 : 2)
+}
+```
+
+The unchanged node rules out a second physical button. The callback identity changed during the ordinary refresh. Testing both paths avoids relying on a particular number of development rehearsals.
+
+**Try it.** Two exhibits have the same title. Remove the first and require the other to remain reachable. Would clearing the registry on every detach work?
+
+> [!tip]- First hint
+> Which other entry still has a live button?
+
+> [!tip]- Follow the rule
+> Each cleanup must reverse only its own registration.
+
+> [!success]- Worked answer
+> Give each exhibit a stable ID and store its node under that ID. Delete just the departing entry. Check both IDs before removal and only the second afterwards. A global clear may pass every one-button test while losing the surviving exhibit. See [[React Strict Mode and Cleanup Tests#Audit a node registry|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- A flag prevents a second setup. Why might tracking now go silent?
@@ -120,6 +190,8 @@ A test fails merely because setup was called twice. Which assertion is more usef
 [^guide]: [[src 2026-12-27 react interaction lab]]
 
 [^focus]: [[src 2026-12-27 react interaction lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Audit a node registry|React references and test scope]]
 
 > [!lesson-nav] React · 8 of 20
 > [[React Effects|← Previous]] · [[_React|Topic map]] · [[React Refs and the DOM|Next → Refs and the DOM]]

@@ -4,13 +4,13 @@ title: "React Compiler"
 description: "Can the team remove every performance check after enabling an optimizer?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [mid, senior]
+levels: [junior, mid, senior]
 aliases: [babel-plugin-react-compiler, automatic memoization, "use no memo", "use memo", React Forget]
 tags: [react, saffron, enriched, frontend, performance, tooling, compiler]
 ---
@@ -203,6 +203,96 @@ Compilation reduces the number of visible duplicates. Does that repair the logic
 > [!success]- Worked answer
 > No. Repeat the calculation without reuse and inspect the original input. Correctness must survive either execution path.
 
+## Compare compiler output
+
+A ticket printer team enables React Compiler for one component. The total still changes from 600 to 900 cents. Does that prove the compiler selected the component? Correct output and evidence of a transformation answer different questions.[^decision]
+
+> [!ai] Start with [[React Overview#Run a screen experiment|the experiment folder]]. Install two extra tools there with `npm install @babel/core@7.29.21 babel-plugin-react-compiler@1.0.0`. Babel reads the source text and runs the compiler plugin. The experiment then translates the resulting JSX and loads it as a local [[Programming Fundamentals First Words#Module|module]]. Use only this fixed teaching source. The generated files are executable code.
+
+```jsx
+import { transformSync } from "@babel/core"
+import { transform } from "esbuild"
+import { writeFile } from "node:fs/promises"
+for (const [mode, marked, expected] of [
+  ["annotation", false, false],
+  ["annotation", true, true],
+  ["infer", false, true]
+]) {
+  const source = [
+    "export function Ticket({ seats }) {",
+    marked ? '"use memo"' : "",
+    "return <p>{seats * 300} cents</p>",
+    "}"
+  ].join("\n")
+  const result = transformSync(source, {
+    filename: "Ticket.jsx", configFile: false, babelrc: false,
+    parserOpts: { plugins: ["jsx"] },
+    plugins: [ ["babel-plugin-react-compiler", { compilationMode: mode }] ]
+  })
+  check(result.code.includes("react/compiler-runtime"), expected)
+  const js = await transform(result.code, { loader: "jsx", jsx: "automatic" })
+  const file = "./ticket-" + mode + "-" + marked + ".mjs"
+  await writeFile(file, js.code)
+  const { Ticket } = await import(file)
+  await draw(<Ticket seats={2} />)
+  check(box.textContent, "600 cents")
+  await draw(<Ticket seats={3} />)
+  check(box.textContent, "900 cents")
+}
+```
+
+Read each row as selection mode, presence of a directive and expected runtime import. In annotation mode, the first source lacks permission to opt in. The second puts the exact quoted directive at the start of the function. Default inference recognizes the capitalized component returning JSX on its own. Opening the three generated files shows the evidence even though the visible answers agree. The import check describes this plugin version and this component. Future output can change without breaking React’s public behavior.[^decision]
+
+For a new collection of ordinary components, inference avoids adding a directive to every file. For a legacy checkout with unknown assumptions about repeated renders, annotation lets a team start with the printer. Adding a directive after the return cannot opt it in. If the import is absent, compare the actual source reaching the plugin with this isolated input, then check mode and plugin ordering before investigating a runtime cache.
+
+#level/senior
+
+A team that needs to switch paths after shipping can configure `gating` with a module path in `source` and an exported decision function named by `importSpecifierName`. That function returns a [[Programming Fundamentals First Words#Boolean|yes or no]]. Shipping both versions increases bundle size. A missing flag module can break loading before either version runs. For a simple rollback keep a known working build available. A gate cannot correct a wrong price formula shared by both versions.[^decision]
+
+### Check a release switch in both positions
+
+A publisher wants to turn an optimization off without replacing the ticket formula. Append this variant to the compiler case. A local module supplies the release switch. Each run gets its own filename so the module loader evaluates the decision afresh.[^decision]
+
+```jsx
+for (const enabled of [false, true]) {
+  const flag = "./flag-" + enabled + ".mjs"
+  await writeFile(flag, "export function active(){return " + enabled + "}")
+  const source = "export function Price({ n }) { return <b>{n * 300}</b> }"
+  const result = transformSync(source, {
+    filename: "Price.jsx", configFile: false, babelrc: false,
+    parserOpts: { plugins: ["jsx"] },
+    plugins: [ ["babel-plugin-react-compiler", {
+      gating: { source: flag, importSpecifierName: "active" }
+    }] ]
+  })
+  check(result.code.includes(flag), true)
+  const js = await transform(result.code, { loader: "jsx", jsx: "automatic" })
+  const path = "./price-" + enabled + ".mjs"
+  await writeFile(path, js.code)
+  const { Price } = await import(path)
+  await draw(<Price n={0} />)
+  check(box.textContent, "0")
+  await draw(<Price n={4} />)
+  check(box.textContent, "1200")
+}
+```
+
+Both modules reference their own switch and both preserve zero and 1,200 cents. Inspect the generated files to locate the decision. Changing the flag after import need not change an already chosen function. Test a fresh load when rehearsing rollback. The result here checks two local module loads. A deployed flag service and delivery of cached assets require separate tests.
+
+**Try it.** A build produces the import but both versions show 600 after adding a third seat. Which observation separates a stale parent from a transformation problem?
+
+> [!tip]- First hint
+> What number actually reaches the ticket function?
+
+> [!tip]- Follow the rule
+> Change one build setting while holding the inputs fixed.
+
+> [!success]- Worked answer
+> Supply two and three directly as above, then observe the parent’s actual inputs. If both direct checks pass and the parent supplies two twice, repair the parent. If only the compiled direct case fails, isolate that component from compilation and retain the failing source and versions. An import by itself measures neither correctness nor speed. See [[React Compiler#Compare compiler output|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The two build comparisons also used Babel 7.29.21 and babel-plugin-react-compiler 1.0.0.
+
 ## Check yourself
 
 > [!question]- The lint says a component breaks a rule. Is the app broken?
@@ -235,6 +325,8 @@ Compilation reduces the number of visible duplicates. Does that repair the logic
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Compare compiler output|React references and test scope]]
 
 > [!lesson-nav] React · 18 of 20
 > [[React Hydration|← Previous]] · [[_React|Topic map]] · [[React What Is New|Next → What Is New]]

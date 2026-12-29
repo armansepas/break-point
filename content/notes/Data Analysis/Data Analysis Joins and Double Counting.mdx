@@ -4,7 +4,7 @@ title: "Data Analysis Joins and Double Counting"
 description: "Predict how many rows a join creates before trusting its totals."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 receipt analytics]]"]
+sources: ["[[src 2026-12-29 decision examples]]", "[[src 2026-12-27 receipt analytics]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -50,6 +50,31 @@ print(report.iloc[0].to_dict())  # order 42, cents 2000, size 3
 ```
 
 `as_index=False` keeps the order number as a column. `left` keeps even receipts with no events. `iloc[0]` selects the first row by position. See [[pandas Saffron Receipt Reconciliation]] for checks on unmatched events.
+
+## Audit both sides of a match
+
+Two errors can cancel in a total. A shop sells two $6 receipts, A and B. The courier log contains two updates for A and one for C. Matching only shared numbers produces A twice for $12. The till agrees to the cent. Which customer would have trouble getting support?
+
+Write the two lists side by side. A has two matches. B has none. C has no receipt. First count the messages by number, then keep the union of both lists so neither exception disappears. The pandas guide calls the extra origin column a merge indicator.[^audit]
+
+```python
+sales = pd.DataFrame({"id": ["A", "B"], "cents": [600, 600]})
+log = pd.DataFrame({"id": ["A", "A", "C"]})
+print(sales.merge(log, on="id").id.tolist())  # ['A', 'A']
+updates = log.groupby("id", as_index=False).size()
+audit = sales.merge(updates, on="id", how="outer",
+                    validate="one_to_one", indicator=True)
+print(audit[["id", "_merge"]].values.tolist())
+```
+
+Read `outer` as “keep keys from either side”. The pairs are A with `both`, B with `left_only` and C with `right_only`. Uniqueness passed because each summary has one row per key. Support still lacks B's history. Inspect the original dispatch ticket. If C belongs to tomorrow, leave B unresolved. If the ticket proves C was mistyped for B, correct the source and rebuild. Expect A with two updates, B with one and $12 throughout.
+
+**When are the repeated pairs useful?** A safety team must check each of two ingredients against each of three allergy declarations. Six checks are exactly right. Give each pair its ingredient and declaration IDs. A missing declaration file must stop clearance even if the join produces zero warnings.
+
+> [!question]- Add a fourth declaration. What should a regression test count?
+> Eight different pairs and still two ingredients. Counting eight ingredients would make precisely the receipt mistake again.
+
+[^audit]: [[src 2026-12-29 decision examples#Report checks|pandas merge guide]] · Invented receipts and inspection rules.
 
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Data Analysis#Run the examples|study environment]]. The records illustrate the method.

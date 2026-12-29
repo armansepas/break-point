@@ -4,13 +4,13 @@ title: "React Overview"
 description: "React builds a UI out of components: functions that take data and return what the screen should show. You never edit the DOM by hand; you change state, and React re-runs your components and updates only what differs."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+levels: [junior, mid, senior]
 aliases: [What is React, React hooks list, React versions]
 tags: [react, saffron, enriched, frontend]
 ---
@@ -56,7 +56,7 @@ The [practice screen](/saffron) runs entirely in the browser. The [[Saffron Caps
 
 ## The story
 
-You're building the **delivery app's dishes page** for customers: a search box, filters, a list of dish cards with a Save button, and a details panel with an Checkout button.
+You're building the **delivery app's dishes page** for customers: a search box, filters, a list of dish cards with a Save button, and a details panel with a Checkout button.
 Done by hand with DOM calls, every click means remembering which cards, counters and badges to patch. Miss one and the page lies ("3 saved" while 4 stars show).
 React flips it around: you describe the page *for a given state*, and React keeps the screen in sync.
 
@@ -123,7 +123,7 @@ React 19.3.1 (as of 2026-11) has these hooks.[^3]
 | Refs | `useImperativeHandle` | choose what a `ref` to your component exposes | [[React Refs and the DOM]] |
 | Effects | `useEffect` | sync with an external system after paint | [[React Effects]] |
 | Effects | `useLayoutEffect` | same, but before paint (measure layout) | [[React Effects]] |
-| Effects | `useInsertionEffect` | inject CSS before DOM changes (libraries) | [[React Effects]] |
+| Effects | `useInsertionEffect` | insert styles before layout Effects (libraries)[^decision] | [[React Effects]] |
 | Effects | `useEffectEvent` | Effect logic that reads latest values without being a dependency | [[React Effects]] |
 | Performance | `useMemo` | cache a calculation | [[React Memoization]] |
 | Performance | `useCallback` | cache a function | [[React Memoization]] |
@@ -163,6 +163,130 @@ The menu resets on navigation but the header retains one item. Where should you 
 > [!success]- Worked answer
 > Check whether the menu owns a second copy or whether its owner is remounted. Keep one basket in an owner that survives the intended route change.
 
+## Keep a clerk’s note
+
+A clerk types “side door” while the parcel count changes from one to two. The count comes from the warehouse. The unfinished note lives in the browser’s input box. Should a fresh count erase the note?[^decision]
+
+> [!ai] The parcel desk and the later chapter experiments are invented. They run locally without a kitchen, payment service or network. Compare the real calculation in `apps/docs/src/app/saffron/page.tsx`, where `Saffron` calls `receipt(state.basket)`. The new total comes from current data. A clerk’s unsaved words cannot be calculated that way.
+
+### Run a screen experiment
+
+A test can draw a screen, perform one action and read the result. For example, `check(box.textContent, "2")` asks whether the text nodes inside our test container, including hidden descendants, add up to the string `"2"`. A failed [[Programming Fundamentals First Words#Assertion|assertion]] stops the run and prints the disagreement.
+
+[[Node Backend Overview#Trace a sold out dish through a running program|Node]] runs JavaScript outside the browser. Its package manager, npm, fetches the libraries. Start in an empty folder with Node 24.22.3 and npm available. Run these commands to create a list of [[Programming Fundamentals First Words#Package|packages]] and install the tested versions in that folder.
+
+```sh
+npm init -y
+npm install react@19.3.1 react-dom@19.3.1 jsdom@27.2.0 esbuild@0.28.2
+```
+
+Create `run.mjs` with this setup. It makes a simulated document first so React can find it when loaded. The empty `main` holds the screen. The separate `aside` gives us another place for floating controls. The [[Programming Fundamentals First Words#Compiler|translation step]] reads JSX, the tags explained in [[React Reading JSX#Read the tags]], and writes ordinary JavaScript into `generated.mjs`. That file is overwritten on every run.
+
+```js
+import { JSDOM } from "jsdom"
+import { transform } from "esbuild"
+import { readFile } from "node:fs/promises"
+const { window } = new JSDOM('<main></main><aside></aside>')
+Object.assign(globalThis, {
+  window, document: window.document, FormData: window.FormData,
+  IS_REACT_ACT_ENVIRONMENT: true
+})
+const { code } = await transform(await readFile("case.jsx", "utf8"),
+  { loader: "jsx", jsx: "automatic", format: "esm" })
+const { writeFile } = await import("node:fs/promises")
+await writeFile("generated.mjs", code)
+await import("./generated.mjs")
+```
+
+Start `case.jsx` with this block. Keep it for each experiment. A **root** is React’s connection to a particular [[Programming Fundamentals First Words#DOM|document node]]. `draw` supplies the next description. `click()` presses the first button, while `click("#save")` chooses the element with ID `save`. `act` groups a test interaction so we can wait for its React work before reading the result. It cannot finish an unresolved [[Programming Fundamentals First Words#Promise|promise]] for us.[^decision]
+
+```jsx
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import assert from "node:assert/strict"
+
+const box = document.querySelector("main")
+const root = createRoot(box)
+const draw = view => act(async () => { root.render(view) })
+const click = (selector = "button") => act(async () => {
+  document.querySelector(selector).click()
+})
+function check(actual, expected) {
+  assert.deepEqual(actual, expected)
+  console.log(actual)
+}
+```
+
+Append the first example from **one** chapter below that block, save and run `node run.mjs`. When a second example says to append it, keep the first, add the second below it and run the command again. For another chapter, keep only the starting block before adding its examples. Each run starts with a fresh document. To test final removal append `await act(async () => root.unmount())` once at the end. An unmounted root cannot draw again. Create a fresh root for a new owner.[^decision]
+
+### Change the count twice
+
+React can update the text of an existing panel while keeping the same input. Predict which update below gives the clerk a fresh, blank box.
+
+```jsx
+function Desk({ count, tag }) {
+  const Panel = tag
+  return <Panel>{count}<input defaultValue="" /></Panel>
+}
+await draw(<Desk count={1} tag="section" />)
+const field = box.querySelector("input")
+field.value = "side door"
+await draw(<Desk count={2} tag="section" />)
+check(box.textContent, "2")
+check(box.querySelector("input") === field, true)
+check(field.value, "side door")
+await draw(<Desk count={3} tag="article" />)
+check(box.querySelector("input") === field, false)
+check(box.querySelector("input").value, "")
+```
+
+`Panel` holds the kind of container to draw. First React asks `Desk` for the next description, then applies the necessary changes to the document. With another section, the count changes and the original field stays. With an article, the old section and its descendants leave together. The variable `field` still points at the detached input. Reading it alone can falsely suggest the note survived. Query the live panel again.[^decision]
+
+#level/senior
+
+A blank note could also mean code assigned an empty value to a surviving field. Capture the node before the refresh and compare it with the current node using `===`, which asks about the same [[Programming Fundamentals First Words#Reference|object]]. If it changed, keep the wrapper stable and vary a label inside it. If a required redesign replaces the entire panel, keep the draft above that boundary using [[React State and Rendering#Who owns a filter|a shared owner]]. Restoring yesterday’s markup cannot reconstruct words already discarded.
+
+### Carry a draft through a redesign
+
+A newspaper switches an editor from a compact panel to a full article. The field must be replaced, yet the words must survive. Append this block to the desk experiment. A button stands in for inserting a prepared sentence. The parent remembers it using [[React State and Rendering#Drawing a changed badge|state]].[^decision]
+
+```jsx
+import { useState } from "react"
+function Editor({ tag }) {
+  const [draft, remember] = useState("")
+  const Panel = tag
+  return <>
+    <button onClick={() => remember("Rain at noon")}>Insert</button>
+    <Panel><input readOnly value={draft} /></Panel>
+  </>
+}
+await draw(<Editor tag="section" />)
+await click()
+const old = box.querySelector("input")
+await draw(<Editor tag="article" />)
+check(box.querySelector("input") === old, false)
+check(box.querySelector("input").value, "Rain at noon")
+await draw(null)
+await draw(<Editor tag="article" />)
+check(box.querySelector("input").value, "")
+```
+
+Read `[draft, remember]` as two names, the current words and a function that requests a change. The field only displays those words. Changing the panel leaves `Editor` in place, so a different input receives the same text. Removing the entire editor loses that memory. A browser reload would need storage outside this component. For real typing, connect the editable field using [[React Actions and Forms#Owning the input text|a change handler]].
+
+**Try it.** A clerk moves from parcel A to B. Build a check that prevents copying A’s directions to B, even when the count stays at two.
+
+> [!tip]- First hint
+> Which value can stay the same when the parcel changes?
+
+> [!tip]- Follow the rule
+> Choose an identity that follows the parcel across count updates.
+
+> [!success]- Worked answer
+> Draw the same section twice with `key="A"` and then `key="B"` on `Desk`. Type before switching and require the current value to be empty. Repeat A to A and require preservation. A key based on the count fails both purposes. See [[React Components and Props#Keeping a draft on its dish|how React distinguishes siblings]]. See [[React Overview#Keep a clerk’s note|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- What does "rendering" mean in React?
@@ -193,6 +317,8 @@ The menu resets on navigation but the header retains one item. Where should you 
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Keep a clerk’s note|React references and test scope]]
 
 > [!lesson-nav] React · 1 of 20
 > [[_React|← Previous]] · [[_React|Topic map]] · [[React Reading JSX|Next → Reading JSX]]

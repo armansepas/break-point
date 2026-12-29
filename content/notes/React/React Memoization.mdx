@@ -4,13 +4,13 @@ title: "React Memoization"
 description: "Typing in an unrelated field repeats an expensive sort. What would justify keeping the previous result?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [mid]
+levels: [junior, mid, senior]
 aliases: [useMemo, useCallback, React.memo, memo, memoization, skip re-render]
 tags: [react, saffron, enriched, frontend, hooks, performance]
 ---
@@ -166,6 +166,81 @@ Changing quantity to 3 seems to cure the issue. Why is that test misleading?
 > [!success]- Worked answer
 > Quantity forces recalculation. Keep the cost-only test and include both inputs or calculate directly when the work is inexpensive.
 
+## Repair a frozen permission
+
+An editor loses permission to publish while a document stays open. The title is unchanged. The button still says “Publish”. Only the function behind it has changed. Can an optimization accidentally preserve the previous decision?[^decision]
+
+> [!ai] Run this simulation in [[React Overview#Run a screen experiment|case.jsx]]. It records local intentions only. The strings stand for decisions a real service would have to verify independently.
+
+```jsx
+import { memo } from "react"
+const decisions = []
+function Publish({ title, run }) {
+  return <button onClick={run}>{title}</button>
+}
+const ByTitle = memo(Publish, (old, next) => old.title === next.title)
+const Default = memo(Publish)
+function Desk({ Button, allowed }) {
+  return <Button title="Publish"
+    run={() => decisions.push(allowed ? "send" : "blocked")} />
+}
+for (const Button of [ByTitle, Default, Publish]) {
+  decisions.length = 0
+  await draw(<Desk Button={Button} allowed={true} />)
+  await click()
+  await draw(<Desk Button={Button} allowed={false} />)
+  check(box.textContent, "Publish")
+  await click()
+  check(decisions, ["send", Button === ByTitle ? "send" : "blocked"])
+}
+```
+
+A comparison returning true tells React it can reuse the previous result. Here two identical labels conceal two different [[Programming Fundamentals First Words#Closure|functions remembering different permissions]]. The custom comparison ignores the changed function. React reused the earlier button in this run. The ordinary memo comparison sees a new function reference and the plain component simply renders again. The official custom comparison warning specifically includes functions. Skipping is an optimization, so the broken outcome is a reproduction under this setup, never a promise of reuse.[^decision]
+
+Now consider a read-only chart with thousands of points and a frequently changing clock beside it. Keeping an unchanged points array and a stable selection handler may allow a useful skip. Copying every point to compare coordinates also consumes time. Use [[React Measuring Render Work#Locate a costly commit|paired measurements]] and test that selecting a point still reaches the latest dataset. For this cheap button, removing the extra comparison restores the simpler behavior immediately.
+
+#level/senior
+
+A stale click can also come from a parent that kept its own callback with missing dependencies. Substitute `Publish` first. If the bug remains, inspect which permission the parent handler captured. If it disappears, remove the comparator and rerun both permission directions. During recovery refuse unauthorized writes at the service and reconcile accepted operations from its records. A correct screen cannot retract a request already accepted.
+
+### Follow the selected document
+
+A proofreader can approve any page. Switching pages changes the target even when the label and the permission are identical. Append this example to isolate a fault that survives removal of the child comparison.[^decision]
+
+```jsx
+import { useCallback } from "react"
+const targets = []
+function Proof({ page, correct }) {
+  const frozen = useCallback(() => targets.push(page), [])
+  const current = useCallback(() => targets.push(page), [page])
+  return <Publish title="Approve" run={correct ? current : frozen} />
+}
+for (const correct of [false, true]) {
+  targets.length = 0
+  await draw(<Proof key={String(correct)} page={7} correct={correct} />)
+  await click()
+  await draw(<Proof key={String(correct)} page={8} correct={correct} />)
+  await click()
+  check(targets, correct ? [7,8] : [7,7])
+}
+```
+
+The empty dependency list deliberately leaves out `page`. The child is the plain button, yet the parent keeps supplying a function that remembers seven. Including the page recreates the function when the target changes. With no measured reason to preserve the function, an ordinary inline handler avoids maintaining this dependency list. A Hooks linter should flag the deliberately incomplete version.
+
+**Try it.** Keep permission true but switch from document 7 to 8. Build a check that would catch a comparator that checks title and permission alone.
+
+> [!tip]- First hint
+> Which value is absent from the button label?
+
+> [!tip]- Follow the rule
+> Observe the target at click time, even when both labels match.
+
+> [!success]- Worked answer
+> Capture the document ID in `run`, record one click before and after the switch and require `[7, 8]`. Both visible labels and permissions stay equal. Checking just those props permits a second write to 7. See [[React Memoization#Repair a frozen permission|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- `memo(DishCard)` still re-renders on every parent render. First thing to check?
@@ -196,6 +271,8 @@ Changing quantity to 3 seems to cure the issue. Why is that test misleading?
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Repair a frozen permission|React references and test scope]]
 
 > [!lesson-nav] React · 11 of 20
 > [[React Rules of Hooks and Custom Hooks|← Previous]] · [[_React|Topic map]] · [[React Measuring Render Work|Next → Measuring Render Work]]

@@ -4,13 +4,13 @@ title: "React Rules of Hooks and Custom Hooks"
 description: "Each card needs the same online indicator. Can we share the logic without sharing every card’s state?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [Rules of Hooks, custom hooks, useSyncExternalStore, useDebugValue, eslint-plugin-react-hooks, Rules of React]
 tags: [react, saffron, enriched, frontend, hooks]
 ---
@@ -201,6 +201,96 @@ A product change requires both to show a shared total. Why does extracting the h
 > [!success]- Worked answer
 > Sharing logic preserves separate instances. Move the shared state to a common owner and pass its value and update function to each card.
 
+## Connect two meters
+
+A sound engineer wants the same channel reading on a mixer and a warning strip. The channel can change while either display is closed. Calling the same custom Hook twice creates two readers. Where does the one shared reading live?[^decision]
+
+> [!ai] Try this invented instrument in [[React Overview#Run a screen experiment|case.jsx]]. The external store is a variable plus a way to announce changes. A snapshot is its answer to “what is the reading now?”
+
+```jsx
+import { useSyncExternalStore } from "react"
+let level = 2
+const listeners = new Set()
+function subscribe(notify) {
+  listeners.add(notify)
+  return () => { listeners.delete(notify) }
+}
+function read() { return level }
+function publish(value) {
+  level = value
+  for (const notify of listeners) notify()
+}
+function useChannel() {
+  return useSyncExternalStore(subscribe, read)
+}
+function Meter() { return <b>{useChannel()}|</b> }
+await draw(<><Meter /><Meter /></>)
+check(listeners.size, 2)
+level = 5
+check(box.textContent, "2|2|")
+await act(async () => { publish(5) })
+check(box.textContent, "5|5|")
+await draw(<Meter />)
+check(listeners.size, 1)
+await draw(null)
+check(listeners.size, 0)
+publish(9)
+await draw(<Meter />)
+check(box.textContent, "9|")
+```
+
+A `Set` stores each distinct [[Programming Fundamentals First Words#Callback|listener function]] once. Writing five changes the source immediately, yet neither screen receives a reason to check. Publishing five announces the change. React reads the current number for each subscriber. The late reader gets nine even though it missed the announcement, because mounting reads a snapshot. Compare React’s online-status example, which reads a browser property and subscribes to changes.[^decision]
+
+For two independent volume knobs, shared readings would be a bug. Use local state for each setting. For two children of one mixer whose parent already owns the number, pass it down directly. The external subscription earns its cleanup and testing cost when the source can change outside React.
+
+#level/senior
+
+When the display freezes, compare `read()` with the visible number, then count listeners and notifications. A current source and zero listeners point to subscription lifetime. Notifications with a stale display suggest a snapshot problem. Returning one mutable object forever can hide changes. Returning a new object on every read can cause repeated renders. Keep an [[Programming Fundamentals First Words#Immutable|unchanging snapshot]] until the underlying data changes, then replace it once. Keep `subscribe` stable too. On the server supply a third reader for the initial server snapshot and reuse that data during [[React Hydration#Keep the first description consistent|attachment]].[^decision]
+
+### Observe a change to an object
+
+An audio console adds a mute switch. A number alone cannot represent the new state. Append this store to the meter experiment. Keep returning the same record until something meaningful changes.[^decision]
+
+```jsx
+let channel = { level: 2, muted: false }
+function snapshot() { return channel }
+function Output() {
+  const data = useSyncExternalStore(subscribe, snapshot)
+  return <p>{data.muted ? "silent" : data.level}</p>
+}
+await draw(<Output />)
+const original = snapshot()
+check(snapshot() === original, true)
+await act(async () => {
+  channel.muted = true
+  for (const notify of listeners) notify()
+})
+check(box.textContent, "2")
+check(original.muted, true)
+await act(async () => {
+  channel = { ...channel, muted: true }
+  for (const notify of listeners) notify()
+})
+check(box.textContent, "silent")
+check(snapshot() === original, false)
+```
+
+The deliberate mutation changed the earlier record too. That destroys evidence of its old value, even though the text still showed two. Replacing the record gave React a distinct snapshot. In the repaired store skip the mutation entirely. Construct a replacement when the flag changes and notify only after installing it. Replacing a record later cannot reconstruct a history that mutation already erased.
+
+**Try it.** Add a muted flag without creating a new object on every read. How would you check identity independently of the screen?
+
+> [!tip]- First hint
+> Can an old reader still see its original data?
+
+> [!tip]- Follow the rule
+> Test both unchanged reads and the first read after a change.
+
+> [!success]- Worked answer
+> Keep a stored pair such as `{ level: 2, muted: false }`. Save `const old = read()`, require `read() === old` before editing, replace the pair when muting, then require a different object and `old.muted === false`. Updating the old object passes a value-only check and loses the previous snapshot. See [[React Rules of Hooks and Custom Hooks#Connect two meters|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- Why can't a Hook be inside an `if`?
@@ -233,6 +323,8 @@ A product change requires both to show a shared total. Why does extracting the h
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Connect two meters|React references and test scope]]
 
 > [!lesson-nav] React · 10 of 20
 > [[React Refs and the DOM|← Previous]] · [[_React|Topic map]] · [[React Memoization|Next → Memoization]]

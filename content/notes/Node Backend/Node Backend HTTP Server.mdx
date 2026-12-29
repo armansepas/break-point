@@ -4,13 +4,13 @@ title: "Node Backend HTTP Server"
 description: "A browser asks for a nonexistent route. Why should it get a reply at all?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [node:http, http.createServer, IncomingMessage, ServerResponse, request lifecycle, writeHead]
 tags: [node, backend, http]
 ---
@@ -94,9 +94,9 @@ import { text } from 'node:stream/consumers'
 const raw = await text(req)          // also: json(req), buffer(req)
 ```
 
-**In Saffron’s API** (`src/middleware/json-body.ts`): check type and size **before** reading, so a client can't make you buffer a huge body.
+**In Saffron’s API** (`src/middleware/json-body.ts`): reject a declared oversize early. This first sketch still lacks a running byte limit.
 ```ts
-if (!type.startsWith('application/json')) throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send application/json')
+if (type.split(';')[0].trim().toLowerCase() !== 'application/json') throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send application/json')
 if (Number(ctx.req.headers['content-length'] ?? 0) > 100_000) throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Body too large')
 const raw = await text(ctx.req)
 try { ctx.body = raw === '' ? undefined : JSON.parse(raw) }
@@ -107,12 +107,13 @@ catch (cause) { throw new HttpError(400, 'INVALID_JSON', 'Body is not valid JSON
 > `content-length` can be missing (chunked uploads) or wrong. A production body reader also counts bytes while reading and stops past the limit. Frameworks' body parsers do this for you.
 
 ### 4. Write the response (`res`: a `ServerResponse`)
-**Pattern:** status and headers, then body, then `end()`.[^1]
+**Pattern:** status and headers, then body, then `end()`. Choose one of the two alternatives below per response.[^1]
 ```ts
 res.statusCode = 404                              // implicit: sent with the first write
 res.setHeader('content-type', 'application/json')
 res.end(JSON.stringify({ error: 'not found' }))
 
+// Alternative for a different response
 res.writeHead(201, { 'content-type': 'application/json' })  // explicit: sent now
 res.end(body)
 ```
@@ -201,6 +202,92 @@ Sending `GARBAGE\r\n\r\n` with `nc` got back `HTTP/1.1 400 Bad Request`, and the
 > }
 > ```
 
+## Reject bytes before making a ticket
+
+The kitchen screen allows fourteen bytes for a tiny ticket in this exercise. Three ordinary letters fit. Two accented letters can fail despite occupying fewer visible positions. A byte is one unit of encoded data. The [[Node Backend Buffers and Text Boundaries#Read a frame by hand|encoding example]] explains why a visible character may occupy several.
+
+The client sends a desk number after a question mark. Compare `pathname` to the route so the desk does not become part of its name. Accept the JSON media type separately from its parameters. The reader keeps raw chunks and adds their sizes. Returning early from the iterator normally destroys the stream. Here `destroyOnReturn: false` leaves the socket available for our refusal. The helper resumes reading to discard remaining input and asks to close the connection after the reply. This is a small controlled fixture. It assumes a valid request target and trusted local sender.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `receive.mjs` and run `node receive.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+
+let saved = 0
+const server = createServer(async (req, res) => {
+  function reply(status) {
+    req.resume()
+    res.writeHead(status, { connection: 'close' }).end()
+  }
+  const url = new URL(req.url, 'http://localhost')
+  if (url.pathname !== '/tickets') return reply(404)
+  if (req.method !== 'POST') return reply(405)
+  const media = req.headers['content-type']?.split(';')[0].trim().toLowerCase()
+  if (media !== 'application/json') return reply(415)
+  const parts = []
+  let size = 0
+  try {
+    for await (const bytes of req.iterator({ destroyOnReturn: false })) {
+      size += bytes.length
+      if (size > 14) return reply(413)
+      parts.push(bytes)
+    }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts))
+    const doc = JSON.parse(text)
+    if (typeof doc?.dish !== 'string' || !doc.dish.trim()) return reply(422)
+    saved++
+    reply(201)
+  } catch {
+    if (!res.destroyed && !res.headersSent) reply(400)
+  }
+})
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const url = 'http://127.0.0.1:' + server.address().port + '/tickets?desk=1'
+try {
+  for (const [text, status] of [
+    ['{"dish":"abc"}', 201], ['{"dish":"éé"}', 413],
+    ['{"dish":"é"}', 201], ['{', 400], ['{"dish":7}', 422]
+  ]) {
+    const r = await fetch(url, { method: 'POST', body: text,
+      headers: { 'content-type': 'application/json; charset=utf-8' } })
+    console.log(text.length, Buffer.byteLength(text), r.status)
+    assert.equal(r.status, status)
+  }
+  assert.equal((await fetch(url)).status, 405)
+  assert.equal((await fetch(url, {method: 'POST', body: '{}'})).status, 415)
+  assert.equal(saved, 2)
+} finally {
+  server.close()
+  server.closeAllConnections()
+}
+```
+
+Read the output as string length, encoded bytes and response status. The punctuation around the name takes eleven bytes. Add three ASCII bytes and the first ticket fits exactly. Each é takes two UTF-8 bytes. The second name therefore needs fifteen bytes overall, although JavaScript reports thirteen code units. One é fits at thirteen bytes. The last two bodies pass the size check. A lone opening brace fails parsing with 400. A number where a name belongs gives 422. Only two tickets reach the counter.
+
+In [the gateway](https://github.com/armansepas/break-point/blob/825e58a/labs/saffron/gateway.mjs), the same request would encounter different rules. Its route check includes the query string, its media check compares the exact header and its size check counts decoded text. [[Saffron Node Gateway#Find the first layer that rejected the request|Compare the observed refusals]]. Choose the intended contract before editing any one check.
+
+### Give uploads a different path
+
+A scanner sends photos in pieces. Waiting for the entire upload to check the size defeats the memory budget. Keep counting while streaming into a temporary destination, discard it on failure and expose only a fully checked image. The small ticket reader retains chunks and then allocates a combined buffer. Its peak can exceed the advertised payload size. Budget concurrent readers too. A hundred fourteen-byte tickets and one fourteen-megabyte image need different handling. #level/senior
+
+A client that never finishes needs a separate receiving deadline. A partner that waits forever after the upload needs an outbound deadline. Draining an unlimited upload can keep resources occupied. Decide when to terminate a connection even if the client loses the friendly refusal. See [[Hono Payloads and Deadlines#Bound a body before reading it|the framework boundary]].
+
+Design a sender with no declared length. Test 7 plus 7 bytes and 7 plus 8 bytes. Why must you also check the saved-ticket count?
+
+> [!tip]- Hint
+> Use a valid fourteen-byte document and append one trailing space for the second case. Network reads may combine writes.
+
+> [!success]- Worked answer
+> The first body saves one ticket. The second is valid JSON but must return 413 and leave the count unchanged. A per-chunk check can accept the second when both chunks are short. Test a deterministic split at the reader too. A server could report rejection after already creating a ticket.
+>
+> [[Node Backend HTTP Server#Reject bytes before making a ticket|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Requests and bodies]].
+
 ## Gotchas
 
 > [!warning] No response = a hanging client
@@ -210,7 +297,7 @@ Sending `GARBAGE\r\n\r\n` with `nc` got back `HTTP/1.1 400 Bad Request`, and the
 > They are streams. An `'error'` with no listener is thrown and can crash the process.[^1] Reading through `text()` or `pipeline()` turns it into a rejection you can catch.
 
 > [!warning] `writeHeader` is gone
-> `http.Server.prototype.writeHeader()` was removed in Node 26. Use `writeHead()`.[^3]
+> `http.ServerResponse.prototype.writeHeader()` was removed in Node 26. Use `writeHead()`.[^3]
 
 ## Read a request split across boundaries
 
@@ -238,7 +325,7 @@ A check compares every individual chunk with the limit and accepts all three. Wh
 > `req.headers['x-request-id']`: Node lower-cases all header names.
 
 > [!question]- Why check `content-length` before `await text(req)`?
-> Reading buffers the whole body in memory. Refusing big bodies first stops one [[Programming Fundamentals First Words#Client|client]] from eating memory (and the event loop with a huge `JSON.parse`).
+> Reading buffers the whole body in memory. Rejecting a declared oversize saves work. A missing length still requires a running count before parsing.
 
 > [!question]- What does `req.url` contain for `https://api.example.com/dishes?vegan=true`?
 > `/dishes?vegan=true`, only the path and query.

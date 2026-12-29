@@ -4,13 +4,13 @@ title: "Node Backend Structured Logging"
 description: "Log one JSON object per line to stdout, with the same fields every time (time, level, msg, requestId, …). Use AsyncLocalStorage so every line written during a request carries that request's id without passing it around."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 linked tool guides]]", "[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-12-29 linked tool guides]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [structured logging, JSON logs, NDJSON logs, request id, AsyncLocalStorage, access log]
 tags: [node, backend, logging, observability]
 ---
@@ -82,8 +82,7 @@ export const requestContext = new AsyncLocalStorage<{ requestId: string }>()
 ```
 ```ts
 export const requestId: Middleware = (ctx, next) => {
-  const incoming = ctx.req.headers['x-request-id']        // a proxy may have set one
-  ctx.requestId = typeof incoming === 'string' && incoming.length <= 128 ? incoming : randomUUID()
+  ctx.requestId = randomUUID() // public edge: callers can repeat an incoming value
   ctx.res.setHeader('x-request-id', ctx.requestId)        // the client can quote it in a bug report
   return requestContext.run({ requestId: ctx.requestId }, next)   // everything inside sees the store
 }
@@ -95,7 +94,7 @@ The docs use exactly this idea, `AsyncLocalStorage` for per-request log ids, as 
 ```ts
 function write(level: Level, msg: string, fields: Record<string, unknown> = {}) {
   if (order[level] < order[minLevel]) return
-  const line = { time: new Date().toISOString(), level, msg, ...requestContext.getStore(), ...fields }
+  const line = { time: new Date().toISOString(), level, msg, ...fields, ...requestContext.getStore() }
   const text = JSON.stringify(line, errorReplacer) + '\n'
   if (level === 'fatal') writeSync(1, text)    // about to exit: write synchronously
   else process.stdout.write(text)
@@ -116,7 +115,7 @@ export const accessLog: Middleware = async (ctx, next) => {
   }
 }
 ```
-Real lines from one curl [[Programming Fundamentals First Words#Session|session]]: the caller's own id flows through.
+Earlier curl output from the trusted-proxy variant that preserved an incoming identifier. The public-edge variant above generates a fresh one.
 ```json
 {"level":"info","msg":"request","requestId":"req-42","method":"POST","path":"/orders","status":201,"durationMs":0}
 {"level":"info","msg":"request","requestId":"fcfc067a-…","method":"POST","path":"/orders","status":422,"durationMs":2}
@@ -136,7 +135,69 @@ Whether a write to stdout is sync or async depends on where it goes:[^2]
 
 ### 6. What not to log
 > [!ai] Added context, not from a source
-> Never log passwords, tokens, session [[Programming Fundamentals First Words#Cookie|cookies]] or full request bodies. Log ids (`dishId`, `userId`) instead of personal data such as an customer's email. This mirrors Zod's own default of not putting input data in its issues, to avoid logging sensitive values by accident ([[src 2026-11-29 zod docs]]).
+> Never log passwords, tokens, session [[Programming Fundamentals First Words#Cookie|cookies]] or full request bodies. Log ids (`dishId`, `userId`) instead of personal data such as a customer's email. This mirrors Zod's own default of not putting input data in its issues, to avoid logging sensitive values by accident ([[src 2026-11-29 zod docs]]).
+
+## Reconstruct a sale from interleaved lines
+
+A kitchen sees a new sale, a retry and a maintenance sweep in the same output. Request A creates receipt 42. B retrieves the same purchase. A subscriber needs to follow each request independently, while the cashier needs to group both under one business attempt. A single global variable cannot do both.
+
+A [[Node Backend Events and Request Context#Bind a completion to its submitter|request context]] attaches information to the work started inside a callback. The code below deliberately also writes an unsafe shared variable to demonstrate the failure. A pauses at `await`, B begins, then the two continuations finish. The recorder names only the two fields that callers may supply. Read `scope.getStore()?.id ?? 'background'` as “use the current identifier when available, otherwise mark a background operation”.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `trace.mjs` and run `node trace.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import { AsyncLocalStorage } from 'node:async_hooks'
+import assert from 'node:assert/strict'
+
+const scope = new AsyncLocalStorage()
+const lines = []
+let shared
+function record(event, { attempt, status }) {
+  const id = scope.getStore()?.id ?? 'background'
+  lines.push(JSON.stringify({ event, id, attempt, status }))
+}
+async function visit(id, status) {
+  shared = id
+  const details = { id: 'untrusted', attempt: 'lunch', note: 'private' }
+  record('received', details)
+  await Promise.resolve()
+  if (id === 'A') assert.equal(shared, 'B')
+  record('finished', { ...details, status })
+}
+await Promise.all([
+  scope.run({id: 'A'}, () => visit('A', 201)),
+  scope.run({id: 'B'}, () => visit('B', 200))
+])
+record('sweep', {})
+const rows = lines.map(line => JSON.parse(line))
+assert.deepEqual(rows.map(r => r.id), ['A', 'B', 'A', 'B', 'background'])
+assert.equal(lines.some(s => /untrusted|private/.test(s)), false)
+assert.equal(rows.filter(r => r.status === 201).length, 1)
+console.log(lines.join('\n'))
+```
+
+The five identifiers print as A, B, A, B, background. When A resumes, the shared variable is already B. A log built from it would attribute creation to the retry. The separate contexts keep the 201 with A and the 200 with B. Grouping by attempt joins them, but grouping by request separates their durations. Neither log establishes the actual database balance. Verify that against the receipt ledger.
+
+### Preserve diagnostic value without copying a payload
+
+Imagine a school export with fields `classId`, `count` and a note containing a private address. A logger that spreads every field can leak the note. In the earlier logger sketch, spreading extra fields last can even overwrite the trusted request identifier. Our recorder extracts just attempt and status. The test sends an invented ID and note and checks neither appears. Use a different set of approved fields for a school export. Keeping raw paths, headers or uncensored error messages can reintroduce information the filter was intended to remove.
+
+#level/senior
+
+A queue crosses a process boundary. A worker cannot recover the original context by calling `getStore()` in a different process. Pass an approved correlation field with the job, create a fresh execution identifier per claim and record the attempt number. When a log destination stalls, a growing list like this test fixture eventually exhausts memory. Choose bounded buffering, count dropped diagnostic events and keep required audit facts with the business write. Compare [[Hono Observability and Context#Keep concurrent work separate|the equivalent Hono exercise]] and [[Scaling Saffron Logs Metrics and Grafana#Two counters tell different stories|per-instance counters]].
+
+A gateway receives the same caller-supplied ID on two unrelated purchases. Build a grouping rule and a regression case that preserves both investigations.
+
+> [!tip]- Hint
+> Label the source of each identifier. Which one can the service make independent of the caller?
+
+> [!success]- Worked answer
+> Generate distinct internal request IDs and carry a separately validated external reference only if needed. Attach a server-scoped purchase reference after authorization. Send two different attempts with identical caller text. Require two request groups and two sales, then replay one attempt and require a third request but still two sales.
+>
+> [[Node Backend Structured Logging#Reconstruct a sale from interleaved lines|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Observation and flow]].
 
 ## Use a library when…
 

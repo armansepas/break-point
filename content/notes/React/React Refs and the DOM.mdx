@@ -4,13 +4,13 @@ title: "React Refs and the DOM"
 description: "The price box is invalid. How can the form move the cursor there?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [useRef, useImperativeHandle, useId, ref as a prop, forwardRef, DOM refs, ref callback]
 tags: [react, saffron, enriched, frontend, hooks, dom, accessibility]
 ---
@@ -209,6 +209,83 @@ A pending indicator never updates when the ref changes. Why?
 > [!success]- Worked answer
 > A ref change alone does not schedule rendering. Store the visible pending state separately and test cancellation on unmount.
 
+## Recover focus after removal
+
+A pianist deletes the last recording in an editor. The Delete button disappears and a Rename field takes its place. Pressing a letter should edit the replacement. Can the click handler focus an element that React has yet to insert?[^decision]
+
+> [!ai] Use [[React Overview#Run a screen experiment|the local document]]. Focus is where keyboard input goes. `document.activeElement` tells us which element currently has it. The test checks that target without simulating a physical keyboard.
+
+```jsx
+import { useRef, useState } from "react"
+const before = []
+function Editor({ repair }) {
+  const [removed, remove] = useState(false)
+  const next = useRef(null)
+  function discard() {
+    remove(true)
+    before.push(next.current === null)
+    next.current?.focus()
+  }
+  function attach(node) {
+    if (node) node.focus()
+  }
+  return removed
+    ? <input aria-label="Rename" ref={repair ? attach : next} />
+    : <button onClick={discard}>Delete</button>
+}
+for (const repair of [false, true]) {
+  await draw(<Editor key={String(repair)} repair={repair} />)
+  await click()
+  check(document.activeElement === box.querySelector("input"), repair)
+}
+check(before, [true,true])
+```
+
+`next` is a stable holder. Its `current` starts empty. In the first pass the click requests another screen, then tries to focus through that still-empty holder. The [[JavaScript Operators and Destructuring#Why can optional access still throw?|optional access]] skips the call. React fills the holder later. In the repaired pass we give React a callback instead. It receives the actual node on attachment and can focus it then. The unused holder in that pass stays empty by design. Its second true entry is a control, so only the first entry tests the timing of an attached object ref.[^decision]
+
+For a search box already present next to a “Jump to search” button, the object ref is simpler. Keep both mounted and call `next.current?.focus()` on demand. Focusing on attachment there would steal focus on first load. For the replacement field, the inline `attach` above also changes identity on every parent render. A background refresh could pull focus back from another control. Move this particular function outside `Editor` because it needs no component data.[^decision]
+
+#level/senior
+
+When a focus report comes in, distinguish a missing target from a competing focus request. Check whether the input exists during the handler, immediately after the update and after the next refresh. If the first check fails and the second succeeds, handle attachment. If focus arrives and later moves, inspect callback changes and other focus owners. Keep a visible keyboard path to Rename while repairing. A delay merely changes which operation wins.
+
+### Keep a refresh from stealing focus
+
+A background save can redraw an editor while someone types in Notes. Even with no change to the document structure, a new attachment function can repeat a focus request. Append this test to distinguish the two lifetimes.[^decision]
+
+```jsx
+function focusOnce(node) { node?.focus() }
+function Form({ stable }) {
+  return <>
+    <input id="rename" ref={stable ? focusOnce : node => node?.focus()} />
+    <input id="notes" />
+  </>
+}
+for (const stable of [false, true]) {
+  await draw(<Form key={String(stable)} stable={stable} />)
+  check(document.activeElement.id, "rename")
+  box.querySelector("#notes").focus()
+  await draw(<Form key={String(stable)} stable={stable} />)
+  check(document.activeElement.id, stable ? "notes" : "rename")
+}
+```
+
+The first function lives outside the component and the inline one is created during rendering. Both focus Rename at first. The second draw takes focus away from Notes only with the inline function. If focus still moves after this repair, check for a changing parent key. A stable function cannot prevent a genuinely new field from attaching.
+
+**Try it.** Add a second input called Notes. After deleting, move focus to Notes and redraw the same editor. What proves the repair survives another render?
+
+> [!tip]- First hint
+> Does the Rename element itself change during the refresh?
+
+> [!tip]- Follow the rule
+> Compare the function React receives on each draw.
+
+> [!success]- Worked answer
+> With a stable attachment function, require Rename immediately after deletion and Notes after `box.querySelector('[aria-label="Notes"]').focus()` and another draw with the same key. Remounting the editor would reset its deleted flag and invalidate the test. See [[React Refs and the DOM#Recover focus after removal|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- You store "number of keystrokes" in a ref and show it. The screen never updates. Why?
@@ -243,6 +320,8 @@ A pending indicator never updates when the ref changes. Why?
 [^lab]: [[src 2026-12-27 saffron service lab]] · The local order contract.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Recover focus after removal|React references and test scope]]
 
 > [!lesson-nav] React · 9 of 20
 > [[React Strict Mode and Cleanup Tests|← Previous]] · [[_React|Topic map]] · [[React Rules of Hooks and Custom Hooks|Next → Rules of Hooks and Custom Hooks]]

@@ -4,13 +4,13 @@ title: "Code Quality Oxlint"
 description: "A new checker raises hundreds of warnings. How can the team start safely?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 code-quality docs]]"]
+sources: ["[[src 2026-12-29 quality checks]]", "[[src 2026-11-29 code-quality docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [Oxlint, oxlintrc, oxlint type-aware, tsgolint]
 tags: [code-quality, tooling, oxc, linting]
 ---
@@ -183,6 +183,50 @@ Neither fixture produces a finding. Does that establish that both calls are safe
 > Confirm the rule is active, the file is included and the type-aware analysis has the required project information. Keep the known-bad fixture until the expected diagnostic appears.
 >
 > [[Code Quality Oxlint#3. Type-aware linting|Review the reasoning]].
+
+## When the stricter file disappears
+
+Oxlint can discover a configuration inside a package. Giving the command one explicit configuration path disables that nested lookup. A local error can vanish in automation even when the executable and source are identical.[^labs]
+
+#level/senior
+
+Open a new empty folder for each exercise with [[Code Quality Overview#Prepare an isolated check|the pinned tools]]. Run these commands from that folder. In this practice project the root permits console output while a worker package forbids it. The option `-c` names the exact configuration file to use.
+
+```bash
+mkdir worker
+printf '%s\n' '{"rules":{"no-console":"off"}}' > .oxlintrc.json
+printf '%s\n' '{"rules":{"no-console":"error"}}' > worker/.oxlintrc.json
+printf '%s\n' 'console.log("worker");' > worker/run.js
+./node_modules/.bin/oxlint worker/run.js
+echo $?
+./node_modules/.bin/oxlint -c .oxlintrc.json worker/run.js
+echo $?
+```
+
+> [!ai] Verified on Oxlint 1.100.0
+> Discovery reported an unexpected console statement and exited one. The explicit root file disabled the rule and exited zero. The console statement stayed in the file.
+
+Now preserve automatic lookup and change the package to report a warning. Predict whether both commands fail before continuing.
+
+```bash
+printf '%s\n' '{"rules":{"no-console":"warn"}}' > worker/.oxlintrc.json
+./node_modules/.bin/oxlint worker/run.js
+echo $?
+./node_modules/.bin/oxlint --max-warnings=0 worker/run.js
+echo $?
+```
+
+Both runs report a warning. The first exits zero and the second exits one. A threshold of zero means that one warning exceeds the allowance. Adding that threshold to the explicit root command would still see no warning. Fix discovery before adjusting severity.
+
+A release log contains no warning for this exact worker file. Another contains a warning but allows publication. Which difference should you test first?
+
+> [!tip]- Compare what the rule saw
+> Was the warning absent or tolerated? Keep the path, source and version identical.
+
+> [!success]- Change one setting at a time
+> Reproduce the absent warning with the explicit root path and remove that override when the package policy should apply. For the visible warning compare the threshold and captured exit status. Keep a known violating example in a disposable check so a future configuration change cannot quietly disable the rule.
+
+[^labs]: [[src 2026-12-29 quality checks#Oxc checks]]
 
 ## Check yourself
 

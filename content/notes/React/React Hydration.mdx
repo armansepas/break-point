@@ -4,7 +4,7 @@ title: "React Hydration"
 description: "Explain why a visible page can still be waiting for interaction and fix a mismatched first render."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -86,6 +86,89 @@ The numbers match but the browser displays a different local date. What other in
 > [!success]- Worked answer
 > Match the initial formatting zone and locale or send the same formatted text. Test clients on opposite sides of midnight.
 
+## Attach two islands
+
+A university embeds two independent registration widgets on one page. Each needs a label attached to its own field. Matching text alone cannot tell you whether both labels point to the same ID. Each independent React root needs a distinct naming prefix, repeated by its client.[^decision]
+
+> [!ai] In [[React Overview#Run a screen experiment|the fixture]], leave the usual main area unused. Each new section starts with generated HTML. The string renderer and browser reader share a process here, so this isolates agreement without testing network delivery.
+
+```jsx
+import { useId, useState } from "react"
+import { renderToString } from "react-dom/server"
+import { hydrateRoot } from "react-dom/client"
+function Seat({ count }) {
+  const id = useId()
+  const [n, set] = useState(count)
+  return <><label htmlFor={id}>Seats</label><input id={id} />
+    <button onClick={() => set(x => x + 1)}>{n}</button></>
+}
+async function attach(prefix, initial) {
+  const host = document.body.appendChild(document.createElement("section"))
+  const options = { identifierPrefix: prefix }
+  host.innerHTML = renderToString(<Seat count={1} />, options)
+  const original = host.querySelector("button")
+  const errors = []
+  let owner
+  await act(async () => {
+    owner = hydrateRoot(host, <Seat count={initial} />, {
+      ...options, onRecoverableError: error => errors.push(error)
+    })
+  })
+  return { host, owner, original, errors, id: host.querySelector("input").id }
+}
+const a = await attach("day-", 1)
+const b = await attach("night-", 1)
+check(a.id !== b.id, true)
+check(b.host.querySelector("label").control === b.host.querySelector("input"), true)
+check(a.original === a.host.querySelector("button"), true)
+check(a.errors.length + b.errors.length, 0)
+await act(async () => { b.original.click() })
+check([a.original.textContent, b.original.textContent], ["1","2"])
+const bad = await attach("late-", 2)
+check(bad.errors.length > 0, true)
+check(bad.original === bad.host.querySelector("button"), false)
+check(bad.host.textContent, "Seats2")
+await act(async () => { for (const x of [a,b,bad]) x.owner.unmount() })
+```
+
+`useId` supplies an identifier. `htmlFor` connects the label to that identifier. The two prefixes separate otherwise identical trees. We compare the actual linked control as well as the ID strings. Change the night prefix to `day-` on both sides. Each widget can agree internally while the page has duplicate IDs. A hydration error counter alone misses this failure.[^decision]
+
+The third widget deliberately starts at two against server text one. React reported a recoverable error and replaced the button in this run. A screenshot taken afterwards would show the requested two and hide the failure. Comparing the original node tests reuse. Avoid depending on a particular warning message or on React repairing arbitrary attribute differences.[^decision]
+
+#level/senior
+
+If failures appear only after publishing, capture the returned HTML, the document immediately before attachment and the client’s initial data. A change between the first two suggests parsing or earlier scripts. Different initial data points to stale markup or mismatched releases. Restore a matching HTML and script pair, then load newer counts after attachment. Preserve unsent form data where possible before replacing a live widget. Suppressing a warning cannot restore a discarded input.
+
+### Reproduce a silent collision
+
+A conference page may embed the same registration widget twice. Append this after the owners above have unmounted. Deliberately reuse a prefix across roots and examine the document’s label association.[^decision]
+
+```jsx
+const left = await attach("repeat-", 1)
+const right = await attach("repeat-", 1)
+check(left.id === right.id, true)
+check(left.errors.length + right.errors.length, 0)
+check(right.host.querySelector("label").control ===
+  left.host.querySelector("input"), true)
+await act(async () => { left.owner.unmount(); right.owner.unmount() })
+```
+
+The right label points into the left widget in this document. The first experiment’s unique prefixes restore independent targeting. Test the association directly when changing a page template. Text comparisons alone cannot detect this problem.
+
+**Try it.** Two labels both focus the day field and neither widget reports recovery. What one change would distinguish an ID collision from an incorrect local label?
+
+> [!tip]- First hint
+> Do the two documents agree within each widget?
+
+> [!tip]- Follow the rule
+> Compare identifiers across all roots on the page.
+
+> [!success]- Worked answer
+> Compare both IDs, then give the night widget a unique prefix in both renderers. Require distinct IDs and check each label’s `control` against its own field. If the IDs already differ, inspect the label’s `htmlFor` before changing server data. See [[React Hydration#Attach two islands|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- Is a saved count of zero evidence that the read is unfinished?
@@ -97,6 +180,8 @@ The numbers match but the browser displays a different local date. What other in
 [^guide]: [[src 2026-12-27 react interaction lab]]
 
 [^focus]: [[src 2026-12-27 react interaction lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Attach two islands|React references and test scope]]
 
 > [!lesson-nav] React · 17 of 20
 > [[React Streaming HTML|← Previous]] · [[_React|Topic map]] · [[React Compiler|Next → Compiler]]

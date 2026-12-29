@@ -4,13 +4,13 @@ title: "React Actions and Forms"
 description: "Mina taps Subscribe twice while the first submission is pending. What should she see?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [mid]
+levels: [junior, mid, senior]
 aliases: [Actions, useActionState, useOptimistic, useFormStatus, form action, optimistic update, React 19 forms, useFormState]
 tags: [react, saffron, enriched, frontend, hooks, forms, react-19]
 ---
@@ -232,6 +232,100 @@ Both buttons disable together. Which ownership mistake should the test investiga
 > [!success]- Worked answer
 > A single page-wide flag may drive both. Use each form’s own status and hold one submission open while testing the other.
 
+## Queue two corrections
+
+A warehouse clerk submits a correction of minus five against three items, then adds two. The first correction is invalid. Should the second disappear, start from minus two, or start from the last accepted three? Decide whether a refusal is an expected result before choosing how to signal it.[^decision]
+
+> [!ai] This local ledger starts with three. In [[React Overview#Run a screen experiment|case.jsx]], a controlled [[Programming Fundamentals First Words#Promise|wait]] holds the first operation so you can inspect the queue. No inventory is written.
+
+```jsx
+import { useActionState } from "react"
+const gate = Promise.withResolvers()
+const starts = []
+async function adjust(previous, form) {
+  const change = Number(form.get("delta"))
+  starts.push([previous.count, change])
+  if (change === -5) await gate.promise
+  const next = previous.count + change
+  return next < 0
+    ? { count: previous.count, refused: previous.refused + 1 }
+    : { ...previous, count: next }
+}
+function Stock() {
+  const [state, send, pending] = useActionState(adjust, { count: 3, refused: 0 })
+  return <form action={send}>
+    <button name="delta" value="-5">Take</button>
+    <button name="delta" value="2" id="add">Add</button>
+    <output>{state.count}/{state.refused}/{String(pending)}</output>
+  </form>
+}
+await draw(<Stock />)
+await click()
+await click("#add")
+check(starts, [ [3,-5] ])
+check(box.querySelector("output").textContent, "3/0/true")
+await act(async () => { gate.resolve() })
+check(starts, [ [3,-5],[3,2] ])
+check(box.querySelector("output").textContent, "5/1/false")
+```
+
+The clicked button supplies a named entry in the form’s submitted values. `Number` converts its text to a number. The first argument to `adjust` is the previous Action result, so reading `form.get` from the first argument would fail. The output reads count, number of refusals and whether work remains. While the gate is closed only the first Action has begun. Returning a refusal keeps three and increments the refusal count. The second Action receives that result, adds two and keeps the refusal visible.[^decision]
+
+If additions can run independently for separate shelves, a single queue would force shelf B to wait behind shelf A. Give each shelf its own instance and show pending status per shelf. If the second click would instead duplicate a single irreversible checkout, disable submission while pending and reconcile the original attempt using [[React Capstone - Saffron Checkout and Tracking#Decide what survives a lost response|the original request identity]].
+
+#level/senior
+
+Throwing an unexpected error cancels queued Actions for this Hook and routes the failure to an error boundary. It does not undo a write that already reached a server. After a disconnect, inspect the authoritative record before resubmitting. The fixture trusts its two buttons. A service must validate missing fields, non-integers, permissions and current stock independently.[^decision]
+
+### Stop a queue after an unknown outcome
+
+A printer accepted a job but the local connection broke before acknowledgement. Submitting a follow-up job automatically could print the wrong revision. Here we model the lost reply by throwing and observe which jobs actually start. Append this to the ledger case. The [[React Suspense and Error Boundaries#Replace a failed resource|error boundary]] supplies a recovery screen. A caught error is expected in the development console.[^decision]
+
+```jsx
+import { Component } from "react"
+const dispatched = []
+const reply = Promise.withResolvers()
+class Stop extends Component {
+  state = { paused: false }
+  static getDerivedStateFromError() { return { paused: true } }
+  render() { return this.state.paused ? "Check printer" : this.props.children }
+}
+function Printer() {
+  const [, send] = useActionState(async (previous, data) => {
+    dispatched.push(data.get("job"))
+    await reply.promise
+    return previous + 1
+  }, 0)
+  return <form action={send}>
+    <button name="job" value="first">Print</button>
+    <button name="job" value="next" id="next">Revise</button>
+  </form>
+}
+await draw(<Stop><Printer /></Stop>)
+await click()
+await click("#next")
+check(dispatched, ["first"])
+await act(async () => { reply.reject(Error("lost acknowledgement")) })
+check(box.textContent, "Check printer")
+check(dispatched, ["first"])
+```
+
+The second click was queued but its Action never started. Contrast the earlier refusal, where both started. The list only records attempts, so an empty confirmation tells us nothing about paper already in the tray. Give jobs durable identities and look up the first outcome before offering a reprint.
+
+**Try it.** Change Take to minus two and change the gate condition to match. What observation proves that Add used the accepted result?
+
+> [!tip]- First hint
+> Could the final count also mean neither button worked?
+
+> [!tip]- Follow the rule
+> Check the input to the second operation as well as the output.
+
+> [!success]- Worked answer
+> The second start must be `[1, 2]` and the final display `3/0/false`. Checking the final count alone is weak because the starting count was also three. Require both recorded starts and the pending interval. See [[React Actions and Forms#Queue two corrections|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- Why doesn't the email field clear after a failed submit?
@@ -265,6 +359,8 @@ Both buttons disable together. Which ownership mistake should the test investiga
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Queue two corrections|React references and test scope]]
 
 > [!lesson-nav] React · 14 of 20
 > [[React Transitions and Deferred Values|← Previous]] · [[_React|Topic map]] · [[React Suspense and Error Boundaries|Next → Suspense and Error Boundaries]]

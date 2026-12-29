@@ -4,13 +4,13 @@ title: "Node Backend Process and Config"
 description: "Config comes in through process.env. Node 26 loads .env files itself (--env-file), so you don't need the dotenv package. Every value is a string, so validate and convert it once at startup and fail fast."
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [--env-file, process.env, .env in Node, loadEnvFile, NODE_ENV, exit codes, process.exitCode]
 tags: [node, backend, config, env]
 ---
@@ -97,7 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const result = Env.safeParse(env)
   if (!result.success) {
     console.error('Invalid environment:', z.flattenError(result.error).fieldErrors)
-    process.exit(1)   // OK here: nothing is running yet, nothing to flush
+    throw new Error('Invalid environment') // stop startup before opening a listener
   }
   return result.data
 }
@@ -118,10 +118,60 @@ Use explicit settings instead (`LOG_LEVEL=debug`, not `if (NODE_ENV === 'develop
 - `process.exit(code)` stops *now*, even if writes to stdout or a pipe haven't finished. Prefer `process.exitCode = 1` and let the process end naturally.[^2]
 - Codes worth knowing: `0` success, `1` uncaught error, `9` invalid argument (e.g. a missing `--env-file`), `13` a top-level `await` that never settled, `128 + n` killed by signal `n` (130 for SIGINT, 143 for SIGTERM).[^2][^5]
 
-**In Saffron’s API:** startup failures (bad config) may call `process.exit(1)`, because nothing is in flight. Everything after `listen()` sets `process.exitCode` instead (see [[Node Backend Graceful Shutdown]]).
+At startup catch configuration errors at the entry point, set `process.exitCode = 1` and skip listening. Even an early error message may be waiting in a pipe. For a running server see [[Node Backend Graceful Shutdown#Observe a write after its socket closes|shutdown ordering]].
 
 ### 5. Dev loop: `--watch`
 `node --watch src/main.ts` restarts the process when the entry file or anything it imports changes (stable since v22).[^1] No nodemon needed.
+
+## Refuse an accidental random port
+
+The order service starts but the browser cannot find it at port 3000. A deployment set `PORT=` instead of leaving the setting absent. Converting empty text to a number gives zero. For a listener zero asks the system for a free port. That is useful in [[Node Backend Testing#2. Test the real server|isolated tests]] and surprising in a deployment with a fixed address.
+
+Use `parseEnv` on sample text so the experiment cannot alter the shell’s environment. A missing key gets its default through `??`. An explicitly empty value survives to validation. The pattern accepts one nonzero digit followed by up to four decimal digits. The second check caps the number at 65535.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `config.mjs` and run `node config.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import { parseEnv } from 'node:util'
+import assert from 'node:assert/strict'
+function settings(text) {
+  const env = parseEnv(text)
+  const flag = env.OPEN ?? 'false'
+  const raw = env.PORT ?? '3000'
+  if (!['true', 'false'].includes(flag)) throw Error('OPEN')
+  if (!/^[1-9][0-9]{0,4}$/.test(raw) || Number(raw) > 65535) throw Error('PORT')
+  return { open: flag === 'true', port: Number(raw) }
+}
+assert.equal(Boolean('false'), true)
+assert.equal(Number(''), 0)
+assert.deepEqual(settings(''), { open: false, port: 3000 })
+assert.deepEqual(settings('OPEN=true\nPORT=4000'), { open: true, port: 4000 })
+for (const bad of ['PORT=', 'PORT=0', 'PORT=65536', 'PORT=1e3', 'OPEN=yes']) {
+  assert.throws(() => settings(bad))
+}
+console.log(settings('OPEN=false\nPORT=65535'))
+```
+
+The two first assertions reproduce different conversion mistakes. The nonempty word false is truthy and an empty port becomes zero. With no settings, the service stays closed and chooses 3000. The two-line sample explicitly opens it on 4000. The loop refuses empty, zero, out-of-range, exponent notation and an unrecognized switch. The final setting returns false with 65535. The experiment checks values only and binds no ports.
+
+### Move the failure before the first listener
+
+Compare this policy with the earlier schema. A coerced port with minimum zero allows both an explicit zero and a coerced blank. If test servers need ephemeral ports, let their setup request zero directly while production settings use the strict reader. If a platform assigns a port dynamically, validate the supplied value and advertise the address actually bound. #level/senior
+
+Read and validate the complete configuration before opening the database or listener. Report the failed field without dumping the environment. A supervisor restarting identical bad settings will reproduce the same error. Compare the deployment inputs and restore the last working configuration. If a service really did bind correctly, inspect the container mapping through [[Saffron Docker Services#Solve the address from inside|the address exercise]].
+
+A worker uses a missing retry count to mean three and an explicit zero to disable retries. Design checks for absent, empty, zero and negative inputs.
+
+> [!tip]- Hint
+> Locate the default before conversion. Should a numeric zero trigger the fallback?
+
+> [!success]- Worked answer
+> Use three for absence, reject blank and negative text, and preserve zero. Check the decimal format before conversion. Using a truthiness fallback after conversion turns the intentional zero back into three and can repeat a failed action.
+>
+> [[Node Backend Process and Config#Refuse an accidental random port|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Runtime decisions]].
 
 ## Gotchas
 
@@ -163,7 +213,7 @@ A configuration parser silently maps every unrecognized value to false. Which fa
 > The value is a string, and any non-empty string (including `'false'`) is truthy. Parse it once in `loadConfig()`.
 
 > [!question]- When is `process.exit(1)` fine, and when should you set `process.exitCode` instead?
-> Fine before the server starts, when nothing is pending. After that, set `process.exitCode` so pending writes and shutdown work can finish.
+> An immediate exit can discard pending output even during startup. Prefer setting `process.exitCode` and stopping further work. Use an immediate exit only when deliberately abandoning outstanding work.
 
 > [!ai]- Earlier checks (2026-11-29, Node 26.13.1, zod 4.6.7, TypeScript 7.0.2)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.

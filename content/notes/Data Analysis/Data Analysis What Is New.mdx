@@ -4,7 +4,7 @@ title: "Data Analysis What Is New"
 description: "Protect report keys when changing the pandas version."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 receipt analytics]]"]
+sources: ["[[src 2026-12-29 decision examples]]", "[[src 2026-12-27 receipt analytics]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -41,6 +41,39 @@ assert orders.cents.sum() == 2000
 An [[Programming Fundamentals First Words#Assertion|assertion]] stops the program if its condition is false. `i` and `u` identify signed and [[Programming Fundamentals Bits and Overflow#Signed and unsigned|unsigned integer]] kinds. Replace the number 42 with the text `"42"` and the first check catches the mismatch.
 
 This checks the expected table shape after import. To test your own file reader, feed its actual result through the same checks. The example constructs a table in memory and never invokes PyArrow.
+
+## Reproduce the failure at the reader
+
+An import can preserve both prices while changing who can find them. Suppose support looks up the integer 42 in a table indexed by order. The file below has 900 cents for 42 and 300 for 43. A total of 1,200 and two distinct keys both pass even when the lookup fails.[^reader]
+
+In a disposable folder save this block alone as `reader.py`. From [[_Data Analysis#Run the examples|the study setup]], use `uv run --no-project --python 3.13 --with pandas==3.1.1 --with pyarrow==27.0.0 python reader.py`. Repeat with `pandas==3.1.2`. Each run starts with fresh bytes. No order files are changed.
+
+```python
+from io import BytesIO
+import pandas as pd
+
+data = b"order,day,cents\n42,2026-06-01,900\n43,2026-06-02,300\n"
+for dates in (True, ["day"]):
+    table = pd.read_csv(BytesIO(data), engine="pyarrow",
+                        index_col="order", parse_dates=dates)
+    print(pd.__version__, dates, table.index.tolist(),
+          table.cents.sum(), table.cents.get(42, "absent"))
+```
+
+The letter `b` introduces bytes and each `\n` starts a new line. `BytesIO` lets the reader consume them as a file. The first pass tries date parsing on the index. The second names the day column. The final lookup prints “absent” when integer 42 is missing.
+
+| pandas | Date setting | Keys | Total | Lookup |
+| --- | --- | --- | --- | --- |
+| 3.1.1 | `True` | `"42", "43"` | 1,200 | absent |
+| 3.1.2 | `True` | `42, 43` | 1,200 | 900 |
+| Both | `["day"]` | `42, 43` | 1,200 | 900 |
+
+Both versions warned about inferring a date format with `True`. That warning alone cannot distinguish the broken lookup. Name the intended date column, replay the original file and require both integer lookups before replacing the report. For a catalogue where “042” is a separate product, keep the original spelling instead. Forcing all keys to integers would silently combine products.
+
+> [!ai] Reader comparison
+> Tested these invented rows on Python 3.13.3 with PyArrow 27.0.0 held fixed. The results describe this file and these settings.
+
+[^reader]: [[src 2026-12-29 decision examples#Report checks|pandas reader and release evidence]]
 
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Data Analysis#Run the examples|study environment]]. The records illustrate the method.

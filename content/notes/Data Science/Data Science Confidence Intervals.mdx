@@ -4,7 +4,7 @@ title: "Data Science Confidence Intervals"
 description: "Explain how ten measured deliveries constrain a claim about future late orders."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 delivery experiments]]"]
+sources: ["[[src 2026-12-29 decision examples]]", "[[src 2026-12-27 delivery experiments]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -44,6 +44,32 @@ for late, total in [(4, 10), (400, 1000)]:
 Imagine repeatedly drawing samples under the same conditions, making one interval from each. Coverage describes how often those intervals contain the fixed underlying proportion. A nominal 95% procedure aims for that long-run frequency. Actual coverage can differ, particularly with few trials.
 
 #level/senior If all ten deliveries depended on one broken oven, the outcomes can move together. Ten rows may provide much less independent evidence than ten unrelated trips. Sample multiple kitchens and account for that grouping. More decimals cannot repair a biased sample.
+
+## Decide after a spotless inspection
+
+Zero failures in a sample still leaves room for failures in the process. A printer buyer requires the upper end of a two-sided 95% Wilson interval for unreadable labels to be below 5%. The buyer chooses this rule before testing and draws independent labels under stable conditions.[^decision]
+
+Try ten clean labels. If one label in ten were defective on average, the chance of ten clean labels would still be nine tenths multiplied by itself ten times, about 35%. A perfect sample is quite plausible under a process the buyer would reject.
+
+For zero failures the Wilson upper end simplifies to approximately `3.84 / (n + 3.84)`. Here `n` counts inspected labels and 3.84 is 1.96 squared, rounded for this 95% calculation. Ten labels give 3.84 divided by 13.84, about 27.75% with the unrounded constant. A separately planned inspection of 100 clean labels gives about 3.7%. Only the latter passes.
+
+```python
+for defects, inspected in [(0, 10), (0, 100), (1, 100)]:
+    bounds = proportion_confint(defects, inspected, method="wilson", alpha=.05)
+    print(defects, inspected, round(bounds[1] * 100, 2))
+```
+
+> [!example]- Why does the zero-count shortcut work?
+> For this two-sided interval, each end gets half the 5% outside the target coverage. The Wilson calculation uses a standard bell curve with 2.5% above about 1.96. Call the square of that cutoff `c`. At zero defects the implementation puts the centre at `c / (2 * (n + c))` and adds the same amount to reach the top. Two equal halves give `c / (n + c)`. With even one defect the halves differ. Use the full calculation in the loop.
+
+### Reconcile a late correction
+
+One scan marked clean was actually unreadable. Does 1% still pass? The third line prints 5.45%, above the limit. Hold the shipment under this rule. Check the raw scans before ordering replacements. A repeated scan of the **same** label calls for reconciling its identity. An independently inspected defective label changes the evidence.
+
+> [!question]- A second buyer inspects every label in a sealed box of 100 and finds one defect. Does the same uncertainty apply?
+> For that exact box, a complete accurate count gives 1%. There is no sampling gap for its contents. The next production run is a different population. A census of one box cannot rule out changes between runs. Revisit [[Data Science Samples and Populations#Identify who could answer|the group behind a claim]].
+
+[^decision]: [[src 2026-12-29 decision examples#Experiment checks|Wilson option and implementation]] · The buyer's rule and print runs are invented.
 
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Data Science#Run the examples|study environment]]. The records illustrate the method.

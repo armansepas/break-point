@@ -4,13 +4,13 @@ title: "Code Quality Oxfmt"
 description: "A formatting change touches every application file. How do we keep the review readable?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 code-quality docs]]"]
+sources: ["[[src 2026-12-29 quality checks]]", "[[src 2026-11-29 code-quality docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [Oxfmt, oxfmtrc, Oxc formatter]
 tags: [code-quality, tooling, oxc, formatting]
 ---
@@ -135,6 +135,44 @@ A teammate reformats the whole repository to fix one package. Which comparison c
 > Inspect the nearest applicable options and the intended scope. Change only the configuration that owns the discrepancy. Review a representative diff before applying it broadly.
 >
 > [[Code Quality Oxfmt#3. Nearest config wins|Review the reasoning]].
+
+## Distinguish an unfixed file from invalid syntax
+
+Oxfmt can read a valid file and ask for different spacing. A missing expression prevents it from understanding the program. Both cases can fail a check, but only the first provides enough information to format the code safely.[^labs]
+
+#level/mid
+
+Open a new empty folder for each exercise with [[Code Quality Overview#Prepare an isolated check|the pinned tools]]. Run these commands from that folder. The first file contains an unformatted city name. The second starts an assignment without a value. Check each separately so one error cannot hide the other.
+
+```bash
+printf '%s\n' '{"singleQuote":true,"semi":false}' > .oxfmtrc.json
+printf '%s\n' 'export const city="Lima"' > place.js
+printf '%s\n' 'export const city = ;' > broken.js
+./node_modules/.bin/oxfmt --check place.js
+echo $?
+cat place.js
+./node_modules/.bin/oxfmt --check broken.js
+echo $?
+./node_modules/.bin/oxfmt --write place.js
+cat place.js
+./node_modules/.bin/oxfmt --check place.js
+echo $?
+```
+
+> [!ai] Verified on Oxfmt 0.85.0
+> The style check returned one without changing the source. The incomplete expression produced an unexpected token diagnostic and returned two. The write produced `export const city = 'Lima'` and the final check returned zero. These numbers are observations for this fixture and version.
+
+A formatter can choose quotes using the policy in `.oxfmtrc.json`. It cannot decide whether an omitted city should be Lima or Quito. Ask which value belongs there, repair that expression, then check formatting. In an automated review use the read-only check explicitly because the normal write mode changes files.
+
+The same report now flags a generated locale file after every build. A developer formats it manually and the next build restores the previous spelling. What should change?
+
+> [!tip]- Identify the final writer
+> Repeat generation twice from the same source and compare the file before and after each generation.
+
+> [!success]- Make the fix survive regeneration
+> Align the generator with the intended style or format its output in the generation step. If the file is intentionally external output, exclude that path deliberately and keep a human-authored neighbour under the check. Verify the complete generate-and-check sequence twice. Formatting the old output alone proves only that one copy was clean.
+
+[^labs]: [[src 2026-12-29 quality checks#Oxc checks]]
 
 ## Check yourself
 

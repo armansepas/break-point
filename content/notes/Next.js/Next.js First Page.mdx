@@ -4,11 +4,11 @@ title: "Next.js First Page"
 description: "Build a local Saffron menu, trace a browser request and change a visible price."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 nextjs app router]]"]
+sources: ["[[src 2026-12-27 nextjs app router]]", "[[src 2026-12-29 next menu export]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -95,6 +95,84 @@ The menu has two footers after the move. Which old markup probably remains?
 
 > [!success]- Worked answer
 > Remove the page-local duplicate. Load both addresses directly and navigate between them to confirm exactly one footer per view.
+
+## Build two doors into one shop
+
+Visit `/shop/olive/` directly and you should see 1,000 cents. Start at the home page and click Mint and you should see 1,250. Those two journeys test different things. A direct visit has no previous screen to help it.[^shops]
+
+> [!ai] A complete second project
+> Work in an empty folder so these files cannot collide with your first page. The code uses JavaScript with JSX, the markup inside a function. The command below installs the versions used in this exercise.
+
+```sh
+npm init -y
+npm install next@16.5.3 react@19.3.1 react-dom@19.3.1
+mkdir -p 'app/shop/[slug]'
+```
+
+**`app/page.jsx`**
+
+```jsx
+export default function Home() { return <h1>Choose a kitchen</h1> }
+```
+
+The home page owns the instruction. The frame owns both links and a count of people who will eat together. `children` is the opening where the active page goes. For a direct Olive visit, imagine replacing that word with Olive's heading and button.
+
+**`app/layout.jsx`**
+
+```jsx
+import Link from 'next/link'
+import Counter from './counter'
+
+export default function Layout({ children }) {
+  return <html lang="en"><body>
+    <nav><Link href="/shop/olive/">Olive</Link>{' '}
+      <Link href="/shop/mint/">Mint</Link></nav>
+    <Counter label="Party" />
+    <main>{children}</main>
+  </body></html>
+}
+```
+
+**`app/counter.jsx`**
+
+```jsx
+'use client'
+import { useState } from 'react'
+
+export default function Counter({ label }) {
+  const [n, setN] = useState(1)
+  return <button onClick={() => setN(v => v + 1)}>{label} {n}</button>
+}
+```
+
+Each button gets a separate number starting at one. Pressing Party adds a guest. Pressing Portions adds a serving. See [[Next.js Server and Client Components#Follow two counters through one click|what survives switching shops]] before assuming that the two numbers share memory.
+
+**`app/shop/[slug]/page.jsx`**
+
+```jsx
+import Counter from '../../counter'
+
+const menus = { olive: 1000, mint: 1250 }
+export function generateStaticParams() {
+  return Object.keys(menus).map(slug => ({ slug }))
+}
+export default async function Shop({ params }) {
+  const { slug } = await params
+  return <>
+    <h1>{slug} · {menus[slug]} cents</h1>
+    <Counter key={slug} label="Portions" />
+  </>
+}
+```
+
+A **slug** is the piece of an address that names an item. Here `mint` selects the second price. The brackets mean “fill this slot”. [[Next.js Routes and Links#A folder with a blank|Trace how a path becomes a parameter]]. The list of names produces two concrete files when we [[Next.js Static and Live Deployments#Ship the files without the framework|export the project]].
+
+Run `npx next dev`. Open the printed address. Click Olive, then Mint. Copy the Mint address into a fresh tab. Compare the heading, the links and the counters. Now change the home heading to “Lunch”. Refresh Mint. Nothing in Mint should change. Put “Lunch” above the navigation in the layout instead and both screens inherit it.
+
+> [!question]- The home page works but every shop has the wrong heading. Which file would you open first?
+> Inspect the heading inside the shop page and the value read from `params`. The shared layout owns the links. Editing the home heading cannot repair either shop. If the links themselves both point at Olive, fix the layout first.
+
+[^shops]: [[src 2026-12-29 next menu export]]
 
 ## Check yourself
 

@@ -4,13 +4,13 @@ title: "Node Backend Event Loop"
 description: "Node runs all your JavaScript on one thread, in a loop that picks up finished I/O and runs its callbacks. It serves thousands of clients only while each callback is short. One slow synchronous task freezes every request."
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [event loop, libuv, microtasks, process.nextTick, setImmediate, blocking the event loop, thread pool]
 tags: [node, backend, event-loop, concurrency]
 ---
@@ -121,6 +121,58 @@ console.log('2 sync')
 [^3]
 
 "Node.js is fast when the work associated with each client at any given time is 'small'."[^3]
+
+## Let another callback run between batches
+
+The cook generates a sales report while a health check waits. An engineer adds `await` every two records and expects the health check to run. The result depends on what the program awaits. A resolved promise can keep the next piece of work in the same queue of continuations.
+
+The program replaces elapsed-time guesses with an ordered list. The health callback is scheduled first using the promise form of `setImmediate`. `i % 2` is the remainder after division by two. A zero remainder triggers a pause after rows two, four and six. The first strategy supplies an already fulfilled promise. The second waits for a later turn of the loop.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `turns.mjs` and run `node turns.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import assert from 'node:assert/strict'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+
+async function measure(pause) {
+  const order = []
+  const health = nextTurn().then(() => order.push('health'))
+  let total = 0
+  for (let i = 1; i <= 6; i++) {
+    total += i
+    if (i % 2 === 0) await pause()
+  }
+  order.push('report')
+  await health
+  return [total, ...order]
+}
+const micro = await measure(() => Promise.resolve())
+const turns = await measure(nextTurn)
+assert.deepEqual(micro, [21, 'report', 'health'])
+assert.deepEqual(turns, [21, 'health', 'report'])
+console.log(micro, turns)
+```
+
+The totals after the three pairs are 3, 10 and 21. The first run records report before health. The immediate has to wait while all three promise continuations run. The second run records health before report. Two records finish, then the first scheduled immediate gets a chance before the next batch. The total remains 21. This checks ordering in this program. It gives no latency guarantee.
+
+### Budget for the longest individual record
+
+Suppose each of six rows takes one millisecond on a teaching clock. Two rows per slice leave roughly two milliseconds of calculation between pauses. Replace row three with an 80-millisecond image decode. The second pair now takes about 81 milliseconds. Reducing the batch size to one still leaves that one long operation. Use [[Node Backend Worker Threads#Choose what to move|a worker for expensive indivisible computation]], cap input or reject it. For network waits the server can already serve other requests while awaiting an actual response. Moving each request into a new worker adds a handoff without removing that wait. #level/senior
+
+If only the report slows, examine the dependency it awaits. If independent health checks slow simultaneously, record event-loop delay alongside CPU usage and inspect synchronous parsing. Avoid inferring a CPU bottleneck from one long network request. Compare [[Saffron Node Gateway#See what the event loop does|the kitchen gateway]].
+
+Set the batch size to seven with six rows. Predict both traces. Then add one deliberate pause before the loop and explain its limitation.
+
+> [!tip]- Hint
+> Count the number of remainders equal to zero before row seven. Which pending callback can pass the additional pause?
+
+> [!success]- Worked answer
+> With no pauses both variants record report before health. A pre-loop immediate allows the already queued health callback to run. New arrivals during a long uninterrupted batch still wait. Keep pauses inside the work or isolate the expensive operation.
+>
+> [[Node Backend Event Loop#Let another callback run between batches|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Runtime decisions]].
 
 ## Gotchas
 

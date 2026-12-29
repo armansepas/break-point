@@ -4,11 +4,11 @@ title: "Next.js Capstone - Olive Kitchen"
 description: "Assemble and test a local menu, an interactive basket, a phone endpoint and a server-checked quote."
 type: capstone
 status: draft
-sources: ["[[src 2026-12-27 nextjs app router]]"]
+sources: ["[[src 2026-12-27 nextjs app router]]", "[[src 2026-12-29 next menu export]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
-review_after: 2027-06-27
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: []
@@ -90,6 +90,48 @@ The endpoint returns 950 and both web paths show 1,900 for two bowls. All three 
 > A rule such as “two bowls means free delivery” matched the previous menu by accident. Compute the threshold decision from the authoritative subtotal. Retest just below and exactly at 2,000 with different unit amounts. Neither quote creates a saved purchase.
 >
 > [[Next.js Forms and Server Actions#Ignore a submitted total|Keep the server in charge of the calculation]].
+
+## A stale menu reaches a live register
+
+Two bowls at 1,000 cents cost 2,000. A second tab now shows 1,250 per bowl. Which amount did the customer authorize? Run this exercise separately from the earlier delivery fee rule. Here the customer collects the bowls and the fee is zero.[^shops]
+
+> [!ai] Build a quote decision in isolation
+> Save this as `quote.mjs` and run `node quote.mjs`. A revision is a label for a particular set of terms. The service receives the label and quantity, looks up the current price itself and returns a decision. The function cannot charge anyone.
+
+```js
+import assert from 'node:assert/strict'
+function quote(current, input) {
+  if (!Number.isInteger(input.qty) || input.qty < 1 || input.qty > 8)
+    return { kind: 'invalid' }
+  if (!current || current.shop !== input.shop) return { kind: 'unavailable' }
+  const total = current.cents * input.qty
+  const kind = input.rev === current.rev ? 'quoted' : 'confirm'
+  return { kind, total, rev: current.rev }
+}
+const now = { shop: 'olive', cents: 1250, rev: 8 }
+const cart = { shop: 'olive', qty: 2, rev: 7, total: 1 }
+assert.deepEqual(quote(now, cart), { kind: 'confirm', total: 2500, rev: 8 })
+assert.equal(quote(now, { ...cart, rev: 8 }).kind, 'quoted')
+assert.equal(quote(now, { ...cart, qty: '2' }).kind, 'invalid')
+assert.equal(quote(now, { ...cart, shop: 'mint' }).kind, 'unavailable')
+assert.equal(quote(null, cart).kind, 'unavailable')
+```
+
+### Follow the disagreement #level/mid
+
+1. Load the old menu through the [[Next.js Static and Live Deployments#Ship the files without the framework|static host]]. The basket remembers revision 7.
+2. The register is already at revision 8. It ignores the supplied one-cent total. It returns 2,500 and asks the customer to confirm.
+3. Keep the original basket visible. Show both amounts, let the person decline and send the new revision only after acceptance. A second change before that click means repeating the comparison.
+4. Change the quantity from numeric two to the text `"2"`. The guard refuses it. A form adapter must parse a validated field deliberately. A JSON client can send a number directly.
+
+### Choose which promise the business made #level/senior
+
+A grocery store might quote the current amount again on every submission. A ticket office might commit to an amount for five minutes. The second design needs a stored offer with an owner, contents, expiry and redemption state. A public revision number proves none of those facts. Treating a guessed revision as proof of consent would turn a display aid into an authorization bug.
+
+> [!question]- The customer accepts, the payment succeeds and the browser loses the response. Should a new quote automatically initiate another purchase?
+> No. The first purchase may already exist. Recover its result using the original operation identity. [[Next.js POST Requests and Live Receipts#Reproduce a lost receipt|Run the lost-receipt lab]]. Keep separate tests for a declined price change, an expired offer and an ambiguous payment outcome.
+
+[^shops]: [[src 2026-12-29 next menu export]]
 
 ## Check yourself
 

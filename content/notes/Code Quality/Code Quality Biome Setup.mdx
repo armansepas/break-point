@@ -4,13 +4,13 @@ title: "Code Quality Biome Setup"
 description: "Installing a checker made no change to the dishes page. What proves the setup works?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 code-quality docs]]"]
+sources: ["[[src 2026-12-29 quality checks]]", "[[src 2026-11-29 code-quality docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [install Biome, biome.json, biome check, Biome monorepo]
 tags: [code-quality, tooling, biome]
 ---
@@ -198,6 +198,41 @@ The versions now match but a nested package still formats differently. What else
 > A nested configuration can change the effective rules. Compare a file inside that package with one just outside. Keep the difference only if the package needs it.
 >
 > [[Code Quality Biome Setup#5. Monorepo: nested configs|Review the reasoning]].
+
+## Compare a nested configuration
+
+A nested configuration lives below another configuration in the folder tree. A child package can use its own settings or inherit the root choices and change only one. A root preference for single quotes can therefore disappear under a file that mentions only line width.[^labs]
+
+#level/mid
+
+Open a new empty folder for each exercise with [[Code Quality Overview#Prepare an isolated check|the pinned tools]]. Run these commands from that folder. A kiosk team needs a line width of 90 while keeping the shared quote style. Predict which quote marks survive each run. The `cat` command prints the saved file.
+
+```bash
+mkdir kiosk
+printf '%s\n' '{"javascript":{"formatter":{"quoteStyle":"single"}}}' > biome.json
+printf '%s\n' '{"root":false,"formatter":{"lineWidth":90}}' > kiosk/biome.json
+printf '%s\n' 'export const city="Lima"' > kiosk/title.js
+./node_modules/.bin/biome format --write kiosk/title.js
+cat kiosk/title.js
+printf '%s\n' '{"extends":"//","formatter":{"lineWidth":90}}' > kiosk/biome.json
+./node_modules/.bin/biome format --write kiosk/title.js
+cat kiosk/title.js
+```
+
+> [!ai] Verified on Biome 2.6.12
+> The first output was `export const city = "Lima";`. The second was `export const city = 'Lima';`. The only settings change was how the child relates to the root.
+
+The first child declares that it is nested, but omits inheritance. The formatter falls back to its own double-quote default. In the second child the two slashes inside the string tell Biome to extend the root configuration. The local width and inherited single quotes can now coexist. This shortcut also identifies the file as a child. It has no connection with a JavaScript comment.
+
+A vendor package must retain double quotes even if the root changes. Should every child inherit the root?
+
+> [!tip]- Inspect the agreement
+> Which settings must travel with a root update, and which belong to the vendor?
+
+> [!success]- Test intentional independence
+> Leave this vendor independent and set its quote choice explicitly. Keep inheritance for the kiosk. Format one file under each directory, then change the root style and repeat. Only the inheriting package should follow the root. Deleting all child files would also discard their intended local settings.
+
+[^labs]: [[src 2026-12-29 quality checks#Biome checks]]
 
 ## Check yourself
 

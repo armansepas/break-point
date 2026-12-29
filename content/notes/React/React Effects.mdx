@@ -4,13 +4,13 @@ title: "React Effects"
 description: "An Effect keeps a component in sync with something outside React (a socket, a browser API, a widget). useEffect(setup, deps) runs after commit, re-runs when a dependency changes (cleanup first), and cleans up on unmount."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [useEffect, useLayoutEffect, useInsertionEffect, useEffectEvent, Effect Event, dependencies array, cleanup function, you might not need an effect]
 tags: [react, saffron, enriched, frontend, hooks, effects]
 ---
@@ -273,6 +273,92 @@ A log briefly shows one item with the old total 8. Which delayed operation could
 > [!success]- Worked answer
 > An effect updating a separately stored total runs after a render. Derive the total during rendering and test removal and restoration.
 
+## Race two previews
+
+An archivist opens tape A and then B. B arrives first. A fails later. A result guard that protects only successful replies can still replace B with an error. The heading and the body must always describe the same selection.[^decision]
+
+> [!ai] In [[React Overview#Run a screen experiment|case.jsx]], each [[Programming Fundamentals First Words#Promise|promise]] is a reply we control. `resolve` delivers a title and `reject` simulates a failed read. No timer or real archive is involved.
+
+```jsx
+import { useEffect, useState } from "react"
+const tapes = new Map()
+function Preview({ id, protect }) {
+  const [text, set] = useState("waiting")
+  useEffect(() => {
+    let current = true
+    function finish(value) {
+      if (current || !protect) set(value)
+    }
+    tapes.get(id).promise.then(finish, () => finish("error"))
+    return () => { current = false }
+  }, [id, protect])
+  return <p>{id}:{text}</p>
+}
+for (const protect of [false, true]) {
+  for (const fails of [false, true]) {
+    await draw(null)
+    tapes.set("A", Promise.withResolvers())
+    tapes.set("B", Promise.withResolvers())
+    await draw(<Preview id="A" protect={protect} />)
+    await draw(<Preview id="B" protect={protect} />)
+    await act(async () => { tapes.get("B").resolve("bird") })
+    check(box.textContent, "B:bird")
+    await act(async () => {
+      const old = tapes.get("A")
+      if (fails) old.reject(Error("offline"))
+      else old.resolve("ant")
+    })
+    check(box.textContent, protect ? "B:bird" : fails ? "B:error" : "B:ant")
+  }
+}
+```
+
+`Promise.withResolvers()` gives the test a promise and both ways to settle it. Each Effect setup owns its own `current` variable. The [[Programming Fundamentals First Words#Closure|function that remembers it]] still runs after cleanup. On a change from A to B, cleanup changes A’s flag only. B starts with its own true flag. The official biography example ignores stale arrivals in the same way. Deleting the check proves that even correct new data can be overwritten.[^decision]
+
+#level/senior
+
+Reverse the order. Resolve A **before** selecting B and hold B pending. The guard cannot retract a title already stored. The heading becomes B while the previous state still says ant. For independent tapes, use `<Preview key={id} id={id} protect />` to start fresh. If playback controls must survive, keep them outside the keyed subtree or store the reply with its ID and display only a match. See [[React Components and Props#Move a translation draft|what replacement discards]].
+
+For a search box, retaining old results may be deliberate. Label them with the query that produced them and disable commands requiring a current match. While investigating an apparent archive mix-up, compare the requested ID, returned ID and visible heading before retrying. A wrong payload for B passes a timing guard. Reject mismatched payloads at the reader. Ignoring a reply saves no network work and cannot reverse a remote write.
+
+### Keep the title honest between replies
+
+A profile picker cannot show the previous person’s biography under a new name, even for the interval before the next reply. A cleanup flag covers future arrivals. A key also clears the result that was already stored. Append this comparison to the archive experiment.[^decision]
+
+```jsx
+for (const reset of [false, true]) {
+  await draw(null)
+  tapes.set("A", Promise.withResolvers())
+  tapes.set("B", Promise.withResolvers())
+  function open(id) {
+    return draw(<Preview key={reset ? id : "shared"} id={id} protect />)
+  }
+  await open("A")
+  await act(async () => { tapes.get("A").resolve("ant") })
+  check(box.textContent, "A:ant")
+  await open("B")
+  check(box.textContent, reset ? "B:waiting" : "B:ant")
+  await act(async () => { tapes.get("B").resolve("bird") })
+  check(box.textContent, "B:bird")
+}
+```
+
+Both variants end correctly. Only the intermediate check reveals the leak. An end-of-request screenshot would certify both. If the panel also holds a draft, isolate the biography in the keyed child and keep the draft under its own owner.
+
+**Try it.** Reproduce the already-stored-title bug using A, B and a fresh unresolved B promise. What two checks should survive a repair when a fresh B request eventually succeeds?
+
+> [!tip]- First hint
+> When was the old title first accepted?
+
+> [!tip]- Follow the rule
+> Distinguish preventing a later write from discarding an earlier one.
+
+> [!success]- Worked answer
+> Settle A inside `act` and check `A:ant`. Switch to keyed B and require `B:waiting` before settling B, then `B:bird` afterwards. A test that resolves both before looking misses the misleading interval. See [[React Effects#Race two previews|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- Toggling "mute" reconnects the socket. How do you fix it without lying to the linter?
@@ -305,6 +391,8 @@ A log briefly shows one item with the old total 8. Which delayed operation could
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Race two previews|React references and test scope]]
 
 > [!lesson-nav] React · 7 of 20
 > [[React Reducers and Context|← Previous]] · [[_React|Topic map]] · [[React Strict Mode and Cleanup Tests|Next → Strict Mode and Cleanup Tests]]

@@ -1,16 +1,16 @@
 ---
 id: node-backend/graceful-shutdown
 title: "Node Backend Graceful Shutdown"
-description: "On SIGTERM, stop taking new work, let in-flight requests finish, close your resources, then let the process exit by itself. A timer that force-closes connections makes sure \"graceful\" never turns into \"stuck\"."
+description: "On SIGTERM, stop taking new work, let in-flight requests finish, close your resources, then let the process exit by itself. Track unfinished business operations separately from open connections."
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 node service drills]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [mid, senior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [graceful shutdown, SIGTERM, SIGINT, server.close, draining connections, closeAllConnections]
 tags: [node, backend, http, operations]
 ---
@@ -28,7 +28,7 @@ Stop accepting new work before closing resources. An order already being saved s
 > Stop taking new work, allow active requests a bounded time to finish, then release resources.
 
 > [!abstract] In one breath
-> On `SIGTERM`, stop taking new work, let in-flight requests finish, close your resources, then let the [[Programming Fundamentals First Words#Process|process]] exit by itself. A timer that force-closes connections makes sure "graceful" never turns into "stuck".
+> On `SIGTERM`, stop taking new work, let in-flight requests finish, close your resources, then let the [[Programming Fundamentals First Words#Process|process]] exit by itself. A connection deadline still leaves unfinished business work to track.
 
 ## The story
 
@@ -91,7 +91,7 @@ async function shutdown(signal: string) {
   timer.unref()                             // the timer alone must not keep the process alive
 
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
-  await onClose?.()                         // DB pool, queues: after requests stop needing them
+  await onClose?.()                         // must account for work surviving socket closure
   clearTimeout(timer)
   log.info('shutdown complete')
   // no process.exit(): stdout gets flushed and Node exits once the loop is empty
@@ -131,6 +131,76 @@ router.get('/health', ({ res }) => {
 
 > [!tip] `await using` for short-lived servers
 > `http.Server` has `[Symbol.asyncDispose]()`, which calls `close()` and resolves when it's done (v24.2+).[^1] Handy in scripts and tests: `await using server = …` closes it at the end of the block.
+
+## Observe a write after its socket closes
+
+The deployment log says every HTTP connection has closed. The kitchen is still saving an order. A network socket carries the reply. A database operation has its own lifetime. During an orderly drain these often end together. Forcing a connection closed can separate them.
+
+The experiment uses two gates. `Promise.withResolvers()` creates a waitable promise and a function called `resolve` that opens the gate. The first gate announces that the handler started. The second pauses the simulated write until the test allows it. The list called `work` retains each pending operation. This makes the failure reproducible without guessing how many milliseconds the kitchen takes.
+
+> [!ai] Verified local experiment
+> In an empty directory with Node 24.22.3, save `drain.mjs` and run `node drain.mjs`. Run it again for a fresh trial. The inputs are synthetic and require no package installation.[^case]
+
+```js
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+
+async function trial(force) {
+  const entered = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const work = []
+  const db = { open: true, saved: 0 }
+  const server = createServer((req, res) => {
+    work.push(resume.promise.then(() => {
+      assert.equal(db.open, true)
+      db.saved++
+      if (!res.destroyed) res.end('saved')
+    }))
+    entered.resolve()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const reply = fetch('http://127.0.0.1:' + server.address().port, {method: 'POST', headers: {connection: 'close'}})
+    .then(r => r.text()).catch(() => 'unknown')
+  await entered.promise
+  const stopped = new Promise(resolve => server.close(resolve))
+  if (force) {
+    server.closeAllConnections()
+    await stopped
+    assert.equal(db.saved, 0)
+  }
+  resume.resolve()
+  await Promise.all([stopped, ...work])
+  db.open = false
+  return [await reply, db.saved]
+}
+assert.deepEqual(await trial(false), ['saved', 1])
+assert.deepEqual(await trial(true), ['unknown', 1])
+console.log('two saves, one confirmation')
+```
+
+In the first trial the listener stops accepting new connections while a write is pending. Opening the second gate lets the handler save once and send “saved”. Both the server and work finish before the simulated database closes.
+
+The second trial closes the connection immediately after stopping the listener. The server close callback runs while the saved count is still zero. Opening the gate then records a sale. The disconnected client sees “unknown”. Setting `db.open = false` immediately after `await stopped` would fail the assertion inside the simulated write. The final count of one in both trials proves why socket closure cannot be used as a rollback signal.
+
+### Bound business work separately
+
+A report waiting for a partner can often be cancelled when the caller leaves. A charge already submitted to a provider requires reconciliation. Track active operations separately from connected sockets. Stop admission, give cancellable work a deadline, record unresolved effects under durable identifiers and close resources after their users have finished or been explicitly handed off. The example array is safe only because one request is admitted before each trial closes. A real service must also remove completed work and handle rejected operations. #level/senior
+
+A deadline on `closeAllConnections()` does not stop a hung database query or an upgraded socket. Add independent supervision and resource-specific timeouts. If forced termination loses the reply, recover using [[Saffron Order Journey#Reproduce three kinds of retry|the original purchase identity]]. Compare [[Hono Payloads and Deadlines#Time the response and the work separately|a response deadline that leaves work running]].
+
+Two requests started before drain. A report can be abandoned. An order crossed the payment boundary and the provider has not replied. What should a replacement process recover first?
+
+> [!tip]- Hint
+> Mark which work has an external effect. Which identifier lets the new process check the provider without initiating another charge?
+
+> [!success]- Worked answer
+> Cancel the report if supported, retain the purchase and provider operation identifiers and flag the charge as unresolved. The replacement reconciles that operation before dispatch or retry. A socket count of zero gives no evidence about provider state.
+>
+> [[Node Backend Graceful Shutdown#Observe a write after its socket closes|Revisit the mechanism]].
+
+[^case]: [[src 2026-12-29 node service drills#Runtime decisions]].
 
 ## Gotchas
 

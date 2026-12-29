@@ -4,13 +4,13 @@ title: "React Suspense and Error Boundaries"
 description: "The restaurant panel is blank. Are we waiting or did it fail?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
+sources: ["[[src 2026-12-29 react screen decisions]]", "[[src 2026-12-27 react interaction lab]]", "[[src 2026-11-29 react docs]]", "[[src 2026-12-27 react saffron client]]", "[[src 2026-12-27 saffron service lab]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-06-27
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [mid]
+levels: [junior, mid, senior]
 aliases: [Suspense, use, use(promise), lazy, code splitting, Error Boundary, getDerivedStateFromError, componentDidCatch, browser()]
 tags: [react, saffron, enriched, frontend, suspense, errors, data-fetching]
 ---
@@ -232,6 +232,92 @@ The recommendation request now rejects. Why does a loading fallback alone fail t
 > [!success]- Worked answer
 > A rejected render needs an error boundary or explicit error handling. Offer a retry scoped to the failed panel and verify basket edits survive.
 
+## Replace a failed resource
+
+A radio desk waits for an interview transcript. The download fails. The producer presses Retry and immediately sees the same failure. Did React retain the error screen, or did the reader ask the very same failed download for an answer?[^decision]
+
+> [!ai] Use [[React Overview#Run a screen experiment|the fixture]]. A resource here is a [[Programming Fundamentals First Words#Promise|promise]] representing one download. Expect development diagnostics for the two deliberately caught failures.
+
+```jsx
+import { Component, Suspense, use } from "react"
+class Guard extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    return this.state.failed ? <p>Unavailable</p> : this.props.children
+  }
+}
+function Transcript({ job }) { return <p>{use(job)}</p> }
+function desk(attempt, job) {
+  return <><input defaultValue="intro" />
+    <Guard key={attempt}>
+      <Suspense fallback="Waiting"><Transcript job={job} /></Suspense>
+    </Guard>
+  </>
+}
+const first = Promise.withResolvers()
+await draw(desk(1, first.promise))
+box.querySelector("input").value = "edited"
+check(box.textContent, "Waiting")
+await act(async () => { first.reject(Error("offline")) })
+check(box.textContent, "Unavailable")
+const fresh = Promise.resolve("Interview")
+await draw(desk(1, fresh))
+check(box.textContent, "Unavailable")
+await draw(desk(2, first.promise))
+check(box.textContent, "Unavailable")
+await draw(desk(3, fresh))
+check(box.textContent, "Interview")
+check(box.querySelector("input").value, "edited")
+```
+
+`Guard` is a [[Programming Fundamentals First Words#Class|class]] whose remembered flag starts false. When a descendant fails during rendering, the static method supplies the next state. The guard then renders its own message and never reaches the reader. Suspense handles waiting. Reading the rejected promise sends an error to the guard instead.[^decision]
+
+With attempt one unchanged, even a good promise remains unread. With attempt two the [[React Components and Props#Keeping a draft on its dish|changed key]] creates a fresh guard, but the old promise is still rejected. Attempt three changes both. The editor stays outside the replaced subtree, so the producer keeps the typed introduction.
+
+#level/senior
+
+In a real retry button keep the attempt and promise together in a parent. Create the next promise once on retry, then supply it on every render of that attempt. Constructing one in the reader can start fresh work each time React retries. For denied access, show an access message and wait for an actual permission change. A network retry cannot grant access. For errors thrown directly inside an ordinary click handler, catch them there. This boundary covers descendant rendering failures.[^decision]
+
+### Handle an expected absence locally
+
+A recording may legitimately have no captions. A missing translation should give the editor an Add button while leaving the original transcript readable. Append this case. The service represents an expected absence with a fulfilled promise containing `null`.[^decision]
+
+```jsx
+function Captions({ job }) {
+  const words = use(job)
+  return words === null ? <button>Add captions</button> : <p>{words}</p>
+}
+const absent = Promise.resolve(null)
+const complete = Promise.resolve("Hello")
+function station(job) {
+  return <Guard>
+    <h2>Original</h2>
+    <Suspense fallback="Checking"><Captions job={job} /></Suspense>
+  </Guard>
+}
+await draw(station(absent))
+check(box.textContent, "OriginalAdd captions")
+await draw(station(complete))
+check(box.textContent, "OriginalHello")
+```
+
+No guard reset is required. The absence was data and the reader stayed mounted. If a connection failure were silently mapped to `null`, an editor might overwrite existing captions they never received. Reserve the Add path for confirmed absence. For independent failure recovery, move the guard below the heading so it protects only the caption reader.
+
+**Try it.** A station has captions and a transcript. Captions must remain usable when the transcript fails. Where should you put the guard and which edit should survive?
+
+> [!tip]- First hint
+> Which text must stay editable during the failure?
+
+> [!tip]- Follow the rule
+> Trace the descendants replaced by a boundary reset.
+
+> [!success]- Worked answer
+> Put the transcript alone inside its keyed guard. Type into captions, fail the transcript, retry with a new resource and check both the recovered transcript and the original caption edit. Keying the whole desk can repair the transcript while erasing the captions. See [[React Suspense and Error Boundaries#Replace a failed resource|the original experiment]].
+
+> [!ai] Verified 2026-12-29
+> Both examples in this experiment passed in Node 24.22.3 with React and React DOM 19.3.1, jsdom 27.2.0 and esbuild 0.28.2. The checks show the observed results in a simulated document.
+
 ## Check yourself
 
 > [!question]- The details panel shows "Loading dish…" forever. Most likely cause?
@@ -263,6 +349,8 @@ The recommendation request now rejects. Why does a loading fallback alone fail t
 [^client]: [[src 2026-12-27 react saffron client]] · React guidance and the practice app.
 
 [^focus]: [[src 2026-12-27 react interaction lab]] · [[src 2026-11-29 react docs]] · [[src 2026-12-27 react saffron client]] · [[src 2026-12-27 saffron service lab]]
+
+[^decision]: [[src 2026-12-29 react screen decisions#Replace a failed resource|React references and test scope]]
 
 > [!lesson-nav] React · 15 of 20
 > [[React Actions and Forms|← Previous]] · [[_React|Topic map]] · [[React Streaming HTML|Next → Streaming HTML]]
