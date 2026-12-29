@@ -1,0 +1,88 @@
+---
+id: mongodb/scenario-restore-a-missing-receipt
+title: "MongoDB Scenario - Restore a Missing Receipt"
+description: "Recover receipt 2 while keeping the sale that happened after the archive."
+type: scenario
+status: draft
+topics: ["[[_MongoDB]]"]
+level: senior
+sources: ["[[src 2026-12-29 mongodb production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, enriched, scenario]
+---
+
+# MongoDB Scenario - Restore a Missing Receipt
+
+A cashier sees receipts 1 and 3. An older export contains 1 and 2. Both have two rows. Replacing the entire collection would recover the missing ticket and lose the newest one. First distinguish a filtered screen, a deliberate cancellation and an accidental deletion.
+
+## Inspect a separate namespace
+
+A namespace pairs a database and collection name, for example `till_demo.receipts`. Restore to `inspect_demo.receipts` so both versions can be read together. A logical dump captures documents and metadata. This lab deliberately pauses changes while dumping.[^focus]
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the private lab]] with a fresh container. These terminal commands simulate a loss on disposable records. Run one command at a time. Stop if the dump fails or reports anything other than two documents. The archive inside the container disappears when the lab stops. A real backup needs separate protected storage and a tested recovery procedure.
+
+
+```bash
+docker exec bp-trip mongosh --quiet --eval '
+const till=db.getSiblingDB("till_demo")
+till.receipts.insertMany([{_id:1,cents:300},{_id:2,cents:800}])
+till.receipts.createIndex({cents:1})'
+docker exec bp-trip mongodump --db till_demo --archive=/tmp/till.archive
+docker exec bp-trip mongosh --quiet --eval '
+const till=db.getSiblingDB("till_demo")
+till.receipts.insertOne({_id:3,cents:500})
+till.receipts.deleteOne({_id:2})
+printjson(till.receipts.find().sort({_id:1}).toArray())'
+docker exec bp-trip mongorestore --archive=/tmp/till.archive \
+ --nsFrom='till_demo.*' --nsTo='inspect_demo.*' --stopOnError
+docker exec bp-trip mongosh --quiet --eval '
+const mirror=db.getSiblingDB("inspect_demo")
+printjson(mirror.receipts.find().sort({_id:1}).toArray())
+printjson(mirror.receipts.getIndexes().map(i=>i.name))'
+```
+
+The current IDs are 1 and 3. Restore should report two successes and zero failures, with IDs 1 and 2 and indexes `_id_` and `cents_1`. If an index failed or receipt 1 differs, preserve both copies and investigate. Confirm against an independent record that 2 was paid and never cancelled.
+
+## Repair just the missing receipt #level/mid
+
+> [!ai] Try first
+> The repair tool may lose its reply. Write one operation that leaves any existing receipt 2 alone. Predict the results when it runs twice.
+
+> [!tip]- Hint
+> Review [[MongoDB Change Streams and Resume Tokens#Crash after applying the event|the insert-only assignment]].
+
+Run this JavaScript through demo.js after inspecting the restored records.
+
+
+```js
+const till = db.getSiblingDB("till_demo")
+const copy = db.getSiblingDB("inspect_demo").receipts.findOne({_id:2})
+for(let i=0;i<2;i++) {
+ const repaired=till.receipts.updateOne({_id:2},
+   {$setOnInsert:{cents:copy.cents}},{upsert:true})
+ print(repaired.matchedCount,repaired.upsertedCount)
+}
+printjson(till.receipts.find().sort({_id:1}).toArray())
+```
+
+The first pass inserted one and matched zero. The second matched one and inserted zero. Verify IDs 1, 2 and 3, corresponding amounts 300, 800 and 500 and total 1600. The simplified receipt contains only two fields. A real reconciliation also checks related records, immutable payment identifiers and any downstream effects of inserting again.
+
+## Check yourself
+
+The restored receipt says 800. A current receipt with the same key now says 850. What proves safety?
+
+> [!success]- Work through it
+> Neither a successful command nor three rows resolves the conflict. Preserve both versions, suspend the automated repair and compare their origin and subsequent adjustments. If a mistaken repair already ran, use the recorded pre-repair state and conditional compensation after review. A full rollback would risk losing receipt 3.
+
+Continue with [[MongoDB Capstone - Recover a Pickup Board]].
+
+[^focus]: [[src 2026-12-29 mongodb production workflows#Recovery]]
+
+> [!lesson-nav] MongoDB · 10 of 12
+> [[MongoDB Shard Keys and Hot Partitions|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Capstone - Recover a Pickup Board|Next → Capstone - Recover a Pickup Board]]

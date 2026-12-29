@@ -4,7 +4,7 @@ title: "Programming Fundamentals SOLID and Clean Code"
 description: "Changing an email greeting breaks price calculations. Why were these connected?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
+sources: ["[[src 2026-12-29 fundamentals practice labs]]", "[[src 2026-11-30 programming-fundamentals docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
@@ -177,6 +177,41 @@ A test of a 10% discount fails when the printer is unplugged. Which dependency c
 > The calculation still initializes or uses a device. Return a value first and let the caller choose a destination. Test the arithmetic alone and test delivery failures separately.
 >
 > [[Programming Fundamentals SOLID and Clean Code#S: Single Responsibility|Review the reasoning]].
+
+## Test whether a replacement keeps its promise
+
+Substitution means a caller can use another implementation while keeping the behaviour it relies on. Two lookup functions can both accept an item code and still disagree about what a missing item means.[^trial]
+
+#level/mid
+
+> [!ai] Equipment desk
+> The display contract uses null for an unknown item and a whole number for the available count. Zero is a known item with none available. Save as `desk.mjs` and run `node desk.mjs` with Node 24.22.3.
+
+```js
+const counts = new Map([['camera', 0], ['tripod', 2]])
+function show(find, code) {
+  const count = find(code)
+  return count === null ? 'unknown' : count + ' available'
+}
+const original = code => counts.has(code) ? counts.get(code) : null
+const shortcut = code => counts.get(code) || null
+const repaired = code => counts.get(code) ?? null
+for (const find of [original, shortcut, repaired]) {
+  console.log(['camera', 'tripod', 'lamp'].map(code => show(find, code)).join(','))
+}
+```
+
+The original checks membership. The shortcut treats zero as false and replaces it with null. The repaired function defaults only when the lookup returns a missing value. The two operators express different agreements. Compare [[Programming Fundamentals Missing Values and Defaults#Nullish|which values qualify for a fallback]].
+
+> [!ai] Verified on Node 24.22.3
+> The original and repaired outputs were 0 available, 2 available and unknown. The shortcut called the camera unknown. Tests using only a positive count and an absent item would miss it.
+
+A remote provider returns null during an outage as well as for an unknown item. Can the repaired function meet the desk’s original contract?
+
+> [!success]- Inspect the lost distinction
+> The same value now describes two meanings. Require a separate failure signal and teach the caller to display temporary unavailability. An adapter cannot infer which meaning the provider erased. Test a known zero, a positive count, a definite absence and a failed lookup. See [[Project Architectures Hexagonal Ports and Adapters#Make an empty search different from a failed search|testing the port]].
+
+[^trial]: [[src 2026-12-29 fundamentals practice labs#Contracts and checks]]
 
 ## Check yourself
 

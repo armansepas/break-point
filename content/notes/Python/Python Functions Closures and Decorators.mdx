@@ -4,13 +4,13 @@ title: "Python Functions Closures and Decorators"
 description: "We want to time every import without changing its result. What should a wrapper preserve?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 python docs]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-11-30 python docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Python functions, LEGB, Python scope, nonlocal, global, Python closures, Python decorators, functools.wraps, args and kwargs, keyword-only arguments]
 tags: [enriched, python, functions, closures, decorators, fundamentals]
 ---
@@ -267,6 +267,60 @@ Both calculate 12 after a global rate is changed. How should the factory isolate
 
 > [!success]- Worked answer
 > Read the parameter captured by each enclosing call instead of a shared global. Recheck the first function after creating the second.
+
+## Give every wrapped function its own meter
+
+A kiosk counts successful quotes separately from successful reservations. A shared counter merges the totals and a counter placed too early includes failed sales. A decorator can attach independent state each time it wraps a function.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_17.py` and run `uv run python case_17.py`.
+
+```python
+from functools import wraps
+
+def counted(fn):
+    successes = 0
+    @wraps(fn)
+    def run(n):
+        nonlocal successes
+        result = fn(n)
+        successes += 1
+        return result, successes
+    return run
+
+@counted
+def quote(n):
+    return 1000 * n
+
+@counted
+def reserve(n):
+    if n < 1:
+        raise ValueError("quantity")
+    return n
+
+print(quote(2), quote(1))
+try:
+    reserve(0)
+except ValueError:
+    pass
+assert reserve(1) == (1, 1)
+assert quote.__name__ == "quote"
+```
+
+Decorating each function calls counted once and creates a separate variable. The two quote calls return (2000, 1) and (1000, 2). A failing reservation exits before incrementing. The next valid reservation therefore reports one. The `nonlocal` declaration selects the enclosing counter, while wraps preserves the original name for inspection.
+
+Returning a pair changes the public contract. A reusable monitoring decorator should normally emit its measurement separately and return the original result. Process-local counters also disappear on restart and differ between workers. Compare [[Scaling Saffron Logs Metrics and Grafana#Two counters tell different stories|separate service counters]]. #level/senior[^trial]
+
+Add an attempt count alongside successes. What values follow one failed reservation and two successful ones, and where must each increment go?
+
+> [!tip]- Hint
+> Place a marker before the wrapped function and another after it. Which one runs if an exception escapes?
+
+> [!success]- Worked answer
+> Increment attempts before calling and successes only after return. Expect three attempts and two successes. Keep exceptions visible to the caller. Counting successes in a finally block would misreport the failure.
+>
+> [[Python Functions Closures and Decorators#Give every wrapped function its own meter|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Language and representation]].
 
 ## Check yourself
 

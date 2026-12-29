@@ -1,14 +1,15 @@
 ---
 id: python/redis-cache-expiry
 title: "Python Redis Cache Expiry"
+description: "A restaurant changes its public label twice."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -79,6 +80,53 @@ A stale entry sometimes has no expiry after a process crash. What gap should the
 
 > [!success]- Worked answer
 > Writing a value and attaching expiry separately permits interruption between steps. Set the value and expiration together and inspect the remaining lifetime.
+
+## Observe a refresh that loses its expiry
+
+A restaurant changes its public label twice. An operator expects each cache entry to disappear automatically, yet the edited label survives indefinitely. Measure the remaining lifetime before and after overwriting the very same key. This uses a disposable local Redis server and random host port, with no real customer data.
+
+Save `cache-trial.sh` in an empty directory. Run `bash cache-trial.sh` with Docker and uv available. The exit trap stops only the temporary container created by this run.
+
+```sh
+set -eu
+box=$(docker run --rm -d -p 127.0.0.1::6379 redis:8.12.0)
+trap 'docker stop "$box" >/dev/null' EXIT
+port=$(docker port "$box" 6379/tcp)
+export TEST_PORT="${port##*:}"
+uv run --no-project --python 3.15.3 --with redis==8.2.1 python - <<'PYTHON'
+import os
+from redis import Redis
+with Redis(host="127.0.0.1", port=int(os.environ["TEST_PORT"]),
+           decode_responses=True) as cache:
+    key = "training:menu:7"
+    assert cache.ttl(key) == -2
+    cache.set(key, "old", ex=60)
+    assert 0 < cache.ttl(key) <= 60
+    cache.set(key, "new")
+    print(cache.ttl(key))
+    assert cache.ttl(key) == -1
+    cache.set(key, "fixed", ex=60)
+    cache.set(key, "corrected", keepttl=True)
+    assert 0 < cache.ttl(key) <= 60
+    print(cache.get(key))
+PYTHON
+```
+
+The missing key starts at minus two. The first write gives it an expiry. A plain replacement clears that expiry, so the next read shows minus one. The repair establishes a fresh minute, then the final correction keeps the existing deadline. It prints corrected. Retention cannot manufacture a missing expiry. The first repair must set one.
+
+For a fresh observation from the source a new full lifetime may make sense. For a spelling correction to an old observation, extending its life can hide stale data. Still check stock at purchase time through [[Scaling Saffron Redis and Slow Reads#Test a stale read against a real write|the authoritative write]]. #level/senior[^trial]
+
+The writer always uses keepttl, including on the first insert. Which check distinguishes this mistake from a dropped key?
+
+> [!tip]- Hint
+> Compare the lifetime codes with the returned value. Can a missing lifetime mean an existing key?
+
+> [!success]- Worked answer
+> A first write with no earlier expiry can leave an existing key without a deadline. Expect minus one and a value. A missing key gives minus two and no value. Establish expiry at creation before preserving it.
+>
+> [[Python Redis Cache Expiry#Observe a refresh that loses its expiry|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

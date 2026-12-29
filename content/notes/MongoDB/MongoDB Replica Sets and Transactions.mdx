@@ -1,0 +1,107 @@
+---
+id: mongodb/replica-sets-and-transactions
+title: "MongoDB Replica Sets and Transactions"
+description: "Reserve stock and create a receipt together, then distinguish a failed attempt from a lost reply."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 mongodb production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, enriched, howto]
+---
+
+# MongoDB Replica Sets and Transactions
+
+## 80/20
+
+Reserve stock and create a receipt together, then distinguish a failed attempt from a lost reply.[^focus] [Check yourself](#check-yourself)
+
+## Decide what a reply proves
+
+A primary accepts the reservation and secondary members copy changes. An election can choose a new primary. With one member a majority is just one. With three voting data-bearing members a majority is two. The lab cannot demonstrate a handover.
+
+A write concern requests acknowledgements, such as a majority. Read preference chooses which server to ask. A secondary can still show yesterday's value while catching up. Read concern controls visibility. A transaction with snapshot reads and majority commit lets its operations use a consistent view. A session groups the commands so the server knows which transaction they belong to.
+
+## Trace a lost reply
+
+A transaction commits related writes together or aborts them together. Stock starts at two. A receipt for reference a and quantity one should leave one, even if a buyer repeats the same request. The example assumes one buyer and one product. In a shared shop bind the reference to the account, product and request details.
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the isolated one-member lab]]. Combine this chapter’s JavaScript blocks in order in a fresh demo.js and run once. Compare [[MongoDB Conditional Kitchen Updates#Tell a no-op from a lost claim|matched and modified counts]].
+
+
+```js
+const store = db.getSiblingDB("reserve_demo")
+store.stock.insertOne({_id:42,left:2})
+store.createCollection("receipt")
+function reserve(reference,n,breakAfterWrite=false) {
+ const session = db.getMongo().startSession()
+ const scoped = session.getDatabase("reserve_demo")
+ try {
+  session.startTransaction({readConcern:{level:"snapshot"},writeConcern:{w:"majority"}})
+  const prior = scoped.receipt.findOne({_id:reference})
+  if (prior) {
+   if (prior.qty !== n) throw Error("reference conflict")
+   session.commitTransaction()
+   return "already reserved"
+  }
+  if (!Number.isSafeInteger(n) || n<1) throw Error("bad quantity")
+  const claim = scoped.stock.updateOne({_id:42,left:{$gte:n}},{$inc:{left:-n}})
+  if (!claim.matchedCount) throw Error("sold out")
+  scoped.receipt.insertOne({_id:reference,qty:n})
+  if (breakAfterWrite) throw Error("simulated stop")
+  session.commitTransaction()
+  return "reserved"
+ } catch (err) {
+  try { session.abortTransaction() } catch (abortError) { print(abortError.message) }
+  throw err
+ } finally { session.endSession() }
+}
+```
+
+The filter requires enough stock before subtracting. All transaction reads and writes use the session database. Inject a stop before commit, then send the same successful request twice as if the first reply never reached the buyer.
+
+
+```js
+for (const args of [["a",1,true],["a",1],["a",1],["a",2],["b",2],["b",1]]) {
+ try { print(reserve(...args)) } catch (err) { print(err.message) }
+ print(store.stock.findOne({_id:42}).left,store.receipt.countDocuments({}))
+}
+```
+
+| Attempt | Stock | Receipts | Why |
+| --- | --- | --- | --- |
+| Interrupted a | 2 | 0 | Both writes aborted |
+| a for 1 | 1 | 1 | Both committed |
+| a for 1 again | 1 | 1 | Prior result |
+| a for 2 | 1 | 1 | Same identity, different promise |
+| b for 2 | 1 | 1 | Insufficient stock |
+| b for 1 | 0 | 2 | Last item reserved |
+
+## Separate retry decisions #level/senior
+
+An exception before commit in this test has a known cause. A network error during commit can leave the outcome unknown. Aborting locally cannot prove the server rolled it back. The shell example deliberately stops on error. Production code should use supported driver transaction helpers and a bounded retry policy. For an unknown commit result retry the commit according to the driver contract. For a transient transaction error retry the complete unit against fresh data. After exhausting retries reconcile by durable reference before starting another claim.
+
+A driver's retry of a supported single write cannot identify an entirely new purchase request. Keep external mail or payment out of retried callbacks. When one document can safely hold the bounded state, a conditional edit avoids coordinating several records.
+
+## Check yourself
+
+> [!ai] Change the input
+> Two new references ask for the last item together. Can a prior read of one guarantee both succeed?
+
+> [!tip]- Hint
+> Which operation must guard the invariant?
+
+> [!success]- Check the result
+> No. Require the conditional decrement to match in the transaction that commits. Re-evaluate availability after conflicts. Check for exactly one extra receipt and zero remaining stock. The table covers sequential requests only.
+>
+> Continue with [[MongoDB Change Streams and Resume Tokens#Read an event and its token]].
+
+[^focus]: [[src 2026-12-29 mongodb production workflows#Coordination]]
+
+> [!lesson-nav] MongoDB · 7 of 12
+> [[MongoDB Joins and Materialized Reports|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Change Streams and Resume Tokens|Next → Change Streams and Resume Tokens]]

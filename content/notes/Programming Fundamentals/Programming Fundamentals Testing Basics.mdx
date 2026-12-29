@@ -4,13 +4,13 @@ title: "Programming Fundamentals Testing Basics"
 description: "The feed hides closed dishes. Would a test containing only open dishes catch a broken filter?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
+sources: ["[[src 2026-12-29 fundamentals practice labs]]", "[[src 2026-11-30 programming-fundamentals docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [testing, unit test, integration test, end-to-end test, test pyramid, property-based testing, test double, fake, oracle]
 tags: [programming-fundamentals, testing]
 ---
@@ -161,6 +161,44 @@ A test calculates its expected fee using the same helper it checks. Which intent
 > A helper charging delivery at exactly 2,000 would make both sides agree on 2,300. Use independently specified expected values and require that this deliberate change fails.
 >
 > [[Programming Fundamentals Testing Basics#2. Edge cases: where the bugs live|Review the reasoning]].
+
+## Test the test with a deliberate fault
+
+A test is more convincing when a plausible wrong implementation makes it fail. A train ticket valid until but excluding minute 60 should pass at 59 and fail at 60. Testing minutes 30 and 90 alone cannot determine whether the exact endpoint is included.[^trial]
+
+#level/mid
+
+> [!ai] Local assertion lab
+> Assume nonnegative whole minutes since validation. Save as `ticket.mjs` and run `node ticket.mjs` with Node 24.22.3. Each pair contains an input and the answer from the written rule.
+
+```js
+import assert from 'node:assert/strict'
+const correct = minute => minute < 60
+const faulty = minute => minute <= 60
+const ordinary = [[30, true], [90, false]]
+const stronger = [...ordinary, [59, true], [60, false]]
+function check(fn, cases) {
+  for (const [minute, expected] of cases) {
+    assert.equal(fn(minute), expected)
+  }
+}
+check(correct, stronger)
+check(faulty, ordinary)
+assert.throws(() => check(faulty, stronger), assert.AssertionError)
+console.log('boundary catches the fault')
+```
+
+The first call checks the intended implementation. The second demonstrates the weakness of the ordinary cases. The third expects the stronger cases to raise an assertion error against the deliberate fault. The wrapper verifies the test’s sensitivity. In an ordinary product test let an unexpected assertion fail the run directly.
+
+> [!ai] Verified on Node 24.22.3
+> The program reached boundary catches the fault. Both functions agree at 59. Their first disagreement in this set occurs at 60.
+
+Now the product issues passes in ten-minute blocks and rounds elapsed minutes down to a whole block. Does this suite test the conversion from timestamps?
+
+> [!success]- Check the interface you actually exercised
+> No. The inputs already represent elapsed minutes. Add a pair of explicit times spanning an hour boundary, such as 09:50 to 10:49 and 09:50 to 10:50 on the same day. Compute expected block counts of five and six independently. Verify the display and the acceptance decision use the agreed rounding rule.
+
+[^trial]: [[src 2026-12-29 fundamentals practice labs#Contracts and checks]]
 
 ## Check yourself
 

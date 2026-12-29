@@ -1,14 +1,15 @@
 ---
 id: python/uv-workspaces
 title: "Python uv Workspaces"
+description: "A second project lives under the same workspace and appears in the lockfile."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -67,6 +68,37 @@ A clean install of the command fails outside the repository. Why did root tests 
 
 > [!success]- Worked answer
 > Other workspace members may already have made the import available. Test the built command and its declared dependencies in isolation.
+
+## Install only the requesting workspace member
+
+A second project lives under the same workspace and appears in the lockfile. The dispatcher imports it successfully on a developer laptop. Will a clean installation of just the dispatcher receive it? Measure import availability before and after adding a dependency edge.
+
+Run in a new empty parent with uv 0.13.16. Start afresh to reproduce the missing dependency.
+
+```sh
+uv init --vcs none --author-from none --python 3.15.3 dispatch-centre
+cd dispatch-centre
+uv init --lib packages/labels --python 3.15.3 --vcs none --author-from none
+uv run --package dispatch-centre python -c "import importlib.util as u; print(u.find_spec('labels'))"
+uv add ./packages/labels
+uv run --package dispatch-centre python -c "import labels; print(labels.__name__)"
+```
+
+The first lookup returned None. Membership made the local source discoverable to uv but did not make the dispatcher depend on it. Adding the path recorded labels in the dispatcher’s dependencies and selected the workspace source. The second command printed labels. Inspect both changes in pyproject.toml.
+
+A test that always installs every package may mask an undeclared dependency. Add a clean single-member check. If the library must be published separately, also test that the published metadata resolves to a real distribution away from the workspace. #level/senior[^trial]
+
+A dashboard also imports labels. Does adding the dependency to dispatch-centre make a dashboard-only environment safe?
+
+> [!tip]- Hint
+> Draw the import edge starting at the package containing the import statement.
+
+> [!success]- Worked answer
+> Declare labels on the dashboard too if it imports labels directly. Install each application alone and call the relevant operation. A developer environment containing both tools is an insufficient test.
+>
+> [[Python uv Workspaces#Install only the requesting workspace member|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

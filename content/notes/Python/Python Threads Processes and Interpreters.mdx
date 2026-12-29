@@ -1,14 +1,15 @@
 ---
 id: python/threads-processes-and-interpreters
 title: "Python Threads Processes and Interpreters"
+description: "Two workers each receive the same empty list and add their own ticket number."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -74,6 +75,45 @@ A process worker edits a normal parent list but the parent still sees no result.
 
 > [!success]- Worked answer
 > Separate processes do not update the parent’s ordinary list directly. Return a result and assemble it in the parent.
+
+## Compare shared state with isolated workers
+
+Two workers each receive the same empty list and add their own ticket number. Will the coordinator see both additions? Compare a thread in the current interpreter with a process and a separate interpreter. Use one worker per pool so the experiment tests ownership without scheduling races.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_39.py` and run `uv run python case_39.py`.
+
+```python
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, InterpreterPoolExecutor
+
+def mark(pair):
+    numbers, value = pair
+    numbers.append(value)
+    return list(numbers)
+
+if __name__ == "__main__":
+    for executor in [ThreadPoolExecutor, ProcessPoolExecutor, InterpreterPoolExecutor]:
+        original = []
+        with executor(max_workers=1) as pool:
+            first = pool.submit(mark, (original, 42)).result()
+            second = pool.submit(mark, (original, 43)).result()
+        print(executor.__name__, original, first, second)
+```
+
+The thread mutates the original. The two returned snapshots are [42] and [42, 43]. The process and separate interpreter receive serialized arguments. Their caller still has an empty list after both submissions. Each isolated call therefore returns only its own number. The top-level function and main guard allow fresh workers to load the module safely.
+
+Collect explicit return values if a coordinator owns the final result. Returning a copy also prevents a later mutation from rewriting an earlier observation. Large argument transfers can dominate useful work. Compare realistic payloads before selecting isolation for a CPU-heavy task. #level/senior[^trial]
+
+Design a result that the caller can assemble identically for all three executors even if the second task finishes first.
+
+> [!tip]- Hint
+> Remove the mutation. What should identify the original position independently of completion time?
+
+> [!success]- Worked answer
+> Submit a position and a number. Return both after processing and let the coordinator fill a list by position. Test reversed completion and an exception for one position. An append-only completion list can reorder customer tickets.
+>
+> [[Python Threads Processes and Interpreters#Compare shared state with isolated workers|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Ordering and operations]].
 
 ## Check yourself
 

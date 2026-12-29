@@ -53,3 +53,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Extend JavaScript and TypeScript application exercises, Elasticsearch ingestion and recovery, and cross-origin session diagnosis.
 - [2026-12-29] enrich | Publish Zod input and output contracts, eight form state trials, Drizzle reservation recovery and architecture decision workshops.
 - [2026-12-29] enrich | Trace worker ownership, conflicting purchases, Git recovery, systems tradeoffs and fifteen pandas reporting failures.
+- [2026-12-29] enrich | Run Python applications, programming fundamentals experiments and MongoDB recovery on an isolated replica set.

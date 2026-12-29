@@ -1,14 +1,15 @@
 ---
 id: python/beautiful-soup-selectors
 title: "Python Beautiful Soup Selectors"
+description: "The supplier has three cards."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -76,6 +77,49 @@ A parser associates C with 6. How did two correct selectors produce a wrong pair
 
 > [!success]- Worked answer
 > Independent page-wide title and price lists differ in length. Pairing by position shifts C. Add a missing first heading to test the repair.
+
+## Keep the right price beside a missing title
+
+The supplier has three cards. The middle card has no title. A scraper gathers every title and every price independently and pairs them by position. Check which meal receives the wrong price.
+
+In a clean directory save `case_48.py`. Run `uv run --no-project --python 3.15.3 --with beautifulsoup4==4.15.0 python case_48.py`. The inputs stay on this machine.
+
+```python
+from bs4 import BeautifulSoup
+html = """
+<article id="a"><h2>Soup</h2><b>500</b></article>
+<article id="b"><b>700</b></article>
+<article id="c"><h2>Rice</h2><b>800</b></article>
+"""
+page = BeautifulSoup(html, "html.parser")
+wrong = [(h.text, b.text) for h, b in zip(page.select("h2"), page.select("b"))]
+print(wrong)
+rows, review = [], []
+for card in page.select("article"):
+    title, price = card.select_one("h2"), card.select_one("b")
+    if title is None or price is None:
+        review.append(card["id"])
+    else:
+        rows.append((card["id"], title.get_text(strip=True), int(price.text)))
+assert rows == [("a", "Soup", 500), ("c", "Rice", 800)]
+assert review == ["b"]
+```
+
+The fast pairing prints Soup at 500 and Rice at 700. Both names look plausible, so a count of accepted titles cannot find the error. Iterating cards preserves ownership. A missing field rejects just card b and leaves c priced at 800.
+
+An empty element differs from a missing one. Check cleaned text before acceptance. If an advertisement nests inside an article, a broad descendant selector could still pick its price. Narrow the selector and keep an example with that extra child. #level/senior[^trial]
+
+Insert an unrelated page heading and change the first price to zero. Which checks must still pass?
+
+> [!tip]- Hint
+> Compare the identity of each accepted card and the meaning of an explicit numeric zero.
+
+> [!success]- Worked answer
+> Only article headings participate. The first card retains zero and the final one retains 800. Keep b in review. A truth test on the converted number would silently drop the free meal.
+>
+> [[Python Beautiful Soup Selectors#Keep the right price beside a missing title|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

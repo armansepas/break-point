@@ -4,7 +4,7 @@ title: "MongoDB Indexes for the Kitchen"
 description: "Build a search key for one restaurant’s waiting orders and inspect the work the database performs."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 mongodb saffron workshop]]"]
+sources: ["[[src 2026-12-27 mongodb saffron workshop]]", "[[src 2026-12-29 mongodb production workflows]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -83,6 +83,31 @@ A query filters by shop and state, then sorts by descending ID. An index on shop
 >
 > Revisit [[MongoDB Indexes for the Kitchen#Put equality fields before the ordered field|Put equality fields before the ordered field]], then [[SQLite Query Plans and Indexes#Serve the waiting screen|serve the waiting screen]].
 
+## Enforce one active assignment
+
+A courier may carry one active delivery but should retain a history of finished work. Can a normal unique index on courier preserve both requirements?
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the isolated demo.js setup]] for this separate fixture.[^case]
+
+```js
+const jobs = db.getSiblingDB("job_demo").deliveries
+jobs.createIndex({courier:1},{unique:true,partialFilterExpression:{active:true}})
+jobs.insertMany([{_id:1,courier:7,active:true},{_id:2,courier:7,active:false}])
+try { jobs.insertOne({_id:3,courier:7,active:true}) }
+catch (err) { print(err.code) }
+jobs.updateOne({_id:1},{$set:{active:false}})
+jobs.insertOne({_id:3,courier:7,active:true})
+print(jobs.countDocuments({}))
+```
+
+> [!success]- Compare the results
+> The partial unique index admitted an active and a finished record together. A second active record failed with duplicate key 11000. After completing the first delivery, assigning the new one succeeded. Three historical records remained.
+
+> [!ai] Another failure to test
+> If writers omit active, they can fall outside the indexed subset. Require the field and its type in the collection validator. Test old records before introducing that requirement. Continue with [[MongoDB Validation and Array Updates#Require a positive quantity]].
+
+[^case]: [[src 2026-12-29 mongodb production workflows]]
+
 ## Check yourself
 
 > [!question]- Can a shop-only filter use the leading part of the index?
@@ -101,5 +126,5 @@ Next, open [[MongoDB Sales Pipelines]]. Return to [[_MongoDB|the workshop map]].
 
 [^transfercase]: [[src 2026-12-27 mongodb saffron workshop]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] MongoDB · 3 of 5
+> [!lesson-nav] MongoDB · 3 of 12
 > [[MongoDB Conditional Kitchen Updates|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Sales Pipelines|Next → Sales Pipelines]]

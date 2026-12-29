@@ -4,13 +4,13 @@ title: "Python Type Hints and Type Checkers"
 description: "Type hints (x: int, -> Dish) are notes for tools: Python itself never checks them. A type checker (mypy or pyright) reads them before you run anything and finds the None + int crash while you're still typing."
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 python docs]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-11-30 python docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [type hints, typing, mypy, pyright, TypedDict, annotationlib, Python generics]
 tags: [enriched, python, typing, mypy, pyright]
 ---
@@ -218,6 +218,47 @@ A free dish is marked unknown after a refactor. Which test likely replaced the e
 
 > [!success]- Worked answer
 > A truthiness check treats zero as false too. Exercise None, zero and a positive integer separately.
+
+## Reject a switch disguised as a count
+
+A partner sends the JSON value true for a quantity. A type hint says integer and the first validator checks isinstance. The kitchen accepts one meal. Before blaming the sender, check how Python classifies booleans.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_23.py` and run `uv run python case_23.py`.
+
+```python
+import json
+
+def count(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("whole count required")
+    if not 1 <= value <= 6:
+        raise ValueError("outside menu range")
+    return value
+
+print(isinstance(True, int), True + 1)
+for raw in ["true", "1", '"1"', "7"]:
+    value: object = json.loads(raw)
+    try:
+        print(raw, count(value))
+    except ValueError as error:
+        print(raw, error)
+```
+
+The first line gives True and 2. A boolean passes an integer instance check and behaves numerically in addition. The explicit exclusion therefore matters. Only the numeric one passes. Quoted one is text and seven is outside the policy. Annotating the decoded input as object forces a visible narrowing step before arithmetic.
+
+A settings endpoint can intentionally accept a boolean for an availability switch. Keep that decoder separate from the quantity parser. For a service boundary compare [[Saffron Python Kitchen#Read a refusal before editing the recipe|the kitchen refusals]] before choosing a conversion policy. #level/senior[^trial]
+
+If a partner uses 0 and 1 for a switch, should the count parser accept true as well? Give a minimal set of distinguishing inputs.
+
+> [!tip]- Hint
+> Use two named operations. Compare how each handles the same number and a real boolean.
+
+> [!success]- Worked answer
+> Keep true invalid for counts. Test numeric 1 as a count and a switch, numeric 0 only as a switch, and true according to the explicit switch contract. Sharing one permissive converter silently changes both interfaces.
+>
+> [[Python Type Hints and Type Checkers#Reject a switch disguised as a count|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Language and representation]].
 
 ## Check yourself
 

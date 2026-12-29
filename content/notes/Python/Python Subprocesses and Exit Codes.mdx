@@ -1,14 +1,15 @@
 ---
 id: python/subprocesses-and-exit-codes
 title: "Python Subprocesses and Exit Codes"
+description: "A nightly export has a nonempty file but the customer cannot parse it."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -72,6 +73,48 @@ The converter emits a warning on standard error and exits with zero. Should the 
 
 > [!success]- Worked answer
 > Read the tool’s exit contract and check the expected output. Standard error can contain warnings even on success. Test a nonzero exit separately.
+
+## Separate a diagnostic from an exported file
+
+A nightly export has a nonempty file but the customer cannot parse it. One explanation is a warning mixed with data. Another is a failed child process that printed a partial result. Create both channels and make the exit code part of publication.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_38.py` and run `uv run python case_38.py`.
+
+```python
+import subprocess, sys
+program = """
+import sys
+print("dish,price")
+print("checking input", file=sys.stderr)
+if sys.argv[1] == "bad":
+    sys.exit(3)
+print("rice,800")
+"""
+live = "previous"
+for sample in ["bad", "good"]:
+    result = subprocess.run([sys.executable, "-c", program, sample],
+                            capture_output=True, text=True, timeout=5)
+    if result.returncode == 0:
+        live = result.stdout
+    print(result.returncode, result.stderr.strip(), repr(live))
+assert live == "dish,price\nrice,800\n"
+```
+
+The failed command returns 3 and still writes its heading. The previous output stays live. The successful command returns zero and includes the rice row. The diagnostic appears separately both times. Concatenating the two streams would put an unrecognized line inside the CSV.
+
+For large exports, capturing both streams in memory is expensive. Stream the data to a staging file, retain bounded diagnostic output and publish after exit and content checks. A timeout may leave intermediate work behind. Keep its cleanup distinct from the last successful output. #level/senior[^trial]
+
+The exporter now exits zero after printing only the heading. What test prevents this incomplete output replacing a nonempty menu?
+
+> [!tip]- Hint
+> Which contract could distinguish a deliberate empty export from a lost data section?
+
+> [!success]- Worked answer
+> Compare the parsed record count with an independently supplied expected count or completion record. Accept a verified zero when explicitly permitted. A blanket nonempty check cannot handle a legitimately empty shop.
+>
+> [[Python Subprocesses and Exit Codes#Separate a diagnostic from an exported file|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Ordering and operations]].
 
 ## Check yourself
 

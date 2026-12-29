@@ -1,14 +1,15 @@
 ---
 id: python/pandas-join-checks
 title: "Python pandas Join Checks"
+description: "A support export contains one order without a restaurant identifier."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -74,6 +75,44 @@ After repairing duplicates, a dish references unknown restaurant 8. Does a cardi
 
 > [!success]- Worked answer
 > No. Keep unmatched rows with a left join and inspect the merge indicator. Check uniqueness and existence independently.
+
+## Reconcile a join with unknown restaurant IDs
+
+A support export contains one order without a restaurant identifier. A reference file also contains a placeholder row with an unknown identifier. A merge appears to assign the placeholder as the seller. Preserve the order but prevent this unverified attribution.
+
+In a clean directory save `case_52.py`. Run `uv run --no-project --python 3.15.3 --with pandas==3.1.2 python case_52.py`. The inputs stay on this machine.
+
+```python
+import pandas as pd
+orders = pd.DataFrame({"id": [41, 42, 43], "shop": [7, None, 9],
+                       "cents": [800, 600, 500]})
+shops = pd.DataFrame({"shop": [7, None], "name": ["Olive", "placeholder"]})
+wrong = orders.merge(shops, how="left", on="shop")
+assert wrong.loc[1, "name"] == "placeholder"
+known = shops.dropna(subset=["shop"])
+audit = orders.merge(known, on="shop", how="left",
+                     validate="many_to_one", indicator=True)
+missing = audit.loc[audit["_merge"] == "left_only", "id"]
+print(missing.tolist(), audit["cents"].sum())
+assert missing.tolist() == [42, 43]
+assert audit["id"].is_unique
+```
+
+pandas pairs the two missing keys in the first merge. Removing unusable reference keys prevents that match. The left merge keeps all three orders and 1900 cents. Two remain unmatched. Order 42 needs its missing identifier restored. Order 43 has an identifier and needs a reference record for shop 9.
+
+Cardinality validation rejects duplicate right-side keys. It cannot prove that a unique match describes the correct restaurant. Compare order identities, totals and missing-key reasons as separate checks. See [[Saffron Data Analytics#Reconcile the live report and an offline export|receipt reconciliation]]. #level/senior[^trial]
+
+Insert a second reference for shop 7. What changes with validation and what wrong amount would appear without it?
+
+> [!tip]- Hint
+> Only one order currently names shop 7. Count how many matches it will gain.
+
+> [!success]- Worked answer
+> The validated merge fails. Without validation order 41 would contribute 800 twice, increasing 1900 to 2700. Choose the correct reference revision instead of dropping a repeated order after summing.
+>
+> [[Python pandas Join Checks#Reconcile a join with unknown restaurant IDs|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

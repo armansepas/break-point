@@ -4,13 +4,13 @@ title: "Programming Fundamentals Error Handling"
 description: "One of ten dish files is unreadable. Should the dashboard say there are no dishes?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
+sources: ["[[src 2026-12-29 fundamentals practice labs]]", "[[src 2026-11-30 programming-fundamentals docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2028-11-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [error handling, exceptions, errors as values, fail fast, EAFP, LBYL, panic]
 tags: [programming-fundamentals, errors, design]
 ---
@@ -168,6 +168,49 @@ A helper catches every failure and returns an empty list. Which test reveals tha
 > Simulate a working empty store and a time limit. Require different outcomes. Once both have become empty lists, a caller cannot reconstruct the cause.
 >
 > [[Programming Fundamentals Error Handling#1. Two kinds of failure|Review the reasoning]].
+
+## Preserve the reason an import failed
+
+A rejected row can have an expected explanation, such as a missing count. A broken input reader is a failure of the import itself. A single catch-all answer of “zero records” makes those cases indistinguishable.[^trial]
+
+#level/mid
+
+> [!ai] Warehouse exercise
+> Each row should contain a whole count of boxes. Zero is valid. The importer may skip malformed rows but must stop when it cannot read the source. Save as `boxes.mjs` and run `node boxes.mjs` with Node 24.22.3.
+
+```js
+function inspect(read) {
+  const rows = read()
+  const rejected = []
+  let total = 0
+  for (const [i, value] of rows.entries()) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      rejected.push(i + 1)
+      continue
+    }
+    total += value
+  }
+  return { total, rejected }
+}
+console.log(JSON.stringify(inspect(() => [0, 3, null, -1, 2])))
+try {
+  inspect(() => { throw Error('reader unavailable') })
+} catch (error) {
+  console.log(error.message)
+}
+```
+
+The parameter read is a function supplied by the caller. The first one delivers an array. Entries pairs each position with its value. Adding one turns a zero-based position into a printed row number. Continue skips the rest of the current pass. The second reader throws before the loop can begin. The outer catch displays the reason for this local test.
+
+> [!ai] Verified on Node 24.22.3
+> The report total was five and rejected rows were three and four. The second run printed reader unavailable. It returned no successful total.
+
+Every row is valid but their sum crosses the safe integer limit. What test is missing?
+
+> [!success]- Check the combined result
+> Try the maximum safe integer followed by one. Validate each proposed sum too, or use exact integer arithmetic throughout. A perfectly valid row can push an aggregate past its range. Never publish a partial total as a complete import. See [[Programming Fundamentals Precision and BigInt#Safe integer|neighbouring values that become indistinguishable]].
+
+[^trial]: [[src 2026-12-29 fundamentals practice labs#Values and failures]]
 
 ## Check yourself
 

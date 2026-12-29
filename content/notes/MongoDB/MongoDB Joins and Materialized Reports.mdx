@@ -1,0 +1,92 @@
+---
+id: mongodb/joins-and-materialized-reports
+title: "MongoDB Joins and Materialized Reports"
+description: "Count menu matches before expanding sales, then reconcile saved totals after a deletion."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 mongodb production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, enriched, howto]
+---
+
+# MongoDB Joins and Materialized Reports
+
+## 80/20
+
+Count menu matches before expanding sales, then reconcile saved totals after a deletion.[^focus] [Check yourself](#check-yourself)
+
+## Inspect the join before summing
+
+A join links records using a shared value. Here a sold line with code a finds two menu descriptions and z finds none. The lookup adds a list of matching documents to each line. Expanding that list changes the number of rows reaching the sum.
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the isolated one-member lab]]. Combine this chapter’s JavaScript blocks in order in a fresh demo.js and run once. Read [[MongoDB Sales Pipelines#Follow the changing unit|what one pipeline row means]] first.
+
+
+```js
+const sales = db.getSiblingDB("report_demo")
+sales.lines.insertMany([
+ {_id:1,sku:"a",qty:2,paid:500},
+ {_id:2,sku:"z",qty:1,paid:300}
+])
+sales.menu.insertMany([
+ {_id:1,sku:"a",title:"Soup",price:650},
+ {_id:2,sku:"a",title:"Seasonal soup",price:700}
+])
+const link = {$lookup:{from:"menu",localField:"sku",foreignField:"sku",as:"matches"}}
+printjson(sales.lines.aggregate([link,{$project:{n:{$size:"$matches"}}}]).toArray())
+const total = {$group:{_id:null,cents:{$sum:{$multiply:["$paid","$qty"]}}}}
+printjson(sales.lines.aggregate([total]).toArray())
+printjson(sales.lines.aggregate([link,{$unwind:"$matches"},total]).toArray())
+```
+
+The matching list sizes are 2 and 0. Each paid amount is a unit price in cents. Two at 500 and one at 300 sum to 1300. Expanding matches counts the first sale twice and drops the second, giving 2000. Retaining the unmatched item alone would produce 2300. Use the paid price stored at checkout. If every menu code should be unique, resolve duplicates before enforcing uniqueness. If menus are versioned, join by the exact menu version.
+
+## Save a report and retract a sale #level/mid
+
+A materialized report stores calculated rows so each screen need not repeat the calculation. A new sum for a replaces a previous sum for a. Predict what the merge does when no new sum for z arrives.
+
+
+```js
+function publish() {
+ sales.lines.aggregate([
+  {$group:{_id:"$sku",cents:{$sum:{$multiply:["$paid","$qty"]}}}},
+  {$merge:{into:"daily",on:"_id",whenMatched:"replace",whenNotMatched:"insert"}}
+ ]).toArray()
+ printjson(sales.daily.find().sort({_id:1}).toArray())
+}
+publish()
+sales.lines.deleteOne({_id:2})
+publish()
+printjson(sales.lines.aggregate([total]).toArray())
+```
+
+The source now sums to 1000, yet the report still includes 300 for z. Merge has no incoming z row to process. Compare both key sets as well as totals.
+
+## Publish a complete generation #level/senior
+
+> [!ai] Design exercise
+> A small daily menu can recalculate on every read. For a costly closed period, calculate into an empty versioned collection from a fixed input cutoff. Check distinct product count, total and refunds. Publish the new collection name in one control record only after checks pass. Readers use one version throughout their request. Keep the prior version for rollback and retire it once readers have drained.
+
+## Check yourself
+
+> [!ai] Change the input
+> Only one menu record matches a now. What total does the expanded query return before deleting z?
+
+> [!tip]- Hint
+> Count rows with no matches.
+
+> [!success]- Check the result
+> 1000. The operator still drops z. Keep unmatched sales for investigation and compute money independently of optional labels.
+>
+> Continue with [[MongoDB Sales Pipelines#Keep a ticket without lines]].
+
+[^focus]: [[src 2026-12-29 mongodb production workflows#Reports]]
+
+> [!lesson-nav] MongoDB · 6 of 12
+> [[MongoDB Validation and Array Updates|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Replica Sets and Transactions|Next → Replica Sets and Transactions]]

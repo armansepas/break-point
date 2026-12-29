@@ -1,14 +1,15 @@
 ---
 id: python/logging-and-diagnostics
 title: "Python Logging and Diagnostics"
+description: "A restaurant sees two identical rejection messages but only one rejected row."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -77,6 +78,46 @@ Every exception now appears twice in the same output. Which duplicate paths shou
 
 > [!success]- Worked answer
 > Check for logging in both helper and caller, then inspect handlers on the logger and its ancestors. Test one deliberate failure and count emitted records.
+
+## Trace one warning through two handlers
+
+A restaurant sees two identical rejection messages but only one rejected row. Was the parser called twice? Attach two listeners to the same destination and inspect what happens to a single log event.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_41.py` and run `uv run python case_41.py`.
+
+```python
+import logging
+from io import StringIO
+sink = StringIO()
+parent = logging.getLogger("shop")
+parent.setLevel(logging.WARNING)
+parent.propagate = False
+child = logging.getLogger("shop.import")
+parent.addHandler(logging.StreamHandler(sink))
+local = logging.StreamHandler(sink)
+child.addHandler(local)
+child.warning("file=A row=17 invalid")
+assert len(sink.getvalue().splitlines()) == 2
+child.removeHandler(local)
+child.warning("file=B row=17 invalid")
+print(sink.getvalue(), end="")
+```
+
+The first event reaches the child handler and then its parent. The output contains two A lines. Removing the child handler retains propagation to the parent and the B event prints once. A repeated row number alone cannot distinguish files. Count parser calls separately before treating log volume as business volume.
+
+A separate audit destination may intentionally receive the same event. Keep one route per intended destination and test each independently. For long-running programs configure handlers at startup. Repeated setup inside a request can add a new listener on every call. #level/senior[^trial]
+
+Turn off child propagation after removing the child handler. Will the original sink still receive B? How should a reliable test observe this?
+
+> [!tip]- Hint
+> Trace only handlers that point at this sink. A console warning may follow a different path.
+
+> [!success]- Worked answer
+> The original sink receives no new B line. Assert the contents of the chosen destination, not whether something appeared on a terminal. Restore propagation or attach exactly one local handler.
+>
+> [[Python Logging and Diagnostics#Trace one warning through two handlers|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Ordering and operations]].
 
 ## Check yourself
 

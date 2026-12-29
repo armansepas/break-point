@@ -1,0 +1,71 @@
+---
+id: mongodb/shard-keys-and-hot-partitions
+title: "MongoDB Shard Keys and Hot Partitions"
+description: "Compare candidate keys on a burst of writes before trading a focused read for wider distribution."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 mongodb production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, enriched, howto]
+---
+
+# MongoDB Shard Keys and Hot Partitions
+
+## 80/20
+
+Compare candidate keys on a burst of writes before trading a focused read for wider distribution.[^focus] [Check yourself](#check-yourself)
+
+## Count work per key
+
+Sharding distributes different ranges of data across servers. Replication makes copies of the same data. A shard key gives the routing service, called `mongos`, values to locate a document. For example, all documents with the same complete key shop 7 must stay together. A busy key can overload one destination even when there are many shops.
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the isolated one-member lab]]. Combine this chapter’s JavaScript blocks in order in a fresh demo.js and run once. We measure groups of incoming records, without actually moving any data.
+
+
+```js
+const traffic = db.getSiblingDB("placement_demo").traffic
+traffic.insertMany(Array.from({length:100}, (_,i) => ({
+ _id:i,shop:i<90?7:8,stripe:i%4,when:i
+})))
+function volume(field) {
+ printjson(traffic.aggregate([
+  {$group:{_id:field,writes:{$sum:1}}},{$sort:{writes:-1,_id:1}}
+ ]).toArray())
+}
+volume("$shop")
+volume({shop:"$shop",stripe:"$stripe"})
+```
+
+Shop 7 receives 90 writes and shop 8 receives 10. Remainder after dividing the sequence by four creates four stripes per shop. The busy shop now has groups of 23, 23, 22 and 22. These are possible divisions. Actual placement depends on range boundaries and balancing.
+
+## Compare targeted and broad reads #level/mid
+
+A query with both shop and stripe can identify one key. A shop-only query may touch several ranges. A lookup missing the routing fields can require asking every shard. Count requests by filter shape and compare examined records and response time on a representative test cluster.
+
+## Test growth as well as variety #level/senior
+
+Cardinality counts distinct values. Frequency counts repeats. Time may have many values yet new events continually land at the growing end of a sorted range. Hashing a varied field can spread adjacent values but makes time intervals harder to target. Hashing one repeated shop number still yields one repeated value. Use the [selection guide](https://www.mongodb.com/docs/manual/core/sharding-choose-a-shard-key/) and inspect real routing before scheduling a migration.
+
+## Check yourself
+
+> [!ai] Change the input
+> Replace the stripe calculation with shop number modulo four. Does the busy shop split?
+
+> [!tip]- Hint
+> Evaluate the expression twice for 7.
+
+> [!success]- Check the result
+> Both results are 3. The entire burst still has one key. Choose a component varying within a shop and test the cost of retrieving all its orders.
+>
+> Continue with [[MongoDB Indexes for the Kitchen#Change the kitchen screen]].
+
+[^focus]: [[src 2026-12-29 mongodb production workflows#Distribution]]
+
+> [!lesson-nav] MongoDB · 9 of 12
+> [[MongoDB Change Streams and Resume Tokens|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Scenario - Restore a Missing Receipt|Next → Scenario - Restore a Missing Receipt]]

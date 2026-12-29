@@ -4,13 +4,13 @@ title: "Python Async with asyncio"
 description: "Three websites respond slowly. Can the importer make progress while one is silent?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 python docs]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-11-30 python docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [asyncio, async await, TaskGroup, coroutine, event loop]
 tags: [enriched, python, asyncio, concurrency]
 ---
@@ -242,6 +242,58 @@ The second task performs a long synchronous calculation before its first wait. W
 
 > [!success]- Worked answer
 > It has not yielded control. Move blocking work away from the event loop or split the work into cooperative pieces and retest cleanup.
+
+## Cancel a quote without losing its cleanup
+
+A diner changes tables before a quote arrives. The quote task owns a temporary resource. The screen must not display the old result and the resource must be released. Replace timing guesses with two signals. The first tells the test the task has started. The second permits completion.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_24.py` and run `uv run python case_24.py`.
+
+```python
+import asyncio
+
+async def trial(cancel):
+    started, reply = asyncio.Event(), asyncio.Event()
+    events = []
+    async def quote():
+        try:
+            started.set()
+            await reply.wait()
+            events.append("shown")
+        finally:
+            events.append("released")
+    task = asyncio.create_task(quote())
+    await started.wait()
+    if cancel:
+        task.cancel()
+    else:
+        reply.set()
+    try:
+        await task
+    except asyncio.CancelledError:
+        events.append("cancelled")
+    return events
+
+assert asyncio.run(trial(False)) == ["shown", "released"]
+assert asyncio.run(trial(True)) == ["released", "cancelled"]
+print("both paths released")
+```
+
+A normal reply passes the wait, displays the quote and executes the finally block. Cancellation interrupts the wait. The same finally block runs before the caller observes cancellation. Waiting for started is essential here. Cancelling before the coroutine enters its try block cannot demonstrate cleanup of an acquired resource.
+
+Cancel a replaceable quote when the user leaves. For an order already submitted to a provider, local cancellation gives no evidence of rollback. Preserve the purchase identity and reconcile it. See [[Saffron Payment and Refund Lifecycle#Give each operation a name|the difference between local work and a remote operation]]. #level/senior[^trial]
+
+Move a second side effect immediately before the reply wait. Can the cancellation branch erase it? Specify an assertion that catches a false rollback claim.
+
+> [!tip]- Hint
+> List actions already executed by the moment the task suspends.
+
+> [!success]- Worked answer
+> Append sent before the wait. The cancelled sequence is sent, released, cancelled. Assert sent remains present and shown is absent. Cleanup only reverses actions it explicitly handles.
+>
+> [[Python Async with asyncio#Cancel a quote without losing its cleanup|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Ordering and operations]].
 
 ## Check yourself
 

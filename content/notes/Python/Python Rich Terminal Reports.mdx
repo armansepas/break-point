@@ -1,14 +1,15 @@
 ---
 id: python/rich-terminal-reports
 title: "Python Rich Terminal Reports"
+description: "A report pipeline expects exactly one JSON line."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -77,6 +78,44 @@ A report looks fine in a narrow screenshot but fails a text comparison. What sho
 
 > [!success]- Worked answer
 > Use a fixed console width and stable style settings. Inspect captured text for truncation or wrapping separately from missing literal characters.
+
+## Separate a human warning from a machine export
+
+A report pipeline expects exactly one JSON line. A helpful operator adds a colored warning and the next program can no longer parse the stream. Keep the warning visible without changing the exported value. Use two in-memory destinations so the test can inspect both.
+
+In a clean directory save `case_50.py`. Run `uv run --no-project --python 3.15.3 --with rich==15.0.0 python case_50.py`. The inputs stay on this machine.
+
+```python
+from io import StringIO
+import json
+from rich.console import Console
+from rich.text import Text
+
+data, diagnostics = StringIO(), StringIO()
+console = Console(file=diagnostics, width=60, color_system=None)
+name = "[sale] Rice"
+print(json.dumps({"name": name}), file=data)
+console.print("Check", Text(name))
+assert json.loads(data.getvalue())["name"] == name
+assert "[sale]" in diagnostics.getvalue()
+print(repr(data.getvalue()), repr(diagnostics.getvalue()))
+```
+
+The saved data contains one JSON object and a terminating newline. The diagnostic contains Check and the literal bracketed name. Text treats the supplied label as visible characters. The fixed width keeps the fixture repeatable. The last print merely exposes the two captured strings for inspection.
+
+A real command can reserve standard output for machine data and route Rich output to standard error. A shell that combines both channels can still break the consumer. Verify the actual invocation as well as the isolated formatter. #level/senior[^trial]
+
+Reduce the console width to ten. Which assertions describe a stable export and which presentation details may legitimately change?
+
+> [!tip]- Hint
+> Identify the buffer read by the JSON parser. Check whether wrapping belongs to that buffer.
+
+> [!success]- Worked answer
+> The decoded name and number of exported records remain unchanged. The warning can wrap over several lines. Validate visible content without requiring the same diagnostic line count.
+>
+> [[Python Rich Terminal Reports#Separate a human warning from a machine export|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

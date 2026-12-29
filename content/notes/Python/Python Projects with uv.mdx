@@ -4,13 +4,13 @@ title: "Python Projects with uv"
 description: "An import works in one terminal but fails in another. Which Python and packages did each use?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-30 python docs]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-11-30 python docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [uv, pyproject.toml, uv.lock, uv run, uvx, virtual environment, venv, inline script metadata]
 tags: [enriched, python, uv, tooling, packaging]
 ---
@@ -232,6 +232,39 @@ A new checkout installs 2.8. Which files and commands should you compare?
 
 > [!success]- Worked answer
 > Check that the same lockfile was committed, the same project was selected and the install honored the lock. Compare the actual resolved package versions.
+
+## Reproduce a lockfile ahead of its environment
+
+A teammate sees HTTPX listed in the lockfile, but the interpreter cannot import it. The declared requirement, resolved versions and installed files are three different observations. Create a clean project, install its initial contents and ask uv to change only the first two.
+
+Run in a fresh parent directory with uv 0.13.16. Use a new empty directory for another clean trial.
+
+```sh
+uv init --vcs none --author-from none --python 3.15.3 counter-lab
+cd counter-lab
+uv lock
+uv sync --locked
+uv add --no-sync 'httpx==0.29.0'
+uv run --no-sync python -c "import importlib.util; print(importlib.util.find_spec('httpx'))"
+uv sync --locked
+uv run --locked python -c "import httpx; print(httpx.__version__)"
+```
+
+The first lookup printed None. The package was chosen but deliberately left uninstalled. Running a normal command without the diagnostic flag too early could synchronize the environment and hide the original state. After explicit synchronization, the final command printed 0.29.0. Repeating the locked sync should preserve that choice.
+
+For deployment, refuse an outdated lock rather than silently selecting new versions on the host. In local development deliberately regenerate it, review the changed dependencies and repeat the import before committing. This exercise requires package downloads or a populated cache. #level/senior[^trial]
+
+A developer reports an import failure after a successful sync. Identify two paths that would distinguish an interpreter mismatch from a missing installed distribution.
+
+> [!tip]- Hint
+> Ask the exact failing command which interpreter it uses. Find out where the working interpreter found HTTPX.
+
+> [!success]- Worked answer
+> Compare `sys.executable` from the failing launch with the working project interpreter, then inspect `httpx.__file__` in the working one. A different executable suggests a launch problem. Under the same executable check the imported package name and local files shadowing it.
+>
+> [[Python Projects with uv#Reproduce a lockfile ahead of its environment|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

@@ -1,14 +1,15 @@
 ---
 id: python/pytest-isolation
 title: "Python pytest Isolation"
+description: "The first test turns on export."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -76,6 +77,49 @@ Resetting only inside B hides the dependency. How should setup change?
 
 > [!success]- Worked answer
 > Give each test a fresh basket fixture and exercise both orders again. Share only setup that cannot leak mutable state into later tests.
+
+## Isolate an environment switch and a report path
+
+The first test turns on export. A second test unexpectedly writes a file when it should stay disabled. A new list per test cannot protect process settings or files. Give each test a temporary directory and explicitly control its environment.
+
+Save `case_43.py` in a clean directory. Run `uv run --python 3.15.3 --with pytest==9.2.0 python -m pytest -q case_43.py`.
+
+```python
+import os
+import pytest
+
+def export(folder):
+    if os.getenv("DEMO_EXPORT") == "yes":
+        (folder / "result.txt").write_text("rice", encoding="utf-8")
+
+@pytest.mark.parametrize("enabled", [True, False, True])
+def test_export(tmp_path, monkeypatch, enabled):
+    monkeypatch.delenv("DEMO_EXPORT", raising=False)
+    if enabled:
+        monkeypatch.setenv("DEMO_EXPORT", "yes")
+    target = tmp_path / "result.txt"
+    assert not target.exists()
+    export(tmp_path)
+    assert target.exists() is enabled
+    if enabled:
+        assert target.read_text(encoding="utf-8") == "rice"
+```
+
+Three cases pass. Removing the variable at the start makes each case independent of the parent shell. The fixture restores the previous value at teardown. Each temporary path starts without a report, including the second enabled case. The final content assertion catches a program that creates an empty file merely to satisfy an existence check.
+
+A shared staging service would still receive side effects from every test. Give it separate test storage or replace its boundary with a controlled adapter. Process state and remote data require different cleanup strategies. #level/senior[^trial]
+
+The code begins reading the environment once at import time. Why might changing the variable in the test no longer change behavior?
+
+> [!tip]- Hint
+> Find when the value is copied. Does the call read the environment again?
+
+> [!success]- Worked answer
+> An imported constant keeps the earlier value. Pass the setting into the function or read it at call time if live changes are intended. For a startup-only setting launch a fresh process per configuration.
+>
+> [[Python pytest Isolation#Isolate an environment switch and a report path|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

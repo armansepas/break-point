@@ -1,14 +1,15 @@
 ---
 id: python/unicode-and-encodings
 title: "Python Unicode and Encodings"
+description: "A scanner sends Café in two packets."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -75,6 +76,41 @@ A search for Cafe without any accent still fails. Does that disprove normalizati
 
 > [!success]- Worked answer
 > No. Removing accents is a different search policy. Decide explicitly whether that match is wanted and test both spellings.
+
+## Read an accent split across deliveries
+
+A scanner sends Café in two packets. The display shows Caf followed by replacement characters. The scanner might have sent corrupt text, or the reader might have decoded a valid word in the middle of its last character. Compare the original bytes with what the reader publishes.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_14.py` and run `uv run python case_14.py`.
+
+```python
+import codecs
+raw = "Café".encode("utf-8")
+parts = [raw[:4], raw[4:]]
+wrong = "".join(part.decode("utf-8", errors="replace") for part in parts)
+reader = codecs.getincrementaldecoder("utf-8")()
+first = reader.decode(parts[0])
+last = reader.decode(parts[1], final=True)
+print(wrong, first, last)
+assert first + last == "Café"
+assert wrong != first + last
+```
+
+The first packet contains three complete letters and the first byte of é. The independent readers replace each incomplete fragment. The incremental reader returns Caf and remembers the unfinished byte. The last call completes é. Marking the end with `final=True` also forces detection of a genuinely truncated last character.
+
+A single short label can be joined before decoding. A large partner feed benefits from a reader that carries only the incomplete character forward. If a product requires rejecting damaged names, never silently replace invalid bytes and then deduplicate by display text. Two different damaged inputs can produce the same spelling. #level/senior[^trial]
+
+Omit the second packet entirely. Design a final check that detects damage even though the first read returned readable text.
+
+> [!tip]- Hint
+> Ask the reader to finish with zero additional bytes. What is still pending?
+
+> [!success]- Worked answer
+> Call `reader.decode(b"", final=True)` after the first read. The incomplete character raises UnicodeDecodeError. Keep the previous valid label and flag the incomplete record. Test the intact split as a control.
+>
+> [[Python Unicode and Encodings#Read an accent split across deliveries|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Language and representation]].
 
 ## Check yourself
 

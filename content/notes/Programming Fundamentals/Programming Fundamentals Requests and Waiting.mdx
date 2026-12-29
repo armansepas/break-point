@@ -4,7 +4,7 @@ title: "Programming Fundamentals Requests and Waiting"
 description: "Distinguish sending a request, waiting for a result and knowing whether an order was saved."
 type: concept
 status: draft
-sources: ["[[src 2026-12-29 request execution]]", "[[src 2026-12-27 number and text foundations]]"]
+sources: ["[[src 2026-12-29 fundamentals practice labs]]", "[[src 2026-12-29 request execution]]", "[[src 2026-12-27 number and text foundations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -124,6 +124,42 @@ A retry uses a new order ID whenever the phone times out. Which input makes the 
 > [[Programming Fundamentals Requests and Waiting#Timeout|Review the reasoning]].
 
 [^wait]: [[src 2026-12-29 request execution#Pausing a function]]
+
+## End a wait while the work continues
+
+A promise race settles when its first participant settles. The slower operation can still finish. A page that stops waiting for a print job can therefore show a timeout while the document eventually prints.[^trial]
+
+#level/mid
+
+> [!ai] Controlled ordering
+> Save as `print.mjs` and run `node print.mjs` with Node 24.22.3. Manually releasing the slower operation makes the ordering reproducible without guessing a timer delay.
+
+```js
+let finish
+const printed = []
+const job = new Promise(resolve => { finish = resolve })
+  .then(() => printed.push('ticket 7'))
+const status = await Promise.race([
+  job.then(() => 'done'),
+  Promise.resolve('still waiting')
+])
+console.log(status, printed.length)
+finish()
+await job
+console.log(printed.join(','))
+```
+
+When the promise is created, its start function saves a way to complete it under the name finish. The follow-up action appends one ticket after completion. The already available waiting message wins the first race. Calling finish later releases the pending work. The second await waits specifically for the printing action to finish.
+
+> [!ai] Verified on Node 24.22.3
+> The first line was still waiting 0. The second was ticket 7. The example simulates which event happens first. It measures no real elapsed time and does not send a print job.
+
+Suppose a user presses Print again before the second line. Where should the safeguard live if two browsers can send requests?
+
+> [!success]- Protect the external effect
+> Keep the job identity at the shared print service. Let it report the previous outcome or a pending status for repeated submissions. A disabled button on one page cannot cover another browser. If the printer cannot confirm previous jobs, keep the uncertain result visible for reconciliation. See [[Project Architectures Sagas and Compensation#Reconstruct a double delivery|the physical duplicate case]].
+
+[^trial]: [[src 2026-12-29 fundamentals practice labs#Asynchronous outcomes]]
 
 [^guide]: [[src 2026-12-27 number and text foundations]]
 

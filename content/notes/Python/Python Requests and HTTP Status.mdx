@@ -1,14 +1,15 @@
 ---
 id: python/requests-and-http-status
 title: "Python Requests and HTTP Status"
+description: "A partner replies with JSON describing an outage."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -80,6 +81,54 @@ A manual URL produces a C followed by spaces. Which step confused two representa
 
 > [!success]- Worked answer
 > Raw plus signs in form-style query decoding can mean spaces. Let the client encode the literal signs and compare the decoded result.
+
+## Tell a valid error document from a valid menu
+
+A partner replies with JSON describing an outage. The importer sees a valid document and clears the previous menu because it contains no dishes. Another partner returns 200 with a broken body. Build each response locally so the distinction survives a network outage during testing.
+
+In a clean directory save `case_46.py`. Run `uv run --no-project --python 3.15.3 --with requests==2.34.2 python case_46.py`. The inputs stay on this machine.
+
+```python
+from requests import Response, HTTPError
+from requests.exceptions import JSONDecodeError
+
+def feed(status, raw):
+    reply = Response()
+    reply.status_code = status
+    reply._content = raw
+    try:
+        reply.raise_for_status()
+        items = reply.json()["items"]
+    except HTTPError:
+        return "status"
+    except JSONDecodeError:
+        return "decode"
+    except (KeyError, TypeError):
+        return "shape"
+    return items if isinstance(items, list) else "shape"
+
+assert feed(503, b'{"error":"busy"}') == "status"
+assert feed(200, b'{') == "decode"
+assert feed(200, b'{}') == "shape"
+assert feed(200, b'{"items":[]}') == []
+print("four distinct outcomes")
+```
+
+The 503 body is syntactically valid but its status already rules out replacement. The broken document fails decoding and the empty object lacks a required field. Only the explicit empty list authorizes an empty menu under this contract. The private content attribute is used only for this pinned response fixture. Production code receives a response from the client.
+
+A successful response can still describe the wrong endpoint, especially after a redirect. Check the intended success status, media type and individual dish fields before publication. The fixture makes no claims about redirects, retries or network deadlines. #level/senior[^trial]
+
+A partner documents 204 as unchanged. Which existing case would otherwise misclassify it, and where would you intercept it?
+
+> [!tip]- Hint
+> Check whether the body reader runs before consulting the special status.
+
+> [!success]- Worked answer
+> Handle 204 after the error status check and before decoding. Preserve the previous menu. Otherwise an empty body becomes a decoding failure. Test both unchanged and a deliberate empty replacement.
+>
+> [[Python Requests and HTTP Status#Tell a valid error document from a valid menu|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

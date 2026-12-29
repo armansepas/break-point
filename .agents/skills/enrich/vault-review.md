@@ -1111,6 +1111,15 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## MongoDB
 
+- `mongodb/interview/production-workflows` · Draft added — MongoDB Interview - Production Workflows · Independent review pending.
+- `mongodb/capstone-recover-a-pickup-board` · Draft added — MongoDB Capstone - Recover a Pickup Board · Independent review pending.
+- `mongodb/change-streams-and-resume-tokens` · Draft added — MongoDB Change Streams and Resume Tokens · Independent review pending.
+- `mongodb/joins-and-materialized-reports` · Draft added — MongoDB Joins and Materialized Reports · Independent review pending.
+- `mongodb/replica-sets-and-transactions` · Draft added — MongoDB Replica Sets and Transactions · Independent review pending.
+- `mongodb/scenario-restore-a-missing-receipt` · Draft added — MongoDB Scenario - Restore a Missing Receipt · Independent review pending.
+- `mongodb/shard-keys-and-hot-partitions` · Draft added — MongoDB Shard Keys and Hot Partitions · Independent review pending.
+- `mongodb/validation-and-array-updates` · Draft added — MongoDB Validation and Array Updates · Independent review pending.
+
 - `mongodb/interview/kitchen-documents` · Unread
 - `mongodb/interview/index` · Unread
 - `mongodb/conditional-kitchen-updates` · Applied practice — Interpret a failed match

@@ -4,7 +4,7 @@ title: "MongoDB Conditional Kitchen Updates"
 description: "Make one cook win a claim and stop stale screens from overwriting newer decisions."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 mongodb saffron workshop]]"]
+sources: ["[[src 2026-12-27 mongodb saffron workshop]]", "[[src 2026-12-29 mongodb production workflows]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -111,6 +111,27 @@ A cook submits ticket 12 at revision 3. The conditional update matches zero reco
 >
 > Revisit [[MongoDB Conditional Kitchen Updates#Interpret a zero|Interpret a zero]], then [[Drizzle Updates and Deletes#Reject a stale manager|reject a stale manager]].
 
+## Tell a no-op from a lost claim
+
+A cook repeats the same name on an already accepted ticket. Another cook asks to claim only a waiting ticket. Both report zero modifications. Did both filters fail?
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the isolated demo.js setup]] for this separate fixture.[^case]
+
+```js
+const claims = db.getSiblingDB("claims_demo").tickets
+claims.insertOne({_id:42,state:"accepted",cook:"Leila"})
+printjson(claims.updateOne({_id:42},{$set:{cook:"Leila"}}))
+printjson(claims.updateOne({_id:42,state:"placed"},{$set:{cook:"Nima"}}))
+```
+
+> [!success]- Compare the results
+> The first operation matched one document and modified none. The second matched zero. Repeating an assignment can be harmless. Failure to match a state predicate calls for reading the current state before promising ownership.
+
+> [!ai] Another failure to test
+> A repeated increment behaves differently from a repeated assignment. Bind a revision or operation identity to non-repeatable changes and test a lost reply. Continue with [[MongoDB Replica Sets and Transactions#Trace a lost reply]].
+
+[^case]: [[src 2026-12-29 mongodb production workflows]]
+
 ## Check yourself
 
 > [!question]- Both updates use only the same ID in their filter. Does atomicity still apply?
@@ -129,5 +150,5 @@ Next, open [[MongoDB Indexes for the Kitchen]]. Return to [[_MongoDB|the worksho
 
 [^transfercase]: [[src 2026-12-27 mongodb saffron workshop]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] MongoDB · 2 of 5
+> [!lesson-nav] MongoDB · 2 of 12
 > [[MongoDB Documents and Receipts|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Indexes for the Kitchen|Next → Indexes for the Kitchen]]

@@ -1,14 +1,15 @@
 ---
 id: python/queues-and-dependency-graphs
 title: "Python Queues and Dependency Graphs"
+description: "A kitchen may print labels and fetch prices independently."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -78,6 +79,46 @@ The report starts after cleaning even though rates are still pending. What edge 
 
 > [!success]- Worked answer
 > Add the rate lookup as a direct prerequisite of reporting. Test with the rates deliberately finishing last.
+
+## Release a job only after its inputs succeed
+
+A kitchen may print labels and fetch prices independently. The final receipt requires both. A dependency graph says what must finish before more work becomes eligible. A queue alone can tell you only which item arrived first.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_31.py` and run `uv run python case_31.py`.
+
+```python
+from graphlib import TopologicalSorter, CycleError
+work = TopologicalSorter({"receipt": {"labels", "prices"}})
+work.prepare()
+ready = set(work.get_ready())
+assert ready == {"labels", "prices"}
+work.done("labels")
+assert work.get_ready() == ()
+work.done("prices")
+print(work.get_ready())
+work.done("receipt")
+assert not work.is_active()
+try:
+    list(TopologicalSorter({"A": {"B"}, "B": {"A"}}).static_order())
+except CycleError:
+    print("repair the dependency list")
+```
+
+Marking labels done leaves the receipt blocked. Marking prices done makes the receipt ready. Reading the ready list assigns that work to the caller. It does not complete it. Marking the receipt done ends this graph. The second graph has two jobs each waiting on the other, so adding a worker cannot make it runnable.
+
+A failed price call is different from a cycle. It was eligible and attempted. Do not signal completion just to keep the graph moving. Retain failed work, bound retries and explicitly cancel or block dependent output. #level/senior[^trial]
+
+Add a summary job depending only on labels. Prices fail once. Which output can proceed and what must remain pending?
+
+> [!tip]- Hint
+> Draw one incoming arrow per prerequisite. Remove only the arrows from successful work.
+
+> [!success]- Worked answer
+> After labels succeeds the summary can run. The receipt still requires prices. Retry prices and mark it complete only after success. An empty ready list during that interval does not mean the whole workflow has finished.
+>
+> [[Python Queues and Dependency Graphs#Release a job only after its inputs succeed|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Ordering and operations]].
 
 ## Check yourself
 

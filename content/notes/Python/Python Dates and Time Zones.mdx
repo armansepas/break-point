@@ -1,14 +1,15 @@
 ---
 id: python/dates-and-time-zones
 title: "Python Dates and Time Zones"
+description: "Two riders in New York both report 01:30 on November 1, 2026."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -76,6 +77,41 @@ A report claims two hours. What common shortcut causes it?
 
 > [!success]- Worked answer
 > Dropping the offsets leaves two unrelated clock readings. Compare aware instants and test a timestamp crossing midnight during conversion.
+
+## Record two pickups at the same wall time
+
+Two riders in New York both report 01:30 on November 1, 2026. The local clock repeats an hour. The kitchen needs elapsed time, while support needs the original display. A local clock label alone cannot preserve both.
+
+Save `case_36.py` and run `uv run --python 3.15.3 --with tzdata==2026.6 python case_36.py`. The exercise needs the New York zone data.
+
+```python
+from datetime import datetime, UTC
+from zoneinfo import ZoneInfo
+zone = ZoneInfo("America/New_York")
+first = datetime(2026, 11, 1, 1, 30, tzinfo=zone, fold=0)
+second = first.replace(fold=1)
+print(first.isoformat(), second.isoformat())
+print(second - first)
+elapsed = second.astimezone(UTC) - first.astimezone(UTC)
+assert elapsed.total_seconds() == 3600
+print(elapsed)
+```
+
+The two offsets are minus four and minus five hours. The earlier 01:30 is 05:30 UTC and the later one is 06:30 UTC. With the same zone object the direct subtraction gives zero wall-clock difference. Converting both to UTC first gives one elapsed hour. Fold selects the earlier or later occurrence of the ambiguous time.
+
+For repeating opening hours, retain the named local zone and agreed repeated-hour policy. For observed pickups store an unambiguous instant and retain the display zone. A future local schedule and an elapsed delivery duration have different requirements. #level/senior[^trial]
+
+A courier supplies only the local string 01:30 and the date. Can you safely select the first occurrence? What other evidence could settle it?
+
+> [!tip]- Hint
+> List both UTC candidates. Check whether a verified event constrains the order of observations.
+
+> [!success]- Worked answer
+> Do not silently choose. Ask for an offset or original instant. A verified pickup after 06:00 UTC would rule out the earlier candidate here. Without such evidence record the ambiguity.
+>
+> [[Python Dates and Time Zones#Record two pickups at the same wall time|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Ordering and operations]].
 
 ## Check yourself
 

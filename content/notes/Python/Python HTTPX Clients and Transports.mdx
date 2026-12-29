@@ -1,14 +1,15 @@
 ---
 id: python/httpx-clients-and-transports
 title: "Python HTTPX Clients and Transports"
+description: "A kiosk waits for confirmation after sending a reservation."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -78,6 +79,56 @@ Both paths appear to work because the stub always supplies the same dish. What t
 
 > [!success]- Worked answer
 > Make the fake reject unexpected paths. Assert the captured requests so an accidental hardcoded 7 cannot pass both cases.
+
+## Distinguish a timed out read from a refused purchase
+
+A kiosk waits for confirmation after sending a reservation. A retry might repeat an accepted action. Make a local transport record the request before losing the first reply, then replay the same operation through the client.
+
+In a clean directory save `case_47.py`. Run `uv run --no-project --python 3.15.3 --with httpx==0.29.0 python case_47.py`. The inputs stay on this machine.
+
+```python
+import httpx
+
+receipts = {}
+calls = []
+def partner(request):
+    key = request.headers["Idempotency-Key"]
+    calls.append((request.url.path, key, request.content))
+    if key in receipts:
+        return httpx.Response(200, json=receipts[key])
+    receipts[key] = {"id": 42}
+    raise httpx.ReadTimeout("answer lost", request=request)
+
+with httpx.Client(base_url="https://example.invalid",
+                  transport=httpx.MockTransport(partner)) as client:
+    def buy():
+        return client.post("/orders", json={"count": 2},
+                           headers={"Idempotency-Key": "lunch"})
+    try:
+        buy()
+    except httpx.ReadTimeout:
+        print("unknown", len(receipts))
+    reply = buy()
+    assert reply.json() == {"id": 42}
+assert len(calls) == 2 and calls[0] == calls[1]
+assert len(receipts) == 1
+```
+
+The transport stores one result before raising a read timeout. The first caller sees uncertainty while the test can inspect the stored receipt. Both attempts use the same path, key and bytes. The second request gets 42. MockTransport invokes the substitute instead of opening a network connection. The exception is injected deliberately.
+
+This fake recognizes only a single purchase. It never compares changed payloads and cannot survive process restart. Use [[Scaling Saffron Checkout Under Contention#Refill between two attempts|a durable comparison]] for those requirements. A client timeout by itself supplies no permission to repeat an external operation. #level/senior[^trial]
+
+Change only the second quantity to one. What assertion now fails and what additional server rule would stop the silent reuse?
+
+> [!tip]- Hint
+> Compare the recorded bytes as well as the identifier.
+
+> [!success]- Worked answer
+> The two call tuples differ. Save the original quantity with its key and refuse a mismatch without changing stock. A repeated identical request still retrieves the same receipt.
+>
+> [[Python HTTPX Clients and Transports#Distinguish a timed out read from a refused purchase|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Projects and integrations]].
 
 ## Check yourself
 

@@ -1,0 +1,114 @@
+---
+id: mongodb/validation-and-array-updates
+title: "MongoDB Validation and Array Updates"
+description: "Keep every quantity positive and make all search conditions apply to the same dish."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 mongodb production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, enriched, howto]
+---
+
+# MongoDB Validation and Array Updates
+
+## 80/20
+
+Keep every quantity positive and make all search conditions apply to the same dish.[^focus] [Check yourself](#check-yourself)
+
+## Start a private replica set
+
+A replica set is a group of database servers that maintain copies of data. Our practice group has just one member, named as the only candidate to accept writes. One member lets us study transactions without providing a second copy.[^replica]
+
+Start with [[MongoDB Documents and Receipts#Separate a missing note from an explicit clear|fields and missing values]] if an object like `{qty:1}` is new. Use a terminal with Docker and an unused container name. This disposable lab has no external network and stores no real data.
+
+```bash
+docker run --rm -d --network none --name bp-trip --memory 768m \
+ mongo:9.0.9 --replSet bp --bind_ip 127.0.0.1 --wiredTigerCacheSizeGB 0.25
+docker exec bp-trip mongosh --quiet --eval 'db.version()'
+docker exec bp-trip mongosh --quiet --eval \
+ 'rs.initiate({_id:"bp",members:[{_id:0,host:"localhost:27017"}]})'
+docker exec bp-trip mongosh --quiet --eval 'db.hello().isWritablePrimary'
+```
+
+Run one command at a time. Repeat the version check until it returns 9.0.9 before running `rs.initiate` once. Repeat only the last check until it prints true. If it stays false inspect `docker logs bp-trip` and `rs.status()` inside the shell. The primary is the member currently accepting these writes.
+
+Copy each lesson's JavaScript into a separate demo.js. Run from the host in the folder containing that file.
+
+```bash
+docker exec -i bp-trip sh -c 'cat >/tmp/run.js && mongosh --quiet /tmp/run.js' < demo.js
+```
+
+Each lesson uses its own database name. For a clean repeat or to finish, stop the disposable server with `docker stop bp-trip`. This removes this lab's data. Start anew before repeating a test with the same identifiers.
+
+## Require a positive quantity
+
+A validator checks a document before accepting a change. A line containing rice with quantity 1 passes here. A zero fails. The list itself must contain at least one item and every item must supply a string product code called `sku` and an integer quantity.
+
+
+```js
+const tickets = db.getSiblingDB("array_demo")
+tickets.createCollection("orders", {validator: {$jsonSchema: {
+  bsonType:"object", required:["lines"],
+  properties:{lines:{bsonType:"array",minItems:1,items:{
+    bsonType:"object", required:["sku","qty"],
+    properties:{sku:{bsonType:"string"},qty:{bsonType:"int",minimum:1}}
+  }}}
+}}})
+const orders = tickets.orders
+orders.insertMany([
+ {_id:1,lines:[{sku:"rice",qty:1},{sku:"tea",qty:3}]},
+ {_id:2,lines:[{sku:"rice",qty:2},{sku:"tea",qty:1}]}
+])
+try { orders.insertOne({_id:3,lines:[{sku:"rice",qty:0}]}) }
+catch (err) { print("rejected",err.code) }
+printjson(orders.distinct("_id",{"lines.sku":"rice","lines.qty":{$gte:2}}))
+printjson(orders.distinct("_id",{lines:{$elemMatch:{sku:"rice",qty:{$gte:2}}}}))
+```
+
+Expect rejection code 121. Now trace ticket 1. Rice satisfies the first dotted condition and tea satisfies the quantity condition. That query finds both tickets. The element match keeps both conditions together and finds only ticket 2. Compare sets because distinct values need not appear in a particular order.
+
+## Reduce only matching lines #level/mid
+
+Ticket 1 needs one less tea. The outer filter chooses a ticket and `arrayFilters` selects every eligible line within it. The negative increment subtracts one. A second attempt targets the first line by position.
+
+
+```js
+const changed = orders.updateOne(
+ {_id:1,lines:{$elemMatch:{sku:"tea",qty:{$gt:1}}}},
+ {$inc:{"lines.$[line].qty":-1}},
+ {arrayFilters:[{"line.sku":"tea","line.qty":{$gt:1}}]}
+)
+printjson(changed)
+printjson(orders.findOne({_id:1}))
+try { orders.updateOne({_id:1},{$inc:{"lines.0.qty":-1}}) }
+catch (err) { print("invalid edit",err.code) }
+printjson(orders.findOne({_id:1}))
+```
+
+One document matched and changed. Tea dropped from 3 to 2. Reducing rice from 1 to 0 then failed validation and left rice at 1. If the collection already contains bad rows, audit and correct them before assuming all old rows satisfy the new rule. Review [validation levels](https://www.mongodb.com/docs/manual/core/schema-validation/specify-validation-level/) for staged enforcement.
+
+[^replica]: [[src 2026-12-29 mongodb production workflows#Coordination]]
+
+## Check yourself
+
+> [!ai] Change the input
+> Add another tea line with quantity 4. Does one modified document mean only one quantity fell?
+
+> [!tip]- Hint
+> Count lines after applying both array conditions.
+
+> [!success]- Check the result
+> Both qualifying teas decrease to 2 and 3. For one specific cup, assign each line its own stable identifier and match that in both filters. A retry can still subtract twice. Include an expected revision and advance it in the same write.
+>
+> Continue with [[MongoDB Conditional Kitchen Updates#Reject a stale edit]].
+
+[^focus]: [[src 2026-12-29 mongodb production workflows#Documents and edits]]
+
+> [!lesson-nav] MongoDB · 5 of 12
+> [[MongoDB Sales Pipelines|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Joins and Materialized Reports|Next → Joins and Materialized Reports]]

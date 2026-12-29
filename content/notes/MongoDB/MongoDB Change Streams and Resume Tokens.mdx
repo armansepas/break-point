@@ -1,0 +1,92 @@
+---
+id: mongodb/change-streams-and-resume-tokens
+title: "MongoDB Change Streams and Resume Tokens"
+description: "Resume after a stored event and make a repeated insert harmless to the display."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 mongodb production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, enriched, howto]
+---
+
+# MongoDB Change Streams and Resume Tokens
+
+## 80/20
+
+Resume after a stored event and make a repeated insert harmless to the display.[^focus] [Check yourself](#check-yourself)
+
+## Read an event and its token
+
+A change stream follows database events through a cursor, a handle that yields one result at a time. Inserting alert 1 produces an event about document 1. The event's own identifier is a resume token, an opaque value that marks progress. Preserve it exactly. The document identifier alone cannot distinguish several edits.
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the isolated one-member lab]]. Combine this chapter’s JavaScript blocks in order in a fresh demo.js and run once. A standalone server cannot run this exercise. Open the watch before inserting. The shell may warn that `next()` waits if there is no event. Use a bounded test run and check the watched collection if the script stalls.
+
+
+```js
+const feed = db.getSiblingDB("change_demo")
+feed.createCollection("alerts")
+let stream = feed.alerts.watch([], {maxAwaitTimeMS:1000})
+feed.alerts.insertOne({_id:1,order:42,state:"ready"})
+const first = stream.next()
+print(first.operationType,first.documentKey._id,first.fullDocument.state)
+const saved = first._id
+stream.close()
+feed.alerts.insertOne({_id:2,order:43,state:"ready"})
+stream = feed.alerts.watch([], {resumeAfter:saved,maxAwaitTimeMS:1000})
+const second = stream.next()
+print(second.documentKey._id,second.fullDocument.order)
+stream.close()
+```
+
+Expect `insert 1 ready` then `2 43`. The second alert arrived while the first cursor was closed. Resuming after the first token delivered that later event.
+
+## Crash after applying the event #level/mid
+
+A checkpoint is saved progress. Imagine the second alert already reached a display but the checkpoint still names the first. Reopen from there and apply the same insert twice.
+
+
+```js
+function applyEvent(event) {
+ const result = feed.display.updateOne({_id:event.documentKey._id},
+  {$setOnInsert:{order:event.fullDocument.order}}, {upsert:true})
+ print(result.matchedCount,result.upsertedCount)
+}
+applyEvent(second)
+stream = feed.alerts.watch([], {resumeAfter:saved})
+applyEvent(stream.next())
+stream.close()
+printjson(feed.display.find().toArray())
+```
+
+The first write matched zero and inserted one. The next matched one and inserted zero. Only order 43 appears. An upsert inserts when there is no matching record. The insert-only assignment leaves an existing display row untouched. This assumes immutable alerts. An order whose status changes needs a revision check instead.
+
+## Recover when history expires #level/senior
+
+The oplog is a limited record of recent changes. A resume point older than the remaining history can fail. Monitor consumer delay against retained history. Never silently jump to now after a rejected token.
+
+> [!ai] Small system recovery
+> Pause writers, build a fresh display from the authoritative collection and open a new watch before releasing the pause. Verify counts and sample identifiers, switch readers and resume writes. If the pause is impossible, design and test overlapping snapshot and replay with explicit duplicate handling. A collection replacement or invalidation also needs a deliberate restart decision.
+
+## Check yourself
+
+> [!ai] Change the input
+> Save the second token before writing order 43, then stop. What does resume after that token reproduce?
+
+> [!tip]- Hint
+> Which event starts the new cursor?
+
+> [!success]- Check the result
+> Only later events can follow. Order 43 is missing. Commit display and checkpoint together or save progress after a repeatable effect.
+>
+> Continue with [[MongoDB Capstone - Recover a Pickup Board#Commit the display and token together]].
+
+[^focus]: [[src 2026-12-29 mongodb production workflows#Replay]]
+
+> [!lesson-nav] MongoDB · 8 of 12
+> [[MongoDB Replica Sets and Transactions|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Shard Keys and Hot Partitions|Next → Shard Keys and Hot Partitions]]

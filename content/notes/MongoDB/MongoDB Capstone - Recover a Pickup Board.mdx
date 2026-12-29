@@ -1,0 +1,137 @@
+---
+id: mongodb/capstone-recover-a-pickup-board
+title: "MongoDB Capstone - Recover a Pickup Board"
+description: "Build a pickup display that survives a crash and a late status update without moving a collected order back to waiting."
+type: capstone
+status: draft
+topics: ["[[_MongoDB]]"]
+level: senior
+sources: ["[[src 2026-12-29 mongodb production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [mongodb, enriched, capstone]
+---
+
+# MongoDB Capstone - Recover a Pickup Board
+
+## 80/20
+
+Build a pickup display that survives a crash and a late status update without moving a collected order back to waiting.[^focus] [Check yourself](#check-yourself)
+
+## Define the contract
+
+A revision is an increasing number assigned by the order's owner. Order 42 reaches revision 3 before the message for revision 2 arrives. The display must keep revision 3. The stream position, meanwhile, must move past the late message.
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the isolated one-member lab]]. Combine this chapter’s JavaScript blocks in order in a fresh demo.js and run once. Use [[MongoDB Change Streams and Resume Tokens#Read an event and its token|a change cursor]] and [[MongoDB Replica Sets and Transactions#Trace a lost reply|a transaction]]. Assume one consumer, immutable insert events, complete state in each event and a trusted producer assigning revisions. A delta such as “add one” cannot skip intermediate changes this way.
+
+## Reproduce the regression
+
+First create the feed and prove that applying the last arrival is unsafe. Predict what a customer sees.
+
+
+```js
+const board = db.getSiblingDB("pickup_demo")
+board.createCollection("updates")
+board.createCollection("screen")
+board.createCollection("checkpoint")
+const fromStart = board.updates.watch()
+board.updates.insertMany([
+ {_id:"a",order:42,rev:1,state:"ready"},
+ {_id:"b",order:42,rev:3,state:"collected"},
+ {_id:"c",order:42,rev:2,state:"waiting"}
+])
+const a = fromStart.next()
+const b = fromStart.next()
+fromStart.close()
+function naive(event) {
+ const x = event.fullDocument
+ board.wrong.updateOne({_id:x.order},
+  {$set:{rev:x.rev,state:x.state}},{upsert:true})
+}
+naive(b)
+const old = board.updates.watch([], {resumeAfter:b._id})
+naive(old.next())
+old.close()
+printjson(board.wrong.findOne({_id:42}))
+```
+
+The wrong screen shows revision 2, waiting. The database preserved insertion order. That order alone says nothing about the order in which the producer assigned revisions.
+
+## Commit the display and token together #level/mid
+
+> [!ai] Build before reading
+> Save the first state and its stream token. Fail the second change after writing the screen but before saving progress. Resume from stored progress, consume two events and inspect the result. A late event should advance progress even when it leaves the screen alone.
+
+> [!tip]- Hint
+> Use the order identifier for the screen and a fixed consumer identifier for the checkpoint. Both writes belong on the same session.
+
+
+```js
+function apply(change, interrupt=false) {
+ const x = change.fullDocument
+ const session = db.getMongo().startSession()
+ try {
+  session.startTransaction({writeConcern:{w:"majority"}})
+  const tx = session.getDatabase("pickup_demo")
+  const current = tx.screen.findOne({_id:x.order})
+  if (!current || current.rev < x.rev) {
+   tx.screen.replaceOne({_id:x.order},
+    {_id:x.order,rev:x.rev,state:x.state},{upsert:true})
+  } else if (current.rev === x.rev && current.state !== x.state) {
+   throw Error("same revision disagrees")
+  }
+  if (interrupt) throw Error("interrupted")
+  tx.checkpoint.replaceOne({_id:"display"},
+    {_id:"display",token:change._id},{upsert:true})
+  session.commitTransaction()
+ } catch (err) {
+  try { session.abortTransaction() } catch (abortError) { print(abortError.message) }
+  throw err
+ } finally { session.endSession() }
+}
+apply(a)
+try { apply(b,true) } catch (err) { print(err.message) }
+printjson(board.screen.findOne({_id:42}))
+const checkpoint = board.checkpoint.findOne({_id:"display"})
+const resumed = board.updates.watch([], {resumeAfter:checkpoint.token})
+apply(resumed.next())
+apply(resumed.next())
+resumed.close()
+printjson(board.screen.findOne({_id:42}))
+```
+
+The injected interruption leaves revision 1 ready. Its token still points to event a. Restart delivers b again, which commits revision 3 collected. Event c advances the checkpoint without changing the screen. Verify the stored token against c and compare the order to the largest source revision.
+
+## Review before shipping #level/senior
+
+| Fault | Accept only if |
+| --- | --- |
+| Equal current revision with a conflicting state | Stop and retain evidence for reconciliation |
+| Restart with a token too old | Rebuild using [[MongoDB Change Streams and Resume Tokens#Recover when history expires|a controlled recovery]] |
+| Two consumers share one checkpoint | Enforce a single owner or design partition ownership before allowing concurrent writes |
+| Lost commit response | Re-read durable progress and follow [[MongoDB Replica Sets and Transactions#Separate retry decisions|the retry policy]] |
+
+This fixture verifies the interrupted write and late revision. It deliberately omits consumer election, historical conflict detection for superseded revisions and external delivery. For a small screen with low traffic, polling the authoritative order collection can avoid checkpoint management entirely.
+
+## Check yourself
+
+> [!ai] Change the input
+> Replace the last event with revision 3 waiting. Which changes must survive the failure?
+
+> [!tip]- Hint
+> Compare the incoming revision with the stored one.
+
+> [!success]- Check the result
+> The equal revision disagrees, so stop at b with collected still visible. Reconcile before advancing. Repeatedly retrying c cannot decide which state is authoritative.
+>
+> Continue with [[MongoDB Scenario - Restore a Missing Receipt#Inspect a separate namespace]].
+
+[^focus]: [[src 2026-12-29 mongodb production workflows#Replay]]
+
+> [!lesson-nav] MongoDB · 11 of 12
+> [[MongoDB Scenario - Restore a Missing Receipt|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB What Is New|Next → What Is New]]

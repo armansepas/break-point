@@ -1,14 +1,15 @@
 ---
 id: python/csv-and-json-lines
 title: "Python CSV and JSON Lines"
+description: "A supplier sends a description with both a comma and a line break."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -74,6 +75,40 @@ A hand-written split yields three parts. Which other input should a repair test 
 
 > [!success]- Worked answer
 > Use a CSV reader and test a quoted title containing an escaped quote too. Field boundaries depend on quoting, not every comma.
+
+## Keep a multiline dish in one record
+
+A supplier sends a description with both a comma and a line break. Counting physical lines makes the dashboard claim an extra meal. Compare the number of text lines with the number of records recognized by a CSV reader.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_35.py` and run `uv run python case_35.py`.
+
+```python
+import csv, io, json
+source = 'id,note\n7,"rice, lime\nno nuts"\n8,soup\n'
+rows = list(csv.DictReader(io.StringIO(source, newline="")))
+print(len(source.splitlines()), len(rows))
+lines = [json.dumps(row) for row in rows]
+payload = "\n".join(lines)
+assert len(payload.splitlines()) == 2
+assert [json.loads(line) for line in payload.splitlines()] == rows
+print(repr(rows[0]["note"]))
+```
+
+The input contains four physical lines, including the header, but two data records. Quoting keeps the comma and the embedded newline inside the first note. The JSON encoder escapes the newline inside each string, so the join inserts the only physical separator between these records. Decoding restores the original note. IDs are still text.
+
+This example materializes both lists to compare them. For a large export iterate through the CSV reader, encode one complete record and write it with one line terminator. Keep a logical record counter for support. A source line number is a different observation when a single field spans lines. #level/senior[^trial]
+
+Change id 7 to 007 and add an empty note. What assertions distinguish an intact export from a visually similar report?
+
+> [!tip]- Hint
+> Compare the decoded field values and the number of logical rows separately.
+
+> [!success]- Worked answer
+> Assert the identifier remains the text 007 and the supplied empty note is the empty string. Verify the expected record count and round trip. Converting IDs to integers or replacing blanks with a placeholder would change the source facts.
+>
+> [[Python CSV and JSON Lines#Keep a multiline dish in one record|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Ordering and operations]].
 
 ## Check yourself
 

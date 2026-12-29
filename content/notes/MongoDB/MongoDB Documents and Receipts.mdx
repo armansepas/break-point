@@ -4,7 +4,7 @@ title: "MongoDB Documents and Receipts"
 description: "Store an entire receipt, read only the fields a cook needs and decide where to stop nesting data."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 mongodb saffron workshop]]"]
+sources: ["[[src 2026-12-27 mongodb saffron workshop]]", "[[src 2026-12-29 mongodb production workflows]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -101,6 +101,28 @@ A receipt stores two bowls at 800 cents and a side at 200. The original food tot
 >
 > Revisit [[MongoDB Documents and Receipts#Read a document from the outside in|Read a document from the outside in]], then [[SQL Normalization#Move a shared address|move a shared address]].
 
+## Separate a missing note from an explicit clear
+
+A customer can omit an instruction or explicitly clear it. Another customer writes an empty string. Which query silently treats two cases alike?
+
+Use [[MongoDB Validation and Array Updates#Start a private replica set|the isolated demo.js setup]] for this separate fixture.[^case]
+
+```js
+const prefs = db.getSiblingDB("notes_demo").prefs
+prefs.insertMany([{_id:1},{_id:2,note:null},{_id:3,note:""}])
+printjson(prefs.distinct("_id",{note:null}))
+printjson(prefs.distinct("_id",{note:{$exists:false}}))
+printjson(prefs.distinct("_id",{note:{$type:"null"}}))
+```
+
+> [!success]- Compare the results
+> A null equality test returned IDs 1 and 2. Existence false returned 1 and the explicit null type returned 2. The empty string was present and was neither missing nor null. An edit protocol can preserve an omitted field and clear a present null only if it keeps those distinctions.
+
+> [!ai] Another failure to test
+> If an older app uses an omitted field to mean delete, version that input contract before changing behavior. Do not infer intent solely from the stored absence. Continue with [[MongoDB Validation and Array Updates#Require a positive quantity]].
+
+[^case]: [[src 2026-12-29 mongodb production workflows]]
+
 ## Check yourself
 
 > [!question]- A menu bowl becomes 1,200 cents. What price should ticket 42 use?
@@ -119,5 +141,5 @@ Next, open [[MongoDB Conditional Kitchen Updates]]. Return to [[_MongoDB|the wor
 
 [^transfercase]: [[src 2026-12-27 mongodb saffron workshop]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] MongoDB · 1 of 5
+> [!lesson-nav] MongoDB · 1 of 12
 > [[_MongoDB|← Previous]] · [[_MongoDB|Topic map]] · [[MongoDB Conditional Kitchen Updates|Next → Conditional Kitchen Updates]]

@@ -1,14 +1,15 @@
 ---
 id: python/async-queues-and-backpressure
 title: "Python Async Queues and Backpressure"
+description: "A worker takes ticket 42 and pauses before printing."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -103,6 +104,60 @@ A memory estimate assumed only one item could exist at a time. Which quantities 
 
 > [!success]- Worked answer
 > Count queued items, active worker inputs and any data retained by blocked producers. The queue bound covers only its own contents.
+
+## Account for a worker cancelled after pickup
+
+A worker takes ticket 42 and pauses before printing. The queue looks empty, but waiting for completion still blocks. If the operator cancels that worker, how can the system account for the item without claiming it was printed?
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_40.py` and run `uv run python case_40.py`.
+
+```python
+import asyncio
+
+async def main():
+    queue = asyncio.Queue(maxsize=1)
+    await queue.put(42)
+    taken = asyncio.Event()
+    review = []
+    async def worker():
+        item = await queue.get()
+        try:
+            taken.set()
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            review.append(item)
+            raise
+        finally:
+            queue.task_done()
+    job = asyncio.create_task(worker())
+    await taken.wait()
+    assert queue.empty()
+    job.cancel()
+    try:
+        await job
+    except asyncio.CancelledError:
+        pass
+    await asyncio.wait_for(queue.join(), timeout=1)
+    print("needs review", review)
+
+asyncio.run(main())
+```
+
+The get removes 42 from the waiting queue. The internal unfinished count remains one. Cancellation adds the item to a separate review list, re-raises cancellation and balances the original get with one task_done. Join can then finish. It proves the queue bookkeeping balanced. The printed review list still contains 42.
+
+The list disappears on process exit. For a real delivery, persist the recovery record before acknowledging the work. Removing task_done entirely would leave join waiting until the test timeout. Retrying after an external print requires evidence about what already happened. #level/senior[^trial]
+
+What changes if the worker is cancelled while still waiting on an empty queue? Where should the finally block start?
+
+> [!tip]- Hint
+> Count successful gets. Does the worker own a ticket before get returns?
+
+> [!success]- Worked answer
+> There is no acquired item to acknowledge or review. Enter the try block after get succeeds. Calling task_done unconditionally after cancellation of an empty wait would decrement a count that the worker never owned.
+>
+> [[Python Async Queues and Backpressure#Account for a worker cancelled after pickup|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Ordering and operations]].
 
 ## Check yourself
 

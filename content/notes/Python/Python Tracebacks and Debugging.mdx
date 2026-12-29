@@ -1,15 +1,16 @@
 ---
 id: python/tracebacks-and-debugging
 title: "Python Tracebacks and Debugging"
+description: "The import stops after two printed totals."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 python application trials]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
 ---
@@ -34,25 +35,25 @@ A function gives a calculation a name. `def` introduces the name and [[Programmi
 
 ```mermaid
 flowchart LR
-  A["report receives raw"] --> B["available dishes strips text"] --> C["int converts"] --> D["report formats"]
+  A["report receives raw"] --> B["available_dishes strips text"] --> C["int converts"] --> D["report formats"]
 ```
-*report receives raw → available dishes strips text → int converts → report formats.*[^1]
+*report receives raw → available_dishes strips text → int converts → report formats.*[^1]
 
 ## Run it
 
 Save `tracebacks_and_debugging.py` beside `pyproject.toml`. Predict the output, then run `uv run python tracebacks_and_debugging.py`.
 
 ```python
-def available dishes(text: str) -> int:
+def available_dishes(text: str) -> int:
     return int(text.strip())  # conversion can fail
 
 def report(raw: str) -> str:
-    return f"{available dishes(raw)} places"
+    return f"{available_dishes(raw)} places"
 
 print(report(" 3 "))
 ```
 
-The function calls nest. `report` waits for `available dishes` to produce 3, builds text, then the outer print displays `3 places`. The annotations describe expected values.[^1]
+The function calls nest. `report` waits for `available_dishes` to produce 3, builds text, then the outer print displays `3 places`. The annotations describe expected values.[^1]
 
 ## Change one thing
 
@@ -89,10 +90,46 @@ Changing every conversion failure to zero makes imports pass. Which fixture reve
 > [!success]- Worked answer
 > Include a genuinely free dish and a dish with missing data. The first should retain zero and the second should be reported separately.
 
+## Name the input that broke an overnight run
+
+The import stops after two printed totals. The last error says a number was expected. Which row needs a correction? Preserve the place in the input and the conversion failure together. A traceback is the path through calls leading to the error.
+
+In a [[Python Setup with uv#Make a project|practice project]] save `case_9.py` and run `uv run python case_9.py`.
+
+```python
+def parse_count(raw, row):
+    try:
+        return int(raw)
+    except ValueError as cause:
+        raise ValueError(f"bad count on row {row}") from cause
+
+for row, text in enumerate(["1", "0", "many", "2"], start=1):
+    try:
+        print(row, parse_count(text, row))
+    except ValueError as error:
+        print(error, type(error.__cause__).__name__)
+```
+
+Rows one and two print genuine counts, including zero. The third conversion raises ValueError. The new error adds the row number and `from cause` connects the original exception. The outer handler prints “bad count on row 3 ValueError” and row four still succeeds. Remove the outer handler in a separate copy to inspect both parts of the traceback.
+
+A menu preview may show the three usable rows with an error count. A settlement run should quarantine the affected batch if dropping a row changes the balance. Continuing a loop and approving its output are separate decisions. Avoid dumping sensitive row contents when an index and failure category suffice. #level/senior[^trial]
+
+Replace the third value with None. Does this handler keep going? Decide whether to broaden the catch.
+
+> [!tip]- Hint
+> Compare unsupported input types with supported text containing invalid digits.
+
+> [!success]- Worked answer
+> Passing None to int raises TypeError. This handler stops. If None is a documented missing value, check for it explicitly before conversion and report the row. Catching every exception would also hide programming mistakes inside the importer.
+>
+> [[Python Tracebacks and Debugging#Name the input that broke an overnight run|Review the trace]].
+
+[^trial]: [[src 2026-12-29 python application trials#Starting and checking a program]].
+
 ## Check yourself
 
 > [!question]- Which call finishes first?
-> available dishes finishes before report can produce the final string.
+> available_dishes finishes before report can produce the final string.
 
 > [!question]- Why inspect repr?
 > It exposes quotes and escaped whitespace that normal printing can hide.
