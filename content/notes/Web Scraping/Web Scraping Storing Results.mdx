@@ -4,13 +4,13 @@ title: "Web Scraping Storing Results"
 description: "The same dish arrives again tomorrow. How do we keep one current record?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [save scraped data, CSV, JSON Lines, JSONL, dedupe]
 tags: [web-scraping, python, csv, json]
 ---
@@ -207,6 +207,50 @@ A history report can no longer show the original 800. Which competing requiremen
 > [!success]- Worked answer
 > Keep dated snapshots or a separate history keyed by observation as well as dish. Derive a current view without throwing away required older values.
 
+## Keep a late file from undoing a corrected price
+
+The morning import reports 500 cents. A correction raises the price to 550. Then a delayed retry of the morning file arrives. Use the publisher’s increasing revision number to decide which value survives.
+
+The input is local. No site requests are needed. In a fresh directory save `case_10.py` and run `uv run --no-project --python 3.15.3 python case_10.py`.
+
+```python
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+try:
+    db.execute("""CREATE TABLE prices(
+        shop TEXT, item TEXT, revision INTEGER, cents INTEGER,
+        PRIMARY KEY(shop, item)
+    )""")
+    save = """INSERT INTO prices VALUES (?, ?, ?, ?)
+              ON CONFLICT(shop, item) DO UPDATE
+              SET revision=excluded.revision, cents=excluded.cents
+              WHERE excluded.revision > prices.revision"""
+    with db:
+        for row in [("A", "tea", 1, 500), ("A", "tea", 2, 550),
+                    ("A", "tea", 1, 500), ("B", "tea", 1, 400)]:
+            print(db.execute(save, row).rowcount)
+    print(db.execute("SELECT * FROM prices ORDER BY shop").fetchall())
+finally:
+    db.close()
+```
+
+The change counts are `1, 1, 0, 1`. The final rows contain A at revision 2 for 550 and B at revision 1 for 400. The in-memory database disappears on close. Each question mark binds one input value. The [[Web Scraping Storing Results#2. Dedupe on a stable key|identity]] here combines shop and item, so both tea prices survive.
+
+#level/mid The database first attempts an insert. On a duplicate key, `excluded` refers to the proposed row and `prices` to the saved one. Only a newer revision can overwrite it. Remove the WHERE clause and A falls back to 500. A ledger of historical offers would need another table retaining every revision.[^trial]
+
+#level/senior A second file says revision 2 costs 560 at A. What does the statement do? Why could calling this a harmless retry conceal an incident?
+
+> [!tip]- Hint
+> Compare both the revision number and the amount.
+
+> [!success]- Worked answer
+> It changes zero rows. The same revision now describes two different prices. Compare equal revisions against the saved amount within the same write operation or transaction. Treat identical values as replay and record a conflicting copy separately for review. A zero change count alone cannot explain which case occurred.
+>
+> [[Web Scraping Storing Results#Keep a late file from undoing a corrected price|Review the trace]].
+
+[^trial]: [[src 2026-12-29 web scraping application trials#Browser and storage]].
+
 ## Check yourself
 
 > [!question]- Why open the CSV file with `newline=""`?
@@ -231,5 +275,5 @@ A history report can no longer show the original 800. Which competing requiremen
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
 
-> [!lesson-nav] Web Scraping · 10 of 10
-> [[Web Scraping Use an API Instead|← Previous]] · [[_Web Scraping|Topic map]] · [[_pandas|Next → pandas]]
+> [!lesson-nav] Web Scraping · 10 of 12
+> [[Web Scraping Use an API Instead|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Scenario - A Complete but Incorrect Menu|Next → Scenario - A Complete but Incorrect Menu]]

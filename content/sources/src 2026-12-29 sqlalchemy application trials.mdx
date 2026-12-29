@@ -1,0 +1,52 @@
+---
+id: source/sqlalchemy-application-trials
+title: "src 2026-12-29 sqlalchemy application trials"
+description: "Database trials for composite constraints, reversible schema changes, SQL query plans, worker coordination and autoflush."
+type: source
+status: draft
+sources: []
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "GPT-6 · unknown · Codex"
+levels: []
+aliases: []
+tags: [source, sqlalchemy]
+---
+
+# src 2026-12-29 sqlalchemy application trials
+
+Fetched on 2026-12-29 under `raw/2026-12-29-sqlalchemy-applications`. The coursework uses CPython 3.15.3, [SQLAlchemy 2.1.10](https://docs.sqlalchemy.org/en/21/changelog/changelog_21.html), [Alembic 1.20.1](https://alembic.sqlalchemy.org/en/latest/changelog.html), SQLite 3.55.0 and [Psycopg 3.3.11](https://pypi.org/project/psycopg/3.3.11/). The earlier Psycopg pin in the application baseline is retained. All exercise inputs were fictional.
+
+## Rows and changes
+
+[Declarative mappings](https://docs.sqlalchemy.org/en/21/orm/declarative_tables.html), [constraints](https://docs.sqlalchemy.org/en/21/core/constraints.html), [SQLite foreign keys](https://docs.sqlalchemy.org/en/21/dialects/sqlite.html#foreign-key-support), [session basics](https://docs.sqlalchemy.org/en/21/orm/session_basics.html), [migration operations](https://alembic.sqlalchemy.org/en/latest/ops.html) and [autogeneration](https://alembic.sqlalchemy.org/en/latest/autogenerate.html). On column renames Alembic cautions “these are detected as a column add/drop pair”.
+
+SQLite rejected shop 1 with dish 8 and accepted dish 7. A direct Alembic rename and reversal preserved three rows including one null value. Changing that null to Tea caused the value assertion to fail. This was an operation test, without a full revision environment.
+
+[[SQLAlchemy Mapping Tables#Protect the pair that identifies one shop’s dish|SQLAlchemy Mapping Tables]] · [[SQLAlchemy Alembic Migrations#Rehearse a rename in both directions with real rows|SQLAlchemy Alembic Migrations]]
+
+## Reading related data
+
+[Select constructs](https://docs.sqlalchemy.org/en/21/core/selectable.html), [query guide](https://docs.sqlalchemy.org/en/21/orm/queryguide/select.html), [SQL execution events](https://docs.sqlalchemy.org/en/21/core/events.html) and [relationship loading](https://docs.sqlalchemy.org/en/21/orm/queryguide/relationships.html). The guide describes “a second (or more) SELECT statement” for select-in loading.
+
+Filtering after the join lost two dishes. Counting every row gave one for each empty match. Fresh sessions read three ticket collections with four SELECT statements by default and two with explicit batching. The raise guard rejected the first implicit read.
+
+[[SQLAlchemy Queries and Aggregation#Count paid orders without hiding cancelled-only dishes|SQLAlchemy Queries and Aggregation]] · [[SQLAlchemy Relationship Loading#Measure reads before and after opening a receipt|SQLAlchemy Relationship Loading]]
+
+## PostgreSQL contention
+
+[PostgreSQL 17.11](https://www.postgresql.org/docs/17/release-17-11.html), [row selection](https://www.postgresql.org/docs/17/sql-select.html), [insertion](https://www.postgresql.org/docs/17/sql-insert.html), [error codes](https://www.postgresql.org/docs/17/errcodes-appendix.html), [statement timeout](https://www.postgresql.org/docs/17/runtime-config-client.html), [SQLAlchemy PostgreSQL dialect](https://docs.sqlalchemy.org/en/21/dialects/postgresql.html), [thread barriers](https://docs.python.org/3/library/threading.html#barrier-objects), [local Docker port publication](https://docs.docker.com/reference/cli/docker/container/run/), [port lookup](https://docs.docker.com/reference/cli/docker/container/port/) and [readiness probe](https://www.postgresql.org/docs/17/app-pg-isready.html). PostgreSQL warns that skipping locked rows “provides an inconsistent view of the data”.
+
+A disposable local container hosted independent tables for each experiment. Both importers observed no rows and one inserted. A different unique conflict produced 23505 with the explicit target and was silently skipped without it. The queue returned 10, 11, no available row, then 10 after rollback. Removing skip-locked caused the five-second statement timeout. The test container was removed. No message broker or production database was used.
+
+[[SQLAlchemy Conflict Handling#Race two imports and preserve an unrelated failure|SQLAlchemy Conflict Handling]] · [[SQLAlchemy Row Locks and Workers#Find the message that returns after a rollback|SQLAlchemy Row Locks and Workers]]
+
+## Upgrade comparison
+
+The [migration guide](https://docs.sqlalchemy.org/en/21/changelog/migration_21.html) describes “Session autoflush behavior simplified to be unconditional”. See [2.0 release notes](https://docs.sqlalchemy.org/en/20/changelog/changelog_20.html) and [async setup](https://docs.sqlalchemy.org/en/21/orm/extensions/asyncio.html).
+
+With the same in-memory SQLite inputs and default session behavior, 2.0.59 printed 1 and failed at explicit flush. Version 2.1.10 failed at the preceding text query. Both resumed after rollback. This comparison covered synchronous execution.
+
+[[SQLAlchemy What Is New#Find the first query that exposes an invalid pending row|SQLAlchemy What Is New]]

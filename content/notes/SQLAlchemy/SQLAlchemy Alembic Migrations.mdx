@@ -1,14 +1,15 @@
 ---
 id: sqlalchemy/alembic-migrations
 title: "SQLAlchemy Alembic Migrations"
+description: "Check a reversible column rename on populated tables before deploying a migration."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy application trials]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
@@ -34,7 +35,7 @@ Alembic tracks the applied revision in the database. Autogeneration compares dat
 
 ```mermaid
 flowchart TB
-  A["Metadata and live schema"] --> B["Customer revision"] --> C["Review"] --> D["Upgrade"] --> E["Drift check"]
+  A["Metadata and live schema"] --> B["Candidate revision"] --> C["Review"] --> D["Upgrade"] --> E["Drift check"]
 ```
 *The application runs against an applied revision.*[^1]
 
@@ -80,6 +81,54 @@ A menu changes the column label from name to title. A generated draft suggests d
 > With no rows, losing all old values is invisible. Include populated rows and compare before and after.
 >
 > Revisit [[SQLAlchemy Alembic Migrations#The pattern|The pattern]], then [[SQL Migrations#Keep two application versions working|keep two application versions working]].
+
+## Rehearse a rename in both directions with real rows
+
+Two menu records share the name Tea. The new reader expects a column called title. Check the same rows before the rename, after it and after reversing it. Equal labels make row counts a weak test.
+
+In a new directory save `case_2.py` and run `uv run --no-project --python 3.15.3 --with SQLAlchemy==2.1.10 --with alembic==1.20.1 python case_2.py`. It uses a disposable in-memory SQLite database.
+
+```python
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import create_engine, inspect, text
+
+engine = create_engine("sqlite://")
+with engine.begin() as conn:
+    conn.exec_driver_sql("CREATE TABLE menu(id INTEGER PRIMARY KEY, name TEXT)")
+    conn.exec_driver_sql("INSERT INTO menu VALUES (4,'Tea'), (8,'Tea'), (9,NULL)")
+    op = Operations(MigrationContext.configure(conn))
+
+    def check(field):
+        names = [c["name"] for c in inspect(conn).get_columns("menu")]
+        assert names == ["id", field]
+        # Only the two fixed field names below enter this query.
+        rows = conn.execute(text(f"SELECT id, {field} FROM menu ORDER BY id")).all()
+        assert rows == [(4, "Tea"), (8, "Tea"), (9, None)]
+        print(field, len(rows))
+
+    check("name")
+    op.alter_column("menu", "name", new_column_name="title")
+    check("title")
+    op.alter_column("menu", "title", new_column_name="name")
+    check("name")
+```
+
+Expect `name 3`, `title 3`, `name 3`. `MigrationContext` supplies information about the connected database. `Operations` lets the lesson exercise the rename directly. Each check inspects column names anew and compares ordered values including the missing label. This isolates the operation. It does not verify a project’s revision history or deployment process.
+
+#level/mid Insert `conn.exec_driver_sql("UPDATE menu SET title = 'Tea' WHERE id = 9")` before the middle check. The column list and count still pass. The row comparison fails because the original missing value was silently rewritten. Use [[SQLAlchemy Alembic Migrations#The pattern|the revision workflow]] on a populated copy of the actual database too.[^trial]
+
+#level/senior The old application keeps reading name throughout deployment. Even if every assertion passes, at which point could those readers fail? Give a rollout with a measurable stop condition.
+
+> [!tip]- Hint
+> Reverse migration and simultaneous reader compatibility are separate tests.
+
+> [!success]- Worked answer
+> An old query fails between the rename and its reversal. Add title alongside name, update writers to keep both consistent, backfill and compare each ID including missing values. Rehearse old and new readers together. Stop on mismatches. Retire name only after old readers and writers are gone. See [[SQL Migrations#Keep two application versions working|overlapping versions]].
+>
+> [[SQLAlchemy Alembic Migrations#Rehearse a rename in both directions with real rows|Review the trace]].
+
+[^trial]: [[src 2026-12-29 sqlalchemy application trials#Rows and changes]].
 
 ## Check yourself
 

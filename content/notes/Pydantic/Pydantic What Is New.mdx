@@ -1,15 +1,16 @@
 ---
 id: pydantic/what-is-new
 title: "Pydantic What Is New"
+description: "Compare two Pydantic patch releases with raw JSON fixtures for missing, repeated, null and truncated fields."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 pydantic application trials]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-01-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, pydantic]
 ---
@@ -57,6 +58,50 @@ A note field permits text or null but has no default. Explicit null supplies a v
 ## History
 
 - 2026-12-16 · First comparison point 2.14.4. Revisit [[Pydantic Partial Updates and Serialization]] and rerun [[FastAPI Local Lab]] against the next lockfile.
+
+## Replay the exact JSON that reached the kitchen
+
+A support ticket says a note disappeared after an upgrade. The sample object saved by the application contains a single null. Inspect the original request text before blaming the serializer.
+
+Save `case_5.py` in an empty directory. Run `uv run --no-project --python 3.15.3 --with pydantic==2.14.4 python case_5.py`. All inputs are invented for this exercise.
+
+```python
+import pydantic
+from pydantic import BaseModel, ValidationError
+
+class Edit(BaseModel):
+    note: str | None = None
+
+print(pydantic.__version__)
+for body in [
+    b'{}',
+    b'{"note":null}',
+    b'{"note":"side door"}',
+    b'{"note":"side door","note":null}',
+    b'{"note":"side door"',
+]:
+    try:
+        update = Edit.model_validate_json(body)
+        print(sorted(update.model_fields_set), update.model_dump(exclude_unset=True))
+    except ValidationError as exc:
+        print(exc.errors(include_input=False)[0]["type"])
+```
+
+Expect `[] {}`, `['note'] {'note': None}`, `['note'] {'note': 'side door'}`, the same null update again and `json_invalid`. The leading `b` supplies bytes. Passing them directly to the parser preserves the repeated key in the input fixture. The last occurrence wins in this example. The model then cannot tell the repeated key apart from a single explicit null. The truncated body never yields a valid update.
+
+#level/mid Run the same command with `pydantic==2.14.2`. The version line changes. These five outcomes matched in both tested environments. The [[Pydantic Partial Updates and Serialization#The pattern|partial dump]] keeps an explicit clear distinct from omission. It cannot reconstruct the original byte sequence.[^trial]
+
+#level/senior An import partner forbids duplicate fields. Is checking the model’s supplied-field set enough? What does the version comparison say about memory use?
+
+> [!tip]- Hint
+> Compare the second and fourth output lines before considering performance.
+
+> [!success]- Worked answer
+> Both requests produce the same supplied field and parsed value. Require a duplicate-aware check on the original object pairs before reducing them to a mapping. Keep a regression case for both key orders. The tiny functional replay measures no memory behavior. Evaluate representative sizes and repeated loads separately before drawing a resource conclusion.
+>
+> [[Pydantic What Is New#Replay the exact JSON that reached the kitchen|Review the trace]].
+
+[^trial]: [[src 2026-12-29 pydantic application trials#Release replay]].
 
 ## Check yourself
 

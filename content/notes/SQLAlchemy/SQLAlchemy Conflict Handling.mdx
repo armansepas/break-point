@@ -1,14 +1,15 @@
 ---
 id: sqlalchemy/conflict-handling
 title: "SQLAlchemy Conflict Handling"
+description: "Run two concurrent PostgreSQL imports and handle one unique constraint while exposing a second."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy application trials]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
@@ -26,7 +27,7 @@ Make the database enforce the business key. If two requests try to create the sa
 > [!example]- Walk through the answer
 > Give the source ID a uniqueness rule and define how to handle a conflict. Test overlapping submissions, not only consecutive ones.
 
-> [!abstract] Two requests submit the same application at once. A preliminary read can say absent twice. Let one database constraint arbitrate.[^1]
+> [!abstract] Two requests submit the same order at once. A preliminary read can say absent twice. Let one database constraint arbitrate.[^1]
 
 ## The pattern
 
@@ -122,6 +123,84 @@ An order table enforces uniqueness of both request ID and receipt number. A repe
 > Exercise both uniqueness rules separately and require the second failure to leave no new order.
 >
 > Revisit [[SQLAlchemy Conflict Handling#The pattern|The pattern]], then [[Drizzle Inserts and Upserts#Interpret a skipped insert|interpret a skipped insert]].
+
+## Race two imports and preserve an unrelated failure
+
+Two importers receive the same menu record. Both look before inserting and see nothing. A third record has a new source ID but repeats a kitchen code reserved for a different item. Handle the duplicate delivery without concealing that mistake.
+
+Start a fresh local PostgreSQL container for this exercise only. In Bash, Docker assigns a free loopback port. The test uses a throwaway password and a five-second statement timeout. The commands print the assigned port and check readiness. Repeat the last line until the test server reports that it accepts connections.
+
+```sh
+box=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=practice postgres:17-alpine)
+export LAB_PORT=$(docker port "$box" 5432/tcp | cut -d: -f2)
+echo "$LAB_PORT"
+docker exec "$box" pg_isready -h 127.0.0.1 -U postgres
+```
+
+In a new directory save `case_7.py` and run `uv run --no-project --python 3.15.3 --with SQLAlchemy==2.1.10 --with "psycopg[binary]==3.3.11" python case_7.py`. Use the same terminal. After one run, remove only this disposable container with `docker stop "$box"`. Start a fresh one before repeating. The recorded run used PostgreSQL 17.11.
+
+```python
+import os
+from sqlalchemy import create_engine
+
+port = int(os.environ["LAB_PORT"])
+engine = create_engine(
+    f"postgresql+psycopg://postgres:practice@127.0.0.1:{port}/postgres",
+    connect_args={"options": "-c statement_timeout=5000"},
+)
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from sqlalchemy import Column, Integer, MetaData, Table, UniqueConstraint, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+
+menu = Table("import_demo", MetaData(),
+    Column("source", Integer, nullable=False), Column("code", Integer, unique=True),
+    UniqueConstraint("source", name="uq_import_source"))
+menu.create(engine)
+gate = Barrier(2, timeout=5)
+
+def save(conn, source):
+    stmt = (insert(menu).values(source=source, code=70)
+            .on_conflict_do_nothing(constraint="uq_import_source")
+            .returning(menu.c.source))
+    return conn.scalar(stmt)
+
+def worker():
+    with engine.begin() as db:
+        assert db.scalar(select(menu.c.source)) is None
+        gate.wait()
+        return "new" if save(db, 7) is not None else "repeat"
+
+with ThreadPoolExecutor(max_workers=2) as pool:
+    jobs = [pool.submit(worker) for _ in range(2)]
+    print(sorted(job.result() for job in jobs))
+
+try:
+    with engine.begin() as db:
+        save(db, 8)
+except IntegrityError as exc:
+    print(exc.orig.sqlstate)
+with engine.connect() as db:
+    print(db.execute(select(menu)).all())
+engine.dispose()
+```
+
+Expect `['new', 'repeat']`, `23505` and `[(7, 70)]`. The barrier makes both connections finish their empty read before either proceeds. One writer inserts and commits. The other gets no returned value for the targeted duplicate. Each worker exits its own [[SQLAlchemy Transactions and Flush#The pattern|transaction]] before the main thread gathers both answers.
+
+#level/mid The third attempt uses a fresh source value with a code already taken. PostgreSQL reports its unique-violation code to the caller. Catch the error outside the transaction block so rollback has already occurred. Remove the constraint argument and repeat on a fresh database. The unrelated conflict can now be skipped too, and the error line disappears.[^trial]
+
+#level/senior Source 7 returns with a different code 71. Which result would this helper give? How would you distinguish replay from changed content?
+
+> [!tip]- Hint
+> The conflict target only tests one column.
+
+> [!success]- Worked answer
+> The insert returns no value and the stored code stays 70. Compare the existing payload for that source with the proposed one before reporting an identical replay. For an intentional update, define a revision policy and a conditional update. Test an older retry arriving last.
+>
+> [[SQLAlchemy Conflict Handling#Race two imports and preserve an unrelated failure|Review the trace]].
+
+[^trial]: [[src 2026-12-29 sqlalchemy application trials#PostgreSQL contention]].
 
 ## Check yourself
 

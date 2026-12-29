@@ -1,14 +1,15 @@
 ---
 id: sqlalchemy/row-locks-and-workers
 title: "SQLAlchemy Row Locks and Workers"
+description: "Trace two PostgreSQL workers through a row lock, a skipped message and rollback."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy application trials]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
@@ -30,26 +31,24 @@ A worker can lock one available job and skip rows another worker holds. An empty
 
 ## The pattern
 
-SELECT FOR UPDATE locks chosen rows until transaction end. SKIP LOCKED bypasses already locked customers. Ordering by event ID makes the preference explicit. Limit one caps the claim.[^1]
+SELECT FOR UPDATE locks chosen rows until transaction end. SKIP LOCKED bypasses already locked event rows. Ordering by event ID makes the preference explicit. Limit one caps the claim.[^1]
 
 ## In Saffron
 
 In `app/worker.py`
 
 ```python
-            ) as redis,
-            async_sessionmaker(engine).begin() as db,
-        ):
-            event = await db.scalar(
-                select(Event)
-                .where(Event.delivered.is_(False))
-                .order_by(Event.id)
-                .limit(1)
-                .with_for_update(skip_locked=True)
-            )
-            if event is None:
-                return None
-            # Repeating this write sets the same marker.
+# Inside the worker’s async transaction, with db already open
+event = await db.scalar(
+    select(Event)
+    .where(Event.delivered.is_(False))
+    .order_by(Event.id)
+    .limit(1)
+    .with_for_update(skip_locked=True)
+)
+if event is None:
+    return None
+# Write the repeatable marker before marking this event delivered.
 ```
 
 The transaction remains open across the Redis write in this small lab. If Redis raises, the delivered flag remains false. Starting another worker later can retry. A return of None means no eligible unlocked event at that moment.[^1]
@@ -86,6 +85,71 @@ Job 10 is locked and 11 is waiting. A second worker skips locked rows and can cl
 > Persist the claim while holding the lock. Releasing it without changing eligibility makes the same job selectable again.
 >
 > Revisit [[SQLAlchemy Row Locks and Workers#The pattern|The pattern]], then [[PostgreSQL Locks and Deadlocks#Claim independent tickets|claim independent tickets]].
+
+## Find the message that returns after a rollback
+
+Two pending pickup notifications have IDs 10 and 11. Worker A locks 10 and stops responding. Worker B can still process 11. After B commits, a third check finds no available work even though one message remains pending.
+
+Start a fresh local PostgreSQL container for this exercise only. In Bash, Docker assigns a free loopback port. The test uses a throwaway password and a five-second statement timeout. The commands print the assigned port and check readiness. Repeat the last line until the test server reports that it accepts connections.
+
+```sh
+box=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=practice postgres:17-alpine)
+export LAB_PORT=$(docker port "$box" 5432/tcp | cut -d: -f2)
+echo "$LAB_PORT"
+docker exec "$box" pg_isready -h 127.0.0.1 -U postgres
+```
+
+In a new directory save `case_8.py` and run `uv run --no-project --python 3.15.3 --with SQLAlchemy==2.1.10 --with "psycopg[binary]==3.3.11" python case_8.py`. Use the same terminal. After one run, remove only this disposable container with `docker stop "$box"`. Start a fresh one before repeating. The recorded run used PostgreSQL 17.11.
+
+```python
+import os
+from sqlalchemy import create_engine
+
+port = int(os.environ["LAB_PORT"])
+engine = create_engine(
+    f"postgresql+psycopg://postgres:practice@127.0.0.1:{port}/postgres",
+    connect_args={"options": "-c statement_timeout=5000"},
+)
+from sqlalchemy import Boolean, Column, Integer, MetaData, Table, select, update
+
+queue = Table("queue_demo", MetaData(),
+    Column("id", Integer, primary_key=True), Column("done", Boolean, nullable=False))
+queue.create(engine)
+with engine.begin() as db:
+    db.execute(queue.insert(), [{"id": 10, "done": False}, {"id": 11, "done": False}])
+
+pending = select(queue.c.id).where(queue.c.done.is_(False)).order_by(queue.c.id)
+claim = pending.limit(1).with_for_update(skip_locked=True)
+with engine.connect() as a:
+    print("A", a.scalar(claim))
+    with engine.begin() as b:
+        chosen = b.scalar(claim)
+        print("B", chosen)
+        b.execute(update(queue).where(queue.c.id == chosen).values(done=True))
+    with engine.begin() as observer:
+        print("pending", observer.scalars(pending).all())
+        print("available", observer.scalar(claim))
+    a.rollback()
+with engine.begin() as retry:
+    print("retry", retry.scalar(claim))
+engine.dispose()
+```
+
+Read `A 10`, `B 11`, `pending [10]`, `available None`, `retry 10`. A’s first query starts a transaction on its connection. B’s separate connection skips 10, updates 11 and commits at the end of the block. An ordinary read can still see pending 10. The [[SQLAlchemy Row Locks and Workers#The pattern|claim query]] skips it. A’s rollback releases it. The retry only demonstrates acquisition and leaves the item pending.
+
+#level/mid Remove `skip_locked=True` while keeping `.with_for_update()`. B waits for 10. In this single-threaded demonstration A cannot proceed to rollback until B returns. The five-second statement limit bounds the wait. Use a fresh container to restore the initial rows.[^trial]
+
+#level/senior A sends the notification successfully but fails before committing its database update. Which action will a retry repeat, and which additional evidence could prevent a double notification?
+
+> [!tip]- Hint
+> Trace the lifetime of the database lock separately from the lifetime of the external send.
+
+> [!success]- Worked answer
+> The pending row can be selected again. A second send may reach the customer even though the workers never owned the row together. Give the notification a stable delivery key and use a receiver that remembers accepted keys. Test a failure after receiver acceptance and check one visible message across both attempts. A row lock alone cannot undo an external send.
+>
+> [[SQLAlchemy Row Locks and Workers#Find the message that returns after a rollback|Review the trace]].
+
+[^trial]: [[src 2026-12-29 sqlalchemy application trials#PostgreSQL contention]].
 
 ## Check yourself
 

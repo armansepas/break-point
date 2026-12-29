@@ -4,13 +4,13 @@ title: "Web Scraping Parsing HTML"
 description: "A parser turns HTML text into a tree you can query. Beautiful Soup (4.15.0) is the friendly, flexible one; selectolax (1.0.2) is the fast one. Both take the same CSS selectors, so you can start with one and switch later."
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Beautiful Soup, bs4, selectolax, HTML parser, get_text]
 tags: [web-scraping, python, html, beautifulsoup, selectolax]
 ---
@@ -72,12 +72,12 @@ With `html.parser`, `ul > li` would match only one item. That's why Saffron uses
 ### 2. Get text and attributes
 **Pattern**
 ```python
-tag.get_text(strip=True)   # all text inside, whitespace trimmed at both ends
+tag.get_text(strip=True)   # strip each text fragment before joining
 tag["href"]                # an attribute; KeyError if missing
 tag.get("href")            # the same, but None if missing
 tag["class"]               # a LIST: class is multi-valued → ['card-footer-item']
 ```
-`strip=True` matters on real pages: the sandbox's location is `'\n        Stewartbury, AA\n      '` raw, `'Stewartbury, AA'` stripped.[^3][^4]
+`strip=True` matters on real pages: a padded location might be `'\n        Stewartbury, AA\n      '` raw, `'Stewartbury, AA'` stripped.[^3][^4]
 
 ### 3. Saffron's parser
 **In Saffron** (`scripts/scrape/scrape/parse.py`: turns one listing page into `ScrapedDish`s; the only file that knows the site's markup)
@@ -178,6 +178,51 @@ The saved value is RiceBowl after a markup change. Which fixture exposes the mis
 > [!success]- Worked answer
 > Keep words in adjacent child elements without intervening whitespace. Test the intended word boundary independently of the author’s indentation.
 
+## Read a price without joining two different offers
+
+The lunch page puts the former price in a crossed-out tag and the current one in a separate field. Reading the whole card turns two valid numbers into a plausible but wrong single number.
+
+The input is local. No site requests are needed. In a fresh directory save `case_3.py` and run `uv run --no-project --python 3.15.3 --with beautifulsoup4==4.15.0 --with soupsieve==4.1.6 python case_3.py`.
+
+```python
+from bs4 import BeautifulSoup
+
+def inspect(html):
+    card = BeautifulSoup(html, "html.parser")
+    prices = card.select("[data-current]")
+    print(card.get_text(strip=True), end=" -> ")
+    if len(prices) != 1:
+        return "review"
+    raw = prices[0].get("data-current", "")
+    if not (raw.isascii() and raw.isdecimal() and len(raw) <= 6):
+        return "review"
+    return int(raw)
+
+for html in [
+    '<del>800</del><b data-current="650">650</b>',
+    '<del>800</del>',
+    '<b data-current="0">Included</b>',
+    '<b data-current="650">650</b><b data-current="450">450</b>',
+]:
+    print(inspect(html))
+```
+
+Read `800650 -> 650`, `800 -> review`, `Included -> 0` and `650450 -> review`. The practice contract puts integer cents in an [[Web Scraping Parsing HTML#2. Get text and attributes|attribute]]. The old price stays visible to a visitor but cannot become the new price merely because the new field is absent.
+
+#level/mid Test `data-current="6.50"`. The dot fails the decimal-digit check. The extra ASCII check limits digits to 0 through 9. A six-digit cap is an example import rule. Ask the publisher about units before converting a new format.[^trial]
+
+#level/senior Two identical fields both say 650 after the site adds a mobile layout. Would taking the first silently fix the ambiguity? What should a regression fixture include?
+
+> [!tip]- Hint
+> Change only the second value to 450.
+
+> [!success]- Worked answer
+> The first value happens to agree until the copies diverge. Save examples with equal and conflicting values. If the publisher defines both as copies, validate both and require agreement before accepting. If they describe different portion sizes, include the size in the key and keep both offers.
+>
+> [[Web Scraping Parsing HTML#Read a price without joining two different offers|Review the trace]].
+
+[^trial]: [[src 2026-12-29 web scraping application trials#Documents and selectors]].
+
 ## Check yourself
 
 > [!question]- Why always pass a parser name like `"lxml"` to BeautifulSoup?
@@ -205,5 +250,5 @@ The saved value is RiceBowl after a markup change. Which fixture exposes the mis
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
 
-> [!lesson-nav] Web Scraping · 3 of 10
+> [!lesson-nav] Web Scraping · 3 of 12
 > [[Web Scraping Fetching with httpx|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping CSS Selectors|Next → CSS Selectors]]

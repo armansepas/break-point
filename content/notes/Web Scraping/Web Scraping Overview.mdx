@@ -4,13 +4,13 @@ title: "Web Scraping Overview"
 description: "A partner publishes a page of portions. What would a useful first import produce?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [what is web scraping, scraping pipeline]
 tags: [web-scraping, python]
 ---
@@ -41,7 +41,7 @@ The root page shows all 100 dishes. Compare [ten at a time](http://127.0.0.1:876
 
 [[_Saffron|Saffron]] needs realistic dishes to show, search and analyse, and you don't want to type 100 of them by hand.
 The **Saffron Menu** sandbox ([http://127.0.0.1:8765/](http://127.0.0.1:8765/)) is a page of 100 fake dish cards built for scraping practice.
-Copy-pasting them breaks on the 3rd card. A script in `scripts/scrape/` does it in under a second and can do it again tomorrow.
+A manual copy can lose the restaurant name on a repeated title. Repeating the import tomorrow is easier if you can check each stage separately.
 
 That script is the **running example** for this whole topic: each note adds one piece, until it collects every dish politely, survives errors, follows pages, handles a JavaScript page, and writes `dishes.csv` and `dishes.jsonl`.
 
@@ -97,7 +97,7 @@ Scraping HTML is the fallback. If the site offers an **[[Programming Fundamental
 
 ## The running example, in one screen
 
-The finished entry point, `scripts/scrape/fake_dishes.py`. Every line is explained in a later note.
+This sketch shows how the helpers in later lessons fit together under a proposed entry point, `scripts/scrape/fake_dishes.py`. For a complete runnable program use [[Web Scraping Overview#Account for all one hundred cards|the card count exercise]].
 ```python
 with make_client() as client:                         # httpx Client: UA header, timeouts, pooling
     robots = load_robots(client, START_URL)           # RFC 9309 rules for this host
@@ -123,7 +123,7 @@ saffron/scripts/scrape/        # Python tooling, kept outside the TS build
 │  └─ retry.py   paginate.py   dynamic.py   details.py   store.py
 └─ data/                         # output: dishes.csv, dishes.jsonl (git-ignored)
 ```
-`scripts/scrape/` is the folder [[_Saffron|Saffron]] spec reserves for scraping and pandas analysis. Python lives apart from the TypeScript apps so neither build has to know about the other.
+`scripts/scrape/` is a suggested directory for [[_Saffron|Saffron]] scraping and pandas analysis. Python lives apart from the TypeScript apps so neither build has to know about the other.
 
 > [!ai] Added context, not from a source
 > **Why `fixture_site.py`?** The sandbox is one static page. To practise pagination, a JavaScript page and rate limiting without hammering anyone, this topic serves the same 100 cards from a tiny local server (`/dishes?page=N`, `/api/dishes`, `/app`, and a `--flaky` mode that returns 429). It's test infrastructure written for these notes, not part of any library.
@@ -151,6 +151,50 @@ Both dishes share a title but have different IDs. Which rule could silently merg
 
 > [!success]- Worked answer
 > A title-based key combines distinct dishes. Preserve stable source IDs and confirm that rerunning the fixture still yields exactly two rows.
+
+## Account for all one hundred cards
+
+The restaurant list has 100 cards but the spreadsheet ends up with only ten rows. Before changing how the page downloads, inspect the values used to identify one row.
+
+Start [[Web Scraping Overview#Start the practice menu|the practice server]] in a second terminal. In a fresh directory save `case_1.py` and run `uv run --no-project --python 3.15.3 --with beautifulsoup4==4.15.0 --with soupsieve==4.1.6 --with httpx==0.29.0 python case_1.py`.
+
+```python
+from bs4 import BeautifulSoup
+import httpx
+
+response = httpx.get("http://127.0.0.1:8765/", trust_env=False)
+response.raise_for_status()
+tree = BeautifulSoup(response.text, "html.parser")
+cards = tree.select("#ResultsContainer .card-content")
+by_title = {}
+by_link = {}
+for card in cards:
+    title = card.select_one("h2.title").get_text(strip=True)
+    shop = card.select_one("h3.restaurant").get_text(strip=True)
+    link = card.select_one('footer a[href^="/dishes/"]')["href"]
+    by_title[title] = shop
+    by_link[link] = (title, shop)
+
+print(response.status_code, len(cards), len(by_title), len(by_link))
+print(by_title["Lemon Rice Bowl"])
+print(by_link["/dishes/lemon-rice-bowl-0.html"])
+```
+
+Expect `200 100 10 100`, then `Basil` and `('Lemon Rice Bowl', 'Olive, Rice and Thyme')`. The [[Web Scraping Fetching with httpx#How it works|request]] succeeded. The parser turned the response into a tree. The [[Web Scraping CSS Selectors#How it works|selector]] picked one box per dish. The loss occurred when the same title became the key for ten different boxes. A dictionary holds only the latest value for each key.
+
+#level/mid Here `trust_env=False` keeps the local request independent of proxy settings. The link test asks for an address beginning with `/dishes/`, skipping the Learn link. These relative paths are unique within this fixture.[^trial]
+
+#level/senior Request `/dishes?page=1` instead. Which counts change? Why could a test limited to this first page approve the broken title policy?
+
+> [!tip]- Hint
+> Follow the first restaurant through its ten distinct titles.
+
+> [!success]- Worked answer
+> The line becomes `200 10 10 10`. Lemon Rice Bowl belongs to Olive, Rice and Thyme in both dictionaries. Add a second restaurant selling the same dish to the test. For several sites scope the stable identifier by publisher and verify collision counts before [[Web Scraping Storing Results#How it works|publishing the rows]].
+>
+> [[Web Scraping Overview#Account for all one hundred cards|Review the trace]].
+
+[^trial]: [[src 2026-12-29 web scraping application trials#Documents and selectors]].
 
 ## Check yourself
 
@@ -180,5 +224,5 @@ Both dishes share a title but have different IDs. Which rule could silently merg
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
 
-> [!lesson-nav] Web Scraping · 1 of 10
+> [!lesson-nav] Web Scraping · 1 of 12
 > [[_Web Scraping|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Fetching with httpx|Next → Fetching with httpx]]

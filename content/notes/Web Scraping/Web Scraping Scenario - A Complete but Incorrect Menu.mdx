@@ -1,0 +1,108 @@
+---
+id: web-scraping/incorrect-menu
+title: "Web Scraping Scenario - A Complete but Incorrect Menu"
+description: "Reconcile a hundred local offers by identity and expose a successful count that hides three changes."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 menu snapshot contract]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [web-scraping, collection]
+---
+
+# Web Scraping Scenario - A Complete but Incorrect Menu
+
+An importer reports 100 successful rows before and after a release. A customer can no longer find Garlic Bread. A second customer sees the right title beside the wrong restaurant. The counts are accurate. Your task is to decide which records changed before publishing anything.[^menu]
+
+## Decide what one row represents
+
+The practice site offers the same ten dishes in ten kitchens. A title like Garden Wrap describes ten offers. Build a dictionary keyed by title and ninety offers vanish. In this fixture each detail address identifies one offer. Keep the title and restaurant as attributes so that a correction is observable. A real supplier may offer a stable identifier that survives URL changes.
+
+> [!ai] Choose the evidence
+> Use the [local fixture script](https://github.com/armansepas/break-point/blob/a8d320b/apps/docs/public/fixture_site.py) from the project. Run `python fixture_site.py --flaky` in a fresh directory. Leave it open. Use another terminal in that directory for the collector. The fixture serves the JSON route on loopback. The simulated 429s occur on the HTML listing path. A green API run does not exercise those retries. [[Web Scraping Retries and Backoff#Respect the requested wait|Test the other path separately]].
+
+## Reproduce an equal-count mismatch
+
+The collector expects exactly ten known pages. It constructs each URL locally and compares the advertised next link with the next expected path. It neither follows a supplied destination nor silently accepts an early end. Save the following as `collect.py` and run `python collect.py`.
+
+```python
+import json
+from urllib.request import build_opener, ProxyHandler
+
+root = "http://127.0.0.1:8765"
+client = build_opener(ProxyHandler({}))
+
+def download():
+    rows = []
+    for n in range(1, 11):
+        with client.open(f"{root}/api/dishes?page={n}", timeout=3) as response:
+            page = json.load(response)
+        expected = f"/api/dishes?page={n+1}" if n < 10 else None
+        if page["next"] != expected or len(page["dishes"]) != 10:
+            raise ValueError(f"Unexpected page {n}")
+        rows.extend(page["dishes"])
+    return rows
+
+def compare(reference, incoming):
+    def index(rows):
+        out = {}
+        for row in rows:
+            key = row["url"]
+            if key in out:
+                raise ValueError(f"Repeated dish {key}")
+            out[key] = row
+        return out
+    a, b = index(reference), index(incoming)
+    return {
+        "lost": sorted(a.keys() - b.keys()),
+        "new": sorted(b.keys() - a.keys()),
+        "edited": sorted(k for k in a.keys() & b.keys() if a[k] != b[k]),
+    }
+
+if __name__ == "__main__":
+    rows = download()
+    print(len(rows), len({r["title"] for r in rows}))
+    assert not any(compare(rows, rows[::-1]).values())
+    changed = [dict(row) for row in rows]
+    changed[0]["restaurant"] = "Updated kitchen"
+    changed[-1]["url"] = "/dishes/replacement.html"
+    print(compare(rows, changed))
+    changed[-1] = changed[1]
+    try:
+        compare(rows, changed)
+    except ValueError as error:
+        print(error)
+    else:
+        raise AssertionError("duplicate accepted")
+```
+
+### Read the incident report #level/mid
+
+The first line is `100 10`. Reversing the rows produces no difference. A reordered catalogue therefore does not page anyone. The next change introduces three separate observations.
+
+| Signal | Observed key | What to investigate |
+| --- | --- | --- |
+| Lost | `/dishes/garlic-bread-99.html` | Was it withdrawn, renamed or skipped? |
+| New | `/dishes/replacement.html` | Does an independent supplier ID connect it to the lost row? |
+| Edited | `/dishes/lemon-rice-bowl-0.html` | Did the restaurant actually change? |
+
+The final mutation repeats Garden Wrap. Constructing a dictionary without testing membership would silently keep one copy. The check stops before computing differences. Avoid using the title to automatically join the lost and new records. There are ten candidates.
+
+## Change the evidence #level/senior
+
+Ask the supplier for an immutable ID and one consistent export revision. If the kitchen changes its listings between requests, pages can be individually valid and collectively inconsistent. Test by temporarily replacing page six with page five. The length still passes. A duplicate URL reveals the overlap. Now simulate a missing page replaced by ten brand-new records. Every key can be unique. Only a trusted baseline or membership contract can show that this deserves review.
+
+> [!question]- Should a valid withdrawal be rejected forever?
+> No. This comparison raises a decision for review. Establish an approved change set, record who authorized it and compare the next run against that baseline. [[Web Scraping Capstone - Publish a Recoverable Menu#Interrupt the publisher|Test a failed publication]] before replacing the last usable menu.
+
+Stop the fixture with Ctrl+C after the paired lab. [[Web Scraping Use an API Instead#Compare records even when both counts say ten|Compare the HTML and feed representations]] before choosing a source for an actual project.
+
+[^menu]: [[src 2026-12-29 menu snapshot contract]]
+
+> [!lesson-nav] Web Scraping · 11 of 12
+> [[Web Scraping Storing Results|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Capstone - Publish a Recoverable Menu|Next → Capstone - Publish a Recoverable Menu]]

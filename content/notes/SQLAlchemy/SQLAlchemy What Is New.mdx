@@ -1,15 +1,16 @@
 ---
 id: sqlalchemy/what-is-new
 title: "SQLAlchemy What Is New"
+description: "Compare when an invalid pending row becomes visible in SQLAlchemy 2.0 and 2.1."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy application trials]]", "[[src 2026-12-16 sqlalchemy and alembic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-01-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
 ---
@@ -57,6 +58,56 @@ An upgraded environment imports the ORM successfully. Its first asynchronous dat
 ## History
 
 - 2026-12-16 · First comparison point 2.1.10. Revisit [[SQLAlchemy Transactions and Flush]] and rerun [[FastAPI Local Lab]] against the next lockfile.
+
+## Find the first query that exposes an invalid pending row
+
+A report queries the database with plain SQL while a form still holds a missing title. An upgrade moves the error to the report query. Print the call that actually fails in two isolated environments.
+
+In a new directory save `case_9.py` and run `uv run --no-project --python 3.15.3 --with SQLAlchemy==2.1.10 python case_9.py`. It uses a disposable in-memory SQLite database.
+
+```python
+import sqlalchemy as sa
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+class Base(DeclarativeBase):
+    pass
+
+class Draft(Base):
+    __tablename__ = "draft"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(nullable=False)
+
+engine = sa.create_engine("sqlite://")
+Base.metadata.create_all(engine)
+print(sa.__version__)
+with Session(engine) as db:
+    db.add(Draft())
+    phase = "SELECT"
+    try:
+        print(db.scalar(sa.text("SELECT 1")))
+        phase = "explicit flush"
+        db.flush()
+    except sa.exc.IntegrityError:
+        print("failed at", phase)
+        db.rollback()
+    print("after rollback", db.scalar(sa.text("SELECT 1")))
+```
+
+With 2.1.10 expect `failed at SELECT` then `after rollback 1`. Repeat with `SQLAlchemy==2.0.59` in the command. The earlier environment prints 1 first, then `failed at explicit flush`, then `after rollback 1`. The column requires a title. The pending object has none. In 2.1, even this text statement triggers [[SQLAlchemy Transactions and Flush#The pattern|a flush]] before its result can be printed.
+
+#level/mid Put `db.flush()` immediately before the first query and set the phase accordingly. Both versions now fail at the chosen point. This isolates session behavior on a synchronous connection. Keep a separate test for the async driver used by the application.[^trial]
+
+#level/senior A teammate disables autoflush everywhere to restore the earlier output. What failure remains? How would you make the report independent of the unfinished form?
+
+> [!tip]- Hint
+> Ask whether the report should see pending changes and when the title constraint must be checked.
+
+> [!success]- Worked answer
+> The invalid insert still fails at flush or commit. Validate the form before adding it. If the report should reflect only committed records, give it a separate session and transaction. If it needs the edited state, flush explicitly in the write path and surface errors there. Test both successful and invalid submissions.
+>
+> [[SQLAlchemy What Is New#Find the first query that exposes an invalid pending row|Review the trace]].
+
+[^trial]: [[src 2026-12-29 sqlalchemy application trials#Upgrade comparison]].
 
 ## Check yourself
 

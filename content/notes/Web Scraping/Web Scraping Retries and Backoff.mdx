@@ -4,13 +4,13 @@ title: "Web Scraping Retries and Backoff"
 description: "The partner asks us to slow down. Should we immediately repeat the same request?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [mid, senior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [retry, exponential backoff, jitter, Retry-After, 429 Too Many Requests]
 tags: [web-scraping, http, reliability, httpx]
 ---
@@ -28,7 +28,7 @@ A temporary overload can pass. For a retryable request, respect the server’s r
 > Respect the indicated waiting period, reduce the rate and cap attempts. Stop if the service keeps declining.
 
 > [!abstract] In one breath
-> Some failures are temporary: a [[Programming Fundamentals Requests and Waiting#Timeout|timeout]], a `503`, a `429 Too Many Requests`. [[Programming Fundamentals First Words#Retry|Retry]] those, waiting **longer each time** (exponential backoff, with random jitter), and when the server sends **`Retry-After`**, wait exactly that long.
+> Some failures are temporary: a [[Programming Fundamentals Requests and Waiting#Timeout|timeout]], a `503`, a `429 Too Many Requests`. [[Programming Fundamentals First Words#Retry|Retry]] those, using a growing upper bound on the randomized delay. If the server sends **`Retry-After`**, respect the requested wait or defer the work.
 > Never retry a `404`: it will be just as missing in 10 seconds.
 
 ## The story
@@ -114,9 +114,9 @@ def get_with_retry(client: httpx.Client, url: str, max_attempts: int = 5) -> htt
         time.sleep(delay if delay is not None else backoff(attempt))
     raise AssertionError("unreachable")                         # the loop always returns or raises
 ```
-**Real run** against the practice site in `--flaky` mode (every 3rd `/dishes` request → `429`, `Retry-After: 1`), counting statuses with an httpx event hook:
+**Expected totals** for a fresh run against the downloadable practice site in `--flaky` mode (the first visit to each even `/dishes` page → `429`, `Retry-After: 1`), counting statuses with an httpx event hook:
 ```text
-100 dishes   statuses seen: {200: 11, 429: 5}    ← 10 pages + robots.txt; five 429s, all recovered
+100 dishes   statuses seen: {200: 10, 429: 5, 404: 1}    # robots.txt is missing
 ```
 
 ## Use it when / skip it when
@@ -149,6 +149,49 @@ A retry occurs after two seconds because the client used only its own delay. Whi
 > [!success]- Worked answer
 > Advance a fake clock to two seconds and require zero additional calls. Check the requested minimum and the remaining deadline before scheduling another attempt.
 
+## Stop before the final attempt would overrun lunch
+
+The menu importer has seven seconds. Each request must have room for two seconds of work. A response can demand a longer pause than the importer originally planned. Use a clock made from numbers so the test takes no real time.
+
+The input is local. No site requests are needed. In a fresh directory save `case_6.py` and run `uv run --no-project --python 3.15.3 python case_6.py`.
+
+```python
+def plan(deadline):
+    now = 0
+    attempts = []
+    replies = [(429, 1), (503, 2), (200, 0)]
+    for status, requested in replies:
+        if now + 2 > deadline:
+            return attempts, "deferred"
+        attempts.append(now)
+        now += 1  # fixture replies in one second
+        if status == 200:
+            return attempts, "saved"
+        if status not in (429, 503):
+            return attempts, "stop"
+        now += max(1, requested)
+    return attempts, "exhausted"
+
+for end in (7, 6, 3):
+    print(end, plan(end))
+```
+
+At seven, starts are `[0, 2, 5]` and the result is saved. At six the starts are `[0, 2]` and at three only `[0]`. Both shorter runs defer. Read the second response carefully. It arrives at time 3. The server asks for two seconds, so the next eligible start is at 5. A six-second deadline leaves only one second for a fresh call.
+
+#level/mid The model uses whole seconds after parsing [[Web Scraping Retries and Backoff#How it works|the response header]]. It models an admission decision. Real requests still need cancellation when the budget expires. A too-long delay should defer the job with its earliest eligible time intact.[^trial]
+
+#level/senior Replace the second reply with `(403, 0)` and give the job a full minute. What should happen? Then make every reply a 503 asking for two seconds. How many attempts occur?
+
+> [!tip]- Hint
+> Separate a permanent refusal from a depleted list of attempts.
+
+> [!success]- Worked answer
+> The 403 ends the run after starts 0 and 2. A larger budget does not change that decision. Three 503s produce starts 0, 3 and 6 and then exhaustion. Keep one attempt limit for the whole operation. An outer loop that reruns this entire helper three times can turn three attempts into nine.
+>
+> [[Web Scraping Retries and Backoff#Stop before the final attempt would overrun lunch|Review the trace]].
+
+[^trial]: [[src 2026-12-29 web scraping application trials#Permission and timing]].
+
 ## Check yourself
 
 > [!question]- Why add jitter to backoff?
@@ -176,5 +219,5 @@ A retry occurs after two seconds because the client used only its own delay. Whi
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
 
-> [!lesson-nav] Web Scraping · 6 of 10
+> [!lesson-nav] Web Scraping · 6 of 12
 > [[Web Scraping Politeness and Legality|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Pagination|Next → Pagination]]

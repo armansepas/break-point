@@ -101,6 +101,9 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Web Platform
 
+- `web-platform/interview/browser-requests-and-storage` · Draft added — Web Platform Interview - Browser Requests and Storage · Independent review pending.
+- `web-platform/interview/index` · Draft added — _Web Platform Interview · Independent review pending.
+
 - `web-platform/two-counters-one-browser` · Draft added — Web Platform Capstone - Two Counters One Browser · Independent review pending.
 
 - `web-platform/concurrent-http-edits` · Draft added — Web Platform Concurrent HTTP Edits · Independent review pending.
@@ -294,6 +297,9 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `zod/index` · Map links added
 
 ## TanStack Form
+
+- `tanstack-form/interview/state-and-submission` · Draft added — TanStack Form Interview - State and Submission · Independent review pending.
+- `tanstack-form/interview/index` · Draft added — _TanStack Form Interview · Independent review pending.
 
 - `tanstack-form/groups` · Draft added — TanStack Form Groups · Independent review pending.
 
@@ -699,6 +705,11 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `python/index` · Map links added
 
 ## Web Scraping
+
+- `web-scraping/interview/collection-and-recovery` · Draft added — Web Scraping Interview - Collection and Recovery · Independent review pending.
+- `web-scraping/interview/index` · Draft added — _Web Scraping Interview · Independent review pending.
+- `web-scraping/publish-recoverable-menu` · Draft added — Web Scraping Capstone - Publish a Recoverable Menu · Independent review pending.
+- `web-scraping/incorrect-menu` · Draft added — Web Scraping Scenario - A Complete but Incorrect Menu · Independent review pending.
 
 - `web-scraping/css-selectors` · Applied practice — Survive a new banner
 - `web-scraping/dynamic-pages-with-playwright` · Applied practice — Wait for a real outcome

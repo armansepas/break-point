@@ -1,14 +1,15 @@
 ---
 id: sqlalchemy/relationship-loading
 title: "SQLAlchemy Relationship Loading"
+description: "Measure hidden queries by comparing the cost of loading ticket collections on demand and in batches."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy application trials]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
@@ -84,6 +85,70 @@ One query loads eight dishes. Accessing an unloaded collection separately for ea
 > Start a fresh session, record SQL through response serialization and compare both loading strategies on identical rows.
 >
 > Revisit [[SQLAlchemy Relationship Loading#The pattern|The pattern]], then [[Drizzle Serverless Performance#Count the database trips|count the database trips]].
+
+## Measure reads before and after opening a receipt
+
+A kitchen screen lists three tables. Opening each table reveals its tickets. A developer repeats a query in the same session and sees no extra work. Rehearse a fresh request and count statements at the connection.
+
+In a new directory save `case_6.py` and run `uv run --no-project --python 3.15.3 --with SQLAlchemy==2.1.10 python case_6.py`. It uses a disposable in-memory SQLite database.
+
+```python
+from sqlalchemy import ForeignKey, create_engine, event, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy.orm import relationship, selectinload
+
+class Base(DeclarativeBase):
+    pass
+
+class Desk(Base):
+    __tablename__ = "desk"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tickets: Mapped[list["Ticket"]] = relationship()
+
+class Ticket(Base):
+    __tablename__ = "ticket"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    desk: Mapped[int] = mapped_column(ForeignKey("desk.id"))
+
+engine = create_engine("sqlite://")
+Base.metadata.create_all(engine)
+with Session(engine) as db:
+    db.add_all([Desk(tickets=[Ticket(), Ticket()]), Desk(), Desk(tickets=[Ticket()])])
+    db.commit()
+
+reads = []
+@event.listens_for(engine, "before_cursor_execute")
+def record(conn, cursor, statement, params, context, many):
+    if statement.lstrip().upper().startswith("SELECT"):
+        reads.append(statement)
+
+base = select(Desk).order_by(Desk.id)
+for stmt in (base, base.options(selectinload(Desk.tickets))):
+    reads.clear()
+    with Session(engine) as db:
+        desks = db.scalars(stmt).all()
+        before = len(reads)
+        sizes = [len(d.tickets) for d in desks]
+        after = len(reads)
+        assert sizes == [len(d.tickets) for d in desks]
+        print(sizes, before, after, len(reads))
+```
+
+Expect `[2, 0, 1] 1 4 4` and `[2, 0, 1] 2 2 2`. The event hook records SQL just before execution. The first plan loads each collection on demand, including the empty one. A second pass over the same objects adds no query here. The [[SQLAlchemy Relationship Loading#The pattern|second plan]] reads tickets for the three parent keys together, before the loop.
+
+#level/mid Unlike the guarded course mapping, the scratch relationship deliberately permits implicit reads. Set `relationship(lazy="raise")` and rerun. The first sizes expression now raises instead of quietly fetching. Run just the explicit plan to see it still succeed. Counts apply to this small fixture and this narrow SELECT counter.[^trial]
+
+#level/senior Suppose the screen shows only a ticket count and one table has 70,000 tickets. Why can two reads still be a poor result? Give a test for a different plan.
+
+> [!tip]- Hint
+> Measure the amount of data brought back as well as the number of round trips.
+
+> [!success]- Worked answer
+> Even one batched query can materialize every child object. Try an [[SQLAlchemy Queries and Aggregation#Count paid orders without hiding cancelled-only dishes|aggregate query]] grouped by desk and compare the same three counts, including zero. Then increase one desk’s ticket count and verify the report still returns three rows without constructing ticket objects.
+>
+> [[SQLAlchemy Relationship Loading#Measure reads before and after opening a receipt|Review the trace]].
+
+[^trial]: [[src 2026-12-29 sqlalchemy application trials#Reading related data]].
 
 ## Check yourself
 

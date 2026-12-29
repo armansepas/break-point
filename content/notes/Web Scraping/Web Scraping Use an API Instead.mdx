@@ -4,13 +4,13 @@ title: "Web Scraping Use an API Instead"
 description: "A publisher offers structured dish data alongside a changing layout. Which source should the importer use?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [API vs scraping, hidden API, JSON endpoint, sitemap]
 tags: [web-scraping, api, http]
 ---
@@ -79,7 +79,8 @@ with make_client() as client:
     dishes = list(crawl_api(client, "http://127.0.0.1:8765/api/dishes?page=1"))  # follows "next" until null
 len(dishes), dishes[0]
 # → 100 {'title': 'Lemon Rice Bowl', 'restaurant': 'Olive, Rice and Thyme',
-#        'location': 'Stewartbury, AA', 'posted_at': '2021-04-08'}
+#        'location': 'Stewartbury, AA', 'posted_at': '2021-04-08',
+#        'url': '/dishes/lemon-rice-bowl-0.html'}
 ```
 `response.json()` decodes the body, and the same client, throttle and retry helper still apply.
 
@@ -88,7 +89,7 @@ robots.txt can carry a `Sitemap:` line. RFC 9309 calls it an "other record" craw
 ```python
 robots.site_maps()   # ['https://example.com/sitemap.xml'] or None
 ```
-A sitemap lists every page [[Programming Fundamentals First Words#URL|URL]], so you can skip crawling "next" links entirely.
+A sitemap can supply candidate [[Programming Fundamentals First Words#URL|URLs]]. Check its coverage and freshness before relying on it to replace pagination.
 
 > [!ai] Added context, not from a source
 > - **Structured data in the HTML.** Many dish pages embed a `<script type="application/ld+json">` block (schema.org `MenuItem`) with title, restaurant, price and dates as JSON. `json.loads(soup.select_one('script[type="application/ld+json"]').string)` beats scraping the visible text. The practice menu has none.
@@ -115,6 +116,57 @@ The page includes a seasonal item missing from the feed. Which checks come befor
 > [!success]- Worked answer
 > Compare filtering, pagination, publication times and allowed scope. Record the discrepancy and avoid silently treating the sources as equivalent.
 
+## Compare records even when both counts say ten
+
+The menu team wants to retire the HTML importer. Both paths produce ten rows on the first page. Check whether every link belongs to the same title and restaurant before switching.
+
+Start [[Web Scraping Overview#Start the practice menu|the practice server]] in a second terminal. In a fresh directory save `case_9.py` and run `uv run --no-project --python 3.15.3 --with beautifulsoup4==4.15.0 --with soupsieve==4.1.6 --with httpx==0.29.0 python case_9.py`.
+
+```python
+from collections import Counter
+from time import sleep
+import httpx
+from bs4 import BeautifulSoup
+
+with httpx.Client(base_url="http://127.0.0.1:8765", trust_env=False) as client:
+    listing = client.get("/dishes?page=1").raise_for_status()
+    sleep(1)
+    feed = client.get("/api/dishes?page=1").raise_for_status().json()
+
+html = BeautifulSoup(listing.text, "html.parser")
+cards = Counter(
+    (card.select_one('a[href^="/dishes/"]')["href"],
+     card.select_one("h2.title").get_text(strip=True),
+     card.select_one("h3.restaurant").get_text(strip=True))
+    for card in html.select(".card-content")
+)
+def compare(rows):
+    items = Counter((r["url"], r["title"], r["restaurant"]) for r in rows)
+    print(items.total(), (cards - items).total(), (items - cards).total())
+
+rows = feed["dishes"]
+compare(rows)
+compare(rows[::-1])
+compare(rows[:-1] + [rows[0]])
+print(feed["next"])
+```
+
+Expect `10 0 0` twice, then `10 1 1` and `/api/dishes?page=2`. A counter records the number of occurrences of each three-field tuple. Subtracting in both directions reveals missing and extra occurrences. Reversing the rows keeps every occurrence. Replacing Garlic Bread with another Lemon Rice Bowl leaves ten rows but creates one shortage and one surplus.
+
+#level/mid This accepts a different order. If the first three dishes are sponsored placements, also compare the ordered first three links. Verify the [[Web Scraping Pagination#How it works|next-page path]] separately. These two fixture responses share a first page and use different URL paths for continuation.[^trial]
+
+#level/senior The live catalogue changes between calls. How would you distinguish a real mapping error from a legitimate update?
+
+> [!tip]- Hint
+> Check which publication both samples describe.
+
+> [!success]- Worked answer
+> Compare the same published revision or replay saved pairs captured from a known fixture. Keep the differing identifiers and capture times. If the publisher gives no revision, mark comparisons across a change as inconclusive and repeat on a stable sample. The three fields alone cannot establish price parity.
+>
+> [[Web Scraping Use an API Instead#Compare records even when both counts say ten|Review the trace]].
+
+[^trial]: [[src 2026-12-29 web scraping application trials#Documents and selectors]].
+
 ## Check yourself
 
 > [!question]- Name the order to check before scraping HTML.
@@ -137,5 +189,5 @@ The page includes a seasonal item missing from the feed. Which checks come befor
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
 
-> [!lesson-nav] Web Scraping · 9 of 10
+> [!lesson-nav] Web Scraping · 9 of 12
 > [[Web Scraping Dynamic Pages with Playwright|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Storing Results|Next → Storing Results]]

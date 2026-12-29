@@ -1,0 +1,110 @@
+---
+id: web-scraping/publish-recoverable-menu
+title: "Web Scraping Capstone - Publish a Recoverable Menu"
+description: "Protect the last complete menu through invalid data, interrupted publication and replay."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 menu snapshot contract]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [web-scraping, collection]
+---
+
+# Web Scraping Capstone - Publish a Recoverable Menu
+
+A display reads the last accepted catalogue while an importer prepares a correction. Stopping the importer after it writes the candidate must leave the display on the old complete menu. After a successful retry the display should show one correction. Running the same input again should report no further changes.[^menu]
+
+## Pick the publication boundary
+
+A **snapshot** is the entire collection for one run. Keep `current.json` as the reader's address. Use `pending.json` as the writer's scratch file. The writer validates the candidate and replaces the current file only after writing the candidate. In this small project one process publishes into a single temporary directory. It models replacement on the same filesystem. It does not promise persistence after power loss or protection from a second writer.
+
+Use [[Web Scraping Scenario - A Complete but Incorrect Menu#Reproduce an equal-count mismatch|collect.py and the running practice server]]. The collector's main guard keeps its diagnostic mutations from running during import. Keep Python assertions enabled. This test checks the accepted file itself after each attempted update.
+
+## Interrupt the publisher
+
+Save as `publish.py` beside `collect.py` and run `python publish.py`. Predict which operation is the last one before a reader can see new bytes.
+
+```python
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from collect import download, compare
+
+def publish(folder, incoming, fail=False):
+    target = folder / "current.json"
+    staged = folder / "pending.json"
+    if len(incoming) != 100:
+        raise ValueError("partial snapshot")
+    for row in incoming:
+        for field in ("title", "restaurant", "location", "posted_at", "url"):
+            if not isinstance(row.get(field), str) or not row[field].strip():
+                raise ValueError(field)
+    old = json.loads(target.read_text()) if target.exists() else []
+    difference = compare(old, incoming)
+    if old and (difference["lost"] or difference["new"]):
+        raise ValueError("review membership change")
+    staged.write_text(json.dumps(incoming, sort_keys=True))
+    if fail:
+        raise RuntimeError("stopped after staging")
+    staged.replace(target)
+    return difference
+
+rows = download()
+with TemporaryDirectory() as temp:
+    folder = Path(temp)
+    target = folder / "current.json"
+    assert len(publish(folder, rows)["new"]) == 100
+    before = target.read_bytes()
+    fixed = [dict(row) for row in rows]
+    fixed[2]["title"] = "Green curry with lime"
+    for sample, stop, reason in [
+        (rows[:90], False, "partial snapshot"),
+        ([*rows[:-1], rows[0]], False, "Repeated dish"),
+        ([{**rows[0], "title":" "}, *rows[1:]], False, "title"),
+        ([{**rows[0], "url":"/other"}, *rows[1:]], False, "review membership"),
+        (fixed, True, "stopped after staging"),
+    ]:
+        try:
+            publish(folder, sample, fail=stop)
+        except (ValueError, RuntimeError) as exc:
+            assert reason in str(exc)
+        else:
+            raise AssertionError(reason)
+        assert target.read_bytes() == before
+    assert publish(folder, fixed)["edited"] == [rows[2]["url"]]
+    assert not any(publish(folder, fixed).values())
+    assert json.loads(target.read_text())[2]["title"] == "Green curry with lime"
+    print("five failures isolated, one correction, replay clean")
+```
+
+> [!ai] Local result
+> The program printed `five failures isolated, one correction, replay clean`. It removed its temporary directory on exit. Stop the local practice server with Ctrl+C.
+
+### Explain each refusal #level/mid
+
+1. Ninety rows fail the fixture's coverage contract. The previous snapshot remains visible.
+2. One duplicate still gives a hundred rows. The identity index rejects it before comparison.
+3. A whitespace title has the right data type but no usable label. The blank check rejects it.
+4. One replacement URL changes membership. This publisher requires review even though the total did not change.
+5. A valid correction reaches the pending file. The injected exception happens before replacement. Checking only memory would miss an accidental early write to the published path.
+
+The successful correction changes only the third title. Repeating it yields empty differences. This is idempotence at the level of logical contents. The implementation still rewrites the file, so a watcher may see another filesystem event.
+
+## Defeat your own test #level/senior
+
+Move replacement above the injected failure. The interrupted case should now fail the byte comparison. Restore the correct order. Then change the replay check to inspect only row count and deliberately add a second altered title. A count is too weak. Keep the identity-level assertion.
+
+For a continuous feed, compare [[Web Scraping Storing Results#Keep a late file from undoing a corrected price|revision-aware row updates]]. A database can support concurrent row changes, but a reader must still know whether it is seeing a complete publication. A versioned batch with an accepted revision provides another boundary.
+
+> [!question]- Two publishers both read revision 6. The newer one publishes 8 and the slower one publishes 7 last. Does replacing a complete file prevent regression?
+> No. Each replacement can be complete while the winning revision is wrong. Serialize publication or condition it on the current revision at an authority that supports that operation. Run the slower candidate last and require the reader to remain on 8.
+
+[^menu]: [[src 2026-12-29 menu snapshot contract]]
+
+> [!lesson-nav] Web Scraping · 12 of 12
+> [[Web Scraping Scenario - A Complete but Incorrect Menu|← Previous]] · [[_Web Scraping|Topic map]] · [[_Web Scraping Interview|Next → Web Scraping Interview]]

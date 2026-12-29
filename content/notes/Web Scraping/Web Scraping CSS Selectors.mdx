@@ -4,13 +4,13 @@ title: "Web Scraping CSS Selectors"
 description: "Every card has two links, one to the dish and one to the restaurant. Which should the scraper follow?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [CSS selectors for scraping, select, select_one, Soup Sieve]
 tags: [web-scraping, css, html, beautifulsoup, selectolax]
 ---
@@ -151,6 +151,46 @@ A redesign returns zero cards. What extra fixture separates a broken selector fr
 > [!success]- Worked answer
 > Include an explicit empty-state element in the legitimate empty fixture. Warn when neither cards nor that state appear.
 
+## Prevent a nested recommendation from borrowing a price
+
+A menu card contains a suggested drink with its own price. The main dish has no price today. Even a lookup scoped to the dish can accidentally find the drink.
+
+The input is local. No site requests are needed. In a fresh directory save `case_4.py` and run `uv run --no-project --python 3.15.3 --with beautifulsoup4==4.15.0 --with soupsieve==4.1.6 python case_4.py`.
+
+```python
+from bs4 import BeautifulSoup
+
+fragment = """
+<article data-id="soup">
+  <aside><span class="price">150</span></aside>
+</article>
+<article data-id="rice">
+  <span class="price">500</span>
+  <aside><span class="price">100</span></aside>
+</article>"""
+tree = BeautifulSoup(fragment, "html.parser")
+for card in tree.select("article[data-id]"):
+    nested = [p.text for p in card.select(".price")]
+    direct = [p.text for p in card.select(":scope > .price")]
+    print(card["data-id"], nested, direct)
+```
+
+Expect `soup ['150'] []` and `rice ['500', '100'] ['500']`. Here `:scope` points to the current card. The [[Web Scraping CSS Selectors#How it works|child selector]] `>` walks exactly one level. The drink amount has an extra parent, `aside`. Report Soup for review instead of charging 150.
+
+#level/mid Wrap Rice’s own span inside a plain `div`. The direct list is now empty. That visible failure is useful. The importer cannot infer which new wrapper owns the dish price without a documented pattern.[^trial]
+
+#level/senior A revised template labels the new wrapper `class="offer"`. Support old and new templates during migration, rejecting cards that present two primary prices. Which selectors and check would you test?
+
+> [!tip]- Hint
+> Keep both paths anchored at the card.
+
+> [!success]- Worked answer
+> Select `:scope > .price, :scope > .offer > .price`. Require exactly one result. Test the original, wrapped, missing, and double-primary fixtures, each with the nested drink present. A single broad descendant lookup would reintroduce the original error.
+>
+> [[Web Scraping CSS Selectors#Prevent a nested recommendation from borrowing a price|Review the trace]].
+
+[^trial]: [[src 2026-12-29 web scraping application trials#Documents and selectors]].
+
 ## Check yourself
 
 > [!question]- `h2.title` vs `h2 .title`?
@@ -176,5 +216,5 @@ A redesign returns zero cards. What extra fixture separates a broken selector fr
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
 
-> [!lesson-nav] Web Scraping · 4 of 10
+> [!lesson-nav] Web Scraping · 4 of 12
 > [[Web Scraping Parsing HTML|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Politeness and Legality|Next → Politeness and Legality]]

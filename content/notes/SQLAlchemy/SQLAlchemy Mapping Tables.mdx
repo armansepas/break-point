@@ -1,14 +1,15 @@
 ---
 id: sqlalchemy/mapping-tables
 title: "SQLAlchemy Mapping Tables"
+description: "Use a composite foreign key to reject an order for a valid dish at the wrong shop."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy application trials]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
@@ -129,6 +130,69 @@ Order 18 stores dish ID 4. The dish object currently has title Soup. Following t
 > Check the deployed database foreign key. An object navigation property alone does not enforce referential integrity.
 >
 > Revisit [[SQLAlchemy Mapping Tables#The pattern|The pattern]], then [[Drizzle Defining Relations#Separate navigation from enforcement|separate navigation from enforcement]].
+
+## Protect the pair that identifies one shop’s dish
+
+Shop 1 sells dish 7. Shop 2 sells dish 8. An incoming line names shop 1 and dish 8. Both numbers exist somewhere, but together they describe a dish the shop never listed.
+
+In a new directory save `case_1.py` and run `uv run --no-project --python 3.15.3 --with SQLAlchemy==2.1.10 python case_1.py`. It uses a disposable in-memory SQLite database.
+
+```python
+from sqlalchemy import ForeignKeyConstraint, create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, Session
+
+class Base(DeclarativeBase):
+    pass
+
+class Offer(Base):
+    __tablename__ = "offers"
+    shop: Mapped[int] = mapped_column(primary_key=True)
+    dish: Mapped[int] = mapped_column(primary_key=True)
+
+class Line(Base):
+    __tablename__ = "lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shop: Mapped[int]
+    dish: Mapped[int]
+    __table_args__ = (
+        ForeignKeyConstraint(["shop", "dish"], ["offers.shop", "offers.dish"]),
+    )
+
+engine = create_engine("sqlite://")
+with engine.connect() as conn:
+    conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+    Base.metadata.create_all(conn)
+    conn.commit()
+    with Session(conn) as db:
+        db.add_all([Offer(shop=1, dish=7), Offer(shop=2, dish=8)])
+        db.commit()
+        for dish in (8, 7):
+            db.add(Line(shop=1, dish=dish))
+            try:
+                db.commit()
+                print("saved", dish)
+            except IntegrityError:
+                db.rollback()
+                print("rejected", dish)
+```
+
+Expect `rejected 8` and `saved 7`. Together the two primary-key columns identify one offer. A **composite foreign key** asks whether the entire pair exists on one parent row. The first number on each side refers to the shop and the second to the dish. The [[SQLAlchemy Mapping Tables#The pattern|metadata]] creates the tables. SQLite checks references on the same connection where the exercise explicitly enabled them.
+
+#level/mid A failed write requires [[SQLAlchemy Transactions and Flush#The pattern|rollback]] before reusing this session. The earlier commit preserves both original offers. Try adding `Offer(shop=1, dish=8)` alongside them. Both inserts now succeed. A real application should inspect the failing constraint before translating an integrity error into a business message.[^trial]
+
+#level/senior A reviewer proposes a link from shop to a shops table and a separate link from dish to a global dishes table. Which invalid record comes back? Does the pair prove the customer may order it?
+
+> [!tip]- Hint
+> Ask which row contains both numbers in the proposed design.
+
+> [!success]- Worked answer
+> Both separate checks can pass for (1, 8) even without a corresponding offer. Keep the pair constraint. An existing offer can still be closed or outside the caller’s permitted scope. Check permission and current eligibility separately.
+>
+> [[SQLAlchemy Mapping Tables#Protect the pair that identifies one shop’s dish|Review the trace]].
+
+[^trial]: [[src 2026-12-29 sqlalchemy application trials#Rows and changes]].
 
 ## Check yourself
 

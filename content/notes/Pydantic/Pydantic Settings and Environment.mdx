@@ -1,14 +1,15 @@
 ---
 id: pydantic/settings-and-environment
 title: "Pydantic Settings and Environment"
+description: "Trace precedence between a nested environment variable, a JSON settings object and a default."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 pydantic application trials]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, pydantic]
@@ -86,6 +87,58 @@ A configuration requires a service address and a private credential. An isolated
 > It limits this representation only. Check how the value is stored and passed, and use dummy data when testing logs.
 >
 > Revisit [[Pydantic Settings and Environment#The pattern|The pattern]], then [[FastAPI What Is New#Check the lifecycle after an upgrade|check the lifecycle after an upgrade]].
+
+## Trace a stale timeout override to its exact source
+
+Dispatch raises a request timeout from 5 to 12 seconds. The running process still uses 2. Recreate the competing values in an isolated process and find which one controls startup.
+
+Save `case_4.py` in an empty directory. Run `uv run --no-project --python 3.15.3 --with pydantic==2.14.4 --with pydantic-settings==2.16.4 python case_4.py`. All inputs are invented for this exercise.
+
+```python
+import os
+from unittest.mock import patch
+from pydantic import BaseModel, Field, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+class Dispatch(BaseModel):
+    timeout: int = Field(default=5, ge=1, le=30)
+    workers: int = Field(default=1, ge=1)
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="LAB_", env_nested_delimiter="__")
+    dispatch: Dispatch = Field(default_factory=Dispatch)
+
+group = {"LAB_DISPATCH": '{"timeout":12,"workers":3}'}
+for values in [
+    {},
+    group,
+    {**group, "LAB_DISPATCH__TIMEOUT": "2"},
+    {**group, "LAB_DISPATCH__TIMEOUT": "0"},
+]:
+    with patch.dict(os.environ, values, clear=True):
+        try:
+            result = Settings().dispatch
+            print(result.timeout, result.workers)
+        except ValidationError as exc:
+            error = exc.errors(include_input=False)[0]
+            print(error["loc"], error["type"])
+```
+
+Expect `5 1`, `12 3`, `2 3` and `('dispatch', 'timeout') greater_than_equal`. With no input, the factory builds a fresh Dispatch. The grouped [[Programming Fundamentals First Words#JSON|JSON]] supplies both fields. A double underscore in the variable name reaches the nested field. Its value replaces just the timeout. The string becomes an integer under this model’s normal parsing rules.
+
+#level/mid A zero override fails validation. The grouped value remains 12 but cannot rescue an invalid higher-priority value. The temporary environment is restored after each block. Run this exercise alone because the environment is process-wide. In a service, read the [[Pydantic Settings and Environment#The pattern|settings]] once at startup and stop on invalid configuration.[^trial]
+
+#level/senior You remove the stale variable from deployment configuration. An already constructed Settings object still shows 2. Which evidence would distinguish a stale instance from a second override?
+
+> [!tip]- Hint
+> Compare an old object with a new one under the corrected input.
+
+> [!success]- Worked answer
+> Construct one instance under the overridden environment and keep it. Construct another under the group alone. The first retains 2 while the new one reads 12. If fresh startup still shows 2, inspect active source names and precedence in that process. Log only approved non-sensitive diagnostics. Avoid dumping environment values or raw validation failures.
+>
+> [[Pydantic Settings and Environment#Trace a stale timeout override to its exact source|Review the trace]].
+
+[^trial]: [[src 2026-12-29 pydantic application trials#Settings precedence]].
 
 ## Check yourself
 

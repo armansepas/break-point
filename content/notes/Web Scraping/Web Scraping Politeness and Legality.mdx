@@ -4,13 +4,13 @@ title: "Web Scraping Politeness and Legality"
 description: "The public page is easy to download. Does that settle whether we should collect it?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [robots.txt, RFC 9309, rate limiting, crawl delay, scraping legality, terms of service]
 tags: [web-scraping, http, robots-txt, ethics]
 ---
@@ -35,7 +35,7 @@ Before running the examples, [[Web Scraping Overview#Start the practice menu|sta
 
 ## The story
 
-The saffron scraper works. Now picture it pointed at a small restaurant's menu site, with no pause, in a loop. That's a few hundred requests a second from one IP: to the owner it looks like an attack, and their server pays for it.
+The saffron scraper works. Now picture it pointed at a small restaurant's menu site, with no pause, in a loop. That's a burst of requests from one IP: to the owner it looks like an attack, and their server pays for it.
 The fix isn't clever code. It's asking (robots.txt), pacing (throttle) and being honest (User-Agent), plus knowing when not to scrape at all.
 
 ## The picture
@@ -43,17 +43,17 @@ The fix isn't clever code. It's asking (robots.txt), pacing (throttle) and being
 ```mermaid
 flowchart TD
   A["GET /robots.txt<br/>with OUR User-Agent"] --> B{"status?"}
-  B -->|"2xx"| C["parse rules<br/>(first 500 KiB)"]
-  B -->|"4xx (404, 403…)"| D["unavailable:<br/>MAY crawl anything"]
-  B -->|"5xx or network error"| E["unreachable:<br/>assume complete disallow"]
+  B -->|"2xx"| C["parse fixture rules"]
+  B -->|"404"| D["No rules file on this local fixture"]
+  B -->|"Other errors or unresolved redirects"| E["Stop this run"]
   C --> F{"can_fetch(url)?"}
-  D --> G["fetch, throttled"]
+  D --> G["Within agreed scope only, throttled"]
   F -->|"yes"| G
   F -->|"no"| H(["skip URL"])
   E --> H
   G --> I["cache the rules<br/>≤ 24 h, then refetch"]
 ```
-*RFC 9309's decision table: a missing file means "no rules", a broken server means "stay out".*[^1]
+*This classroom policy allows the agreed practice paths after a 404. A refusal, rate limit or broken server stops this run.*[^1]
 
 ## How it works
 
@@ -64,13 +64,13 @@ Disallow: /admin/          # don't fetch paths starting with /admin/
 Allow: /admin/public/      # …except this, which is longer, so it wins
 Crawl-delay: 1             # NOT in RFC 9309, but common; Python can read it
 ```
-That's Saffron's practice site (`fixture_site.py`). The rules the RFC defines:[^1][^2]
+These are invented rules for a local parser exercise. The downloadable `fixture_site.py` has no robots route. Here are the RFC rules:[^1][^2]
 
 | Rule | RFC 9309 |
 |---|---|
 | Location | `/robots.txt`, all lowercase, at the top of the host, UTF-8 `text/plain` |
 | Which group | match your **product token** (bot name) case-insensitively; else the `*` group; groups for the same name merge |
-| Which rule | the **most specific match** (most characters) wins; a tie goes to `allow` |
+| Which rule | prefer the longest matching rule in octets (bytes). For equivalent rules prefer `allow` |
 | Wildcards | `*` = any characters, `$` = end of URL |
 | No match | allowed. `/robots.txt` itself is always allowed |
 | Caching | SHOULD NOT reuse a cached copy for more than **24 hours** |
@@ -100,12 +100,12 @@ def load_robots(client: httpx.Client, site: str) -> RobotFileParser:
     except httpx.TransportError:
         rp.parse(DISALLOW_ALL)                 # unreachable (network) → complete disallow
         return rp
-    if response.status_code >= 500:
-        rp.parse(DISALLOW_ALL)                 # unreachable (5xx) → complete disallow
-    elif response.status_code >= 400:
-        rp.parse([])                           # unavailable (4xx, even 401/403) → no rules
+    if response.status_code == 404:
+        rp.parse([])                           # missing rules file on this fixture
+    elif not response.is_success:
+        rp.parse(DISALLOW_ALL)                 # stop on errors or unresolved redirects
     else:
-        rp.parse(response.text[: 500 * 1024].splitlines())  # parse the first 500 KiB
+        rp.parse(response.text[: 500 * 1024].splitlines())  # character limit, not a byte count
     rp.modified()                              # record fetch time; refetch after 24 h
     return rp
 
@@ -131,7 +131,7 @@ class Throttle:
 
 throttle = Throttle(float(robots.crawl_delay(USER_AGENT) or 1))  # crawl_delay is typed str | None
 ```
-The practice site's 10 pages take about **9 s** with `Crawl-delay: 1`: slow on purpose.
+Ten successive starts with a one-second gap span at least nine seconds. The fixture has no crawl delay directive, so the fallback interval matters.
 
 ### 4. Identify yourself
 RFC 9309 says the product token SHOULD be part of your `User-Agent` header.[^2] Saffron's is `SaffronPracticeBot/0.1 (+https://example.com/bot; learning project)`: a name robots.txt can target, a version, and where to learn more.
@@ -150,7 +150,7 @@ RFC 9309 says the product token SHOULD be part of your `User-Agent` header.[^2] 
 ## Gotchas
 
 > [!warning] Python's `read()` treats 401/403 differently from the RFC
-> In Python 3.14.10, `RobotFileParser.read()` maps 401/403 to "disallow all", while RFC 9309 says any 4xx means the crawler MAY access everything. Fetching with httpx and calling `parse()` yourself (as above) puts the decision in your hands. Here the code follows the RFC; being stricter is also a fine choice.
+> In Python 3.14.10, `RobotFileParser.read()` maps 401/403 to "disallow all", while RFC 9309 says any 4xx means the crawler MAY access everything. Fetching with httpx and calling `parse()` yourself (as above) puts the decision in your hands. The example now treats a missing file separately and stops on 401, 403 and 429.
 
 > [!warning] An empty parser denies everything
 > `RobotFileParser().can_fetch(...)` returns `False` until `parse()` (or `read()`) has run. Forgetting to load the rules looks like "the whole site is disallowed".
@@ -173,10 +173,52 @@ A second worker starts at time zero too. Why can two disciplined workers exceed 
 > [!success]- Worked answer
 > Separate per-worker clocks permit simultaneous requests. Share one scheduler for that allowance and test the combined sequence. Stop when permission is unclear.
 
+## Spend a request budget only on approved paths
+
+The owner of a teaching menu permits two reads of specific menu pages. A practice rules file additionally excludes previews. Keep three checks separate so a permissive file cannot expand the agreement.
+
+The input is local. No site requests are needed. In a fresh directory save `case_5.py` and run `uv run --no-project --python 3.15.3 python case_5.py`.
+
+```python
+from urllib.robotparser import RobotFileParser
+
+rules = RobotFileParser()
+rules.parse(["User-agent: *", "Disallow: /menu/preview"])
+approved = {"/menu/1", "/menu/2", "/menu/3", "/menu/preview"}
+remaining = 2
+for path in ["/other", "/menu/preview", "/menu/1", "/menu/2", "/menu/3"]:
+    if path not in approved:
+        result = "outside agreement"
+    elif not rules.can_fetch("CourseBot", "https://menu.test" + path):
+        result = "excluded"
+    elif remaining == 0:
+        result = "defer"
+    else:
+        remaining -= 1
+        result = "schedule"
+    print(path, result, remaining)
+```
+
+Read the remaining counts as `2, 2, 1, 0, 0`. The first path has no owner approval. Preview is approved but excluded by the file. Pages 1 and 2 consume a slot each. Page 3 waits. The parser checks the supplied strings in memory. No HTTP request takes place.
+
+#level/mid Replace `rules.parse(...)` with `rules.parse([])` to model no rules in this exercise. Preview now takes the first slot, page 1 takes the second and page 2 waits. The outside path stays outside. The [[Web Scraping Politeness and Legality#How it works|robots check]] and the owner’s agreement answer different questions.[^trial]
+
+#level/senior Two workers each run this exact loop with independent counters. How many reads can they schedule? The publisher counts attempts, including retries. What must change?
+
+> [!tip]- Hint
+> Identify the point where a slot becomes unavailable to every other worker.
+
+> [!success]- Worked answer
+> Four reads can be scheduled for a two-read allowance. Put approved work behind one shared scheduler that checks the delay and reserves a slot before each attempt. A retry must return there. If a reservation fails, defer it. Test this without traffic by submitting two copies of the list and counting authorizations.
+>
+> [[Web Scraping Politeness and Legality#Spend a request budget only on approved paths|Review the trace]].
+
+[^trial]: [[src 2026-12-29 web scraping application trials#Permission and timing]].
+
 ## Check yourself
 
 > [!question]- robots.txt returns 404. May you crawl?
-> Yes: 4xx means "unavailable", and the crawler MAY access any resource. A 5xx or network error is the opposite: assume complete disallow.
+> Only within the agreed scope. RFC 9309 permits proceeding after a missing file. This says nothing about permission to access a page. On 5xx or network failure assume complete disallow.
 
 > [!question]- `Disallow: /admin/` and `Allow: /admin/public/`. Is `/admin/public/a` allowed?
 > Yes. The most specific (longest) match wins, and `/admin/public/` is longer.
@@ -199,5 +241,5 @@ A second worker starts at time zero too. Why can two disciplined workers exceed 
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
 
-> [!lesson-nav] Web Scraping · 5 of 10
+> [!lesson-nav] Web Scraping · 5 of 12
 > [[Web Scraping CSS Selectors|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Retries and Backoff|Next → Retries and Backoff]]

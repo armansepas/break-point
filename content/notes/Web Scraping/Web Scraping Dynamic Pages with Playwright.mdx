@@ -4,13 +4,13 @@ title: "Web Scraping Dynamic Pages with Playwright"
 description: "A browser shows ten dishes but the downloaded HTML shows none. When did the cards appear?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [mid]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: [Playwright, Playwright for Python, JavaScript-rendered pages, headless browser]
 tags: [web-scraping, python, playwright, javascript]
 ---
@@ -36,7 +36,7 @@ Before running the examples, [[Web Scraping Overview#Start the practice menu|sta
 ## The story
 
 The practice site's `/app` page shows 10 dish cards in the browser. Your httpx scraper finds **0**. The HTML it received holds only `<p class="loading">Loading…</p>` and a `<script>`.
-The cards are added 0.8 s later by JavaScript calling `/api/dishes`. To see them, something has to run that JavaScript: a browser.
+The cards appear after JavaScript receives `/api/dishes?page=1`. This fixture has no fixed wait. To see them, something has to run that JavaScript: a browser.
 
 ## The picture
 
@@ -170,16 +170,70 @@ The test always sees zero titles on slower runs. Why is a longer fixed sleep a p
 > [!success]- Worked answer
 > A fixed delay guesses load time. Hold the fixture response, verify the scraper continues waiting, then release a card and assert its title.
 
+## Wait for the last batch without losing a valid empty menu
+
+A first card appears while the rest are loading. Another branch has no cards today. Both cases need a definite completion signal. In this controlled page, the publisher changes a status attribute when all rows are ready.
+
+The input is local. No site requests are needed. In a fresh directory save `case_8.py` and run `uv run --no-project --python 3.15.3 --with playwright==1.66.1 python case_8.py`. Before the first run install the browser with `uv run --no-project --python 3.15.3 --with playwright==1.66.1 python -m playwright install chromium`. For an existing compatible local Chromium executable, set `COURSE_CHROMIUM` to its full path instead. The recorded run used this second path.
+
+```python
+import os
+from playwright.sync_api import sync_playwright, TimeoutError as WaitExpired
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=os.getenv("COURSE_CHROMIUM"))
+    try:
+        for count in (2, 0, None):
+            page = browser.new_page()
+            page.set_content('<main data-state="loading"></main>')
+            if count is not None:
+                page.evaluate("""n => {
+                  const box = document.querySelector('main');
+                  if (n) box.innerHTML = '<article>Tea</article>';
+                  setTimeout(() => {
+                    if (n === 2) box.innerHTML += '<article>Rice</article>';
+                    box.dataset.state = 'ready';
+                  }, 20);
+                }""", count)
+            try:
+                page.locator('main[data-state="ready"]').wait_for(
+                    state="attached", timeout=1000
+                )
+                print("complete", page.locator("article").count())
+            except WaitExpired:
+                print("incomplete")
+            finally:
+                page.close()
+    finally:
+        browser.close()
+```
+
+Expect `complete 2`, `complete 0` and `incomplete`. In the first case Tea appears immediately. The timer adds Rice before marking the container ready. In the second case the same marker appears without cards. In the third, no script runs. A timeout gives no evidence that the menu is empty.
+
+#level/mid A [[Web Scraping Dynamic Pages with Playwright#How it works|locator]] describes what to find. Here `attached` means present in the document tree. An empty element may have no visible area. The one-second timeout bounds the wait, while the 20 milliseconds merely simulate a later batch. Under extreme delays even a good page may time out. Preserve the previous snapshot when that happens.[^trial]
+
+#level/senior The publisher sets ready before appending the last card. Can increasing the timeout make an early ready flag reliable?
+
+> [!tip]- Hint
+> What will a wait do when its condition is already true?
+
+> [!success]- Worked answer
+> It can return immediately, losing Rice. If available, check a published expected total as well as ready and reject a mismatch. Otherwise ask for an explicit completion contract or use a permitted [[Web Scraping Use an API Instead#How it works|structured feed]] with a documented end marker.
+>
+> [[Web Scraping Dynamic Pages with Playwright#Wait for the last batch without losing a valid empty menu|Review the trace]].
+
+[^trial]: [[src 2026-12-29 web scraping application trials#Browser and storage]].
+
 ## Check yourself
 
 > [!question]- How do you prove a page is JavaScript-rendered?
-> Fetch it with httpx and run your selector: 0 matches there, but visible in the browser, means JS builds it.
+> Compare the original response to the rendered tree for the same request. Check the script and its data response. Two separate clients could also receive different documents.
 
 > [!question]- Why `page.locator(".card").first.wait_for()` and not `time.sleep(2)`?
 > It returns as soon as the card is visible (fast when the page is fast) and fails clearly after 30 s. A sleep is either wasted time or too short.
 
 > [!question]- You found the page's JSON call with `expect_response`. What next?
-> Call that endpoint directly with httpx and drop the browser: faster, lighter, structured data.
+> For this local fixture, compare the feed against the rendered data. Elsewhere confirm that direct use is permitted and the feed supplies the required fields first.
 
 > [!ai]- Earlier checks (2026-11-29, playwright 1.65.2, Google Chrome via `channel="chrome"`, Python 3.14.10)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
@@ -202,5 +256,5 @@ The test always sees zero titles on slower runs. Why is a longer fixed sleep a p
 
 [^focus]: [[src 2026-11-29 web-scraping docs]]
 
-> [!lesson-nav] Web Scraping · 8 of 10
+> [!lesson-nav] Web Scraping · 8 of 12
 > [[Web Scraping Pagination|← Previous]] · [[_Web Scraping|Topic map]] · [[Web Scraping Use an API Instead|Next → Use an API Instead]]

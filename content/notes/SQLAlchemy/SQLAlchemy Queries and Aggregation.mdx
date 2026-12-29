@@ -1,14 +1,15 @@
 ---
 id: sqlalchemy/queries-and-aggregation
 title: "SQLAlchemy Queries and Aggregation"
+description: "Build an outer join that keeps every dish while counting only paid orders."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy application trials]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
@@ -26,11 +27,11 @@ To show dishes with zero orders, keep every dish with an outer join and count ma
 > [!example]- Walk through the answer
 > It may represent one dish-order pair. Count distinct dishes or summarize orders before joining them.
 
-> [!abstract] The review screen needs counts including portions with no customers. Fetch a projection instead of constructing every child object.[^1]
+> [!abstract] The review screen needs counts including dishes with no orders. Fetch a projection instead of constructing every child object.[^1]
 
 ## The pattern
 
-select describes a statement. execute returns rows. scalars projects the first selected value per row. An [[SQL Joins|outer join]] preserves a dish when the application side is absent. Count a non-null child key to produce zero.[^1]
+select describes a statement. execute returns rows. scalars projects the first selected value per row. An [[SQL Joins#2. LEFT JOIN: keep every left row|outer join]] preserves a dish when the order side is absent. Count a non-null child key to produce zero.[^1]
 
 ## In Saffron
 
@@ -122,6 +123,52 @@ Two dishes have three and zero orders. A left join emits four rows because the u
 > Apply the paid condition when matching orders. Keep every dish and count only real paid matches.
 >
 > Revisit [[SQLAlchemy Queries and Aggregation#In Saffron|In Saffron]], then [[SQL Joins#Find kitchens without a match|find kitchens without a match]].
+
+## Count paid orders without hiding cancelled-only dishes
+
+Three dishes appear on the evening report. Dish 1 has a paid and a cancelled order. Dish 2 has only a cancellation. Dish 3 has never sold. The manager expects all three lines.
+
+In a new directory save `case_5.py` and run `uv run --no-project --python 3.15.3 --with SQLAlchemy==2.1.10 python case_5.py`. It uses a disposable in-memory SQLite database.
+
+```python
+from sqlalchemy import Column, Integer, MetaData, Table, and_, create_engine, func, select
+
+meta = MetaData()
+dish = Table("dish", meta, Column("id", Integer, primary_key=True))
+sale = Table("sale", meta, Column("id", Integer, primary_key=True),
+             Column("dish", Integer), Column("paid", Integer))
+engine = create_engine("sqlite://")
+meta.create_all(engine)
+with engine.begin() as db:
+    db.execute(dish.insert(), [{"id": n} for n in (1, 2, 3)])
+    db.execute(sale.insert(), [
+        {"dish": 1, "paid": 1}, {"dish": 1, "paid": 0}, {"dish": 2, "paid": 0}
+    ])
+    match = dish.c.id == sale.c.dish
+    paid = sale.c.paid == 1
+    report = (select(dish.c.id, func.count(sale.c.id))
+              .group_by(dish.c.id).order_by(dish.c.id))
+    late = report.outerjoin(sale, match).where(paid)
+    early = report.outerjoin(sale, and_(match, paid))
+    print(db.execute(late).all())
+    print(db.execute(early).all())
+```
+
+Expect `[(1, 1)]` followed by `[(1, 1), (2, 0), (3, 0)]`. The `.c` collection names table columns. In the first [[SQLAlchemy Queries and Aggregation#The pattern|query]], dish 2 joins a cancelled order and the filter removes it. Dish 3 joins a blank child and the filter removes that too. Moving paid into the matching rule leaves each unmatched dish with one blank child. Counting a child ID ignores the blank.
+
+#level/mid Replace the count expression with `func.count()`. The last two counts become one because each preserved dish still contributes a row. Print the generated SQL with `print(early)` and locate the condition after ON.[^trial]
+
+#level/senior An engineer adds `OR sale.id IS NULL` to the late filter. Which dish is still missing? How could you distinguish no sales from only cancellations on the final screen?
+
+> [!tip]- Hint
+> Did dish 2 ever receive a blank child row in the first join?
+
+> [!success]- Worked answer
+> Dish 3 returns. Dish 2 matched a real cancelled row and never received the blank. For both totals, join all orders and count all non-null child IDs alongside a conditional count for paid rows. The resulting pairs are (2, 1), (1, 0) and (0, 0).
+>
+> [[SQLAlchemy Queries and Aggregation#Count paid orders without hiding cancelled-only dishes|Review the trace]].
+
+[^trial]: [[src 2026-12-29 sqlalchemy application trials#Reading related data]].
 
 ## Check yourself
 

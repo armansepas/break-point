@@ -1,14 +1,15 @@
 ---
 id: pydantic/models-and-constraints
 title: "Pydantic Models and Constraints"
+description: "Validate stock uploads and turn nested error locations into instructions a shopkeeper can use."
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 pydantic application trials]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, pydantic]
@@ -111,6 +112,74 @@ A three-character title made entirely of spaces becomes empty after trimming. Me
 > Trim before applying the final nonempty requirement. Include spaces and tabs in the boundary test.
 >
 > Revisit [[Pydantic Models and Constraints#The pattern|The pattern]], then [[Drizzle Runtime Validation#Separate create and patch input|separate create and patch input]].
+
+## Show three errors on the correct stock rows
+
+A shopkeeper uploads three rows. A blank title, a string in a numeric field and a misspelled key should point to the responsible rows. Returning “invalid stock” would force the shopkeeper to inspect all three by hand.
+
+Save `case_1.py` in an empty directory. Run `uv run --no-project --python 3.15.3 --with pydantic==2.14.4 python case_1.py`. All inputs are invented for this exercise.
+
+```python
+from typing import Annotated
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+class Stock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Title
+    count: int = Field(strict=True, ge=0)
+
+class Sheet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rows: list[Stock] = Field(min_length=1)
+
+rows = [
+    {"title": " Tea ", "count": 0},
+    {"title": " ", "count": "4"},
+    {"title": "Bread", "count": 2, "cout": 2},
+]
+try:
+    Sheet.model_validate({"rows": rows})
+except ValidationError as exc:
+    for issue in exc.errors(include_input=False):
+        group, index, field = issue["loc"]
+        print(group, index + 1, field, issue["type"])
+
+rows[1] = {"title": "Soup", "count": 4}
+rows[2].pop("cout")
+clean = Sheet.model_validate({"rows": rows})
+print([(r.title, r.count) for r in clean.rows])
+```
+
+The errors are `rows 2 title string_too_short`, `rows 2 count int_type` and `rows 3 cout extra_forbidden`. The corrected list contains Tea at zero, Soup at four and Bread at two. The [[Pydantic Models and Constraints#The pattern|title constraint]] strips spaces before checking length. A strict integer rejects the string even when it contains digits. The lower bound `ge=0` means greater than or equal to zero.
+
+#level/mid A location such as `("rows", 1, "count")` walks from the list name to its zero-based position to the field. Add one only for display. The first valid row is still part of a failed batch. The code saves nothing until the corrected batch passes.[^trial]
+
+#level/senior Try an empty list. Why does the error reporter itself now break? How should it accommodate an error attached to a whole field or a whole record?
+
+> [!tip]- Hint
+> Print `issue["loc"]` before unpacking it.
+
+> [!success]- Worked answer
+> An empty list violates the minimum length at `("rows",)`. The three-name assignment then raises its own ValueError. Format locations by shape. Only translate an index when the path contains one, use a list-level message for rows alone and preserve a general message for an empty path. Test all three shapes before adding storage.
+>
+> Add this helper before validation. Replace the two lines that unpack and print with `print(label(issue["loc"]), issue["type"])`. Try an empty list in the first validation call and keep the corrected rows for the last one.
+>
+> ```python
+> def label(path):
+>     if len(path) >= 2 and path[0] == "rows" and isinstance(path[1], int):
+>         return " ".join(["row", str(path[1] + 1), *map(str, path[2:])])
+>     return ".".join(map(str, path)) or "whole sheet"
+>
+> assert label(("rows", 1, "count")) == "row 2 count"
+> assert label(("rows",)) == "rows"
+> assert label(()) == "whole sheet"
+> ```
+>
+> [[Pydantic Models and Constraints#Show three errors on the correct stock rows|Review the trace]].
+
+[^trial]: [[src 2026-12-29 pydantic application trials#Rows and error locations]].
 
 ## Check yourself
 

@@ -1,0 +1,265 @@
+---
+id: web-scraping/interview/collection-and-recovery
+title: "Web Scraping Interview - Collection and Recovery"
+description: "Trace a local menu from approved collection through parsing, timing failures and recovery."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 web scraping application trials]]", "[[src 2026-12-29 menu conditional requests]]", "[[src 2026-12-29 pagination base changes]]", "[[src 2026-11-29 web-scraping docs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [web-scraping, interview]
+topics: ["[[_Web Scraping]]"]
+lessons: ["[[Web Scraping Overview]]", "[[Web Scraping Parsing HTML]]", "[[Web Scraping Fetching with httpx]]", "[[Web Scraping Use an API Instead]]", "[[Web Scraping CSS Selectors]]", "[[Web Scraping Pagination]]", "[[Web Scraping Politeness and Legality]]", "[[Web Scraping Storing Results]]", "[[Web Scraping Dynamic Pages with Playwright]]", "[[Web Scraping Retries and Backoff]]"]
+questions: 16
+---
+
+# Web Scraping Interview - Collection and Recovery
+
+> [!tip] Starting example
+> A menu owner provides a local practice site and permission to collect specified pages. A card describes a dish, its shop and its link. A feed presents records in a machine-readable format. Each case supplies its own prices, delivery order or request allowance. Use the supplied data without contacting a live site.
+
+Start with [[Web Scraping Overview#Account for all one hundred cards|the local menu experiment]]. Explain the first observation that would change your answer. The [[src 2026-12-29 web scraping application trials|fixture record]] describes the tested examples.
+
+## Easy
+
+### Q1 · easy · A menu has 100 cards, ten distinct titles and 100 distinct dish links. Why did a dictionary keyed by title keep only ten records?
+
+> [!tip]- Hint
+> Think about what happens when a key appears twice.
+
+> [!success]- Answer
+> **Short answer:** A later card replaced the earlier card under the same title.
+>
+> **Why:** Two shops can both sell tea. With these inputs the title collapses 100 cards into ten entries. Use the fixture’s unique dish links and compare the distinct key count before saving. If links can change, obtain a stable source identifier.
+>
+> **Common wrong answer:** Fetching all pages again with the same keys would lose the same records.
+>
+> **Learn it:** [[Web Scraping Overview#Account for all one hundred cards]]
+
+### Q2 · easy · A card says Green in plain text and Tea in a nested emphasis element. What should the saved title contain?
+
+> [!tip]- Hint
+> Read the visible words before choosing the extraction method.
+
+> [!success]- Answer
+> **Short answer:** Save Green Tea, including the nested word.
+>
+> **Why:** Collect the text within the title element and join the pieces with appropriate spacing. If the card also contains a price, restrict the operation to the title so the price stays separate.
+>
+> **Common wrong answer:** Reading only the first direct text node can drop Tea.
+>
+> **Learn it:** [[Web Scraping Parsing HTML#Keep nested title text]]
+
+### Q3 · easy · A service-unavailable response has status 503 and contains three attractive dish cards. Should they replace yesterday’s menu?
+
+> [!tip]- Hint
+> What evidence tells you whether the requested page arrived?
+
+> [!success]- Answer
+> **Short answer:** Keep the earlier data and record the failed fetch.
+>
+> **Why:** The server supplied an error document. Its cards can be recommendations unrelated to the requested listing. Check the status and expected page identity. A login page can even return 200 without containing a valid menu.
+>
+> **Common wrong answer:** Three matching elements cannot establish a successful download.
+>
+> **Learn it:** [[Web Scraping Fetching with httpx#Reject a plausible error page]]
+
+### Q4 · easy · A documented feed supplies exact cents and a public page rounds prices to whole currency units. Which input fits an authorized reconciliation report?
+
+> [!tip]- Hint
+> Which representation still contains the unit you need?
+
+> [!success]- Answer
+> **Short answer:** Use the feed after checking its coverage.
+>
+> **Why:** A price of 149 cents loses information when the page displays one whole unit. Verify the feed’s unit and compare a known item. If a seasonal dish is absent, investigate filters and publication times before declaring the report complete.
+>
+> **Common wrong answer:** A visually accurate screen can still discard precision needed for accounting.
+>
+> **Learn it:** [[Web Scraping Use an API Instead#Compare a feed with a page]]
+
+## Medium
+
+### Q5 · medium · A menu card has no price of its own. A nested recommendation costs 150 cents. What goes wrong with a search for the first price anywhere in that card? #level/mid
+
+> [!tip]- Hint
+> Ask which product owns the matching element.
+
+> [!success]- Answer
+> **Short answer:** The search can assign 150 to the outer dish.
+>
+> **Why:** A descendant search can cross into the recommendation. Restrict the match to the expected price location, record a missing value when that location is empty and test a normal card as a control. An inserted wrapper may require revisiting the structural rule.
+>
+> **Common wrong answer:** Choosing the cheapest matching price would still mix products.
+>
+> **Learn it:** [[Web Scraping CSS Selectors#Prevent a nested recommendation from borrowing a price]]
+
+### Q6 · medium · The practice catalogue starts at /list/1, moves to /archive/2 and now offers the relative link 3. Where should the collector go? #level/mid
+
+> [!tip]- Hint
+> Which page contains that last link?
+
+> [!success]- Answer
+> **Short answer:** Resolve it as /archive/3 on the current site.
+>
+> **Why:** The containing page supplies the directory for a relative reference. Resolving against the first page instead gives /list/3. Check the resolved destination against the approved scope before making another request.
+>
+> **Common wrong answer:** Prepending the starting directory to every link fails when the directory changes.
+>
+> **Learn it:** [[Web Scraping Pagination#The third page moved]]
+
+### Q7 · medium · A teaching site permits two menu requests. Its crawler rules exclude previews. The candidates are an unrelated page, a preview and three approved menus. Which requests consume the budget? #level/mid
+
+> [!tip]- Hint
+> Apply agreement and crawler rules before spending a request.
+
+> [!success]- Answer
+> **Short answer:** Only the first two eligible menus are fetched.
+>
+> **Why:** The unrelated page is outside the agreement. The preview is excluded by the rules. Neither receives a request. Two eligible reads exhaust the allowance, so the third menu waits. A permissive rule would still leave the agreement in force.
+>
+> **Common wrong answer:** An allowed crawler path does not itself grant permission to collect it.
+>
+> **Learn it:** [[Web Scraping Politeness and Legality#Spend a request budget only on approved paths]]
+
+### Q8 · medium · The collector saved dish 7 at 800 cents. Tomorrow the same dish costs 900. How can it answer both the current price and yesterday’s price? #level/mid
+
+> [!tip]- Hint
+> What information disappears if you replace the old row?
+
+> [!success]- Answer
+> **Short answer:** Keep dated observations and derive the current view separately.
+>
+> **Why:** Use a stable dish identity for the current record. Preserve an observation time or version alongside each historical amount. If a second shop also numbers a dish 7, include the shop in the identity.
+>
+> **Common wrong answer:** Replacing the only 800-cent record makes the historical answer unrecoverable from that table.
+>
+> **Learn it:** [[Web Scraping Storing Results#Update one stored dish]]
+
+## Hard
+
+### Q9 · hard · A cached menu has a validator, a value identifying the saved representation. A refresh returns 304 and no body. What should reach the parser? #level/senior
+
+> [!tip]- Hint
+> A conditional response can refer to previously saved bytes.
+
+> [!success]- Answer
+> **Short answer:** Reuse the matching stored body.
+>
+> **Why:** The server indicates the selected representation has not changed under the validation rule. Keep the corresponding body. If it was evicted but the validator survived, perform an authorized unconditional fetch within budget before publishing. Never treat the missing body as a newly empty menu.
+>
+> **Common wrong answer:** Passing the zero response bytes to the parser can erase valid records.
+>
+> **Learn it:** [[Web Scraping Fetching with httpx#Refresh a saved menu]]
+
+### Q10 · hard · A browser shows one dish at first and a second later. An empty menu instead displays a finished empty state. What should a test wait for? #level/senior
+
+> [!tip]- Hint
+> The first visible dish may precede completion.
+
+> [!success]- Answer
+> **Short answer:** Wait for a definite completed state with a time limit.
+>
+> **Why:** Read all cards when the page signals that loading finished. Accept zero when the explicit empty state arrives. If neither terminal state appears before the deadline, record an incomplete run and preserve the prior data.
+>
+> **Common wrong answer:** Waiting for the first card misses later items and never succeeds for a valid empty page.
+>
+> **Learn it:** [[Web Scraping Dynamic Pages with Playwright#Wait for the last batch without losing a valid empty menu]]
+
+### Q11 · hard · Pages 1 and 2 link back to each other. Deduplicating saved dishes keeps the row count constant. Why does traffic continue? #level/senior
+
+> [!tip]- Hint
+> Which identities tell you that the next request is repeated?
+
+> [!success]- Answer
+> **Short answer:** The collector tracks output records but lacks a navigation stop rule.
+>
+> **Why:** Remember visited page addresses and check the next resolved address before fetching it. Stop at the repeated page 1 and flag the loop. Keep a page limit too, since a broken source can keep producing distinct addresses.
+>
+> **Common wrong answer:** A unique constraint on stored dishes cannot stop network requests.
+>
+> **Learn it:** [[Web Scraping Pagination#Stop a circular catalogue]]
+
+### Q12 · hard · A response at second 3 asks for two seconds of waiting. The deadline is second 6 and the next call needs room for two seconds. Can it start? #level/senior
+
+> [!tip]- Hint
+> Compute the earliest allowed start and the latest safe start.
+
+> [!success]- Answer
+> **Short answer:** Defer the call.
+>
+> **Why:** The requested pause ends at 5. Only one second remains then, while two are required. With deadline 7, a start at 5 exactly fits. Preserve the earliest eligible time when rescheduling.
+>
+> **Common wrong answer:** Starting at 4 would fit the budget by violating the requested wait.
+>
+> **Learn it:** [[Web Scraping Retries and Backoff#Stop before the final attempt would overrun lunch]]
+
+## Expert
+
+### Q13 · expert · Two menu representations both contain ten rows. One repeats dish 2 in place of dish 9. How do you distinguish that error from harmless reordering? #level/senior
+
+> [!tip]- Hint
+> Count each complete record separately.
+
+> [!success]- Answer
+> **Short answer:** Compare occurrence counts by stable identity and relevant fields.
+>
+> **Why:** A reversed list retains the same counts. The replacement produces one extra occurrence of dish 2 and one missing occurrence of dish 9. Include fields such as price when the contract requires their equality. Report differences before switching sources.
+>
+> **Common wrong answer:** Lengths alone agree, and position-by-position checks can reject a harmless reorder.
+>
+> **Learn it:** [[Web Scraping Use an API Instead#Compare records even when both counts say ten]]
+
+### Q14 · expert · Shop A publishes price 500 at revision 1 and 550 at revision 2. The first file arrives again after revision 2. Shop B uses the same item number. Which rows should change? #level/senior
+
+> [!tip]- Hint
+> Separate record identity from freshness.
+
+> [!success]- Answer
+> **Short answer:** Keep A at 550 and store B under its own shop and item key.
+>
+> **Why:** A revision is a source-assigned ordering number. The conditional update accepts a higher revision for the same key. The repeated older file cannot replace 550. If an equal revision carries a conflicting amount, flag the disagreement for review rather than guessing by arrival time.
+>
+> **Common wrong answer:** A key containing just the item number can overwrite B even when revision ordering is correct within each shop.
+>
+> **Learn it:** [[Web Scraping Storing Results#Keep a late file from undoing a corrected price]]
+
+### Q15 · expert · A request to a permitted practice page gets 429 and consumes the last agreed request. The server supplies a one-second delay. May the importer retry as soon as that second passes? #level/senior
+
+> [!tip]- Hint
+> Which independent conditions must both hold?
+
+> [!success]- Answer
+> **Short answer:** No. The agreement’s request allowance is exhausted.
+>
+> **Why:** The delay sets a lower bound on a later attempt. It cannot authorize another request. Save the earliest retry time, defer work until a new allowance exists and recheck the permitted path. With one attempt left, still check that the wait and work fit the deadline.
+>
+> **Common wrong answer:** An unsuccessful request still consumes a request in this exercise.
+>
+> **Learn it:** [[Web Scraping Politeness and Legality#Spend a request budget only on approved paths]]
+
+### Q16 · expert · A complete report used to have 100 rows. Today the fetch succeeds, 100 cards are parsed and just ten rows are stored. How do you choose between changing the browser wait and repairing the writer? #level/senior
+
+> [!tip]- Hint
+> Find the first point at which expected counts diverge.
+
+> [!success]- Answer
+> **Short answer:** Inspect record identities and storage decisions first.
+>
+> **Why:** Check that 100 distinct source identifiers reach the writer. If only ten title keys are used, repair the key and regenerate from a valid saved input. If only ten cards were parsed instead, check the document shape and browser completion condition before touching storage. Verify both identities and totals on the regenerated report.
+>
+> **Common wrong answer:** A longer sleep cannot restore records already collapsed after parsing.
+>
+> **Learn it:** [[Web Scraping Overview#Account for all one hundred cards]]
+
+## Related
+
+[[_Web Scraping Interview]] · [[_Web Scraping]]
+
+> [!lesson-nav] Web Scraping Interview · 1 of 1
+> [[_Web Scraping Interview|← Previous]] · [[_Web Scraping Interview|Interview map]] · [[_pandas|Next → pandas]]
