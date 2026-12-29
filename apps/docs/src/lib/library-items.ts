@@ -30,9 +30,13 @@ export function togglePin(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
 }
 
+const entryPoints = ["Overview", "Start Here", "Reading order", "80/20"];
+
+function folderRank(label: string) {
+  const index = entryPoints.indexOf(label);
+  return index === -1 ? entryPoints.length : index;
+}
+
 export function compareLabels(a: string, b: string) {
-  if (a === b) return 0;
-  if (a === "80/20") return -1;
-  if (b === "80/20") return 1;
-  return alphabetical(a, b);
+  return folderRank(a) - folderRank(b) || alphabetical(a, b);
 }

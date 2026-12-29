@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  alphabetical,
   compareLabels,
   byTitle,
   noteLabel,
@@ -18,12 +17,12 @@ test("sorts visible labels case-insensitively with natural numbering", () => {
     { title: "A Git Guide" },
   ]
     .map((note) => noteLabel(note, topic))
-    .sort(alphabetical);
+    .sort(compareLabels);
   assert.deepEqual(labels, [
+    "Reading order",
     "A Git Guide",
     "lesson 2",
     "Lesson 10",
-    "Reading order",
   ]);
   const topics = [{ title: "React" }, { title: "pandas" }];
   assert.equal([...topics].sort(byTitle)[0].title, "pandas");
@@ -46,4 +45,16 @@ test("rejects malformed pin storage instead of treating it as an empty list", ()
 test("80/20 always comes before numbered and alphabetic lessons", () => {
   assert.deepEqual(["Z", "3 Changes", "80/20", "A"].sort(compareLabels),
     ["80/20", "3 Changes", "A", "Z"]);
+});
+
+test("folder entry points stay above the alphabetical lessons", () => {
+  const topic = { title: "SQL", docsUrl: "/sql" };
+  const notes = ["Aggregates", "80/20", "Start Here", "Overview"].map((label) => ({
+    title: "SQL " + label,
+    docsUrl: "/sql/" + label,
+  }));
+  const labels = [...notes, topic].map((note) => noteLabel(note, topic));
+  assert.deepEqual(labels.sort(compareLabels), [
+    "Overview", "Start Here", "Reading order", "80/20", "Aggregates",
+  ]);
 });
