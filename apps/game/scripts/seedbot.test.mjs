@@ -72,3 +72,25 @@ test("Seedbot routes, milestones, lessons, movement and isolated programs", asyn
     }
   }
 });
+import { withLog, unpack } from "../src/seedbot/log.ts";
+test("unlocked logging stays local, bounded and separate from route data", async () => {
+  for (const [lang, run, source] of [
+    [
+      "javascript",
+      javascript,
+      "const solve = values => { for(let i=0;i<80;i++) console.log(i);return values }",
+    ],
+    [
+      "python",
+      python,
+      "def solve(values):\n    for i in range(80):\n        print(i)\n    return values",
+    ],
+  ]) {
+    const { actual, lines } = unpack({
+      actual: await run(withLog(lang, source), [1, 2]),
+    });
+    assert.deepEqual(actual, [1, 2]);
+    assert.equal(lines.length, 32);
+    assert.equal(lines[31], "31");
+  }
+});

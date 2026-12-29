@@ -1,9 +1,11 @@
+import { withLog, unpack } from "./log";
 import type { Language, Result, Trial } from "./campaign";
 export function execute(
   language: Language,
   source: string,
   cases: Trial[],
   finish: (r: Result[]) => void,
+  log = false,
 ) {
   const worker = new Worker("/practice-runtime/" + language + ".js", {
     type: "module",
@@ -30,9 +32,12 @@ export function execute(
         () => stop("Time limit reached. Check that each loop can end."),
         10000,
       );
-      worker.postMessage({ source, inputs: cases.map((t) => t.input) });
+      worker.postMessage({
+        source: log ? withLog(language, source) : source,
+        inputs: cases.map((t) => t.input),
+      });
     } else {
-      rows.push(data);
+      rows.push(log ? unpack(data) : data);
       if (rows.length === cases.length) stop();
     }
   };

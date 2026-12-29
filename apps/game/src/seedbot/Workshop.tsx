@@ -156,6 +156,8 @@ function Game({
     store("language", choice);
     setSave({ done, m: next, language: choice });
     dialog.current?.close();
+    if (lang) window.history.replaceState(window.history.state, "", "/seedbot");
+    if (next.id !== m.id) window.scrollTo(0, 0);
   }
   function win(code: string) {
     if (m.zone === "forge") store("tool:" + m.id + ":" + l, code);
@@ -285,7 +287,19 @@ function Game({
             {missions
               .filter((x) => x.zone === "forge" && done.includes(x.id))
               .map((x) => (
-                <button key={x.id} onClick={() => choose(x)}>
+                <button
+                  key={x.id}
+                  onClick={() =>
+                    choose(
+                      x,
+                      read("tool:" + x.id + ":" + language)
+                        ? language
+                        : language === "python"
+                          ? "javascript"
+                          : "python",
+                    )
+                  }
+                >
                   {x.name}
                 </button>
               ))}
@@ -330,6 +344,8 @@ function MissionView({
     [hint, reveal] = useState(0);
   const [custom, setCustom] = useState("2, 4, 6"),
     [bench, setBench] = useState("");
+  const field = useRef<HTMLDivElement>(null);
+  const [logs, setLogs] = useState<string[][]>([]);
   const cancel = useRef<() => void>(() => {});
   useEffect(() => () => cancel.current(), []);
   const t = m.cases[index],
@@ -383,6 +399,17 @@ function MissionView({
       if (test) setBench("Pass this mission in " + label[l] + " first.");
       return;
     }
+    if (!test && source === starter(m, l) && source.includes("___")) {
+      report(
+        m.cases.map((t) =>
+          assess(m, t, { error: "Replace the ___ in the starter. " + m.hint }),
+        ),
+      );
+      seek(0);
+      play(false);
+      setLogs([]);
+      return;
+    }
     run(true);
     play(false);
     seek(0);
@@ -398,13 +425,19 @@ function MissionView({
           return;
         }
         const checked = rows.map((r, i) => assess(m, m.cases[i], r));
+        setLogs(rows.map((r) => r.lines || []));
         report(checked);
         const bad = checked.findIndex((r) => !r.pass);
         const selected = bad < 0 ? index : bad;
         select(selected);
         play(checked[selected].path.length > 0);
-        if (bad < 0) win(source);
+        if (bad < 0) {
+          win(source);
+          if (matchMedia("(max-width:820px)").matches)
+            field.current?.scrollIntoView({ block: "start" });
+        }
       },
+      done.includes("basket") && l !== "sql",
     );
   }
   const Icon = icons[zone],
@@ -420,7 +453,7 @@ function MissionView({
         : "for (const x of [1, 3]) {\n  out.push(x + 1);\n}";
   return (
     <div className="panes">
-      <div className="field">
+      <div className="field" ref={field}>
         <div className="world">
           <Island
             {...{ core, kit, zone, n, frame, path, turn }}
@@ -527,6 +560,20 @@ function MissionView({
               Returned <code>{JSON.stringify(path)}</code>
             </p>
           )}
+          {passed && (
+            <p className="mobileResult">
+              All four cases passed · {reward ? reward[1] + " ready · " : ""}
+              <button onClick={next}>
+                Continue <ChevronRight />
+              </button>
+            </p>
+          )}
+          {result && logs[index]?.length > 0 && (
+            <pre>
+              Flight log{"\n"}
+              {logs[index].join("\n")}
+            </pre>
+          )}
           {done.includes("even") && result && (
             <div className="debug">
               Debugger · {frame.count} applied · next{" "}
@@ -611,6 +658,13 @@ function MissionView({
           </a>
         </div>
         <p className="goal">{m.goal}</p>
+        {m.id === "basket" && (
+          <p>
+            Replace <code>___</code> with the name holding the current tile.{" "}
+            {l === "python" ? "append" : "push"} adds it to the list. Keep the
+            surrounding code.
+          </p>
+        )}
         <div className="row">
           <h3>
             <CodeXml />
@@ -633,6 +687,16 @@ function MissionView({
             Reset
           </button>
         </div>
+        {done.includes("basket") && l !== "sql" && (
+          <p className="logtip">
+            Inspect a value with{" "}
+            <code>
+              {l === "python" ? "print" : "console.log"}(
+              {zone === "mosaic" ? "r, c" : "values"})
+            </code>
+            . The flight log shows the first 32 lines.
+          </p>
+        )}
         <Editor language={l} value={code} locked={running} change={edit} />
         <div className="actions">
           <button

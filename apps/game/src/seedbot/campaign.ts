@@ -62,7 +62,11 @@ function add(m: Mission) {
   missions.push(m);
 }
 export const tools = [
-  ["basket", "Flight log", "Inspect the route and every test result."],
+  [
+    "basket",
+    "Flight log",
+    "Log values with console.log or print and inspect the route and test results.",
+  ],
   ["even", "Debugger", "Rewind actions and inspect the first mismatched stop."],
   [
     "stripe",
@@ -726,7 +730,7 @@ export function starter(m: Mission, l: Language) {
     ? "def solve(values):\n    out = []\n    for x in values:\n        out.append(x)\n    return out"
     : "function solve(values) {\n  const out = [];\n  for (const x of values) {\n    out.push(x);\n  }\n  return out;\n}";
 }
-export type Result = { actual?: unknown; error?: string };
+export type Result = { actual?: unknown; error?: string; lines?: string[] };
 export function assess(m: Mission, t: Trial, result: Result) {
   const raw = result.actual;
   const invalid = (error: string) => ({
@@ -773,7 +777,7 @@ export function assess(m: Mission, t: Trial, result: Result) {
         ", got " +
         (path[index] ?? "the end") +
         ". " +
-        (index === 1 && path.length === 1
+        (m.zone !== "relay" && index === 1 && path.length === 1
           ? "Check whether return stops your loop early."
           : m.hint),
   };
