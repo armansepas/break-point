@@ -161,6 +161,7 @@ export default async function Page(props: {
             <a href={play + "/adventure?quest=" + adventure}>
               Play the {adventure === "javascript" ? "JavaScript" : adventure === "sql" ? "SQL" : "Python"} adventure ↗
             </a>
+            {" · "}<a href={play + "/seedbot?lang=" + adventure}>Program Pip in Seedbot ↗</a>
           </p>
         )}
         {lessonId && count ? (

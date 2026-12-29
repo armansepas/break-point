@@ -1,5 +1,6 @@
 import {
   ChevronRight,
+  Bot,
   Compass,
   Swords,
   Castle,
@@ -12,6 +13,13 @@ import {
 } from "lucide-react";
 
 export const modes = [
+  {
+    path: "/seedbot",
+    name: "Seedbot",
+    icon: Bot,
+    action: "Program a rover to harvest, draw, build tools and route signals.",
+    tag: "Coding",
+  },
   {
     path: "/world",
     name: "Driftline",
