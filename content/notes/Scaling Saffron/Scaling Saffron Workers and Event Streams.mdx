@@ -4,7 +4,7 @@ title: "Scaling Saffron Workers and Event Streams"
 description: "Recover a crashed worker and decide when RabbitMQ or Kafka earns its place."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale rabbitmd]]", "[[src 2026-12-29 scale kafka44]]", "[[src 2026-12-29 scale drizzletx]]"]
+sources: ["[[src 2026-12-29 scale rabbitmd]]", "[[src 2026-12-29 scale kafka44]]", "[[src 2026-12-29 scale drizzletx]]", "[[src 2026-12-29 testing vitestfixtures]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -98,6 +98,49 @@ Kafka partitions divide a topic into ordered sequences. Key order events by orde
 > [!ai] Decision for Olive Kitchen
 > Keep the table until queue age or polling cost violates a measured target. If a new reporting team asks to replay months of deliveries, estimate retained bytes, access controls and replay time before agreeing to operate a stream. Do not install both brokers to solve one slow printer.
 
+## Test a worker that returns too late
+
+One worker claims a paid order. Its lease expires while it is busy. A replacement claims the same order. The old claim must now affect zero rows, even though both workers know the order number.
+
+The lab keeps the column additions in `db/003.sql`, the selection and lease update in `db/claim.sql` and the conditional finish in `db/complete.sql`. These are the optional worker exercise files. The base shop still migrates through 002. In the finish statement `$1` binds the worker's claim instead of prompting interactively.
+
+> [!example]- tests/integration/jobs.test.ts
+> ```ts
+> import { expect } from 'vitest'
+> import { test, sqlFile } from './shop.ts'
+>
+> test('only the replacement worker can finish an expired claim', async ({ shop }) => {
+>   await shop.query(await sqlFile('002'))
+>   await shop.query(await sqlFile('003'))
+>   await shop.query(`
+>     INSERT INTO orders(attempt,dish,quantity,cents) VALUES(gen_random_uuid(),7,1,1300);
+>     INSERT INTO payments VALUES(1,'cs_test_job',now());
+>     INSERT INTO kitchen_jobs(order_id) VALUES(1)`)
+>   const claim = await sqlFile('claim')
+>   const complete = await sqlFile('complete')
+>   const workers = await Promise.all([shop.query(claim), shop.query(claim)])
+>   expect(workers.map(r => r.rowCount).sort()).toEqual([0, 1])
+>   const [old] = workers.flatMap(r => r.rows)
+>   await shop.query("UPDATE kitchen_jobs SET lease_until=now()-interval '1 second'")
+>   const [fresh] = (await shop.query(claim)).rows
+>   expect(fresh.attempts).toBe(2)
+>   expect((await shop.query(complete, [old.claim])).rowCount).toBe(0)
+>   expect((await shop.query(complete, [fresh.claim])).rowCount).toBe(1)
+>   expect((await shop.query(claim)).rowCount).toBe(0)
+> })
+> ```
+
+Run `npm run test:integration`. The [[Scaling Saffron PostgreSQL and Drizzle#Test a constraint at the database door|fresh shop fixture]] starts empty. It creates one paid order and one waiting job. Two simultaneous claim statements must return one row between them.[^testvitestfixtures]
+
+### Make time controllable
+
+The lease uses the database clock. A fake JavaScript timer would leave that clock untouched. Set the disposable row's deadline to one second in the past. The next claim should report attempt two. Now try the old token and then the new one. A final claim must find no work.
+
+Try removing the claim comparison from a disposable copy of `complete.sql` while leaving its parameter bound. For example, substitute `$1::uuid IS NOT NULL`. The old worker now finishes the replacement's job and the test catches it. Restore the original condition.
+
+> [!question]- What remains untested when the lease suite passes?
+> Physical printing and broker delivery. For a real broker, disconnect after processing and before acknowledgement, then count durable business effects after redelivery. The companion exercises the database worker only.
+
 ## Check yourself
 
 > [!question]- Did a broker confirmation prove the cook read the ticket?
@@ -113,6 +156,8 @@ Kafka partitions divide a topic into ordered sequences. Key order events by orde
 [^kafka44]: [[src 2026-12-29 scale kafka44]] · Apache Kafka 4.4.0 partitions.
 
 [^drizzletx]: [[src 2026-12-29 scale drizzletx]] · Drizzle ORM 0.45.4 transactions.
+
+[^testvitestfixtures]: [[src 2026-12-29 testing vitestfixtures]] · Vitest 5.1.2 test context.
 
 > [!lesson-nav] Scaling Saffron · 12 of 13
 > [[Scaling Saffron Redis and Slow Reads|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Capstone - Survive Lunch Rush|Next → Capstone - Survive Lunch Rush]]

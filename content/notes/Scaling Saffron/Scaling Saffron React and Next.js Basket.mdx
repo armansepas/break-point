@@ -4,7 +4,7 @@ title: "Scaling Saffron React and Next.js Basket"
 description: "Build a React basket and route a browser request through Next.js."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale react]]", "[[src 2026-12-29 scale next]]", "[[src 2026-12-29 scale nextapi]]", "[[src 2026-12-29 scale storage]]", "[[src 2026-12-29 scale uuid]]"]
+sources: ["[[src 2026-12-29 scale react]]", "[[src 2026-12-29 scale next]]", "[[src 2026-12-29 scale nextapi]]", "[[src 2026-12-29 scale storage]]", "[[src 2026-12-29 scale uuid]]", "[[src 2026-12-29 testing testinglibrary]]", "[[src 2026-12-29 testing userevent]]", "[[src 2026-12-29 testing jsdom]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -157,6 +157,68 @@ A five-second timeout ends our wait. It cannot undo work already committed elsew
 
 `tsconfig.json` sets strict checking, permits explicit `.ts` imports and leaves file generation to Next.js. Next writes `next-env.d.ts` for framework types and `.next/` for build output. Stop development with Ctrl+C before running `npm run check && npm run build`. Restart with `npm run dev`.
 
+## Test the basket through its controls
+
+A component test renders one piece of screen, operates its controls and checks the result. Changing **Bowls** from one to two must show $20. Changing back must show $13. Both directions matter because an old free-delivery flag could stick.
+
+React Testing Library renders the component and finds elements by the names people use.[^testtestinglibrary] The DOM is the browser's tree of elements. jsdom supplies a simulated version under Node.[^testjsdom] `userEvent` sends interactions such as choosing an option.[^testuserevent]
+
+```bash
+cd ~/olive
+npm i -DE jsdom@31.3.0 @testing-library/react@16.3.3 @testing-library/dom@10.4.2 @testing-library/user-event@14.6.15
+cp "$REF/tests/unit/basket.test.tsx" tests/unit/
+npm test -- -t "delivery disappears"
+npm test -- -t "lost response"
+```
+
+> [!example]- tests/unit/basket.test.tsx
+> ```tsx
+> // @vitest-environment jsdom
+> import { afterEach, expect, test, vi } from 'vitest'
+> import { cleanup, render, screen } from '@testing-library/react'
+> import userEvent from '@testing-library/user-event'
+> import Basket from '../../app/basket'
+>
+> afterEach(() => {
+>   cleanup()
+>   sessionStorage.clear()
+>   vi.unstubAllGlobals()
+> })
+>
+> test('delivery disappears at two bowls and returns at one', async () => {
+>   const user = userEvent.setup()
+>   render(<Basket />)
+>   const count = screen.getByRole('combobox', { name: 'Bowls' })
+>   await user.selectOptions(count, '2')
+>   expect(screen.getByText('Total $20')).toBeTruthy()
+>   await user.selectOptions(count, '1')
+>   expect(screen.getByText('Total $13')).toBeTruthy()
+> })
+>
+> test('a lost response locks the basket until a definite conflict', async () => {
+>   const user = userEvent.setup()
+>   vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('offline'))
+>     .mockResolvedValueOnce(Response.json({ error: 'Too few bowls' }, { status: 409 })))
+>   render(<Basket />)
+>   await user.click(screen.getByRole('button', { name: 'Place new order' }))
+>   expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(true)
+>   await user.click(screen.getByRole('button', { name: 'Retry order' }))
+>   expect(screen.getByRole('status').textContent).toBe('Too few bowls')
+>   expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(false)
+> })
+> ```
+
+The comment on line one selects a browser-like environment for this file only. `render` mounts the basket. A single-selection dropdown has the role `combobox`. Its label supplies the name **Bowls**. Removing the label can break this test while leaving the visible numbers unchanged. Repair the label before reaching for a CSS selector.
+
+### Make one outside dependency predictable
+
+A **stub** gives a chosen answer at a boundary. Here `vi.stubGlobal` temporarily replaces browser networking. The first call fails before the component receives an answer. The next gets a definite 409 refusal. Watch the quantity lock while the outcome is unknown and unlock once the conflict is displayed.
+
+`afterEach` unmounts the component, empties this simulated tab's storage and restores the real globals. Without cleanup, a pending order from one example could change the next example's first button.
+
+> [!question]- Did this prove the original purchase reached PostgreSQL?
+> No network request left the simulated browser. Keep this fast check for the button behavior. Use [[Scaling Saffron Capstone - Survive Lunch Rush#Recover a lost answer in Playwright|the browser recovery test]] to prove an accepted write survives a lost response.
+
 ## Check yourself
 
 > [!question]- Why lock the quantity when a response disappears?
@@ -176,6 +238,12 @@ A five-second timeout ends our wait. It cannot undo work already committed elsew
 [^storage]: [[src 2026-12-29 scale storage]] · MDN sessionStorage.
 
 [^uuid]: [[src 2026-12-29 scale uuid]] · MDN randomUUID.
+
+[^testtestinglibrary]: [[src 2026-12-29 testing testinglibrary]] · React Testing Library 16.3.3.
+
+[^testuserevent]: [[src 2026-12-29 testing userevent]] · Testing Library user-event 14.6.15.
+
+[^testjsdom]: [[src 2026-12-29 testing jsdom]] · jsdom 31.3.0.
 
 > [!lesson-nav] Scaling Saffron · 3 of 13
 > [[Scaling Saffron First Hono API|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron PostgreSQL and Drizzle|Next → PostgreSQL and Drizzle]]

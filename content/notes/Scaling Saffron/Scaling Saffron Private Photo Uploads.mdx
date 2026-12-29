@@ -4,7 +4,7 @@ title: "Scaling Saffron Private Photo Uploads"
 description: "Sign a short-lived S3 upload offline and design a safe publishing step."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale s3]]", "[[src 2026-12-29 scale awsjs]]"]
+sources: ["[[src 2026-12-29 scale s3]]", "[[src 2026-12-29 scale awsjs]]", "[[src 2026-12-29 testing vitest]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -36,7 +36,7 @@ A presigned URL is a request someone holding the link can perform under the sign
 
 ```bash
 cd ~/olive
-node --test --test-name-pattern='sign an upload' api/test.ts
+npm test -- -t 'two upload grants'
 ```
 
 Read the fake credentials and region in the test. The SDK can calculate this signature locally. The test compares the URL path to the generated key and checks a 120-second lifetime. It never asks AWS to accept an object. Do not print real signed URLs in logs.
@@ -68,6 +68,66 @@ The browser sends raw bytes. Wrapping them in a JSON object changes the file. A 
 
 Mina sees photo A. The owner uploads B but verification fails. Keep A current. Now C passes and becomes current. A late notification for B must check its expected version and stop. Deleting A before the new pointer commits could leave the menu blank.
 
+## Test what a signed URL permits
+
+A signed upload changes on every run. Two requests should receive different object keys. Both must start in the quarantine area and the permission must expire after 120 seconds. Check those properties directly instead of saving a snapshot of the entire URL.
+
+> [!example]- tests/unit/providers.test.ts
+> ```ts
+> import { expect, test, vi } from 'vitest'
+> import { S3Client } from '@aws-sdk/client-s3'
+> import Stripe from 'stripe'
+> import { checkout, upload } from '../../api/extensions.ts'
+>
+> test('two upload grants name different private keys and expire in two minutes', async () => {
+>   const client = new S3Client({ region: 'us-east-1',
+>     credentials: { accessKeyId: 'practice', secretAccessKey: 'practice' } })
+>   try {
+>     const first = await upload(client, 'olive-practice')
+>     const second = await upload(client, 'olive-practice')
+>     expect(first.key).toMatch(/^quarantine\//)
+>     expect(first.key).not.toBe(second.key)
+>     const url = new URL(first.url)
+>     expect(url.pathname).toBe('/' + first.key)
+>     expect(url.searchParams.get('X-Amz-Expires')).toBe('120')
+>   } finally {
+>     client.destroy()
+>   }
+> })
+>
+> test('the provider sees one complete receipt and a stable retry key', async () => {
+>   const stripe = new Stripe('sk_test_local')
+>   const create = vi.spyOn(stripe.checkout.sessions, 'create')
+>     .mockRejectedValue(new Error('simulated timeout'))
+>   const send = () => checkout(stripe, { id: 42, cents: 2000 }, 'https://example.org/return')
+>   await expect(send()).rejects.toThrow('simulated timeout')
+>   await expect(send()).rejects.toThrow('simulated timeout')
+>   expect(create).toHaveBeenCalledTimes(2)
+>   for (const [request, options] of create.mock.calls) {
+>     expect(request).toMatchObject({ mode: 'payment', line_items: [
+>       { quantity: 1, price_data: { currency: 'usd', unit_amount: 2000 } }
+>     ] })
+>     expect(options).toEqual({ idempotencyKey: 'olive:checkout:42' })
+>   }
+> })
+> ```
+
+The first test creates a real SDK client with deliberately fake credentials. `new URL` separates the path from the query parameters. `searchParams.get` returns text, so the expected lifetime is `"120"`. The client closes in `finally` even if an assertion fails. Run `npm test -- -t "two upload grants"`.[^testvitest]
+
+### Break one part at a time
+
+| Change in a scratch copy | Assertion that should fail |
+| --- | --- |
+| Use the same object key twice | Keys must differ |
+| Sign a key under `approved/` | The key must start with `quarantine/` |
+| Sign for twenty minutes | The expiry parameter must equal 120 |
+| Return a key different from the signed path | The URL path must match the returned key |
+
+A passing offline test cannot prove a bucket policy allows PUT, rejects other keys or limits content size. For a separate sandbox acceptance test, upload harmless sample bytes, verify the exact object, try a changed key, check the expired request and remove the sample. Keep that exercise away from production buckets and general CI credentials.
+
+> [!question]- Why avoid printing the full URL when an assertion fails?
+> A generated permission may be reusable. Compare its path and expiry independently. Treat real traces and logs as sensitive.
+
 ## Check yourself
 
 > [!question]- Why not trust a file named rice.jpg?
@@ -81,6 +141,8 @@ Mina sees photo A. The owner uploads B but verification fails. Keep A current. N
 [^s3]: [[src 2026-12-29 scale s3]] · Amazon S3 presigned requests.
 
 [^awsjs]: [[src 2026-12-29 scale awsjs]] · AWS SDK 3.1198.0 presigner.
+
+[^testvitest]: [[src 2026-12-29 testing vitest]] · Vitest 5.1.2.
 
 > [!lesson-nav] Scaling Saffron · 10 of 13
 > [[Scaling Saffron Payments and Kitchen Jobs|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Redis and Slow Reads|Next → Redis and Slow Reads]]

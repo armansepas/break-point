@@ -4,7 +4,7 @@ title: "Scaling Saffron Capstone - Survive Lunch Rush"
 description: "Run a repeatable load drill, budget database connections and rehearse scaling out."
 type: capstone
 status: draft
-sources: ["[[src 2026-12-29 scale pgupdate]]", "[[src 2026-12-29 scale promquery]]", "[[src 2026-12-29 scale compose]]"]
+sources: ["[[src 2026-12-29 scale pgupdate]]", "[[src 2026-12-29 scale promquery]]", "[[src 2026-12-29 scale compose]]", "[[src 2026-12-29 testing vitestcoverage]]", "[[src 2026-12-29 testing playwright]]", "[[src 2026-12-29 testing playwrightnet]]", "[[src 2026-12-29 testing playwrightci]]", "[[src 2026-12-29 testing actions]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -29,10 +29,10 @@ sudo docker compose --profile cache --profile observe down
 sudo docker compose -p rush --profile cache up -d cache
 sudo env CACHE_URL=redis://cache:6379 docker compose -p rush --profile cache --profile observe up -d --build
 sudo docker compose -p rush ps -a
-sudo docker compose -p rush exec -e TEST_DATABASE_URL=postgres://postgres:practice@db/lunch api npm test
+npm test && npm run test:integration
 ```
 
-Expect a completed migration, a healthy database and three passing tests.[^compose] If you joined here, use [the completed companion](https://github.com/armansepas/break-point/tree/main/labs/scale) and [[Scaling Saffron Docker and the First VPS#Install Docker on a fresh host|install Docker]] first. The project's `README.md` contains the short run sequence.
+Expect a completed migration, a healthy database and passing fast and integration suites. Tests use separate disposable services.[^compose] If you joined here, use [the completed companion](https://github.com/armansepas/break-point/tree/main/labs/scale) and [[Scaling Saffron Docker and the First VPS#Install Docker on a fresh host|install Docker]] first. The project's `README.md` contains the short run sequence.
 
 ## Measure one request class at a time
 
@@ -81,13 +81,15 @@ This closed loop sends the next request only when one finishes. It cannot demons
 
 ## Break the happy path
 
+Keep [[Scaling Saffron Checkout Under Contention#Try the same request with three meanings|the retry drill]] and [[Scaling Saffron Migrations and Recovery#Restore somewhere else|the recovery commands]] open while you run these checks.
+
 | Change one condition | Observe | Pass when |
 | --- | --- | --- |
-| Browser loses a success reply | Reuse the UUID from [[Scaling Saffron Checkout Under Contention#Try the same request with three meanings|the retry drill]] | One receipt, one stock change |
+| Browser loses a success reply | Reuse the UUID from the retry drill | One receipt, one stock change |
 | Redis stops | Read the menu and order once | Database still enforces availability |
 | API stops | Compare page rendering to Prometheus `up` | A failure stays retryable |
 | Two buyers want the last bowl | Run the disposable race test | One sale, one conflict, no negative stock |
-| A server is lost | [[Scaling Saffron Migrations and Recovery#Restore somewhere else|Restore an archive]] | The saved totals and stock agree |
+| A server is lost | Restore an archive | The saved totals and stock agree |
 
 The conditional update is still required when there are many API copies.[^pgupdate] Watch the rate of responses by status, then compare with actual receipts. Prometheus counts requests and the database counts accepted sales.[^promquery]
 
@@ -146,6 +148,186 @@ Keep the results, release revision, restore time and rollback instructions. The 
 > [!ai] Verification boundary
 > The companion was checked with Node 24.22.3, TypeScript 6.0.3, Hono 5.0.6, Drizzle 0.45.4, PostgreSQL 17.11, Next.js 16.5.3 and React 19.3.1. A mobile-width Chromium run lost a successful reply, reloaded and recovered the receipt. Redis served an old value. A separate restore preserved stock. Stripe fixtures and S3 signing ran offline. The Ubuntu provisioning steps, external VPS, live providers, broker operations and multi-host rollout are exercises.
 
+## Recover a lost answer in Playwright
+
+Mina buys two bowls. The server saves the receipt and the phone loses the answer. To test that exact failure, let the real write finish before cutting off the response. Aborting an outgoing request immediately would test a different story.[^testplaywrightnet]
+
+```bash
+cd ~/olive
+npm ci
+npm run check
+npm run test:coverage
+npx playwright install --with-deps chromium --only-shell
+npm run test:stack
+```
+
+Use the [[Scaling Saffron Docker and the First VPS#Test the deployed shop in Chromium|private deployment prerequisites]]. These checks create their own environment. You can also run `npm run test:e2e` to repeat only the deployment and browser checks.
+
+> [!example]- tests/e2e/checkout.spec.ts
+> ```ts
+> import { expect, test } from '@playwright/test'
+>
+> test('the deployed shop can sell a single bowl', async ({ page }) => {
+>   await page.goto('/')
+>   await expect(page.getByText('Total $13')).toBeVisible()
+>   await page.getByRole('button', { name: 'Place new order' }).click()
+>   await expect(page.getByRole('status')).toHaveText(/^Receipt \d+ · \$13$/)
+> })
+>
+> test('a phone recovers the committed receipt after a lost reply and reload', async ({ page }) => {
+>   await page.setViewportSize({ width: 390, height: 844 })
+>   await page.goto('/')
+>   const count = page.getByRole('combobox', { name: 'Bowls' })
+>   await count.selectOption('2')
+>   await expect(page.getByText('Total $20')).toBeVisible()
+>
+>   let committed: { id: number, cents: number } | undefined
+>   await page.route('**/api/orders', async route => {
+>     // Send the real write first. Drop only the answer on the way back.
+>     const result = await route.fetch()
+>     expect(result.status()).toBe(201)
+>     committed = await result.json()
+>     await route.abort()
+>   }, { times: 1 })
+>   await page.getByRole('button', { name: 'Place new order' }).click()
+>   await expect(page.getByRole('status')).toContainText('No confirmed result')
+>   expect(committed).toMatchObject({ id: expect.any(Number), cents: 2000 })
+>   await page.reload()
+>   await expect(count).toHaveValue('2')
+>   await expect(count).toBeDisabled()
+>
+>   const replay = page.waitForResponse('**/api/orders')
+>   await page.getByRole('button', { name: 'Retry order' }).click()
+>   const response = await replay
+>   expect(response.status()).toBe(200)
+>   expect(await response.json()).toEqual(committed)
+>   await expect(page.getByRole('status')).toHaveText('Receipt ' + committed!.id + ' · $20')
+>   await expect(count).toBeEnabled()
+>   await page.reload()
+>   await expect(page.getByRole('button', { name: 'Place new order' })).toBeEnabled()
+> })
+>
+> test('the public route rejects invalid input and conflicting reuse', async ({ request }) => {
+>   const attempt = crypto.randomUUID()
+>   const buy = (quantity: number) => request.post('/api/orders', { data: { attempt, quantity } })
+>   expect((await buy(0)).status()).toBe(400)
+>   expect((await buy(1)).status()).toBe(201)
+>   const conflict = await buy(2)
+>   expect(conflict.status()).toBe(409)
+>   expect(await conflict.json()).toEqual({ error: 'Attempt already used' })
+> })
+> ```
+
+### Read the failure in sequence
+
+1. A mobile-width Chromium window selects two bowls. The browser sees $20. This is a small viewport, not a physical phone.
+2. `route.fetch()` forwards the real request. Capture its 201 receipt. `route.abort()` withholds that response from the page. `times: 1` confines the fault to one attempt.
+3. Reload. Check that two bowls remain selected and locked. A new page with no pending purchase must fail here.
+4. Register the response listener **before** clicking retry. Expect 200 and the exact saved receipt. Two receipts can cost $20, so matching totals alone would miss a duplicate.
+5. Reload once more. A new purchase should be available. The public HTTP check separately covers invalid quantity and conflicting reuse through the Next.js route.
+
+The Playwright configuration restricts the destination to a local test port, keeps a trace on failure and uses one worker for this shared twelve-bowl deployment. Each journey has its own browser state. Add separate inventory fixtures before increasing parallel writers.[^testplaywright]
+
+> [!example]- playwright.config.ts
+> ```ts
+> import { defineConfig } from '@playwright/test'
+>
+> const baseURL = process.env.TEST_WEB
+> if (!baseURL || !/^http:\/\/127\.0\.0\.1:\d+$/.test(baseURL)) {
+>   throw new Error('Use npm run test:e2e to start a private test deployment')
+> }
+> export default defineConfig({
+>   testDir: './tests/e2e',
+>   workers: 1,
+>   forbidOnly: true,
+>   use: {
+>     baseURL, trace: 'retain-on-failure',
+>     launchOptions: { executablePath: process.env.CHROMIUM_PATH }
+>   }
+> })
+> ```
+
+### Diagnose a failure before adding retries
+
+| First failure | What to inspect |
+| --- | --- |
+| Wrong dollar total | Run the price and basket tests without Docker |
+| No 201 from the intercepted write | Check migration output, readiness and the API logs |
+| Reload shows a new order | Check when the browser saves and clears the pending attempt |
+| Replay returns 201 | Compare the two attempt identifiers and inspect the unique constraint |
+| Restore mismatch | Compare ordered rows in the original and restored databases |
+
+Open a failed run with `npx playwright show-trace path/to/trace.zip` using the path printed by the runner. Look at the screen before the first failure, the outgoing request and the response. Keep traces private. A retry that hides the original failure is poor evidence for shipping.
+
+### Put the checks in continuous integration
+
+Continuous integration, or CI, repeats the same checks on a clean machine when code changes. The repository workflow runs for changes to the companion or its workflow and can also be started manually. It installs the locked dependencies, checks TypeScript, runs the fast suite, installs Chromium and then runs the disposable stack.[^testactions][^testplaywrightci]
+
+> [!example]- .github/workflows/scale.yml
+> ```yml
+> name: Scaling Saffron
+> on:
+>   push:
+>     branches: [main]
+>     paths: ['labs/scale/**', '.github/workflows/scale.yml']
+>   pull_request:
+>     paths: ['labs/scale/**', '.github/workflows/scale.yml']
+>   workflow_dispatch:
+>
+> permissions:
+>   contents: read
+>
+> jobs:
+>   checkout-tests:
+>     runs-on: ubuntu-24.04
+>     timeout-minutes: 20
+>     defaults:
+>       run:
+>         working-directory: labs/scale
+>     steps:
+>       - uses: actions/checkout@v7
+>         with:
+>           persist-credentials: false
+>       - uses: actions/setup-node@v7
+>         with:
+>           node-version: 24.22.3
+>           cache: npm
+>           cache-dependency-path: labs/scale/package-lock.json
+>       - run: npm ci
+>       - run: npm run check
+>       - run: npm run test:coverage
+>       - run: npx playwright install --with-deps chromium --only-shell
+>       - run: npm run test:stack
+> ```
+
+If building a separate repository with `package.json` at its root, remove the workflow's `working-directory` setting, use `package-lock.json` as the cache path and adapt the path filters. Keep the original layout when contributing to Break Point.
+
+### Read coverage honestly
+
+`vitest.config.ts` selects test files and V8 coverage. Open `coverage/index.html` after `npm run test:coverage`. Pick one missed branch and write a changed input that would fail if that branch disappeared. The report shows which lines ran in the fast suite. The separate Docker and browser runs do not feed this report.[^testvitestcoverage]
+
+> [!example]- vitest.config.ts
+> ```ts
+> import { defineConfig } from 'vitest/config'
+>
+> export default defineConfig({
+>   test: {
+>     include: ['tests/unit/**/*.test.{ts,tsx}', 'tests/integration/**/*.test.ts'],
+>     coverage: {
+>       provider: 'v8',
+>       include: ['price.ts', 'api/*.ts', 'app/**/*.tsx', 'app/api/**/*.ts'],
+>       reporter: ['text', 'html']
+>     }
+>   }
+> })
+> ```
+
+> [!ai] Local verification
+> A clean install passed 16 fast Vitest examples, six PostgreSQL and Redis integration examples and three Playwright checks, followed by a comparison of the restored stock and receipts. The Playwright download endpoint returned HTTP 403 on the development host, so the local runs used an already installed Chromium executable via `CHROMIUM_PATH`. CI installs its own browser. Stripe and S3 checks use offline fixtures.
+
+> [!question]- All functional tests passed. Can you promise six checkouts per second?
+> No. The tests establish specific outcomes. Use the separate timed load exercise with realistic arrivals and record latency, error rate and saturation before promising capacity.
+
 ## Check yourself
 
 > [!question]- With a budget of 40 connections and five per process, can eight replicas roll out one extra copy?
@@ -159,6 +341,16 @@ Keep the results, release revision, restore time and rollback instructions. The 
 [^promquery]: [[src 2026-12-29 scale promquery]] · Prometheus 3.17.0 rate.
 
 [^compose]: [[src 2026-12-29 scale compose]] · Docker Compose startup.
+
+[^testvitestcoverage]: [[src 2026-12-29 testing vitestcoverage]] · Vitest 5.1.2 coverage.
+
+[^testplaywright]: [[src 2026-12-29 testing playwright]] · Playwright 1.66.1 browser tests.
+
+[^testplaywrightnet]: [[src 2026-12-29 testing playwrightnet]] · Playwright 1.66.1 network interception.
+
+[^testplaywrightci]: [[src 2026-12-29 testing playwrightci]] · Playwright 1.66.1 CI.
+
+[^testactions]: [[src 2026-12-29 testing actions]] · GitHub Actions setup-node 7.2.0.
 
 > [!lesson-nav] Scaling Saffron · 13 of 13
 > [[Scaling Saffron Workers and Event Streams|← Previous]] · [[_Scaling Saffron|Topic map]] · [[_Node Backend|Next → Node Backend]]

@@ -4,7 +4,7 @@ title: "Scaling Saffron From Idea to Ubuntu"
 description: "Turn a kitchen promise into acceptance tests and install Node on Ubuntu."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale nvm]]", "[[src 2026-12-29 scale nodets24]]", "[[src 2026-12-29 scale npm]]"]
+sources: ["[[src 2026-12-29 scale nvm]]", "[[src 2026-12-29 scale nodets24]]", "[[src 2026-12-29 scale npm]]", "[[src 2026-12-29 testing vitest]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -73,7 +73,7 @@ cd ~/olive
 printf '24.22.3\n' > .nvmrc
 npm init -y
 npm pkg set type=module
-printf 'node_modules/\n.next/\n.env*\n*.dump\n*.tsbuildinfo\nnext-env.d.ts\n' > .gitignore
+printf 'node_modules/\ncoverage/\ntest-results/\nplaywright-report/\n.next/\n.env*\n*.dump\n*.tsbuildinfo\nnext-env.d.ts\n' > .gitignore
 git init
 node -e 'console.log(2 * 1000)'
 ```
@@ -101,6 +101,64 @@ Run the export again in each shell. Stay in `~/olive` for every build step. Type
 
 A [[Programming Fundamentals First Words#Dependency|dependency]] is code you rely on. Installing one can bring in others. Review changes to both package files together. A clean install with `npm ci` requires a matching lock and replaces installed dependencies.[^npm]
 
+## Turn a promise into a failing test
+
+A test is a small program that tries an example and checks the answer. For two bowls, the expected answer is 2,000 cents. Write that number down before the pricing code exists. This gives you an independent way to detect a mistake.
+
+### Choose the cheapest convincing check
+
+| Question | Smallest useful test | What a pass still leaves open |
+| --- | --- | --- |
+| Did we apply free delivery at exactly $20? | Unit test of one calculation | Whether a stranger can submit a forged price |
+| Does selecting two update the total? | Component test of the basket | Whether the website can reach the API |
+| Can two buyers spend one bowl? | Integration test connecting real code and PostgreSQL | Whether a browser retry preserves its identifier |
+| Can Mina recover after a reload? | End-to-end test through the deployed website | Whether a real bank settles or a courier arrives |
+
+A **unit** is one small behavior you can exercise alone. An **integration** joins real pieces. **End to end**, often shortened to E2E, starts at the user's entry point and checks a result at the far end of the journey. Choose the scope from the failure you are trying to catch.
+
+### Install Vitest and read a failure
+
+Vitest finds examples and reports which [[Programming Fundamentals First Words#Assertion|assertion]] failed. An assertion compares what happened to what should have happened. A green check for `2 + 2` says nothing about delivery. Use an example from the cook.[^testvitest]
+
+```bash
+cd ~/olive
+npm i -DE vitest@5.1.2 @vitest/coverage-v8@5.1.2
+mkdir -p tests/unit
+cp "$REF/vitest.config.ts" .
+npm pkg set scripts.test="vitest run tests/unit" scripts.test:watch="vitest tests/unit" scripts.test:coverage="vitest run tests/unit --coverage"
+```
+
+Create `price.ts` with this deliberately incomplete rule. If you already have the finished lab, try the change in a scratch copy.
+
+```ts
+export function quote(quantity: number) {
+  return quantity * 1000 + 300
+}
+```
+
+Create `tests/unit/price.test.ts` from the table below. Each inner pair supplies the input and the independently agreed answer. `%i` prints each integer in the test name. `toBe` compares the computed number to the expected one.
+
+> [!example]- tests/unit/price.test.ts
+> ```ts
+> import { expect, test } from 'vitest'
+> import { quote } from '../../price.ts'
+>
+> test.each([[1, 1300], [2, 2000], [3, 3000], [6, 6000]])(
+>   '%i bowls cost %i cents including delivery', (quantity, total) => {
+>     expect(quote(quantity)).toBe(total)
+>   })
+> ```
+
+```bash
+npm test
+npm run test:watch
+```
+
+One bowl passes. Two should report expected 2,000 and received 2,300. You have reproduced a pricing bug. Replace the unconditional fee with the threshold rule in [[Scaling Saffron First Hono API#Make a rule you can run twice|the first pricing function]]. Save and watch the four examples pass. Press `q` to leave watch mode.
+
+> [!question]- Change “below” to “at or below”. Which row detects it?
+> Exactly two bowls. The one-bowl and three-bowl results stay correct. This is why testing only a cheap and an expensive order misses the boundary.
+
 ## Check yourself
 
 > [!question]- If yesterday’s average was low, can you skip the rush test?
@@ -116,6 +174,8 @@ A [[Programming Fundamentals First Words#Dependency|dependency]] is code you rel
 [^nodets24]: [[src 2026-12-29 scale nodets24]] · Node.js 24.22.3.
 
 [^npm]: [[src 2026-12-29 scale npm]] · npm 11.19.1.
+
+[^testvitest]: [[src 2026-12-29 testing vitest]] · Vitest 5.1.2.
 
 > [!lesson-nav] Scaling Saffron · 1 of 13
 > [[_Scaling Saffron|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron First Hono API|Next → First Hono API]]

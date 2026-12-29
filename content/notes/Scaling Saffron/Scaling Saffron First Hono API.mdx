@@ -4,7 +4,7 @@ title: "Scaling Saffron First Hono API"
 description: "Build a Hono quote endpoint and reject malformed baskets before they reach the kitchen."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale hono]]", "[[src 2026-12-29 scale adapter]]", "[[src 2026-12-29 scale honoapi]]", "[[src 2026-12-29 scale nodets24]]"]
+sources: ["[[src 2026-12-29 scale hono]]", "[[src 2026-12-29 scale adapter]]", "[[src 2026-12-29 scale honoapi]]", "[[src 2026-12-29 scale nodets24]]", "[[src 2026-12-29 testing vitest]]", "[[src 2026-12-29 testing hono]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -50,25 +50,35 @@ Now try `quote(0)`. It returns 300. Our arithmetic assumes a valid basket. The [
 
 ## Answer one address
 
-Create this starter `api/server.ts`. Keep it until the database chapter. A [[Programming Fundamentals First Words#Request|request]] includes a verb and a path. `GET /live` asks for a fact. `POST /quote` submits a basket. Each handler gets a context named `c` for this particular exchange.[^honoapi]
+Create `api/app.ts` for the starter routes. Keeping the listener in its own file lets a test send a request without occupying a port. A [[Programming Fundamentals First Words#Request|request]] includes a verb and a path. `GET /live` asks for a fact. `POST /quote` submits a basket. Each handler gets a context named `c` for this particular exchange.[^honoapi]
 
 ```ts
 import { Hono } from 'hono'
-import { serve } from '@hono/node-server'
 import { quote } from '../price.ts'
 
-const api = new Hono()
-api.get('/live', c => c.json({ alive: true }))
-api.post('/quote', async c => {
-  const body = await c.req.json().catch(() => null)
-  if (!body || typeof body !== 'object' || !('quantity' in body))
-    return c.json({ error: 'Missing quantity' }, 400)
-  const n = body.quantity
-  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 6)
-    return c.json({ error: 'Choose one through six bowls' }, 400)
-  return c.json({ cents: quote(n) })
-})
-serve({ fetch: api.fetch, hostname: '127.0.0.1', port: 4000 })
+export function createApi() {
+  const api = new Hono()
+  api.get('/live', c => c.json({ alive: true }))
+  api.post('/quote', async c => {
+    const body = await c.req.json().catch(() => null)
+    if (!body || typeof body !== 'object' || !('quantity' in body))
+      return c.json({ error: 'Missing quantity' }, 400)
+    const n = body.quantity
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 6)
+      return c.json({ error: 'Choose one through six bowls' }, 400)
+    return c.json({ cents: quote(n) })
+  })
+  return api
+}
+```
+
+Now create `api/server.ts`. This file starts the listener once. Each call to `createApi()` builds a separate application with the same routes.
+
+```ts
+import { serve } from '@hono/node-server'
+import { createApi } from './app.ts'
+
+serve({ fetch: createApi().fetch, hostname: '127.0.0.1', port: 4000 })
 ```
 
 `async` allows the handler to wait for a body with `await`. A failed parse becomes `null`. `||` means any failing condition is enough. Returning early stops an invalid order before pricing. [[Programming Fundamentals First Words#JSON|JSON]] uses quoted keys. The number `2` and the string `"2"` are different inputs.
@@ -91,6 +101,42 @@ Expect status 200 with `alive`, 200 with 2,000 cents and two 400 replies. `-i` i
 
 The application rule stays in `price.ts`. Hono owns input and status codes. SQL will own the decision about available stock. This division lets you replace a screen without moving a money rule.
 
+## Test a Hono request without starting a server
+
+A caller offers one cent for two bowls. Ask the real Hono route for a quote and assert lunch still costs 2,000 cents. `app.request` builds a request in this process, so the API terminal can be stopped.[^testhono]
+
+Create `tests/unit/api.test.ts` with this first test. Later we will add examples for readiness and the database. Start with a working handler, then deliberately let `body.cents` override the answer and see why the test fails.
+
+```ts
+import { expect, test } from 'vitest'
+import { createApi } from '../../api/app.ts'
+
+test('a client cannot set the price', async () => {
+  const response = await createApi().request('/quote', {
+    method: 'POST', body: JSON.stringify({ quantity: 2, cents: 1 })
+  })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ cents: 2000 })
+})
+```
+
+Run `npm test -- -t "a client cannot set the price"`. The separator forwards the title filter to Vitest. `await` waits for the reply and again for its body. `toEqual` checks the fields of the returned object. An assertion on status alone would also accept a successful one-cent quote.[^testvitest]
+
+### Change the kind of input
+
+Add this example below the first. Deliberately supply broken JSON, a string representing a number, a fraction and a number beyond the six-bowl limit. Each failure should be a client error. A server crash or an unexpected success fails the same check.
+
+```ts
+test.each(['{', '{"quantity":"2"}', '{"quantity":1.5}', '{"quantity":7}'])(
+  'rejects %s', async body => {
+    const reply = await createApi().request('/quote', { method: 'POST', body })
+    expect(reply.status).toBe(400)
+  })
+```
+
+> [!question]- All route tests pass but curl gets connection refused. Where do you look?
+> The tests never open a socket. Check the command that starts `api/server.ts`, the bound address and the port. Keep one real network check in the deployment suite.
+
 ## Check yourself
 
 > [!question]- Why run the TypeScript checker when Node already started?
@@ -108,6 +154,10 @@ The application rule stays in `price.ts`. Hono owns input and status codes. SQL 
 [^honoapi]: [[src 2026-12-29 scale honoapi]] · Hono Context 5.0.6.
 
 [^nodets24]: [[src 2026-12-29 scale nodets24]] · Node.js 24.22.3.
+
+[^testvitest]: [[src 2026-12-29 testing vitest]] · Vitest 5.1.2.
+
+[^testhono]: [[src 2026-12-29 testing hono]] · Hono 5.0.6 testing.
 
 > [!lesson-nav] Scaling Saffron · 2 of 13
 > [[Scaling Saffron From Idea to Ubuntu|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron React and Next.js Basket|Next → React and Next.js Basket]]

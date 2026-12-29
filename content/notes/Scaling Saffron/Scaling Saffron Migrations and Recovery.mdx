@@ -4,7 +4,7 @@ title: "Scaling Saffron Migrations and Recovery"
 description: "Upgrade an existing shop, restore a backup and compare the receipts."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale pgdump]]", "[[src 2026-12-29 scale pgrestore]]", "[[src 2026-12-29 scale pg]]"]
+sources: ["[[src 2026-12-29 scale pgdump]]", "[[src 2026-12-29 scale pgrestore]]", "[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 testing vitestfixtures]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -99,6 +99,33 @@ Suppose a new kitchen wants a pickup code. First add a nullable column. Deploy c
 
 Record each applied filename and checksum in a migration history and allow one release job to run changes. Never edit an applied migration to fix a mistake on another machine. Write the next change. An old application can still read the original columns if you roll it back. Restoring yesterday's database over today's sales is a data-loss decision.
 
+## Test an upgrade with existing orders
+
+A migration can pass on an empty database while refilling sold stock on an existing one. Create a real receipt first, apply both migrations twice and retry the original key. The restored answer must be the original receipt, with ten remaining and no invented payment.
+
+Read the final example in `tests/integration/orders.test.ts`. Its [[Scaling Saffron PostgreSQL and Drizzle#Test a constraint at the database door|shop fixture]] starts on migration 001, which represents an older release.[^testvitestfixtures]
+
+```ts
+const key = crypto.randomUUID()
+const first = await reserve(shop, key, 2)
+expect(first.status).toBe(201)
+for (const name of ['001', '002', '001', '002']) {
+  await shop.query(await sqlFile(name))
+}
+expect(await reserve(shop, key, 2)).toEqual({ status: 200, body: first.body })
+```
+
+This is an excerpt inside the existing test. Use `npm run test:integration` after the Docker checkpoint. Try changing the seed in a scratch copy to overwrite the remaining quantity on conflict. A working table with twelve remaining should fail the ten-bowl assertion. Restore the original before continuing.
+
+### Test the recovery path separately
+
+The browser suite creates actual orders. After it passes, `tests/stack.sh` streams a custom archive through a pipe into a separate database called `rehearsal`. Bash `pipefail` makes a failed dump visible even if another command in the pipeline exits normally.
+
+The script runs the same ordered query on both sides and compares the receipt identifiers, attempt keys, dish numbers, quantities, cents and stock. A different order of rows would produce a false alarm without `ORDER BY`. Compare the result to the manual [[Scaling Saffron Migrations and Recovery#Restore somewhere else|restore drill]].
+
+> [!question]- Does this establish that the off-site backup meets the owner's recovery deadline?
+> It checks a fresh local archive with a small dataset. Still rehearse remote retrieval, credentials, larger data, additional payment and job records, and wall-clock recovery time.
+
 ## Check yourself
 
 > [!question]- A dump is on the same failed disk. How long does recovery take?
@@ -114,6 +141,8 @@ Record each applied filename and checksum in a migration history and allow one r
 [^pgrestore]: [[src 2026-12-29 scale pgrestore]] · PostgreSQL 17 restore.
 
 [^pg]: [[src 2026-12-29 scale pg]] · PostgreSQL 17 INSERT.
+
+[^testvitestfixtures]: [[src 2026-12-29 testing vitestfixtures]] · Vitest 5.1.2 test context.
 
 > [!lesson-nav] Scaling Saffron · 6 of 13
 > [[Scaling Saffron Checkout Under Contention|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Docker and the First VPS|Next → Docker and the First VPS]]
