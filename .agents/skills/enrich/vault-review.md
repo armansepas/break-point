@@ -52,44 +52,44 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 ## Code Quality
 
 - `code-quality/biome-linting` · Unread
-- `code-quality/biome-setup` · Unread
-- `code-quality/ci` · Practice added — Reproduce the missing menu
-- `code-quality/choosing-a-toolchain` · Unread
+- `code-quality/biome-setup` · Links repaired only
+- `code-quality/ci` · Practice added — Reproduce the missing menu. Turborepo teaching section and exercises added
+- `code-quality/choosing-a-toolchain` · Links repaired only
 - `code-quality/commit-messages` · Unread
 - `code-quality/editor-setup` · Unread
 - `code-quality/git-hooks` · Unread
 - `code-quality/overview` · Unread
-- `code-quality/oxfmt` · Unread
+- `code-quality/oxfmt` · Links repaired only
 - `code-quality/oxlint` · Unread
-- `code-quality/index` · Map links added
+- `code-quality/index` · Map links added · Links repaired
 
 ## Networking
 
 - `networking/dns-resolution` · Practice added — Plan an address change
 - `networking/http-versions` · Unread
 - `networking/ip-addresses-and-ports` · Unread
-- `networking/nginx-basics` · Unread
-- `networking/nginx-in-production` · Unread
+- `networking/nginx-basics` · Links repaired only
+- `networking/nginx-in-production` · Links repaired only
 - `networking/overview` · Unread
 - `networking/routing-nat-and-proxies` · Unread
 - `networking/tcp-and-udp` · Unread
 - `networking/tls-and-certificates` · Unread
 - `networking/start-here` · Unread
-- `networking/index` · Map links added
+- `networking/index` · Map links added · Links repaired
 
 ## Web Platform
 
-- `web-platform/cors-and-preflight` · Unread
-- `web-platform/cookies` · Unread
-- `web-platform/fetch-api` · Unread
+- `web-platform/cors-and-preflight` · Links repaired only
+- `web-platform/cookies` · Links repaired only
+- `web-platform/fetch-api` · Links repaired only
 - `web-platform/http-headers` · Unread
-- `web-platform/http-methods` · Unread
+- `web-platform/http-methods` · Links repaired only
 - `web-platform/http-status-codes` · Practice added — Handle a bodyless success
 - `web-platform/indexeddb` · Unread
 - `web-platform/overview` · Unread
-- `web-platform/scenario-sign-in-works-in-postman-but-not-in-the-browser` · Unread
+- `web-platform/scenario-sign-in-works-in-postman-but-not-in-the-browser` · Links repaired only
 - `web-platform/web-storage` · Unread
-- `web-platform/index` · Map links added
+- `web-platform/index` · Map links added · Links repaired
 
 ## JavaScript
 
@@ -290,7 +290,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `front-end-interview/behavioral/behavioral-expert` · Unread
 - `front-end-interview/behavioral/behavioral-intermediate` · Unread
 - `front-end-interview/behavioral/behavioral-senior` · Unread
-- `front-end-interview/field-guide` · Practice added — A click inside Save
+- `front-end-interview/field-guide` · Practice added — A click inside Save. Tailwind CSS teaching section and exercises added
 - `front-end-interview/git-and-ci-cd/git-and-ci-cd-basics` · Unread
 - `front-end-interview/git-and-ci-cd/git-and-ci-cd-expert` · Unread
 - `front-end-interview/git-and-ci-cd/git-and-ci-cd-intermediate` · Unread
@@ -372,7 +372,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `scaling-saffron/lunch-rush` · Unread
 - `scaling-saffron/checkout` · Practice added — Sell the last bowl once
 - `scaling-saffron/deploy` · Unread
-- `scaling-saffron/hono` · Unread
+- `scaling-saffron/hono` · Hono teaching section and exercises added
 - `scaling-saffron/ubuntu` · Unread
 - `scaling-saffron/monitoring` · Unread
 - `scaling-saffron/recovery` · Unread
@@ -390,34 +390,34 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `node-backend/interview/index` · New bank map
 - `node-backend/interview/requests-and-workers` · Twelve request and worker cases
 
-- `node-backend/error-handling` · Unread
+- `node-backend/error-handling` · Links repaired only
 - `node-backend/event-loop` · Unread
-- `node-backend/fetch` · Unread
+- `node-backend/fetch` · Links repaired only
 - `node-backend/graceful-shutdown` · Unread
-- `node-backend/http-server` · Unread
-- `node-backend/middleware` · Practice added — Put the guard in the right place
-- `node-backend/modules-and-typescript` · Unread
-- `node-backend/overview` · Unread
+- `node-backend/http-server` · Links repaired only
+- `node-backend/middleware` · Practice added — Put the guard in the right place · Links repaired
+- `node-backend/modules-and-typescript` · Links repaired only
+- `node-backend/overview` · Links repaired only
 - `node-backend/process-and-config` · Unread
 - `node-backend/streams` · Unread
-- `node-backend/structured-logging` · Unread
+- `node-backend/structured-logging` · Sentry teaching section and exercises added
 - `node-backend/testing` · Unread
-- `node-backend/index` · Map links added
+- `node-backend/index` · Map links added · Links repaired
 
 ## Auth Concepts
 
-- `auth-concepts/access-and-refresh-tokens` · Unread
-- `auth-concepts/csrf-and-samesite` · Unread
-- `auth-concepts/capstone-job-board-token-api` · Unread
-- `auth-concepts/jwt` · Unread
-- `auth-concepts/oauth-and-oidc` · Unread
-- `auth-concepts/overview` · Unread
-- `auth-concepts/password-hashing` · Unread
-- `auth-concepts/rbac` · Practice added — Scope the refund decision
-- `auth-concepts/scenario-revoke-access-immediately` · Unread
-- `auth-concepts/sessions-and-cookies` · Unread
+- `auth-concepts/access-and-refresh-tokens` · Links repaired only
+- `auth-concepts/csrf-and-samesite` · Links repaired only
+- `auth-concepts/capstone-job-board-token-api` · Links repaired only
+- `auth-concepts/jwt` · Links repaired only
+- `auth-concepts/oauth-and-oidc` · Links repaired only
+- `auth-concepts/overview` · Links repaired only
+- `auth-concepts/password-hashing` · Links repaired only
+- `auth-concepts/rbac` · Practice added — Scope the refund decision · Links repaired
+- `auth-concepts/scenario-revoke-access-immediately` · Links repaired only
+- `auth-concepts/sessions-and-cookies` · Better Auth teaching section and exercises added
 - `auth-concepts/token-storage-and-xss` · Unread
-- `auth-concepts/index` · Map links added
+- `auth-concepts/index` · Map links added · Links repaired
 
 ## SQL
 
@@ -491,18 +491,18 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 ## Caching
 
 - `caching/cdns-and-shared-caches` · Unread
-- `caching/capstone-jobs-api-cache-layer` · Unread
-- `caching/http-cache-control` · Unread
-- `caching/http-validation-with-etag` · Unread
+- `caching/capstone-jobs-api-cache-layer` · Links repaired only
+- `caching/http-cache-control` · Links repaired only
+- `caching/http-validation-with-etag` · Links repaired only
 - `caching/in-memory-lru-vs-redis` · Unread
 - `caching/keys` · Practice added — Separate price variants
 - `caching/overview` · Unread
-- `caching/patterns` · Unread
+- `caching/patterns` · TanStack Query teaching section and exercises added
 - `caching/scenario-salary-insights-under-a-staleness-budget` · Unread
 - `caching/stampede-protection` · Unread
 - `caching/ttl-and-invalidation` · Unread
 - `caching/start-here` · Unread
-- `caching/index` · Map links added
+- `caching/index` · Map links added · Links repaired
 
 ## Elasticsearch
 
@@ -525,24 +525,24 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Go
 
-- `go/errors` · Unread
+- `go/errors` · Links repaired only
 - `go/generics` · Unread
 - `go/goroutines-and-channels` · Unread
-- `go/http-server` · Unread
+- `go/http-server` · Links repaired only
 - `go/json` · Unread
 - `go/methods-and-interfaces` · Unread
-- `go/overview` · Unread
-- `go/packages-and-modules` · Unread
+- `go/overview` · Links repaired only
+- `go/packages-and-modules` · Links repaired only
 - `go/saffron-dispatch-board` · Unread
 - `go/saffron-dispatch-tests` · Unread
 - `go/slices-and-maps` · Practice added — Read a three-way lookup
-- `go/sync-and-context` · Unread
+- `go/sync-and-context` · Links repaired only
 - `go/testing-and-tooling` · Unread
 - `go/types-and-structs` · Unread
 - `go/what-is-new` · Unread
 - `go/interview/courier-dispatch` · Unread
 - `go/interview/index` · Unread
-- `go/index` · Map links added
+- `go/index` · Map links added · Links repaired
 
 ## Python
 
@@ -624,7 +624,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `web-scraping/politeness-and-legality` · Unread
 - `web-scraping/retries-and-backoff` · Unread
 - `web-scraping/storing-results` · Unread
-- `web-scraping/use-an-api-instead` · Unread
+- `web-scraping/use-an-api-instead` · Links repaired only
 - `web-scraping/index` · Map links added
 
 ## pandas
@@ -725,7 +725,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `fastapi/patch-semantics` · Unread
 - `fastapi/rag-evaluation` · Unread
 - `fastapi/rag-ingestion-and-migrations` · Unread
-- `fastapi/rag-local-lab` · Unread
+- `fastapi/rag-local-lab` · Links repaired only
 - `fastapi/rag-quotas-and-deadlines` · Unread
 - `fastapi/rag-request-contracts` · Unread
 - `fastapi/rag-service-calls` · Unread
@@ -786,33 +786,33 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `project-architectures/dependency-direction-and-boundaries` · Practice added — Replace the receipt printer
 - `project-architectures/domain-driven-design-basics` · Unread
 - `project-architectures/extracting-dispatch` · Unread
-- `project-architectures/feature-folders-and-vertical-slices` · Unread
+- `project-architectures/feature-folders-and-vertical-slices` · Links repaired only
 - `project-architectures/feature-sliced-design` · Unread
-- `project-architectures/folder-structures-for-nextjs-and-hono` · Unread
-- `project-architectures/hexagonal-ports-and-adapters` · Unread
-- `project-architectures/layered-architecture` · Unread
-- `project-architectures/monolith-vs-microservices-vs-serverless` · Unread
-- `project-architectures/monorepo-vs-polyrepo` · Unread
+- `project-architectures/folder-structures-for-nextjs-and-hono` · Links repaired only
+- `project-architectures/hexagonal-ports-and-adapters` · Links repaired only
+- `project-architectures/layered-architecture` · Links repaired only
+- `project-architectures/monolith-vs-microservices-vs-serverless` · Links repaired only
+- `project-architectures/monorepo-vs-polyrepo` · Links repaired only
 - `project-architectures/overview` · Unread
 - `project-architectures/saffron-module-boundaries` · Unread
 - `project-architectures/what-is-new` · Unread
 - `project-architectures/start-here` · Unread
-- `project-architectures/index` · Map links added
+- `project-architectures/index` · Map links added · Links repaired
 
 ## System Design
 
 - `system-design/interview/saffron-at-scale` · Unread
 - `system-design/interview/index` · Unread
 - `system-design/start-here` · Unread
-- `system-design/caching-and-cdns` · Unread
-- `system-design/consistency-and-cap` · Unread
+- `system-design/caching-and-cdns` · Links repaired only
+- `system-design/consistency-and-cap` · Links repaired only
 - `system-design/databases-and-sharding` · Unread
 - `system-design/dinner-rush-capacity` · Practice added — Drain the dinner backlog
 - `system-design/durable-courier-claims` · Unread
-- `system-design/idempotency-and-rate-limiting` · Unread
+- `system-design/idempotency-and-rate-limiting` · Links repaired only
 - `system-design/interview-playbook` · Unread
 - `system-design/nearby-courier-search` · Unread
-- `system-design/observability` · Unread
+- `system-design/observability` · OpenTelemetry teaching section and exercises added
 - `system-design/overview` · Unread
 - `system-design/queues-and-events` · Unread
 - `system-design/reliability-patterns` · Unread
@@ -822,7 +822,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `system-design/search` · Unread
 - `system-design/tracking-during-outages` · Unread
 - `system-design/what-is-new` · Unread
-- `system-design/index` · Map links added
+- `system-design/index` · Map links added · Links repaired
 
 ## Rust
 

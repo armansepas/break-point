@@ -35,3 +35,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Added paired practice to 42 lessons with routes from all 42 subject maps, traced promise timing and tested the Node 24.22.3 middleware lab. Full source and page review remains open.
 - [2026-12-29] enrich | Kafka 4.4 reference and 4.1.1 lab → +2 lessons on replication, compaction and recovery, +4 interview questions.
 - [2026-12-29] enrich | Node Backend → added worker thread lab on 24.22.3, connected shared concurrency prerequisites and opened a 12-question interview bank.
+- [2026-12-29] enrich | Repaired missing cross-topic links with seven sourced teaching sections and paired exercises, plus four broken local or source references.

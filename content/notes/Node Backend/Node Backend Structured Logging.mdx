@@ -4,7 +4,7 @@ title: "Node Backend Structured Logging"
 description: "Log one JSON object per line to stdout, with the same fields every time (time, level, msg, requestId, …). Use AsyncLocalStorage so every line written during a request carries that request's id without passing it around."
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 linked tool guides]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -145,7 +145,7 @@ Whether a write to stdout is sync or async depends on where it goes:[^2]
 | a small service, zero dependencies, you control every field | high volume: async batching off the main thread, redaction rules, transports |
 
 > [!ai] Added context, not from a source
-> pino (*no topic yet*, v10.4.0 on npm as of 2026-11-29) is the usual choice for Node APIs and is used by Fastify. It was not tested for this note. For traces and metrics next to logs, see [[_OpenTelemetry|OpenTelemetry]]; for error reporting, [[_Sentry|Sentry]].
+> pino (*no topic yet*, v10.4.0 on npm as of 2026-11-29) is the usual choice for Node APIs and is used by Fastify. It was not tested for this note. For traces and metrics next to logs, see [[System Design Observability#Follow an OpenTelemetry trace|OpenTelemetry]]; for error reporting, [[Node Backend Structured Logging#Report a caught error to Sentry|Sentry]].
 
 ## Gotchas
 
@@ -154,6 +154,26 @@ Whether a write to stdout is sync or async depends on where it goes:[^2]
 
 > [!warning] Leaving the store
 > Code started *outside* `requestContext.run()` (e.g. a timer created at startup) has no store, so its lines have no `requestId`. That's correct, not a bug.
+
+## Report a caught error to Sentry
+
+Sentry can receive an [[Programming Fundamentals First Words#Exception|exception]] that a program caught. For example, a receipt formatter fails, the customer sees a fallback and the team receives a report about the failure.[^linkedtool]
+
+In a local simulation, replace the reporting service with an empty list. When formatting throws, append the error category once and display the plain receipt. A handled failure may leave the HTTP response successful. An error report and a request count answer different questions.
+
+> [!ai] Practice case
+> Design a check using one valid receipt and one missing a required field. Assume the latter makes the formatter throw.
+
+> [!example]- Compare your answer
+> Expect a formatted receipt, a plain fallback and one captured exception. With an initialized SDK, `captureException` takes the error. Use a test double here so nothing leaves the machine.
+
+The helper and its caller both report the same caught error. Two reports appear for one request. What should change?
+
+> [!tip]- Hint
+> Mark each point where the same exception is reported.
+
+> [!success]- Check the diagnosis
+> Choose one layer to report this failure and have the other pass it along. Count calls to the test double, then test two independent failures to ensure both still appear. Review [[Node Backend Structured Logging#6. What not to log]].
 
 ## Check yourself
 
@@ -169,13 +189,15 @@ Whether a write to stdout is sync or async depends on where it goes:[^2]
 
 ## Related
 
-[[Node Backend Middleware]] · [[Node Backend Error Handling]] · [[Node Backend Process and Config]] · [[_OpenTelemetry|OpenTelemetry]] · [[_Sentry|Sentry]]
+[[Node Backend Middleware]] · [[Node Backend Error Handling]] · [[Node Backend Process and Config]] · [[System Design Observability#Follow an OpenTelemetry trace|OpenTelemetry]] · [[Node Backend Structured Logging#Report a caught error to Sentry|Sentry]]
 
 [^1]: [[src 2026-11-29 node-backend docs]]: async_context (`AsyncLocalStorage`, logger example)
 [^2]: [[src 2026-11-29 node-backend docs]]: process (A note on process I/O)
 [^3]: [[src 2026-11-29 node-backend docs]]: process (`process.exit`)
 
 [^focus]: [[src 2026-11-29 node-backend docs]]
+
+[^linkedtool]: [[src 2026-12-29 linked tool guides#Sentry]]
 
 > [!lesson-nav] Node Backend · 8 of 13
 > [[Node Backend Error Handling|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Graceful Shutdown|Next → Graceful Shutdown]]
