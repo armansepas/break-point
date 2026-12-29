@@ -1,0 +1,106 @@
+---
+id: sqlite/strict-tables-and-generated-columns
+title: "SQLite Strict Tables and Generated Columns"
+description: "A code written as 0007 can become the number 7 before checkout sees it. Choose which values must preserve spelling and which should participate in arithmetic."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 sqlite production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, enriched, howto]
+---
+
+# SQLite Strict Tables and Generated Columns
+
+## 80/20
+
+A code written as 0007 can become the number 7 before checkout sees it. Choose which values must preserve spelling and which should participate in arithmetic.[^focus] [Check yourself](#check-yourself)
+
+A pharmacy marks package 0007 for shelf A and package 7 for shelf B. A restaurant sees two portions at 325 cents. Both tablets receive text from a scanner. One must keep every character. The other must multiply numbers. A uniform “convert all digits” rule loses information before either screen opens.
+
+## Inspect the value that survived
+
+A storage class describes a value actually stored. An affinity is the column’s preference when a value arrives. In an ordinary table an integer preference can store the input text `'0007'` as the integer 7. A [[SQLite Receipts on a Tablet#Predict the stored type|type inspection]] exposes that change.[^focus]
+
+Start a fresh `sqlite3 :memory:` session using [[SQLite Receipts on a Tablet#Start a file|the SQLite shell]]. The database starts empty and disappears when you leave with `.quit`. Use the same session for the blocks in this chapter.
+
+```sql
+CREATE TABLE raw(code INTEGER, original ANY);
+INSERT INTO raw VALUES('0007', '0007');
+SELECT code, typeof(code), quote(original) FROM raw;
+
+CREATE TABLE lines(
+  code TEXT PRIMARY KEY,
+  quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 1000),
+  cents INTEGER NOT NULL CHECK(cents BETWEEN 0 AND 1000000),
+  original ANY,
+  total INTEGER GENERATED ALWAYS AS (quantity * cents) STORED
+) STRICT;
+INSERT INTO lines(code, quantity, cents, original)
+VALUES ('0007','2',325,'0007'),('7',1,50,7);
+SELECT code, typeof(quantity), quote(original), total FROM lines ORDER BY code;
+UPDATE lines SET quantity=3 WHERE code='0007';
+SELECT sum(total) FROM lines;
+```
+
+
+Read each output column from the expression above it. The first row is `7|integer|7`. The ordinary ANY column also converted the numeric text. Then the strict table produces `0007|integer|'0007'|650` and `7|integer|7|50`. Quotation marks from `quote` distinguish retained text from a number. The final total is 1,025 cents after changing the first quantity to three.
+
+The package codes remain different because the scanner supplied strings to a text field. If an upstream JSON decoder already produced the integer 7, storing it as text gives `'7'`. The original zeros are gone. Check the type and spelling at the input boundary and again after a round trip. For a field that may legitimately preserve either text or a binary payload, strict ANY preserves the incoming storage class. For known codes prefer TEXT with explicit validation.
+
+## Separate conversion from a business rule
+
+#level/mid
+
+Strict typing permits a lossless conversion. A quoted two fits the integer column. A fractional two and a half cannot become an integer without changing value. Zero fits an integer but fails the quantity rule. Each failure belongs to a different layer.
+
+Run these one at a time. The first three are deliberate errors. The last query should still return quantity 3 and total 975.
+
+```sql
+UPDATE lines SET quantity=2.5 WHERE code='0007';
+UPDATE lines SET quantity=0 WHERE code='0007';
+UPDATE lines SET total=1 WHERE code='0007';
+SELECT quantity,total FROM lines WHERE code='0007';
+```
+
+A strict table admits INT, INTEGER, REAL, TEXT, BLOB and ANY. Store nullable facts only when “unknown” is a valid state. A comparison against an unknown can evaluate to SQL NULL, which by itself need not violate a check. Use both NOT NULL and a range rule where both are required. See [[SQL Constraints#Test an optional comparison]].
+
+The product in this table is at most one billion cents by construction. That bound applies per row. It does not bound the sum of arbitrarily many rows. A real currency calculator also needs a unit and a rounding rule for discounts. A whole-number quantity fails a grocery store selling by weight. Redesign around integer grams and an explicit rounding stage, then test 500 grams at 325 cents per kilogram. A half cent requires an agreed policy.
+
+## Choose when to compute
+
+#level/senior
+
+A STORED generated column calculates on writes and occupies row storage. A VIRTUAL column computes on reads. Both can serve indexes. Compare two designs for a refund screen showing each original line amount.
+
+```sql
+ALTER TABLE lines ADD COLUMN preview INTEGER AS (quantity*cents) VIRTUAL;
+CREATE INDEX by_preview ON lines(preview) WHERE quantity>1;
+SELECT code,preview FROM lines WHERE quantity>1 AND preview>=900;
+PRAGMA table_xinfo(lines);
+```
+
+The preview search finds 0007. The partial index includes only rows passing its predicate. An unrestricted search for all sales cannot rely on it alone. Compare plans on realistic data using [[SQLite Query Plans and Indexes#Ask how SQLite will search]]. An expression index on `quantity*cents` may be missed by a query spelling it `cents*quantity`. The planner does not generally rearrange algebra for expression matching. A named generated column gives callers one spelling.
+
+Direct ADD COLUMN supports a virtual generated column here. Adding a stored one requires a different migration strategy. Generated expressions can use deterministic, same-row scalar calculations. A changing price in a second table or the current wall clock cannot supply a stable invoice amount. Capture the agreed price at sale and compute from that snapshot. For a catalogue preview that should reflect today’s price instead, join the current price when reading.
+
+## Check yourself
+
+1. Design a scanner fixture preserving `'03'`, `'3'` and a missing value. The first two identify separate products. Missing codes must be refused. Show how to detect conversion before storage.
+2. A tablet frequently filters by line total but rarely writes. A second deployment needs the total only during export and cannot rebuild its table. Compare two plans and identify an essential regression test.
+
+> [!tip]- Hint
+> A strict integer column can still accept numeric text. Separate the code’s spelling from quantity arithmetic.
+
+> [!success]- Worked solution
+> Capture the received type and length before binding. Require nonempty text and a non-null unique code, insert both strings and compare `quote(code)` and length on read. Reject a missing or preconverted number at the boundary. For frequent filtering test a generated column and index against representative searches. Compare write cost and file growth. For export compute on demand or add a virtual column. Change a quantity, verify both totals, then change the catalogue and confirm historical prices survive. Review [[SQLite Strict Tables and Generated Columns#Choose when to compute]].
+
+[^focus]: [[src 2026-12-29 sqlite production workflows#Representation]]
+
+> [!lesson-nav] SQLite · 5 of 10
+> [[SQLite Query Plans and Indexes|← Previous]] · [[_SQLite|Topic map]] · [[SQLite Conflict Handling and Returning|Next → Conflict Handling and Returning]]

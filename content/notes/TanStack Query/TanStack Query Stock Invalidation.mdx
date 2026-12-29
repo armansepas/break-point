@@ -1,0 +1,105 @@
+---
+id: tanstack-query/stock-invalidation
+title: "TanStack Query Stock Invalidation"
+description: "Changing stock from two to one can leave two on screen when an exact filter misses the shop."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 tanstack-query state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [tanstack-query, enriched, concept]
+---
+
+# TanStack Query Stock Invalidation
+
+## 80/20
+
+Changing stock from two to one can leave two on screen when an exact filter misses the shop.[^focus]
+
+## Refresh matching stock
+
+Invalidation marks matching copies as needing a new read. An observer listens to a record, like the stock badge watching Olive. A live subscription makes this example active. Predict whether `['stock']` exactly equals `['stock', 'Olive']`.
+
+A [[Programming Fundamentals First Words#Callback|callback]] is a function another operation calls later. The empty callback here keeps the subscription alive while we inspect the cache directly. `stop()` removes it. Read the two printed columns as cached units and total supplier calls.[^focus]
+
+## Run the experiment
+
+Use the [[TanStack Query Menu Identity#Run the experiment|empty project setup]] from the first lab.
+
+Save this as `stock.ts`. Run `npx tsx stock.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
+const client = new QueryClient()
+let stock = 2, calls = 0
+const options = {
+  queryKey: ['stock', 'Olive'],
+  queryFn: async () => { calls++; return stock },
+  staleTime: Infinity, retry: false
+}
+await client.fetchQuery(options)
+const watch = new QueryObserver(client, options)
+const stop = watch.subscribe(() => {})
+const report = () => console.log(client.getQueryData(options.queryKey), calls)
+stock = 1
+await client.invalidateQueries({ queryKey: ['stock'], exact: true })
+report()
+await client.invalidateQueries({ queryKey: ['stock'] })
+report()
+stop()
+stock = 0
+await client.invalidateQueries({ queryKey: ['stock'] })
+report()
+await client.fetchQuery(options)
+report()
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with TanStack Query 5.109.0. The records and failures are invented for this exercise.
+
+The initial read costs one call. The exact filter prints `2 1` because the shop part is missing. Removing exact matches the beginning of the key, so the active record refreshes to `1 2`. After stopping, a second change prints `1 2` again. The record matched but no listener needed an immediate read. An explicit fetch brings it to `0 3`.
+
+```mermaid
+flowchart LR
+ A[Change at shop] --> B{Matched?}
+ B -->|No| C[Keep copy]
+ B -->|Yes| D{Active here?}
+ D -->|Yes| E[Fetch]
+ D -->|No| F[Wait for next read]
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+Two stale badges can have different causes. Inspect the full key and whether the screen still listens. Reopen each and repeat the read with infinite freshness. A missed match stays fresh. A matched inactive copy refreshes. Inactive copies ordinarily become eligible for removal after five minutes in the browser. That retention timer, `gcTime`, does not decide freshness. A truly static reference table can use `'static'`, which blocks the automatic refresh even after invalidation. Avoid that setting for stock.
+
+**Pattern.** After a successful write, await the invalidation in the mutation’s success handler when the visible list should catch up before the pending indicator ends. A mutation asks the service to change something. If the response already includes the complete authoritative detail, write that detail into its exact cache entry and refresh filtered lists whose membership may change.
+
+#level/senior
+
+A librarian corrects the title of book 8. A direct detail replacement costs no extra read. A search for the old title may now have to drop the book and a different search may gain it. Refresh the search family. For hundreds of invisible searches, marking them stale defers work. Fetching all immediately spends capacity on results nobody may open. If an early optimistic change shows the new title before confirmation, a late failure must not blindly restore an old snapshot over a second editor’s success. Reconcile with the authoritative revision.
+
+## Check yourself
+
+A branch changes only Olive stock. How would you avoid touching Bay and still handle an unmounted badge?
+
+> [!tip]- Hint
+> Write both full addresses. Predict the call count before reopening.
+
+> [!success]- Answer
+> Match the full Olive key with exact true. With no observer expect no immediate supplier call by default. On the next fetch verify Olive changes and Bay keeps its old call count. Revisit [[TanStack Query Stock Invalidation#Refresh matching stock|the worked decision]].
+
+Continue with [[_TanStack Query#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 tanstack-query state lab#Invalidation|TanStack Query 5.109.0 evidence and upstream example]].
+
+> [!lesson-nav] TanStack Query · 3 of 6
+> [[TanStack Query Refresh Failures|← Previous]] · [[_TanStack Query|Topic map]] · [[TanStack Query What Is New|Next → What Is New]]

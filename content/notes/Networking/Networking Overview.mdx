@@ -4,13 +4,13 @@ title: "Networking Overview"
 description: "Mina opens a dish and sees a blank screen. Did the request even reach the site?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 networking docs]]"]
+sources: ["[[src 2026-12-29 networking delivery labs]]", "[[src 2026-11-29 networking docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+levels: [junior, mid, senior]
 aliases: [TCP/IP model, Internet protocol suite, network layers, what happens when you type a URL]
 tags: [networking, tcp-ip]
 ---
@@ -154,6 +154,28 @@ A report says “DNS down” because the menu page is missing. Which recorded ev
 >
 > [[Networking Overview#4. One request, every hop|Review the reasoning]].
 
+## Find the owner of a timeout
+
+A timeout identifies a clock that expired. If a client gives up at second five, the server may still finish at second six. Compare these invented observations from two retries of the same order. All times in this exercise are milliseconds relative to a shared start.
+
+| Attempt | Name returned | Connected | Proxy accepted | Handler started | Commit | Client stopped |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 20 | 65 | 95 | 110 | 5100 | 5000 |
+| B | 20 | 65 | 95 | 4800 | 4890 | 5000 |
+
+For A, the handler begins early and commits after the client stops. A reply cannot reach that caller in time. B spends 4,705 ms from proxy acceptance to handler entry. Its operation takes 90 ms but only 110 ms remain after commit. Both calls can be described as slow. One directs investigation toward the handler, the other toward the queue or upstream connection. A commit timestamp alone does not show response receipt.
+
+#level/senior
+
+Replace shared time with real host clocks differing by 250 ms. Subtracting timestamps across those hosts can produce a negative duration for the 15 ms gap in A. Measure durations at each owner with an elapsed-time clock. Correlate spans with a request ID and retain a separate stable order key across attempts. Compare [[Node Backend Diagnostics and Profiling#Challenge a diagnosis|time in a database pool]] with [[Networking NGINX Streaming and Telemetry#Measure the correct side of a proxy|upstream wait]].[^delivery]
+
+A delivery app can query the original receipt after uncertainty. A static image client can usually fetch the same representation again. Why would blindly replaying both requests be a mistake?
+
+> [!success]- Follow the durable effect
+> The image read does not create another purchase. A second order submission with a new identity can do so even if A's reply was never delivered. Reconcile the original operation, test a deliberate lost acknowledgement and require one receipt. Keep the request timeout as evidence instead of treating it as proof of rollback.
+
+[^delivery]: [[src 2026-12-29 networking delivery labs#Transport and recovery]]
+
 ## Check yourself
 
 > [!question]- Which layer adds reliability (retransmits, ordering) on the Internet?
@@ -175,5 +197,5 @@ A report says “DNS down” because the menu page is missing. Which recorded ev
 
 [^focus]: [[src 2026-11-29 networking docs]]
 
-> [!lesson-nav] Networking · 2 of 10
+> [!lesson-nav] Networking · 2 of 16
 > [[Networking Start Here|← Previous]] · [[_Networking|Topic map]] · [[Networking IP Addresses and Ports|Next → IP Addresses and Ports]]

@@ -4,13 +4,13 @@ title: "Networking TCP and UDP"
 description: "A dish description arrives in pieces. What if one piece is missing?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 networking docs]]"]
+sources: ["[[src 2026-12-29 networking delivery labs]]", "[[src 2026-11-29 networking docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [TCP, UDP, three-way handshake, TCP vs UDP, TIME-WAIT, connection refused]
 tags: [networking, tcp, udp, transport]
 ---
@@ -235,6 +235,35 @@ One test writes two messages and receives exactly two reads. Why is that test we
 >
 > [[Networking TCP and UDP#1. TCP: a reliable, in-order byte stream|Review the reasoning]].
 
+## Watch a datagram exceed a receive buffer
+
+An audio collector expects four-byte samples but a new device sends six. A TCP parser can continue reading the remaining bytes. An ordinary UDP receive into too small a buffer on Linux discards the excess bytes in that datagram. The next receive starts with a different datagram.[^delivery]
+
+Run `python3 audio.py` locally on Linux. No remote hosts or private traffic are involved.
+
+```python
+import socket as s
+with s.socket(s.AF_INET, s.SOCK_DGRAM) as receiver, s.socket(s.AF_INET, s.SOCK_DGRAM) as sender:
+    receiver.bind(('127.0.0.1', 0))
+    receiver.settimeout(2)
+    for packet in [b'ABCDEF', b'GH']:
+        sender.sendto(packet, receiver.getsockname())
+    first = receiver.recvmsg(4)
+    print(first[0], bool(first[2] & s.MSG_TRUNC))
+    print(receiver.recv(4))
+```
+
+The first print shows ABCD with the truncation flag set. The second shows GH. Growing the buffer to six before the first receive preserves EF. Increasing the next read cannot recover discarded bytes. Change the packet to exactly four bytes. Equal returned length alone cannot distinguish a perfect fit from truncation. The flag can.
+
+#level/senior
+
+For live audio, count missing sequence numbers and decide whether to conceal a gap or discard stale repair data. For a warehouse stock file, dropping the tail silently is unacceptable. A reliable byte stream with explicit message framing and checks on complete records is a better starting point. See [[Node Backend Buffers and Text Boundaries#Read a meter that sends multiple records|a split record reader]].
+
+> [!success]- The receiver sees 18 then 20. Did the network lose 19?
+> A sequence gap is evidence that 19 has not yet been observed. It may arrive late, have been dropped by a full local queue or never have been sent. Compare sender counters, receive flags and arrival order after a bounded wait. A local truncation flag concerns an arrived datagram, a separate failure.
+
+[^delivery]: [[src 2026-12-29 networking delivery labs#Transport and recovery]]
+
 ## Check yourself
 
 > [!question]- Why does TCP need three messages to open, not two?
@@ -266,5 +295,5 @@ One test writes two messages and receives exactly two reads. Why is that test we
 
 [^focus]: [[src 2026-11-29 networking docs]]
 
-> [!lesson-nav] Networking · 4 of 10
+> [!lesson-nav] Networking · 4 of 16
 > [[Networking IP Addresses and Ports|← Previous]] · [[_Networking|Topic map]] · [[Networking DNS Resolution|Next → DNS Resolution]]

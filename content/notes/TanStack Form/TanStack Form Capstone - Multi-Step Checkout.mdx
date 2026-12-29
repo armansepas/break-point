@@ -4,13 +4,13 @@ title: "TanStack Form Capstone - Multi-Step Checkout"
 description: "Mina goes back from Meal plan to Contact. Should her work disappear?"
 type: capstone
 status: draft
-sources: ["[[src 2026-11-29 tanstack form docs]]"]
+sources: ["[[src 2026-12-29 tanstack form groups and submission]]", "[[src 2026-11-29 tanstack form docs]]"]
 topics: ["[[_TanStack Form|TanStack Form]]"]
 uses: ["[[_Zod|Zod]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
+review_after: 2027-01-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [mid]
 aliases: [Food order capstone, TanStack Form multi-step form, "TanStack Form Capstone - Multi-Step Job Application"]
@@ -43,7 +43,7 @@ Pick **Office** and **Reception**, then change Office to **Home**. Reception mus
 |---|---|---|
 | Same inputs everywhere | `createFormHook`, `useAppForm` | [[TanStack Form Composition]] |
 | One file per step | `withForm` + shared `formOptions` | [[TanStack Form Composition]] |
-| "Next" validates only this step | `form.FormGroup` + `onDynamic` | *no lesson yet* (docs: form-groups)[^1] |
+| "Next" validates only this step | `form.FormGroup` + `onDynamic` | [[TanStack Form Groups]][^1] |
 | "Already ordered?" while typing | `onChangeAsync` + `asyncDebounceMs` | [[TanStack Form Validation]] |
 | Add / remove scheduled dishes | `mode="array"`, `pushValue`, `removeValue` | [[TanStack Form Core Concepts]] |
 | End date ≥ start date | Zod `.refine()` with `path` | [[Zod Refinements and Transforms]] |
@@ -1037,6 +1037,57 @@ A restored draft contains home and Reception. The listener never fired and the f
 >
 > [[TanStack Form Listeners and Linked Fields#Recheck a linked field|Revalidate answers when another choice changes]].
 
+## Convert the editable plan to a schedule
+
+Mina leaves the map link blank and edits one soup delivery. During editing she needs a string that can be empty. At submission the [[Zod Capstone - Saffron Shared Validators#The code|receiving order schema]] needs `schedule` and an optional `personal.mapLinkUrl`. Rename the branch once at the boundary. Keep the original object intact so validation failures can return the user to the same draft. Check [[TanStack Form Groups#A schedule is a different shape|the group and row paths]] before mapping errors back.[^bridge]
+
+In an empty folder install `npm install zod@4.6.7`, save the program as `bridge.mjs` and run `node bridge.mjs`. This deliberately small receiving schema isolates the two shared branches. In the application import `orderFormSchema` from the shared package instead of copying its rules. The separate dish ID belongs to the API route and delivery preferences need their own agreed destination. Never drop them silently when creating a complete checkout.
+
+```js
+import assert from 'node:assert/strict'
+import { z } from 'zod'
+const row = z.object({
+  restaurant: z.string().trim().min(1), title: z.string().trim().min(1),
+  start: z.iso.date(), end: z.iso.date()
+}).refine(r => r.end >= r.start, { path: ['end'], message: 'Reversed dates' })
+const contract = z.object({
+  personal: z.object({
+    name: z.string().trim().min(2), email: z.email(),
+    mapLinkUrl: z.httpUrl().exactOptional()
+  }),
+  schedule: z.array(row).min(1)
+})
+function adapt({ personal: { name, email, mapLink }, plan }) {
+  const link = mapLink.trim()
+  return contract.safeParse({
+    personal: { name, email, ...(link ? { mapLinkUrl: link } : {}) },
+    schedule: plan.dishes.map(({ restaurant, title, start, end }) =>
+      ({ restaurant, title, start, end }))
+  })
+}
+const draft = {
+  personal: { name: 'Mina', email: 'mina@example.org', mapLink: '  ' },
+  plan: { dishes: [{ restaurant: 'Olive', title: 'Soup',
+    start: '2026-04-08', end: '2026-04-08' }] }
+}
+const first = adapt(draft)
+assert.equal(first.success, true)
+assert.equal('mapLinkUrl' in first.data.personal, false)
+assert.equal(first.data.schedule[0].title, 'Soup')
+assert.equal(draft.personal.mapLink, '  ')
+draft.personal.mapLink = 'mailto:mina@example.org'
+assert.deepEqual(adapt(draft).error.issues[0].path, ['personal', 'mapLinkUrl'])
+draft.personal.mapLink = 'https://maps.example/a'
+draft.plan.dishes[0].end = '2026-04-07'
+assert.deepEqual(adapt(draft).error.issues[0].path, ['schedule', 0, 'end'])
+```
+
+The first call returns a clean row and no map key. A mail link fails the HTTP-only rule. The last call reports the end date on the first row. Convert `personal.mapLinkUrl` back to `personal.mapLink` and `schedule[0].end` back to `plan.dishes[0].end` for the field renderer. A pending request might complete after the user sorts rows. Retain the submitted row identities and reconcile the old index to the current row before applying the issue. If that row was deleted, surface a summary and revalidate the current draft.
+
+Try two identical soup rows, reverse only the second interval and submit again. The index must be 1. Fix it to the same start and end day and expect success. Then clear the array entirely. That failure belongs to the collection, so a missing first input cannot display it. Put the collection message beside Add dish. Recreating the draft from a failed API payload would discard local delivery state.
+
+[^bridge]: [[src 2026-12-29 tanstack form groups and submission#Wizard implementation]]. The standalone bridge ran against Zod 4.6.7. Field names come from this checkout and [[Zod Capstone - Saffron Shared Validators]].
+
 ## Check yourself
 
 > [!question]- Why one form with four groups instead of four forms?
@@ -1060,5 +1111,5 @@ A restored draft contains home and Reception. The listener never fired and the f
 [^6]: [[src 2026-11-29 tanstack form docs]]: dynamic-validation
 [^7]: [[src 2026-11-29 tanstack form docs]]: reactivity
 
-> [!lesson-nav] TanStack Form · 10 of 11
+> [!lesson-nav] TanStack Form · 11 of 12
 > [[TanStack Form Scenario - Standardize Forms Across an App|← Previous]] · [[_TanStack Form|Topic map]] · [[TanStack Form Options Cheatsheet|Next → Options Cheatsheet]]

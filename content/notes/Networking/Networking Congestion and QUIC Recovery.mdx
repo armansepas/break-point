@@ -1,0 +1,93 @@
+---
+id: networking/congestion-and-quic-recovery
+title: "Networking Congestion and QUIC Recovery"
+description: "Compute the limiting window, identify congestion evidence and predict when QUIC can declare packets lost."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 networking delivery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [networking, concept, enriched]
+---
+
+# Networking Congestion and QUIC Recovery
+
+## 80/20
+
+A receiver limits what it can accept. A congestion controller limits how much the sender puts on the path. QUIC also tracks acknowledgement ranges and timers to distinguish probable loss from reordered traffic.[^focus]
+
+A bakery uploads a 20 MB catalogue in seconds from a nearby office. Over a long-distance connection with the same advertised bandwidth the upload slows. The receiving application has free CPU. Would a larger application buffer fix it?
+
+## Count bytes in flight
+
+A byte is in flight while the sender has sent it but has not yet learned that it arrived. A round trip is the time between sending data and receiving feedback. A 100 megabit per second link can carry 12.5 million bytes per second before overhead. With an 80 millisecond round trip, keeping that ideal path busy takes about one million bytes in flight.
+
+Multiply capacity in bytes per second by round-trip time in seconds. The result is the bandwidth-delay product. Compare two paths carrying the same catalogue. At 8 ms the product is 100,000 bytes. At 80 ms it is 1,000,000. If the sender can keep only 100,000 bytes outstanding, the second path's simple steady upper estimate is 100,000 divided by 0.08, or 1.25 MB per second. Real throughput also depends on startup, losses, traffic sharing, application pacing and headers.
+
+TCP's receiver advertises a receive window describing space it can accept. The sender maintains a congestion window to limit pressure on the path. If the windows allow 300,000 and 100,000 bytes respectively and 75,000 are outstanding, roughly 25,000 more fit under the tighter constraint in this simple model. Doubling the receive window changes nothing here. Reverse those limits and a stalled reader can become decisive.[^ref]
+
+## Tell a slow reader from a crowded path
+
+A receive window that repeatedly shrinks toward zero can indicate a consumer that is not draining bytes. A growing round trip under load, losses and a falling congestion window suggest path pressure. Compare the application queue and sender observations before changing either end.
+
+#level/mid
+
+TCP slow start grows the sending allowance quickly as acknowledgements arrive. Congestion avoidance changes how growth continues. The classic algorithm in RFC 5681 uses conservative additive growth during congestion avoidance and reduces the sending allowance after congestion. CUBIC, specified in RFC 9438, uses a cubic function of elapsed time around a prior operating point. A model-based approach such as the BBR draft estimates path delivery rate and round-trip properties. Implementations and versions matter. A name alone cannot predict the fastest choice for a particular path.[^ref]
+
+For a classroom stream, reducing a receiver's rendering workload may restore its ability to consume data. Increasing sender buffers could simply increase delayed frames. For a nightly file replication job with ample memory, a larger usable window can matter on a long path when measurements show the receiver limit binds. For a web page fetching a single tiny icon, connection setup can dominate. Reuse and request scheduling may have more effect than steady-state transport tuning.
+
+A listening backlog serves a different purpose. On Linux, somaxconn limits the listen backlog requested by a program. A saturated acceptance queue during a connection burst can hurt new arrivals while existing uploads stay fast. Compare new connection success against throughput on a warmed connection. Expanding that queue does not make the program accept connections faster. First locate blocked accept work and measure the time waiting before an application handler begins.[^ref]
+
+## Diagnose a gap in QUIC
+
+An acknowledgement reports received packet numbers. If the receiver reports 10 and 12, the missing 11 may be lost or delayed. Declaring it lost immediately risks unnecessary work. RFC 9002 describes both a packet distance and a time threshold.[^ref]
+
+#level/senior
+
+Save as `loss.py` and run `python3 loss.py`. These are invented times in milliseconds for outstanding in-flight packets in one packet number space. The code models an eligibility decision from sections 6.1.1 and 6.1.2. It does not implement a full transport.
+
+```python
+def evidence(number, largest_acked, age, smoothed=80, latest=96):
+    if number >= largest_acked:
+        return 'wait'
+    if largest_acked - number >= 3:
+        return 'distance'
+    delay = max(1, 9 / 8 * max(smoothed, latest))
+    return 'time' if age >= delay else 'wait'
+
+assert evidence(11, 12, 107) == 'wait'
+assert evidence(11, 12, 108) == 'time'
+assert evidence(11, 14, 30) == 'distance'
+assert evidence(15, 14, 500) == 'wait'
+print(evidence(11, 12, 108, latest=160))
+```
+
+The larger of 80 and 96 is 96. Multiplying by nine eighths gives 108 ms. Acknowledging 12 alone leaves an outstanding 11 at 107 ms below that time threshold. Acknowledging 14 puts 11 three packet numbers behind, enough for the recommended initial distance rule. With the latest sample now 160 ms, the delay threshold becomes 180 and the last call prints wait. If 11 itself was acknowledged, remove it from consideration before calling this function.
+
+What if nothing newer was acknowledged? A probe timeout can cause probes to solicit fresh feedback. Its expiry alone does not mark all outstanding packets lost. QUIC retransmits needed information in new packets with new packet numbers. A packet carrying pieces of several streams can therefore affect more than one stream, even though a missing byte on stream A does not impose TCP's single ordered delivery across all streams. Flow control, connection congestion and application dependencies still couple behavior.[^ref]
+
+Compare [[Networking HTTP Versions#Two downloads share a lost packet|the browser consequence]]. A tiny script may arrive on its own stream yet wait for an earlier configuration response before it can act. Distinguish arrival time from time to a visible result.
+
+## Decide what to change
+
+A backup path has an 80 ms round trip. The receive allowance is 64,000 bytes, the congestion allowance 1,000,000, and the application supplies data continuously. Estimate the receive-window ceiling. Would switching congestion algorithms remove it?
+
+> [!success]- Calculate both constraints
+> Divide 64,000 by 0.08 to obtain 800,000 bytes per second before overhead. The receiver is tighter here. Confirm advertised windows and consumer progress before tuning. A different congestion algorithm cannot authorize the sender to exceed that advertised allowance.
+
+A new connection test fails during bursts. Existing clients continue streaming smoothly and loop delay rises. Which two experiments distinguish admission pressure from packet loss?
+
+> [!success]- Control connection reuse
+> Run a small matched workload over existing connections and then over fresh local test connections. Measure connection setup, queueing and time to handler entry separately. Correlated handler stalls suggest investigating [[Node Backend Diagnostics and Profiling#Measure a second clock|the event loop]]. Check transport feedback on established connections before assigning the cause to congestion.
+
+
+[^focus]: [[src 2026-12-29 networking delivery labs#Transport and recovery]]
+[^ref]: [[src 2026-12-29 networking delivery labs#Transport and recovery]]
+
+> [!lesson-nav] Networking · 13 of 16
+> [[Networking BGP Anycast and Edge Caches|← Previous]] · [[_Networking|Topic map]] · [[Networking DNS Trust and Resolver Choice|Next → DNS Trust and Resolver Choice]]

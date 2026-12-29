@@ -1,0 +1,120 @@
+---
+id: sqlite/json-and-search-indexes
+title: "SQLite JSON and Search Indexes"
+description: "An order can have a missing region, an explicitly empty region and a matching search term. Preserve the distinction when extracting fields and maintaining a text index."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 sqlite production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, enriched, howto]
+---
+
+# SQLite JSON and Search Indexes
+
+## 80/20
+
+An order can have a missing region, an explicitly empty region and a matching search term. Preserve the distinction when extracting fields and maintaining a text index.[^focus] [Check yourself](#check-yourself)
+
+A grocery application stores product cards as JSON documents, text representing named fields and arrays. Checkout needs exact region filtering. A shopper typing “rice” needs whole-word search. An importer must distinguish a supplier who omitted a region from one who explicitly cleared it. A single substring filter cannot satisfy all three.
+
+## Read documents without losing absence
+
+A JSON path starts with the root `$`. The path `$.region` selects the value named region. With one scalar path SQLite can return an ordinary SQL value. A missing path and an explicit JSON null can both appear as SQL NULL after extraction. Ask `json_type` to distinguish them.[^focus]
+
+Start a fresh `sqlite3 :memory:` session using [[SQLite Receipts on a Tablet#Start a file|the SQLite shell]]. The database starts empty and disappears when you leave with `.quit`. Use the same session for the blocks in this chapter. This exercise requires JSON and the FTS5 full-text module. If creating the virtual table fails, check the runtime with [[SQLite What Is New#Identify the engine]] before changing the SQL.
+
+
+```sql
+CREATE TABLE menu(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+  doc TEXT NOT NULL CHECK(json_valid(doc)),
+  region TEXT AS (json_extract(doc,'$.region')) VIRTUAL
+) STRICT;
+INSERT INTO menu VALUES
+ (1,'Lemon rice','{"region":"east","tags":["hot","vegan"]}'),
+ (2,'Rice pudding','{"region":null,"tags":["sweet"]}'),
+ (3,'Rice paper','{}');
+SELECT id,region,coalesce(json_type(doc,'$.region'),'missing') FROM menu ORDER BY id;
+SELECT m.id,t.value FROM menu m, json_each(m.doc,'$.tags') t ORDER BY m.id,t.key;
+CREATE INDEX by_region ON menu(region);
+CREATE VIRTUAL TABLE words USING fts5(name,content='menu',content_rowid='id');
+SELECT count(*) FROM words WHERE words MATCH 'rice';
+INSERT INTO words(words) VALUES('rebuild');
+SELECT rowid FROM words WHERE words MATCH 'rice' ORDER BY rowid;
+```
+
+
+The first result gives row 1 east and type text. Row 2 returns an empty display value with type `null`, a string naming a JSON type. Row 3 shows missing, the replacement supplied by `coalesce` when the path itself was absent. The importer can now leave row 3’s existing region alone while clearing row 2’s.
+
+The table-valued function `json_each` expands the tags into rows. It produces 1 hot, 1 vegan and 2 sweet. Counting these gives three tag assignments across two tagged cards. A card with no tags contributes no row to this inner expansion. For a complete inventory use a left join to the expansion and count matched keys, then verify the empty card remains visible with zero tags. If tags need uniqueness across edits or their own foreign keys, a separate association table can enforce that contract directly.
+
+The virtual region column turns a stable field into a conventional indexed key. SQLite JSONB is an internal binary representation that can save parsing work. Its bytes are not PostgreSQL JSONB, and an arbitrary document lookup still needs an access strategy. Compare the generated-column path in [[SQLite Strict Tables and Generated Columns#Choose when to compute]] with scanning every document.
+
+## Recover a search index that looks populated
+
+#level/mid
+
+A virtual table exposes storage maintained by a module. FTS5 breaks text into searchable terms and maps those terms to document IDs. With external content, the ordinary menu table owns the names. The full-text module owns a separate term index.[^focus]
+
+The last part of the first experiment produces zero matches, then 1, 2 and 3 after rebuild. A plain scan can still display external rows even when the search index is empty. That is why a health check that lists names misses the failure. Ask a known search question before and after a rebuild. A rebuild reads current rows, and future edits need their own maintenance path.
+
+
+
+```sql
+CREATE TRIGGER menu_ai AFTER INSERT ON menu BEGIN
+  INSERT INTO words(rowid,name) VALUES(new.id,new.name);
+END;
+CREATE TRIGGER menu_ad AFTER DELETE ON menu BEGIN
+  INSERT INTO words(words,rowid,name) VALUES('delete',old.id,old.name);
+END;
+CREATE TRIGGER menu_au AFTER UPDATE ON menu BEGIN
+  INSERT INTO words(words,rowid,name) VALUES('delete',old.id,old.name);
+  INSERT INTO words(rowid,name) VALUES(new.id,new.name);
+END;
+UPDATE menu SET name='Lemon soup' WHERE id=1;
+DELETE FROM menu WHERE id=2;
+INSERT INTO menu VALUES(4,'Rice cake','{}');
+SELECT rowid FROM words WHERE words MATCH 'rice' ORDER BY rowid;
+INSERT INTO words(words,rank) VALUES('integrity-check',1);
+```
+
+
+The updated search returns IDs 3 and 4. The update trigger removes old terms using the old ID and text, then inserts the replacement. The deletion removes the second card. Insertion adds rice cake. The integrity command with rank 1 also checks against external content. Keep base writes and index changes in the same transaction. Test a rollback and confirm old search results survive.
+
+## Choose what the user means by match
+
+#level/senior
+
+A customer searches for rice. Token search matches rice cake. It need not find the letters inside price. Prefix search `MATCH 'ric*'` targets tokens beginning with ric. A quoted phrase constrains neighboring tokens. A trigram index can support substring-oriented searches but adds storage and different behavior for short queries. Use parameter binding for the SQL value and separately define whether the user may enter FTS query syntax. A bound string can still contain invalid search grammar.
+
+For a map viewport, text search solves the wrong problem. SQLite’s R*Tree stores bounding ranges. A rectangle with x from 1 to 4 and y from 2 to 6 overlaps x from 3 to 7 and y from 4 to 8 because their ranges intersect on both axes. The same rectangle misses a viewport beginning at x 5. A curved delivery zone might still miss a point inside its bounding box. Use an exact shape test on candidates and account for documented floating-point rounding when testing containment.
+
+```sql
+CREATE VIRTUAL TABLE zones USING rtree(id,x0,x1,y0,y1);
+INSERT INTO zones VALUES(1,1,4,2,6),(2,8,9,3,6);
+SELECT id FROM zones WHERE x0<=7 AND x1>=3 AND y0<=8 AND y1>=4;
+```
+
+Expect only 1 on a build with R*Tree. A conventional index on a customer ID is preferable when the request already supplies the exact zone owner. Test the question that prompted the index before paying to maintain another structure.
+
+## Check yourself
+
+1. Add a card with an empty tags array and a JSON null region. Design a query that keeps it in a tag-count report. Explain how it differs from a missing region.
+2. Updates change a title on screen, but searching the old word still returns the ID. Name two checks before scheduling periodic rebuilds.
+
+> [!tip]- Hint
+> Count a column supplied by the expansion. Compare one known before-and-after term against the base row and the index.
+
+> [!success]- Worked solution
+> Use `SELECT m.id,count(t.key) FROM menu m LEFT JOIN json_each(m.doc,'$.tags') t ON true GROUP BY m.id`. An empty array gives zero matches. Check `json_type` before applying the supplier patch. For stale search inspect the update trigger and its old term deletion, then run the external-content integrity check on a copy. Repair maintenance and rebuild once. Repeat insert, update, delete and rollback checks from [[SQLite JSON and Search Indexes#Recover a search index that looks populated]].
+
+[^focus]: [[src 2026-12-29 sqlite production workflows#Search]]
+
+> [!lesson-nav] SQLite · 7 of 10
+> [[SQLite Conflict Handling and Returning|← Previous]] · [[_SQLite|Topic map]] · [[SQLite Statement Lifetimes and Locking|Next → Statement Lifetimes and Locking]]

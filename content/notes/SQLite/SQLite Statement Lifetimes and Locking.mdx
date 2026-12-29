@@ -1,0 +1,132 @@
+---
+id: sqlite/statement-lifetimes-and-locking
+title: "SQLite Statement Lifetimes and Locking"
+description: "A reused statement can retain an old parameter, and a reused read transaction can retain an old decision. Reset the state that actually owns the mistake."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 sqlite production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, enriched, howto]
+---
+
+# SQLite Statement Lifetimes and Locking
+
+## 80/20
+
+A reused statement can retain an old parameter, and a reused read transaction can retain an old decision. Reset the state that actually owns the mistake.[^focus] [Check yourself](#check-yourself)
+
+A kiosk assigns order 1 to Ada. Order 2 arrives without an assignee but prints Ada’s name. A separate kiosk tries to reserve two items after another writer has already sold one. Both bugs look like stale data. The first lives in a statement. The second lives in a transaction.
+
+## Run one statement three times
+
+Preparing SQL produces an executable statement. A parameter such as `?2` is a numbered slot for a value. Binding Ada to slot 2 fills it. Resetting execution moves the statement back to its start while the bound values remain.[^focus]
+
+Save this as `slots.c` and compile with `cc -Wall slots.c -lsqlite3 -o slots` on a system with SQLite development headers. Run `./slots`. The program opens only memory. Delete the two exercise files when finished. The macro exits the small demonstration on an unexpected status. A service must also release its resources on failure.
+
+
+```c
+#include <sqlite3.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define OK(call) do { int rc=(call); if(rc!=SQLITE_OK){ \
+  fprintf(stderr,"error %d: %s\n",rc,sqlite3_errstr(rc)); exit(1); } } while(0)
+
+int main(void) {
+  sqlite3 *db;
+  sqlite3_stmt *s;
+  OK(sqlite3_open(":memory:",&db));
+  OK(sqlite3_prepare_v2(db,"SELECT ?1,coalesce(?2,'unassigned')",-1,&s,NULL));
+  OK(sqlite3_bind_text(s,2,"Ada",-1,SQLITE_TRANSIENT));
+  for (int id=1; id<=3; id++) {
+    if (id==3) OK(sqlite3_clear_bindings(s));
+    OK(sqlite3_bind_int(s,1,id));
+    int rc=sqlite3_step(s);
+    if (rc!=SQLITE_ROW) return 2;
+    printf("%d %s\n",sqlite3_column_int(s,0),(const char*)sqlite3_column_text(s,1));
+    if (sqlite3_step(s)!=SQLITE_DONE) return 3;
+    OK(sqlite3_reset(s));
+  }
+  OK(sqlite3_finalize(s));
+  OK(sqlite3_close(db));
+}
+```
+
+
+The observed lines were `1 Ada`, `2 Ada` and `3 unassigned`. We set slot 2 only once. Reset lets us execute again, and the third iteration clears all parameters to NULL before rebinding the new ID. The SQL expression `coalesce` chooses the first non-null argument. Bind every expected slot explicitly or clear and rebind on each request. If the same filter is intentionally reused, document the lifetime and test a request that omits it.
+
+The database handle owns the connection. The statement pointer names a compiled program on that connection. The negative length tells the text APIs to read a terminated string. `SQLITE_TRANSIENT` asks SQLite to copy the argument before the bind call returns. A non-copying lifetime policy requires the caller to keep its data valid for the documented interval. Read result columns while positioned on a row. Copy any text needed beyond the current step, reset or finalization. Column indices start at zero while parameter numbers start at one.
+
+A successful row is one result. Continue stepping to DONE and check unexpected statuses. Reset and finalize can report errors. Ensure every allocated statement has a cleanup path and close connections once dependents are released. A bound value cannot replace a table name or direction keyword. Choose such syntax from trusted fixed alternatives. When a query legitimately returns no rows the first step can be DONE. This demonstration expects one result by construction.
+
+## Reproduce a stale writer
+
+#level/mid
+
+Write-ahead logging, or WAL, lets a reader continue seeing an earlier committed snapshot while a different connection commits. Attempting to promote that old snapshot to a writer can fail with `SQLITE_BUSY_SNAPSHOT`. Waiting for the other writer to finish cannot make the old view current.[^focus]
+
+Run this Python 3.11 or newer example with a local SQLite build. It creates an isolated file inside a temporary directory. `isolation_level=None` leaves the transaction boundaries to the explicit SQL in this example under Python's legacy transaction control.
+
+
+```python
+import sqlite3, tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as tmp:
+    file = Path(tmp) / "stock.db"
+    a, b = [sqlite3.connect(file, isolation_level=None, timeout=0) for _ in range(2)]
+    try:
+        assert a.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        a.executescript("CREATE TABLE stock(n INTEGER); INSERT INTO stock VALUES(2);")
+        a.execute("BEGIN")
+        print("first", a.execute("SELECT n FROM stock").fetchone())
+        b.execute("UPDATE stock SET n=n-1")
+        print("same snapshot", a.execute("SELECT n FROM stock").fetchone())
+        try:
+            a.execute("UPDATE stock SET n=n-2 WHERE n>=2")
+        except sqlite3.OperationalError as exc:
+            print(exc.sqlite_errorname)
+            assert exc.sqlite_errorname == "SQLITE_BUSY_SNAPSHOT"
+            a.execute("ROLLBACK")
+        a.execute("BEGIN IMMEDIATE")
+        print("new decision", a.execute("UPDATE stock SET n=n-2 WHERE n>=2").rowcount)
+        a.execute("COMMIT")
+        print("left", b.execute("SELECT n FROM stock").fetchone())
+    finally:
+        a.close()
+        b.close()
+```
+
+
+A reads two. B sells one and finishes. A still sees two, then encounters the stale-snapshot error. Rolling back and opening a fresh write transaction makes the conditional reservation see only one. Zero rows change and one unit remains. Zero rows is now a legitimate inventory decision. An exception from the earlier attempt was a failed execution. See [[SQLite Reservations and Rollback#Distinguish no match from an error]].
+
+## Decide what can be retried
+
+#level/senior
+
+Change the experiment so A starts with `BEGIN IMMEDIATE`. It obtains the write transaction earlier. Now B’s update may report busy immediately under the zero timeout. On paper let A complete its reservation first. B must start a fresh conditional write based on the remaining quantity. The starting order changes the winner. A write lock held across a network payment would delay every competing writer.
+
+For a writer waiting briefly behind another writer, a bounded busy timeout may help. For a stale snapshot restart the whole decision, including reads, inside a new transaction. For an invalid check constraint change the data. Treating those as one generic “retry query” policy can repeat external work or hide bad input. Tie any external intent to a durable identity and separate it from the SQL retry boundary.
+
+A long-lived result cursor can also retain a read snapshot. In WAL mode a checkpoint copies eligible log content back to the database file. Readers still using older history can limit checkpoint progress while new writes continue. Compare cursor lifetime and checkpoint progress with write rate. Finish or close unused statements, bound streaming reports, and test that checkpoint progress resumes before changing disk limits. A backup exercise lives in [[SQLite Readers Writers and Backups#Rehearse recovery]].
+
+## Check yourself
+
+1. Modify the C loop so only orders 1 and 3 are assigned to Ada. Give two implementations and an assertion.
+2. A device returns busy during initial write admission. Another returns busy snapshot after a read. What do you repeat, and what should happen if stock is now below the requested amount?
+
+> [!tip]- Hint
+> Inspect which state survives reset and which state survives until rollback. One problem has no existing read decision.
+
+> [!success]- Worked solution
+> Bind slot 2 to NULL on iteration 2 and explicitly bind Ada again on 3, or clear every iteration and bind only for 1 and 3. Require exactly one unassigned line. For initial contention retry admission within a deadline. For a stale snapshot end the transaction and redo the read and conditional write. With insufficient stock expect zero updates and no payment intent. Test both schedules from [[SQLite Statement Lifetimes and Locking#Reproduce a stale writer]].
+
+[^focus]: [[src 2026-12-29 sqlite production workflows#Execution]]
+
+> [!lesson-nav] SQLite · 8 of 10
+> [[SQLite JSON and Search Indexes|← Previous]] · [[_SQLite|Topic map]] · [[SQLite Scenario - Migrate a Live Tablet|Next → Scenario - Migrate a Live Tablet]]

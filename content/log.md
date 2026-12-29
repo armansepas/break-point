@@ -43,3 +43,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Added paired practice with worked answers to 18 scenarios, 11 capstones, eight reference lists and ten starter lessons. Linked all 47 from subject maps.
 - [2026-12-29] maintain | Removed length-based teaching shortcuts from authoring and review skills. Updated the chapter template to require alternatives, working applications and diagnosis.
 - [2026-12-29] enrich | Hono, Node Backend, Kafka, RabbitMQ and Next.js gained 42 notes and 84 interview questions. Expanded middleware and Fetch with local framework, encoding, streaming and lost-receipt experiments. Updated curriculum inventory, links and journeys.
+- [2026-12-29] enrich | Added 30 notes and 54 questions across Networking, SQLite, TanStack Query, TanStack Form, Auth Concepts, Programming Fundamentals, Go and pandas. Verified 555 changed links, 8 browser paths, static export and 63 compatibility checks.

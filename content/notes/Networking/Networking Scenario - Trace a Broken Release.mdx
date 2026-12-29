@@ -1,0 +1,89 @@
+---
+id: networking/scenario-trace-a-broken-release
+title: "Networking Scenario - Trace a Broken Release"
+description: "Diagnose a partial rollout from name resolution through proxy paths, edge revisions and reconnect state."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 networking delivery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+level: senior
+aliases: []
+tags: [networking, scenario, enriched]
+---
+
+# Networking Scenario - Trace a Broken Release
+
+At 12:00 Mina opens the board on office Wi-Fi and sees menu revision 7. A colleague on mobile sees revision 8. At 12:01 both phones can open the homepage. Only the mobile board gets 404 for its live updates. The release changed the menu and moved a feed endpoint. Your goal is to restore the board without hiding a separate stale-price problem.
+
+> [!ai] Synthetic release exercise
+> All business observations and times are invented. Use the isolated [[Networking NGINX Streaming and Telemetry#Read a request at both listeners|three-listener configuration]] to reproduce the path behavior. Use [[Networking BGP Anycast and Edge Caches#Replay a route change with warm caches|the cache program]] for revision behavior. No deployed service is involved.
+
+## Decide which question each observation answers
+
+A 404 means an HTTP responder returned a response. It cannot tell you whether that responder was the intended upstream. A revision gap can be caused by caching even when the two clients use exactly the same IP.
+
+| Field | Office | Mobile |
+| --- | --- | --- |
+| Resolved address | 203.0.113.7 | 203.0.113.7 |
+| Verified service name | board.example | board.example |
+| Edge ID | east | west |
+| Public menu response | 200, revision 7, age 20 | 200, revision 8, age 4 |
+| Feed request path | /feed/menu | /feed/menu |
+| Upstream path | /feed/menu | /menu |
+| Upstream status | 200 | 404 |
+
+The application accepts `/feed/menu`. Write down two hypotheses before continuing. Which explains the status? Which explains the displayed revision? Can either hypothesis alone explain all rows?
+
+## Change one slash
+
+A proxy_pass target with no URI preserves the original path for the simple location used here. Adding a trailing slash supplies a replacement URI and strips the matching prefix. On a server expecting the prefix, this changes the method's destination.[^ref]
+
+Run the private proxy lab once unchanged. Stop that instance using its prefix-specific quit command. In its feed location only, change the target to `proxy_pass http://127.0.0.1:18371/;`. Validate and start the modified fixture. Repeat the same request, keeping host, port, path and query constant. Compare the echoed URI before and after.
+
+```bash
+curl -sS 'http://127.0.0.1:18370/feed/menu?cursor=41'
+```
+
+Observe the public path in the proxy log and the path in the echo response. The synthetic echo backend accepts either path. To model the actual route restriction, add `location = /menu { return 404; }` to the echo server, alongside its existing prefix location. Validate before starting it again. Now a path replacement produces a genuine upstream 404. Restore the target without a slash, retest both the feed and the untouched API and stop the fixture.
+
+## Contain a partial deployment
+
+A known good route can be restored at west without purging prices or changing the hostname. Compare the exact upstream path in both locations and require a successful feed message before resuming the release.
+
+#level/mid
+
+A DNS rollback changes who receives future traffic only where address selection actually differs. In this scenario both clients have the same IP. A route move could overload east and interrupt existing sessions. A global cache purge could increase origin demand without touching the broken path. Pause the rollout, restore the affected configuration and verify the expected handler first.
+
+The revision gap remains. In the supplied cache model, east stored revision 7 at second zero and the origin changed at second ten. At second twenty east's 60-second freshness lifetime has 40 seconds left. West fetched revision 8 at second sixteen. If prices must take effect immediately, stop relying on that freshness contract. Use revisioned public data, coordinated invalidation or validation at the authoritative checkout boundary. Confirm the exact product and currency before comparing amounts.
+
+## Test an interrupted board
+
+A repaired path returns a live connection. The last applied screen event is 41 and the server has already sent event 42 while the board was offline. Connection success alone cannot restore that change.
+
+#level/senior
+
+Exercise [[Node Backend Live Updates and Reconnects#Resume after event 41|the feed example]] from cursors 40, 41, 42 and an expired cursor. Check that resuming from 41 applies 42 once, and that an expired position requests a matching snapshot. Replay a duplicate 42 and compare the final displayed state. Monitor the age of unapplied work and successful reconciliations separately from transport success.
+
+A customer clicks purchase while the board is stale. The server should use its authoritative price and ask for confirmation if the terms changed. If an acknowledgement was lost, reconcile the original operation key using [[Node Backend Scenario - Recover a Live Kitchen#Lose the reply twice|the checkout exercise]]. Clearing browser state indiscriminately could erase the very identifier needed to recover.
+
+## Defend the repair
+
+Change the evidence. Mobile now receives a 404 but both upstream address and status are absent. Office and mobile both see revision 8. Should you repeat the slash repair?
+
+> [!success]- Find the responder first
+> A missing upstream record suggests a local response, a different listener, a cached response or incomplete instrumentation. Inspect server and location selection and whether a request reached the application at all. Preserve the revision fixes. Editing a forwarding target cannot affect a request that never enters its location.
+
+## Give a thirty-second incident report
+
+Two failures overlapped. One edge replaced a required path prefix. Another still served a previously fresh revision. Restore the intended upstream path and confirm delivery with a real message. Address stale prices under a separate freshness policy and validate price at checkout. Measure both edges, apply a missed event across reconnect and retain the old configuration until the canary passes.
+
+
+[^ref]: [[src 2026-12-29 networking delivery labs#Proxy deployment]]
+
+> [!lesson-nav] Networking · 16 of 16
+> [[Networking NGINX Streaming and Telemetry|← Previous]] · [[_Networking|Topic map]] · [[_Networking Interview|Next → Networking Interview]]

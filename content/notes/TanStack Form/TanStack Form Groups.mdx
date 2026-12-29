@@ -1,0 +1,199 @@
+---
+id: tanstack-form/groups
+title: "TanStack Form Groups"
+description: "Build a multi-step form and test group attempts, field paths, parent validation and duplicate submission risks."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 tanstack form groups and submission]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [tanstack, forms, enriched]
+---
+
+# TanStack Form Groups
+
+## 80/20
+
+A form group gives one part of a larger form its own attempt to submit. Mina can advance after entering her name while her delivery city is still blank. The page owns one lasting draft. Each step decides when to move, and final submission validates the entire order again.[^focus] [Check yourself](#check-yourself)
+
+## One draft and two buttons
+
+A [[TanStack Form Core Concepts#How it works|field]] is one editable value with a name and information about how the user interacted with it. A group looks at a branch of the same value tree. If the draft is `{ contact: { name: 'Mina' }, address: { city: '' } }`, the form sees two branches. A group named `contact` sees only `{ name: 'Mina' }` as its own value. A mounted parent field still has the full name `contact.name`.
+
+Imagine two possible designs. In the first, Contact and Address each create their own form. Clicking Back after the Contact component unmounts can reconstruct it from empty defaults unless you saved the contact somewhere else. That extra save point is worthwhile when the sections are independent records with different permissions and lifetimes. For one checkout use one owner above both screens. Moving between screens changes a step number, while the owner retains both values.
+
+Study the pinned [[src 2026-12-29 tanstack form groups and submission#Wizard implementation|upstream WizardPage and Step1Form]]. The page creates the form with shared options. Step1Form uses a group, supplies its own schema and advances from `onGroupSubmit`. A parent validator covers the whole shape at final submission. The separation matters when a user opens the review screen directly or edits a previously completed step.
+
+## Build the contact step
+
+Use the hook from [[TanStack Form Setup#Verify the smallest form|the smallest working form]]. Inside a React component create a form with `useForm`. Render a group and connect its submit action to an ordinary button. The following component is the contact screen only. Its `advance` argument is the page's function for moving forward.
+
+```tsx
+import { useForm, revalidateLogic } from '@tanstack/react-form'
+import { z } from 'zod'
+
+const contact = z.object({ name: z.string().trim().min(2) })
+
+export function ContactDemo({ advance }: { advance: () => void }) {
+  const form = useForm({
+    defaultValues: { contact: { name: '' }, address: { city: '' } },
+    validationLogic: revalidateLogic(),
+    validators: { onDynamic: z.object({
+      contact, address: z.object({ city: z.string().trim().min(1) })
+    }) }
+  })
+  return <form.FormGroup name="contact" validators={{ onDynamic: contact }}
+    onGroupSubmit={advance}>
+    {group => <form onSubmit={event => {
+      event.preventDefault()
+      void group.handleSubmit()
+    }}>
+      <form.Field name="contact.name">
+        {field => <label>Name
+          <input value={field.state.value}
+            onBlur={field.handleBlur}
+            onChange={event => field.handleChange(event.target.value)} />
+          {field.state.meta.errors.map((issue, index) =>
+            <span key={index} role="alert">{issue?.message}</span>)}
+        </label>}
+      </form.Field>
+      <button type="submit">Next</button>
+    </form>}
+  </form.FormGroup>
+}
+```
+
+In the complete application keep `useForm` in the persistent page and pass that same form to each step using [[TanStack Form Composition#Which composition API do I use?|withForm and shared options]]. Unmounting this standalone demo discards its owner. A page already containing a native HTML form should use one submit handler and explicit step buttons as in [[TanStack Form Capstone - Multi-Step Checkout#The code|the complete checkout]]. Nested native forms produce conflicting submission behavior. Check both keyboard Enter and clicking Next.
+
+## Observe group validation without a browser
+
+A validator inspects a value and reports what must change. `onDynamic` with `revalidateLogic()` lets the group react after its own submission attempt. Putting the rule only on the parent can leave the first group correction without the expected feedback. Group attempts and final form attempts are separate counters.[^focus] #level/mid
+
+In an empty folder install `npm install @tanstack/form-core@1.33.6 zod@4.6.7`. Save each JavaScript program separately as `lab.mjs`. Run `node lab.mjs`. A successful run is silent. Change the expected count to one and run again to expose the second attempt, then restore it. Each invocation starts with an empty draft.
+
+```js
+import assert from 'node:assert/strict'
+import { FormApi, FieldApi, FormGroupApi, revalidateLogic } from '@tanstack/form-core'
+import { z } from 'zod'
+const contact = z.object({ name: z.string().trim().min(2) })
+const events = []
+const form = new FormApi({
+  defaultValues: { contact: { name: '' }, address: { city: '' } },
+  validationLogic: revalidateLogic(),
+  validators: {
+    onSubmitAsync: async ({ formApi }) => {
+      events.push(formApi.state.isSubmitting ? 'check order' : 'check group')
+    }
+  },
+  onSubmit: () => { events.push('place order') }
+})
+const section = new FormGroupApi({
+  form, name: 'contact',
+  validators: { onDynamic: contact },
+  onGroupSubmitInvalid: () => { events.push('stay') },
+  onGroupSubmit: ({ value }) => { events.push('next ' + value.name) }
+})
+const field = new FieldApi({ form, name: 'contact.name' })
+const cleanups = [form.mount(), section.mount(), field.mount()]
+await section.handleSubmit()
+assert.equal(field.state.meta.errors[0].path[0], 'name')
+assert.equal(section.state.meta.isValid, false)
+assert.deepEqual(events, ['stay'])
+field.handleChange('Ada')
+assert.equal(field.state.meta.errors.length, 0)
+await section.handleSubmit()
+assert.deepEqual(events, ['stay', 'check group', 'next Ada'])
+assert.equal(form.state.submissionAttempts, 0)
+assert.equal(section.state.meta.submissionAttempts, 2)
+form.setFieldValue('address.city', 'Leeds')
+await form.handleSubmit()
+assert.deepEqual(events.slice(-2), ['check order', 'place order'])
+for (const cleanup of cleanups.reverse()) cleanup()
+```
+
+Trace the first call. The mounted field has an empty name. The group marks related fields touched, validates its own branch and receives a Zod issue relative to `name`. The field at `contact.name` gets the error. The invalid callback records `stay`. Correcting it to Ada clears the error and a second attempt runs the parent asynchronous submit validator, then `next Ada`. The whole form still has zero submission attempts. Only the final explicit parent submit produces `place order`.
+
+This fixture deliberately keeps parent validation minimal to expose the call graph. Include the full parent schema from the React example in a real wizard. In particular the observed async invocation means that putting a payment inside a parent validation callback can perform a write during navigation. Keep validation free of irreversible side effects. Place the actual operation in the successful final handler using a stable operation key. For server-side field checks already in a submit validator, apply the [[TanStack Form Capstone - Multi-Step Checkout#Chapter 7: Review, send, and errors on hidden steps|checkout guard]] and test both paths.
+
+## Trace field and group errors
+
+A contact section can require at least one email or telephone number. Both individual values can be syntactically acceptable as blanks while the pair is unacceptable. Return a group message for the shared rule and a field message when the next corrective action is clear. #level/mid
+
+```ts
+const validateContact = ({ value }: {
+  value: { email: string; phone: string }
+}) => value.email.trim() || value.phone.trim()
+  ? undefined
+  : { group: 'Choose a contact method', fields: { email: 'Email or phone required' } }
+```
+
+Use this callback as the group's validator. `email` is relative to the group. Supplying `contact.email` there can route an issue to the wrong destination. A whole-form validator instead addresses `contact.email`. When an invalid submission shows no message beside the input, inspect the returned issue path, the registered field name and the active step before changing the validation rule.
+
+| Observation | Check first | Counterexample |
+| --- | --- | --- |
+| `isFieldsValid` is true | Individual field-level errors | Two blank methods can still violate the group rule |
+| `isGroupValid` is true | The group's own rules | A child email parser can still reject the input |
+| `isValid` is true | Both scopes agree right now | Future unopened steps can still be incomplete |
+| `isSubmitting` is true | This group's work has not settled | The parent need not be submitting |
+
+A reactive button needs [[TanStack Form Reactivity#Which one do I use?|a subscription]] to relevant state. A direct read inside a submit callback gives a snapshot. A one-time snapshot in the page cannot guarantee that a spinner tracks the pending operation. Disable duplicate navigation while it is pending and enforce duplicate protection again at the receiving operation.
+
+## A schedule is a different shape
+
+A travel editor stores an array of date ranges rather than a single object. The first record begins on April 8 and ends April 7. Reject the reversed dates, move the end date onto the start date and repeat. The one-day case is valid for this product. A hotel requiring at least one overnight stay would need a different comparison. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { FormApi, FieldApi, FormGroupApi, revalidateLogic } from '@tanstack/form-core'
+import { z } from 'zod'
+const range = z.object({ start: z.iso.date(), end: z.iso.date() })
+  .refine(r => r.start <= r.end, { path: ['end'], message: 'End is earlier' })
+const form = new FormApi({
+  defaultValues: { schedule: [{ start: '2026-04-08', end: '2026-04-07' }] },
+  validationLogic: revalidateLogic()
+})
+const group = new FormGroupApi({ form, name: 'schedule',
+  validators: { onDynamic: z.array(range).min(1) } })
+const end = new FieldApi({ form, name: 'schedule[0].end' })
+const cleanup = [form.mount(), group.mount(), end.mount()]
+await group.handleSubmit()
+assert.equal(end.state.meta.errors[0].message, 'End is earlier')
+end.handleChange('2026-04-08')
+await group.handleSubmit()
+assert.equal(group.state.meta.isValid, true)
+assert.equal(group.state.value[0].end, '2026-04-08')
+for (const stop of cleanup.reverse()) stop()
+```
+
+The group schema receives an array directly. The issue belongs to row zero's `end` value. The parent field uses `schedule[0].end`. If your editable form nests the array under `plan.dishes`, passing the array schema directly to a group named `plan` instead gives it an object. Either validate `z.object({ dishes: z.array(range) })` for that group or point an array group at the array itself. Preserve row identity when deleting or reordering entries. A delayed server error for the former row zero may now refer to a different trip.
+
+## Diagnose an order created too early
+
+A user reports an order confirmation on step one. Possibility one is a native submit event reaching the parent. Possibility two is a group submit invoking a parent validator that performs a write. Record the button, group attempts, parent attempts, parent submitting flag and outbound operation count. The first program reproduces the second path with an event list instead of a network request. #level/senior
+
+If the parent attempt counter rises on Enter, route the native submit by current step and remove nested forms. If parent attempts stay zero while the validator runs, separate pure validation from the final write. Contain a live incident by pausing the side-effecting path and reconciling previously accepted orders by operation ID. Reverting the UI cannot retract an accepted order. Test empty Next, corrected Next, Enter, Back, repeated clicks and direct final submission. Exactly one intentional final submission should produce a write.
+
+## Check yourself
+
+1. Build a profile with independent contact and shipping sections. Shipping is mandatory only at final submission. Which branch should an empty city block?
+2. A group displays the right summary but no local error. A validator returned `fields: { "contact.email": "required" }`. What would you inspect?
+3. A clinic must allow one team to save contact details while a second team separately approves insurance tomorrow. Should both sections still share one draft owner?
+
+> [!tip]- Hint
+> Draw the object seen by each validator and identify which button owns the durable save.
+
+> [!success]- Answer
+> A contact-only action can advance without the city. Compose the final schema so a direct submission still checks shipping. In the contact group return relative `email` and assert the registered parent field `contact.email` receives it. In the clinic case independent permissions, failure modes and save times favor separate persisted operations. Keep a shared patient identifier and version checks so two writers cannot silently overwrite one another.
+
+> [!ai] Verified
+> The two core programs ran with Node 24.22.3, TanStack Form Core 1.33.6 and Zod 4.6.7. React markup is a separate integration example. Browser focus, keyboard and persistent storage require integration checks.
+
+[^focus]: [[src 2026-12-29 tanstack form groups and submission#Group contract]] and [[src 2026-12-29 tanstack form groups and submission#Wizard implementation]].
+
+> [!lesson-nav] TanStack Form · 8 of 12
+> [[TanStack Form Composition|← Previous]] · [[_TanStack Form|Topic map]] · [[TanStack Form Project Structure|Next → Project Structure]]

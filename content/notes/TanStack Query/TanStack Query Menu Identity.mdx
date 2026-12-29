@@ -1,0 +1,106 @@
+---
+id: tanstack-query/menu-identity
+title: "TanStack Query Menu Identity"
+description: "Mina sees Olive’s 800-cent bowl at Bay unless the shop is part of the lookup key."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 tanstack-query state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [tanstack-query, enriched, concept]
+---
+
+# TanStack Query Menu Identity
+
+## 80/20
+
+Mina sees Olive’s 800-cent bowl at Bay unless the shop is part of the lookup key.[^focus]
+
+## Name the answer
+
+A query asks for one fact, such as the price at Olive. A [[Programming Fundamentals First Words#Cache|cache]] keeps a copy. The query key is its address. Write `['menu', 'Olive']` as an [[Programming Fundamentals First Words#Array|ordered list]] so all menus share the first part and each shop has a different second part.
+
+In the [delivery lab](/saffron), `apps/docs/src/app/saffron/order.ts` supplies one menu directly. That is enough for one fixed shop. Add a fictional Bay selling the same bowl at 950 cents. Now a lookup needs an input. Predict how many times the price supplier runs on Olive, Bay, Bay.
+
+`new QueryClient()` creates the owner of the copies. `fetchQuery` asks that owner for a value. Its `queryFn` supplies a [[Programming Fundamentals First Words#Promise|result that can arrive later]] when a new read is necessary. `await` waits here before the next call. `split ? a : b` chooses a when split is true and b otherwise.[^focus]
+
+## Run the experiment
+
+In a new empty folder with Node 24 and npm, run these commands once. The first two create a project that can load named exports. The last installs the lab tools locally.
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install @tanstack/react-query@5.109.0 react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 @types/react-dom@19.3.0 @types/node@26.6.12 typescript@5.9.3 tsx@4.23.16
+```
+
+Save this as `menu.ts`. Run `npx tsx menu.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { QueryClient } from '@tanstack/react-query'
+const client = new QueryClient()
+let calls = 0
+const menu = (shop: string, split: boolean) =>
+  client.fetchQuery({
+    queryKey: split ? ['menu', shop] : ['menu'],
+    staleTime: Infinity,
+    queryFn: async () => {
+      calls++
+      return shop === 'Olive' ? 800 : 950
+    }
+  })
+for (const split of [false, true]) {
+  client.clear()
+  calls = 0
+  console.log(await menu('Olive', split), await menu('Bay', split),
+    await menu('Bay', split), calls)
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with TanStack Query 5.109.0. The records and failures are invented for this exercise.
+
+Read each output as three prices in cents followed by the number of supplier calls. The first line is `800 800 800 1`. Olive fills the only address. With `staleTime: Infinity` the copy stays eligible for reuse until invalidated. Bay's supplier never runs. The loop clears this disposable client and switches keys. Now `800 950 950 2` means the second Bay read saved a call without changing the price.
+
+```mermaid
+flowchart LR
+ A[Olive] --> B[800 cents]
+ C[Bay] --> D[950 cents]
+ E[Bay again] --> D
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+A wrong price could come from the supplier or from reuse. Inspect the call counter before editing prices. A second call returning 800 would implicate the fixture. One call across shops implicates the address. Setting freshness to zero can disguise the collision on sequential reads while both screens still share one record.
+
+**Pattern.** Include each input that changes the returned fact. In the official todo example, changing the todo number changes the key. For a library catalogue, page 2 sorted by title and page 2 sorted by year need separate records. A display-only choice of compact rows can reuse both. Object field order inside a key is normalized, but swapping positions in the surrounding array changes identity.
+
+#level/senior
+
+Suppose both shops return public prices but a member gets 50 cents off at the service. A shared public key can now return a member price to the next viewer. Partition by the relevant non-secret account and price context, isolate clients across private server requests and enforce eligibility on the server. If only formatting changes, reuse cents and format locally. A new key for every click wastes reuse and leaves more inactive copies. For an unchanging bundled menu, skip the asynchronous read entirely.
+
+## Check yourself
+
+Add a currency input. Which two test cases distinguish display formatting from server conversion?
+
+> [!tip]- Hint
+> Hold the cents constant first. Then change what the supplier returns.
+
+> [!success]- Answer
+> Formatting 800 as $8.00 needs no new read. If a second request supplies a different currency amount, include currency and expect two calls across two currencies and one repeat. A currency symbol alone cannot convert money. Revisit [[TanStack Query Menu Identity#Name the answer|the worked decision]].
+
+Continue with [[_TanStack Query#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 tanstack-query state lab#Identity|TanStack Query 5.109.0 evidence and upstream example]].
+
+> [!lesson-nav] TanStack Query · 1 of 6
+> [[_TanStack Query|← Previous]] · [[_TanStack Query|Topic map]] · [[TanStack Query Refresh Failures|Next → Refresh Failures]]

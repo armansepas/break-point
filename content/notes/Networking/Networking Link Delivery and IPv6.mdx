@@ -1,0 +1,107 @@
+---
+id: networking/link-delivery-and-ipv6
+title: "Networking Link Delivery and IPv6"
+description: "Follow a packet to its next local neighbor and distinguish IPv6 address configuration, router discovery and reachability."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 networking delivery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [networking, concept, enriched]
+---
+
+# Networking Link Delivery and IPv6
+
+## 80/20
+
+Choose a route first. On a directly connected network, resolve the destination’s local address. For another network, resolve the next router instead. An IPv6 address and a usable default route are separate pieces of state.[^focus]
+
+A kitchen tablet prints tickets over local Wi-Fi. After the router restarts, the printer still works and the online menu disappears. A full signal bar and an IPv6 address look reassuring. Which piece of information could the tablet have lost?
+
+## Choose the next local recipient
+
+An IP packet carries a final network destination. A link-layer frame carries that packet across one local link. In a simple Ethernet example the frame has a destination called a MAC address. It identifies the local recipient of that transmission. The router creates a different frame for the next link.[^ref]
+
+Start with the tablet at `192.0.2.12/24`, printer at `192.0.2.40`, gateway at `192.0.2.1` and an external menu at `198.51.100.9`. The [[Networking IP Addresses and Ports#2. CIDR: an address block is a prefix|prefix length]] 24 selects the first 24 bits. For this example the first three decimal components identify the directly connected network. The default route covers other destinations.
+
+To print, keep `192.0.2.40` as the IP destination and use the printer's hardware address on the frame. To fetch a menu, keep `198.51.100.9` as the IP destination but put the gateway's hardware address on the frame. The gateway needs the final IP to decide where to forward. Replacing that IP with the gateway's own address would deliver a different request.
+
+IPv4 Address Resolution Protocol, ARP, can broadcast a local question asking which interface has the next-hop IPv4 address. A reply supplies the link-layer mapping. Cached mappings save repeated questions. A stale mapping after a hardware replacement can explain a failure reaching one neighbor while a different neighbor works. Check the route, neighbor state and which interface the replacement joined before changing application code.[^ref]
+
+## Build an IPv6 address and a route independently
+
+A router advertisement can advertise a prefix, tell hosts whether they may configure an address from it and advertise a default-router lifetime. A lifetime of zero can remove this device from the default-router list while other information in the advertisement remains useful.[^ref]
+
+#level/mid
+
+On IPv6, Neighbor Discovery uses ICMPv6 messages. A host can send a Router Solicitation to seek advertisements. A Neighbor Solicitation can ask about a specific target and a Neighbor Advertisement can provide its link-layer address. IPv6 uses multicast groups for these jobs rather than IPv4-style broadcast ARP.
+
+An interface can use a link-local address such as `fe80::1` only on its link. Two routers on different interfaces can both use that spelling. A zone such as `%eth0` tells the local host which interface is intended. A router can therefore appear as a link-local next hop for a packet addressed to a global destination.
+
+Read three independent inputs from an illustrative router advertisement.
+
+- **A flag** on a prefix permits autonomous address configuration, often called SLAAC. A host can combine an advertised suitable prefix with an interface identifier, then check that the tentative address is unique on that link. Identifiers need not encode a hardware address.
+- **L flag** advertises whether the prefix may be used for on-link determination. Clearing it leaves that decision to other information. Simply possessing an address under a prefix does not prove every matching destination is directly reachable.
+- **Router lifetime** describes how long this router remains eligible as a default. The prefix's preferred and valid address lifetimes are different clocks. An address can become deprecated for new connections while remaining valid for existing ones.
+
+A station may also receive recursive DNS server information in router advertisements. A usable default route cannot guarantee a working resolver. Test address-based delivery and name resolution separately using [[Networking DNS Trust and Resolver Choice#Compare two resolver views|the resolver comparison]].[^ref]
+
+## Reproduce the missing gateway
+
+The route table in this model has one on-link IPv6 prefix and one optional default router. A lookup returns the address whose local mapping is needed. An empty result means there is no route in the model.
+
+Save as `hop.py` and run `python3 hop.py` with Python 3.14.10. The addresses are documentation examples. This only calculates decisions and changes no network settings.
+
+```python
+from ipaddress import ip_address, ip_network
+
+lan = ip_network('2001:db8:7::/64')
+printer = '2001:db8:7::40'
+menu = '2001:db8:9::9'
+
+def recipient(address, on_link, router):
+    if on_link and ip_address(address) in lan:
+        return address
+    return router
+
+for direct, gateway in [(True, 'fe80::1'), (True, None), (False, 'fe80::1')]:
+    print(recipient(printer, direct, gateway), recipient(menu, direct, gateway))
+assert recipient(menu, True, None) is None
+assert recipient(printer, False, 'fe80::1') == 'fe80::1'
+```
+
+First the printer resolves directly and the menu goes to `fe80::1`. Then the local printer remains reachable while the menu loses its route. Finally both lookups choose the router. That last case assumes no other on-link information. A full implementation considers more-specific routes, local addresses, neighbor reachability and multiple candidate routers. The model deliberately freezes those inputs.
+
+## Diagnose the larger upload
+
+A remote appointment portal loads its small landing page through a tunnel. Uploading one scan stalls. The same device uploads on another connection. An expired default route cannot easily explain successful new remote connections on that path.
+
+#level/senior
+
+A path's maximum transmission unit is the largest packet that can pass without exceeding a link's limit. An IPv6 router facing an oversized packet reports Packet Too Big so the sender can adapt. A tunnel adds its own outer headers and may reduce the effective space. Dropping essential ICMPv6 feedback can strand large transfers. A separate application upload limit can produce a similar user symptom.[^ref]
+
+At the application, compare a completed HTTP 413 with a request that never reaches the body handler. For the same authorized test destination, compare small and large synthetic bodies and check whether the failure follows a particular path. Record protocol family, route, errors and received bytes. A clean response naming the size limit points toward the application. A path-specific stall with repeated transmission and missing size feedback calls for a network review. Restore the last known working tunnel configuration if a recent overhead change correlates. Recheck small and large transfers in both directions.
+
+## Repair a two-interface tablet
+
+A tablet joins a second network. Both routers use `fe80::1`. The remote menu works on Wi-Fi, the printer works only over the wired link, and a diagnostic page prints just the router address. What information should it also record?
+
+> [!success]- Identify the link
+> Record the selected interface, applicable prefix, source address and next hop for each destination. The address string alone is ambiguous. Repeat after dropping one link and check whether the surviving route still has a usable neighbor. Assigning a fresh global address cannot resolve an ambiguous link-local next hop.
+
+The printer works by address. A newly opened public service works by address too, but both names fail. Which component should you inspect first?
+
+> [!success]- Separate naming
+> The two successful address tests support local and routed reachability for those targets. Inspect the selected resolver, the interface from which it was learned and its answer for each name. Use the normal hostname for certificate verification when returning to HTTPS.
+
+
+[^focus]: [[src 2026-12-29 networking delivery labs#Local delivery]]
+[^ref]: [[src 2026-12-29 networking delivery labs#Local delivery]]
+
+> [!lesson-nav] Networking · 11 of 16
+> [[Networking NGINX in Production|← Previous]] · [[_Networking|Topic map]] · [[Networking BGP Anycast and Edge Caches|Next → BGP Anycast and Edge Caches]]

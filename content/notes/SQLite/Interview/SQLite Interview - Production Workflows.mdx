@@ -1,0 +1,256 @@
+---
+id: sqlite/interview/production-workflows
+title: "SQLite Interview - Production Workflows"
+description: "Trace production symptoms through application and storage boundaries, then defend the recovery decision."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 sqlite production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, enriched, interview]
+questions: 16
+---
+
+# SQLite Interview - Production Workflows
+
+These incidents use synthetic records. State what you know, what remains uncertain and the smallest test that would change your answer.
+
+## Easy
+
+### Q1 · easy · An ordinary integer column receives text 0007. What can survive and how can you check?
+
+> [!tip]- Hint
+> Inspect the value and its storage class.
+
+> [!success]- Answer
+> **Short answer:** It can become integer 7. Query typeof and quote.
+>
+> **Why:** Numeric affinity can convert a text representation. Use text input and a text column for identifiers whose spelling matters.
+>
+> **Common wrong answer:** Leading zeros cannot be recovered from an integer alone.
+>
+> **Learn it:** [[SQLite Strict Tables and Generated Columns#Inspect the value that survived]]
+
+### Q2 · easy · An existing key meets DO NOTHING RETURNING. How many new results should you expect for this one proposal?
+
+> [!tip]- Hint
+> The conflict branch skips modification.
+
+> [!success]- Answer
+> **Short answer:** Zero returned rows.
+>
+> **Why:** No direct changed row exists to report. Read the existing payload separately.
+>
+> **Common wrong answer:** Silence does not establish that the existing payload matches.
+>
+> **Learn it:** [[SQLite Conflict Handling and Returning#Test a hostile duplicate]]
+
+### Q3 · easy · A JSON path is missing in one card and explicitly null in another. Which inspection separates them?
+
+> [!tip]- Hint
+> Extraction alone can yield SQL NULL twice.
+
+> [!success]- Answer
+> **Short answer:** Use json_type on the path.
+>
+> **Why:** A missing path yields SQL NULL and an explicit null yields the type-name string null.
+>
+> **Common wrong answer:** Coalescing the extracted value first erases the distinction.
+>
+> **Learn it:** [[SQLite JSON and Search Indexes#Read documents without losing absence]]
+
+### Q4 · easy · A reset statement is reused after Ada was bound to slot two. No one binds that slot again. What can appear?
+
+> [!tip]- Hint
+> Execution position and parameter contents have different lifetimes.
+
+> [!success]- Answer
+> **Short answer:** Ada can appear again.
+>
+> **Why:** Reset rewinds execution and retains the bindings. Clear and bind explicitly for the next request.
+>
+> **Common wrong answer:** Closing a result loop does not clear all inputs.
+>
+> **Learn it:** [[SQLite Statement Lifetimes and Locking#Run one statement three times]]
+
+## Medium
+
+### Q5 · medium · A strict positive integer quantity gets quoted 2, then 2.5, then zero. Which values pass?
+
+> [!tip]- Hint
+> Check lossless conversion before the business bound.
+
+> [!success]- Answer
+> **Short answer:** Only the quoted two succeeds.
+>
+> **Why:** A fractional value cannot become the same integer. Zero is an integer but violates the positive range.
+>
+> **Common wrong answer:** Strict typing still permits lossless conversion.
+>
+> **Learn it:** [[SQLite Strict Tables and Generated Columns#Separate conversion from a business rule]]
+
+### Q6 · medium · A returned row says reviewed 0 and a later SELECT in the same transaction says 1. What can explain this?
+
+> [!tip]- Hint
+> Check for a second write caused by the first.
+
+> [!success]- Answer
+> **Short answer:** An AFTER trigger may have updated the saved row.
+>
+> **Why:** RETURNING exposes the direct change before later trigger modifications. Confirm both operations using a one-row fixture.
+>
+> **Common wrong answer:** Another client is unnecessary to explain this difference.
+>
+> **Learn it:** [[SQLite Conflict Handling and Returning#Compare incoming and stored rows]]
+
+### Q7 · medium · Three products contain tags in groups of two, one and zero. How can a tag-count query retain the third product?
+
+> [!tip]- Hint
+> An inner expansion produces no rows for an empty array.
+
+> [!success]- Answer
+> **Short answer:** Left join json_each and count a matched key.
+>
+> **Why:** The null-extended row survives and contributes zero non-null keys.
+>
+> **Common wrong answer:** Counting star would count that placeholder as one.
+>
+> **Learn it:** [[SQLite JSON and Search Indexes#Check yourself]]
+
+### Q8 · medium · A migration reports integrity ok but one child points to a missing parent. Which check was omitted?
+
+> [!tip]- Hint
+> Relationships have their own diagnostic.
+
+> [!success]- Answer
+> **Short answer:** Run foreign_key_check and require no violations.
+>
+> **Why:** Structural consistency and relationship validity are different conditions. Inspect the reported child and parent before commit.
+>
+> **Common wrong answer:** A successful inner join can hide a missing parent.
+>
+> **Learn it:** [[SQLite Scenario - Migrate a Live Tablet#Make the decision]]
+
+## Hard
+
+### Q9 · hard · A batch inserts 1, 2 and 3 when 2 exists. How do FAIL and IGNORE differ for this uniqueness collision?
+
+> [!tip]- Hint
+> Trace first success and last proposed row.
+
+> [!success]- Answer
+> **Short answer:** FAIL may keep 1 and stop at 2. IGNORE can continue to 3.
+>
+> **Why:** Use a savepoint and compare the row sets before undoing the batch.
+>
+> **Common wrong answer:** Neither behavior implies rollback of all earlier transactions.
+>
+> **Learn it:** [[SQLite Conflict Handling and Returning#Pick a failure boundary]]
+
+### Q10 · hard · An external FTS table lists three products but MATCH finds none. What first test distinguishes an empty index?
+
+> [!tip]- Hint
+> A plain scan can consult the external table.
+
+> [!success]- Answer
+> **Short answer:** Rebuild on a copy and repeat a known term query.
+>
+> **Why:** If matching now succeeds, inspect initial population and subsequent maintenance triggers. Test update and delete separately.
+>
+> **Common wrong answer:** Seeing names in a plain scan does not validate searchable terms.
+>
+> **Learn it:** [[SQLite JSON and Search Indexes#Recover a search index that looks populated]]
+
+### Q11 · hard · A WAL reader sees two portions. Another connection sells one. Promotion of the stale reader fails. What must be repeated?
+
+> [!tip]- Hint
+> The other writer already finished.
+
+> [!success]- Answer
+> **Short answer:** End the old transaction and redo the decision from a fresh snapshot.
+>
+> **Why:** The conditional reservation now changes zero rows for a requested two. Protect external actions from repeated execution.
+>
+> **Common wrong answer:** Waiting longer cannot update the old snapshot.
+>
+> **Learn it:** [[SQLite Statement Lifetimes and Locking#Reproduce a stale writer]]
+
+### Q12 · hard · An older kiosk cannot rebuild its table but needs an occasional calculated total. Choose an approach.
+
+> [!tip]- Hint
+> The amount depends only on existing columns.
+
+> [!success]- Answer
+> **Short answer:** Calculate on read or add a compatible virtual column.
+>
+> **Why:** A stored generated column requires a different migration. Check the runtime supports the chosen syntax and verify changed quantities.
+>
+> **Common wrong answer:** An ordinary editable total permits inconsistent writes.
+>
+> **Learn it:** [[SQLite Strict Tables and Generated Columns#Choose when to compute]]
+
+## Expert
+
+### Q13 · expert · A second offline request reuses revision 7 with a different amount. How should an idempotent receiver respond?
+
+> [!tip]- Hint
+> Compare content as well as identity.
+
+> [!success]- Answer
+> **Short answer:** Reject conflicting content and preserve the authorized result.
+>
+> **Why:** Read the existing value in the transaction and distinguish exact duplicates from legitimate newer revisions. Log a conflict for reconciliation.
+>
+> **Common wrong answer:** Ignoring every duplicate can report success for an amount never accepted.
+>
+> **Learn it:** [[SQLite Conflict Handling and Returning#Test a hostile duplicate]]
+
+### Q14 · expert · A migration committed and another cashier accepted orders. A software regression appears. What makes restoring the old file unsafe?
+
+> [!tip]- Hint
+> The backup predates the new sales.
+
+> [!success]- Answer
+> **Short answer:** New paid work would disappear.
+>
+> **Why:** Preserve both states, reconcile later operations and choose compatible software or forward repair. Rehearse restoration on a copy.
+>
+> **Common wrong answer:** A pre-cutover backup alone cannot include later business events.
+>
+> **Learn it:** [[SQLite Scenario - Migrate a Live Tablet#Choose a rollout path]]
+
+### Q15 · expert · A kiosk holds a long query while the WAL grows. What evidence would distinguish a pinned reader from write volume alone?
+
+> [!tip]- Hint
+> Compare query lifetime with checkpoint progress.
+
+> [!success]- Answer
+> **Short answer:** Bound or finish the report and observe checkpoint progress under comparable writes.
+>
+> **Why:** An active reader can retain an earlier view. If progress still stalls inspect other readers and storage conditions.
+>
+> **Common wrong answer:** Deleting the log can discard required database state.
+>
+> **Learn it:** [[SQLite Statement Lifetimes and Locking#Decide what can be retried]]
+
+### Q16 · expert · A product lies inside a delivery zone’s bounding box. Why can a map still refuse delivery?
+
+> [!tip]- Hint
+> The index represents coordinate ranges.
+
+> [!success]- Answer
+> **Short answer:** The actual zone may exclude the point.
+>
+> **Why:** Use overlap to find candidates and an exact geometry test for final eligibility. Test points near boundaries and account for rounding.
+>
+> **Common wrong answer:** A bounding rectangle can contain areas outside a curved zone.
+>
+> **Learn it:** [[SQLite JSON and Search Indexes#Choose what the user means by match]]
+
+> [!lesson-nav] SQLite Interview · 2 of 2
+> [[SQLite Interview - Tablet Receipts|← Previous]] · [[_SQLite Interview|Interview map]] · [[_MongoDB|Next → MongoDB]]

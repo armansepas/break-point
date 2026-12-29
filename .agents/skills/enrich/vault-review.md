@@ -8,6 +8,9 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Programming Fundamentals
 
+- `programming-fundamentals/interview/weighted-routes` · Draft added — Programming Fundamentals Interview - Weighted Routes · Independent review pending.
+- `programming-fundamentals/weighted-routes` · Draft added — Programming Fundamentals Weighted Routes · Independent review pending.
+
 - `programming-fundamentals/interview/representing-values` · Unread
 - `programming-fundamentals/interview/index` · Unread
 - `programming-fundamentals/arrays-lists-stacks-and-queues` · Applied practice — A ticket arrives during service
@@ -66,6 +69,15 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `code-quality/index` · Map links added · Links repaired
 
 ## Networking
+
+- `networking/interview/delivery-decisions` · Draft added — Networking Interview - Delivery Decisions · Independent review pending.
+- `networking/interview/index` · Draft added — _Networking Interview · Independent review pending.
+- `networking/bgp-anycast-and-edge-caches` · Draft added — Networking BGP Anycast and Edge Caches · Independent review pending.
+- `networking/congestion-and-quic-recovery` · Draft added — Networking Congestion and QUIC Recovery · Independent review pending.
+- `networking/dns-trust-and-resolver-choice` · Draft added — Networking DNS Trust and Resolver Choice · Independent review pending.
+- `networking/link-delivery-and-ipv6` · Draft added — Networking Link Delivery and IPv6 · Independent review pending.
+- `networking/nginx-streaming-and-telemetry` · Draft added — Networking NGINX Streaming and Telemetry · Independent review pending.
+- `networking/scenario-trace-a-broken-release` · Draft added — Networking Scenario - Trace a Broken Release · Independent review pending.
 
 - `networking/dns-resolution` · Applied practice — Separate a name change from an address change
 - `networking/http-versions` · Applied practice — Two downloads share a lost packet
@@ -265,6 +277,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## TanStack Form
 
+- `tanstack-form/groups` · Draft added — TanStack Form Groups · Independent review pending.
+
 - `tanstack-form/capstone-multi-step-job-application` · Applied practice — Change delivery without erasing the meal plan
 - `tanstack-form/composition` · Applied practice — Reuse one control twice
 - `tanstack-form/core-concepts` · Applied practice — Keep a quantity numeric
@@ -423,6 +437,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Auth Concepts
 
+- `auth-concepts/device-sessions-and-access-decisions` · Draft added — Auth Concepts Device Sessions and Access Decisions · Independent review pending.
+
 - `auth-concepts/access-and-refresh-tokens` · Applied practice — A renewal finishes after the screen closes
 - `auth-concepts/csrf-and-samesite` · Applied practice — A link that should only open a form
 - `auth-concepts/capstone-job-board-token-api` · Applied practice — Check both devices after sign-out
@@ -542,6 +558,9 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Go
 
+- `go/fuzz-testing` · Draft added — Go Fuzz Testing · Independent review pending.
+- `go/interview/fee-tests` · Draft added — Go Interview - Fee Tests · Independent review pending.
+
 - `go/errors` · Applied practice — Keep a lookup error recognizable
 - `go/generics` · Applied practice — Constrain only the operation
 - `go/goroutines-and-channels` · Applied practice — Identify each reply
@@ -645,6 +664,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `web-scraping/index` · Map links added
 
 ## pandas
+
+- `pandas/window-memory` · Draft added — pandas Window Memory · Independent review pending.
 
 - `pandas/interview/index` · Unread
 - `pandas/interview/delivery-reports` · Unread
@@ -996,6 +1017,13 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## SQLite
 
+- `sqlite/interview/production-workflows` · Draft added — SQLite Interview - Production Workflows · Independent review pending.
+- `sqlite/conflict-handling-and-returning` · Draft added — SQLite Conflict Handling and Returning · Independent review pending.
+- `sqlite/json-and-search-indexes` · Draft added — SQLite JSON and Search Indexes · Independent review pending.
+- `sqlite/scenario-migrate-a-live-tablet` · Draft added — SQLite Scenario - Migrate a Live Tablet · Independent review pending.
+- `sqlite/statement-lifetimes-and-locking` · Draft added — SQLite Statement Lifetimes and Locking · Independent review pending.
+- `sqlite/strict-tables-and-generated-columns` · Draft added — SQLite Strict Tables and Generated Columns · Independent review pending.
+
 - `sqlite/interview/tablet-receipts` · Unread
 - `sqlite/interview/index` · Unread
 - `sqlite/query-plans-and-indexes` · Applied practice — Serve the waiting screen
@@ -1074,3 +1102,15 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `hono/interview/service-operations` · Draft added — Hono Interview - Service Operations · see topic map for practice. Independent review pending.
 - `hono/interview/index` · Draft added — _Hono Interview · see topic map for practice. Independent review pending.
 - `hono/index` · Draft added — _Hono · see topic map for practice. Independent review pending.
+
+## TanStack Query
+
+- `tanstack-query/interview/server-state` · Draft added — TanStack Query Interview - Server State · Independent review pending.
+- `tanstack-query/interview/index` · Draft added — _TanStack Query Interview · Independent review pending.
+- `tanstack-query/capstone-reply` · Draft added — TanStack Query Capstone - The Missing Reply · Independent review pending.
+- `tanstack-query/menu-identity` · Draft added — TanStack Query Menu Identity · Independent review pending.
+- `tanstack-query/refresh-failures` · Draft added — TanStack Query Refresh Failures · Independent review pending.
+- `tanstack-query/scenario-badge` · Draft added — TanStack Query Scenario - The Frozen Badge · Independent review pending.
+- `tanstack-query/stock-invalidation` · Draft added — TanStack Query Stock Invalidation · Independent review pending.
+- `tanstack-query/what-is-new` · Draft added — TanStack Query What Is New · Independent review pending.
+- `tanstack-query/index` · Draft added — _TanStack Query · Independent review pending.

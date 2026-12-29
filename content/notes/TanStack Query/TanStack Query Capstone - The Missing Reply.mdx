@@ -1,0 +1,67 @@
+---
+id: tanstack-query/capstone-reply
+title: "TanStack Query Capstone - The Missing Reply"
+description: "Recover a stock view without duplicating an uncertain reservation."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 tanstack-query state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [tanstack-query, enriched, capstone]
+---
+
+# TanStack Query Capstone - The Missing Reply
+
+## One portion left
+
+Mina asks Bay for the last bowl. The service subtracts one and the reply disappears. Build a recovery view showing cached stock, refreshed stock and service stock in that order. Use the [[TanStack Query Menu Identity#Run the experiment|project setup]].[^1]
+
+`MutationObserver` runs the write through `mutate()`. Its `onSettled` callback runs after either outcome. The variable stock stands in for the service. The lab has no durable order register.
+
+Save this as `reserve.ts`. Run `npx tsx reserve.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { QueryClient, MutationObserver } from '@tanstack/react-query'
+const client = new QueryClient()
+let stock = 1
+const queryKey = ['stock', 'Bay']
+const read = () => client.fetchQuery({
+  queryKey, queryFn: async () => stock, staleTime: Infinity
+})
+const reserve = new MutationObserver(client, {
+  retry: false,
+  mutationFn: async () => {
+    if (!stock) throw new Error('empty')
+    stock--
+    throw new Error('reply lost')
+  },
+  onSettled: () => client.invalidateQueries({ queryKey })
+})
+console.log(await read())
+try { await reserve.mutate() } catch {
+  console.log(client.getQueryData(queryKey), await read(), stock)
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with TanStack Query 5.109.0. The records and failures are invented for this exercise.
+
+## Break the confirmation
+
+Predict both lines. Move the throw before the subtraction and predict again. Decide whether either trace proves Mina owns an order.
+
+> [!tip]- Hint
+> Count changes before the error. Compare what a stock lookup can prove with what an order lookup can prove.
+
+> [!success]- Recovery
+> First see 1, then `1 0 0`. The inactive copy keeps 1 until the read. Moving the failure earlier gives `1 1 1`. Omitting invalidation in the original gives `1 1 0`. Restore [[TanStack Query Stock Invalidation#Refresh matching stock|the refresh]] and keep checkout pending until a service lookup by a stable reservation reference confirms the outcome. Other shoppers can also consume stock. Retrying a subtraction could reserve twice when two portions exist. A real service must recognize repeated requests for the same reservation. Compare [[TanStack Query Refresh Failures#Read a failed refresh|repeating a read]].
+
+[^1]: [[src 2026-12-29 tanstack-query state lab]].
+
+> [!lesson-nav] TanStack Query · 6 of 6
+> [[TanStack Query Scenario - The Frozen Badge|← Previous]] · [[_TanStack Query|Topic map]] · [[_TanStack Query Interview|Next → TanStack Query Interview]]

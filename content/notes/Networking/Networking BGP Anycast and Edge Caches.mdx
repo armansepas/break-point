@@ -1,0 +1,101 @@
+---
+id: networking/bgp-anycast-and-edge-caches
+title: "Networking BGP Anycast and Edge Caches"
+description: "Separate routing policy, anycast service selection and cache freshness during an edge failover."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 networking delivery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [networking, concept, enriched]
+---
+
+# Networking BGP Anycast and Edge Caches
+
+## 80/20
+
+BGP exchanges reachability between networks. Anycast lets several locations announce reachability to the same service address. Routing chooses a path, while a cache independently decides which representation to return.[^focus]
+
+A station in one city displays a new menu. A station across the street still advertises yesterday's special. Both resolve the same address and both receive HTTP 200. Which observation would tell you whether they reached the same site?
+
+## Separate a route from a request
+
+An autonomous system is a network operated under a common routing policy. Border Gateway Protocol, BGP, lets such systems advertise reachable IP prefixes and path information. An advertisement about a block does not indicate that the menu database is healthy.[^ref]
+
+Suppose a network learns two permitted paths to the same `203.0.113.0/24` prefix. Its operator gives one path local preference 150 and the other 100. Under a policy favoring higher local preference, the first can win even with a longer list of autonomous systems. The path sequence can help detect loops and influence policy. It cannot tell you the geographical distance or actual round-trip time.
+
+Distinguish choosing among candidate paths for one prefix from forwarding a packet through installed routes. If both that /24 and a more specific /25 are installed, a matching packet uses the longest applicable prefix. A different destination in the other half of the /24 still uses the broader route. Compare [[Networking Routing NAT and Proxies#1. Routing: one hop at a time|the forwarding lookup]]. Filtering, route eligibility and local policy can change what ever reaches the forwarding table.
+
+## Find the serving site
+
+In anycast, multiple sites offer the same service address. A packet reaches the instance selected by routing from the client's network. Two adjacent phones using different providers can therefore land in different cities.[^ref]
+
+#level/mid
+
+A content delivery network, or CDN, can put copies of static assets near users. Some systems return different addresses based on DNS policy. Others use one anycast address. A system can combine both. If DNS answers change, cached answers can delay a move. If routing changes underneath a stable address, waiting for DNS expiry may have no effect at all.
+
+An edge is the serving site closest to the client in the delivery architecture. An origin is the service that holds or produces the authoritative response. Give each edge an opaque diagnostic site ID and each public menu a revision. Adjacent customers can then compare site, revision, cache age and response status without exposing internal addresses or personal data. If the two sites show the same revision but different prices, inspect the selected currency and cache variation.
+
+## Replay a route change with warm caches
+
+A cache entry is fresh while its current age is less than its freshness lifetime. In this controlled model a menu cached at time 0 stays fresh for 60 seconds. The origin moves to revision 8 at time 10. East has revision 7. West first fetches after the update.[^ref]
+
+Save as `edge.py` and run `python3 edge.py`. The ranking function assumes equal prefixes and already eligible candidates. It intentionally models one policy decision rather than implementing BGP.
+
+```python
+routes = {'east': 150, 'west': 100}
+copies = {'east': (7, 0)}
+def read(now):
+    site = max(routes, key=routes.get)
+    version, stored = copies.get(site, (None, 0))
+    if version is None or now - stored >= 60:
+        version = 8 if now >= 10 else 7
+        copies[site] = (version, now)
+    return site, version
+
+assert read(15) == ('east', 7)
+del routes['east']
+assert read(16) == ('west', 8)
+routes['east'] = 150
+assert read(20) == ('east', 7)
+assert read(60) == ('east', 8)
+print(copies)
+```
+
+Removing east changes the selected site without changing the service address. Restoring east at time 20 takes the user backward from 8 to 7. At time 60 east refreshes. The output retains west's copy from 16 and east's from 60. A real HTTP intermediary accounts for upstream age, transit and freshness directives. A cache can validate with an ETag and a 304 response instead of downloading an unchanged document.[^ref]
+
+For an immutable application bundle, change the URL when its content changes and keep old URLs valid while prior pages remain open. For a mutable menu, validate frequently or coordinate invalidation. For a customer's receipt, avoid shared storage of private responses. Reusing the public menu cache key across authenticated customers can disclose another customer's purchase. A deployment that needs instant withdrawal must plan for already cached copies and temporarily unreachable sites.
+
+## Keep a session alive across a site move
+
+A resolver answering independent questions can often serve the next query from another instance. A live drawing session is different. Its established connection and pending edits may exist only at the first site.
+
+#level/senior
+
+During maintenance, an operator might remove a site from service while its own proxy still has thousands of connections. A changed route can deliver later packets to an instance with no session state. A healthy new connection test misses those interrupted sessions. Compare successful handshakes, reconnects, application resumes and last applied revision for existing clients. See [[Node Backend Live Updates and Reconnects#Reconnect a collaborative editor|recovering the missing revision]].
+
+A site that still accepts connections but returns application errors needs a health check covering the actual dependency. Reacting to every single failed probe can make traffic repeatedly switch between sites. Define sustained failure criteria, enough healthy capacity elsewhere and a slower return path. If all sites share a failed origin, switching among them cannot restore a dynamic write. Serve eligible public cached data under a defined policy and tell customers when an order's status remains uncertain.
+
+## Challenge the nearest-site story
+
+Provider A reports 30 ms to east. Provider B reports 12 ms to west. A's customer is physically next to west. Does this imply a broken BGP configuration?
+
+> [!success]- Ask what the policy optimizes
+> Physical proximity alone says little about connectivity or preference. Compare the serving-site ID, measured path performance and available policy evidence for the same prefix. Routing can follow business relationships or unavailable interconnections. A latency target can still justify a design change.
+
+An old price persists after every cache at the known serving site has been cleared. The origin returns the correct price in a different currency. What should you test next?
+
+> [!success]- Match the request dimensions
+> Replay the same product, currency, language and eligibility inputs against the intended origin and edge. Compare revision and variation keys. A cache purge cannot repair a missing currency dimension or stale underlying data. Add a test alternating two currencies on the same URL.
+
+
+[^focus]: [[src 2026-12-29 networking delivery labs#Routing and storage]]
+[^ref]: [[src 2026-12-29 networking delivery labs#Routing and storage]]
+
+> [!lesson-nav] Networking · 12 of 16
+> [[Networking Link Delivery and IPv6|← Previous]] · [[_Networking|Topic map]] · [[Networking Congestion and QUIC Recovery|Next → Congestion and QUIC Recovery]]

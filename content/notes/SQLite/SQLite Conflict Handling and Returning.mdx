@@ -1,0 +1,112 @@
+---
+id: sqlite/conflict-handling-and-returning
+title: "SQLite Conflict Handling and Returning"
+description: "A duplicate identity can mean a harmless retry, a newer revision or a conflicting request. Make the database distinguish these cases and inspect what survives rollback."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 sqlite production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, enriched, howto]
+---
+
+# SQLite Conflict Handling and Returning
+
+## 80/20
+
+A duplicate identity can mean a harmless retry, a newer revision or a conflicting request. Make the database distinguish these cases and inspect what survives rollback.[^focus] [Check yourself](#check-yourself)
+
+Two offline tablets report the same receipt A. The server sends revision 2 with a corrected amount. An older revision 1 arrives afterward. A blind update would undo the correction, and ignoring every duplicate would keep the first mistake. The business needs the highest authorized revision.
+
+## Compare incoming and stored rows
+
+A [[SQL Tables and Keys#Keep names separate from identity|primary key]] identifies one current record. A conflict target says which uniqueness collision selects an alternate action. During an SQLite UPSERT, `excluded.revision` is the proposed revision and `orders.revision` is the current one.[^focus]
+
+Start a fresh `sqlite3 :memory:` session using [[SQLite Receipts on a Tablet#Start a file|the SQLite shell]]. The database starts empty and disappears when you leave with `.quit`. Use the same session for the blocks in this chapter.
+
+```sql
+CREATE TABLE orders(
+  id TEXT PRIMARY KEY, revision INTEGER NOT NULL, cents INTEGER NOT NULL CHECK(cents>=0),
+  reviewed INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TRIGGER changed AFTER UPDATE OF cents ON orders
+BEGIN
+  UPDATE orders SET reviewed=1 WHERE id=NEW.id;
+END;
+INSERT INTO orders(id,revision,cents) VALUES('A',1,500);
+BEGIN;
+INSERT INTO orders(id,revision,cents) VALUES('A',2,450),('B',1,200),('A',1,500)
+ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,cents=excluded.cents
+WHERE excluded.revision > orders.revision
+RETURNING id,revision,cents,reviewed;
+SELECT * FROM orders ORDER BY id;
+ROLLBACK;
+SELECT * FROM orders;
+```
+
+
+A begins at revision 1 and 500 cents. The first proposed A matches its ID and passes the newer-revision test. B has no existing row, so it inserts. The older A now competes with revision 2 and does nothing. The RETURNING results contain A at 450 and B at 200, with reviewed 0 on both. Compare by ID because result order is unspecified.
+
+The subsequent query sees A with reviewed 1. Its AFTER trigger ran a second update. The original RETURNING result describes the directly modified row before that later trigger effect. The final query sees only the original A at revision 1 and 500. No successful commit occurred. An email sent for B from the earlier result would now describe a nonexistent receipt.
+
+## Test a hostile duplicate
+
+#level/mid
+
+After rollback, send A at revision 1 with 900 cents. The newer-only rule leaves A unchanged. That is safe for the stored value and dangerous for a caller who interprets silence as “the same request already succeeded.”
+
+```sql
+BEGIN IMMEDIATE;
+INSERT INTO orders(id,revision,cents) VALUES('A',1,900)
+ON CONFLICT(id) DO NOTHING RETURNING id;
+SELECT id,revision,cents FROM orders WHERE id='A';
+ROLLBACK;
+```
+
+There is no returned row. The lookup finds A, 1, 500. Compare the stored payload with the proposed amount while still in the same transaction. Equal identity and equal immutable data can reuse the prior outcome. Equal identity and conflicting data require an explicit conflict. A legitimate change must have its own authorized version. For an append-only payment ledger prefer an immutable payment identity and a distinct reversal record over rewriting the previous payment.
+
+A foreign-key failure, a missing required value or a check failure has no matching uniqueness branch. An update that would itself break a constraint uses abort behavior. Test a proposed negative amount with a newly inserted B in the same statement. Verify that no partial B survives that failed statement. Review [[SQLite Reservations and Rollback#Distinguish no match from an error]] before treating an empty result as an exception.
+
+## Pick a failure boundary
+
+#level/senior
+
+For rows 1, 2 and 3, imagine 2 already exists. A normal three-row insert aborts that statement at the duplicate. FAIL can leave earlier row 1 in place. IGNORE can skip the offending uniqueness row and continue to 3. ROLLBACK can end the transaction including earlier successful statements. REPLACE can delete a conflicting row and insert a new one, with consequences for dependent rows. Foreign-key enforcement has separate rules.[^focus]
+
+```sql
+CREATE TABLE ids(n INTEGER PRIMARY KEY);
+INSERT INTO ids VALUES(2);
+BEGIN;
+SAVEPOINT batch;
+INSERT OR IGNORE INTO ids VALUES(1),(2),(3);
+SELECT n FROM ids ORDER BY n;
+ROLLBACK TO batch;
+SELECT n FROM ids;
+RELEASE batch;
+COMMIT;
+```
+
+The first result contains 1, 2 and 3. After rolling back to the named marker only 2 remains. Releasing the inner marker does not independently commit an outer transaction. Change the statement to `INSERT OR FAIL`, inspect the table after the expected error in an interactive shell and undo the partial batch. The distinction matters when importing valid rows alongside one invalid record. For a payroll batch that must balance, reject the whole batch. For optional product tags, accepting distinct entries with a narrowly targeted conflict clause can be appropriate.
+
+SQLite buffers RETURNING output during the modification. Returning every column of a very large batch can consume substantial memory. Return the smallest useful identity set, consume the statement to completion and check the final transaction outcome. SQLite does not expose RETURNING as a reusable subquery in a larger statement. Store dependent changes explicitly in the same transaction or use a carefully tested trigger.
+
+## Check yourself
+
+1. Submit A revision 1 twice with 500 then 501. Write the response policy for each and a test that proves the original row survives.
+2. A reporting tool uses RETURNING to publish “approved” before commit. An AFTER trigger normalizes the result and commit later fails. Explain both inaccurate claims and the repair.
+
+> [!tip]- Hint
+> Which comparison proves the request is an exact repeat? Distinguish the original write, later effects and durability.
+
+> [!success]- Worked solution
+> Reuse the saved result only for 500. Report a payload conflict for 501, then select the row to verify revision and amount. For reporting, read the final row inside the transaction and persist a pending notification there. Publish only a committed intent and tolerate retries with a stable operation ID. A trigger result alone still does not prove commit. Reproduce this in [[SQLite Conflict Handling and Returning#Compare incoming and stored rows]].
+
+[^focus]: [[src 2026-12-29 sqlite production workflows#Writes]]
+
+> [!lesson-nav] SQLite · 6 of 10
+> [[SQLite Strict Tables and Generated Columns|← Previous]] · [[_SQLite|Topic map]] · [[SQLite JSON and Search Indexes|Next → JSON and Search Indexes]]

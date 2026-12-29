@@ -1,0 +1,207 @@
+---
+id: auth-concepts/device-sessions-and-access-decisions
+title: "Auth Concepts Device Sessions and Access Decisions"
+description: "Run an isolated Better Auth service, revoke one phone and investigate an access change across devices."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 account decisions]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [auth, access, sessions]
+---
+
+# Auth Concepts Device Sessions and Access Decisions
+
+## 80/20
+
+Ada loses a phone. Revoke that device, then prove that her laptop still works. Removing her North office assignment is a different decision. It should deny North reports on every device even while she remains signed in.[^focus]
+
+## Start from a desk with two keys
+
+A receptionist can recognize Ada and still refuse her the payroll drawer. A [[Auth Concepts Sessions and Cookies#1. The session ID: long, random, meaningless|session]] is the record that lets a service recognize an earlier sign-in. A membership records which office Ada belongs to. Each request must answer both questions. Access to a report requires an active session and a current grant for that office.[^roles]
+
+This chapter uses Better Auth 1.7.32 in isolation. The library manages identity and sessions. Our application owns the grants. The HTTP results below are a local policy. Read **401** as “sign in again” and **403** as “this signed-in person lacks permission”. A service hiding the existence of a record may choose a different presentation.
+
+| Moment | Phone to North | Laptop to North | Sam to South |
+| --- | --- | --- | --- |
+| Before the loss | 200 | 200 | 200 |
+| Phone revoked | 401 | 200 | 200 |
+| North assignment removed | 401 | 403 | 200 |
+
+Predict the outcome for Sam asking for North before the loss. A session check alone would pass. The office check refuses him. A rule asking only whether Sam is *a* manager would have the same defect. See [[Auth Concepts RBAC#Two managers with the same role|how business scope changes a role]].
+
+## Follow one report request
+
+The browser carries a session cookie in the request headers. Pass the incoming headers to the server API. A positive answer gives you a server-resolved user identifier. Use that identifier and the requested office to read the current grant. Only then should the service read the report.[^focus]
+
+```mermaid
+sequenceDiagram
+  participant D as Device
+  participant A as Application
+  participant S as Session service
+  participant G as Grants
+  D->>A: Request North report
+  A->>S: Resolve session from incoming headers
+  alt No session
+    A-->>D: Sign in
+  else Known user
+    S-->>A: User identity
+    A->>G: Is this user assigned to North
+    G-->>A: Yes or no
+    A-->>D: Report or refusal
+  end
+```
+
+This is the decision order for the fixture below. A lookup that throws follows an operational failure path outside the two ordinary answers.[^roles]
+
+### Build a disposable identity service
+
+Use an empty folder with Node 24.22.3. Save the listing as `desk.mjs`. There is no listener, browser, email, application database or production credential. The library's test plugin creates synthetic users and returns headers representing a signed-in device. Keep it confined to tests.[^test]
+
+```sh
+npm init -y
+npm install --save-exact better-auth@1.7.32
+node desk.mjs
+```
+
+The map pairs a user ID with a set of offices. A set answers “is this value present?” without counting duplicates. The expression `?.has(site)` skips a missing set. A missing entry cannot grant access. The first lookup explicitly bypasses a cookie cache so the test observes current session state.[^focus]
+
+```js
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { betterAuth } from 'better-auth'
+import { testUtils } from 'better-auth/plugins'
+
+const auth = betterAuth({
+  baseURL: 'http://localhost:3000',
+  secret: randomBytes(32).toString('hex'),
+  plugins: [testUtils()],
+  session: { cookieCache: { enabled: false } }
+})
+const { test } = await auth.$context
+const ada = await test.saveUser(test.createUser({ name: 'Ada' }))
+const sam = await test.saveUser(test.createUser({ name: 'Sam' }))
+const phone = await test.login({ userId: ada.id })
+const laptop = await test.login({ userId: ada.id })
+const other = await test.login({ userId: sam.id })
+const memberships = new Map([[ada.id, new Set(['north'])], [sam.id, new Set(['south'])]])
+async function report(headers, site) {
+  const session = await auth.api.getSession({ headers, query: { disableCookieCache: true } })
+  if (!session) return 401
+  return memberships.get(session.user.id)?.has(site) ? 200 : 403
+}
+assert.equal(await report(new Headers(), 'north'), 401)
+assert.equal(await report(phone.headers, 'north'), 200)
+assert.equal(await report(other.headers, 'north'), 403)
+await auth.api.revokeSession({ headers: laptop.headers, body: { token: phone.token } })
+assert.equal(await report(phone.headers, 'north'), 401)
+assert.equal(await report(laptop.headers, 'north'), 200)
+memberships.get(ada.id).delete('north')
+assert.equal(await report(laptop.headers, 'north'), 403)
+assert.equal(await report(other.headers, 'south'), 200)
+console.log('seven decisions passed')
+```
+
+The line `revokeSession` uses two different inputs. The laptop headers establish **who asks**. The phone token identifies **which session to end**. Never show that token in a trace. Use a synthetic device label when recording test results.
+
+> [!question]- Change the target to the laptop. What breaks first?
+> The phone still has a valid session. The first assertion after the operation now gets 200 instead of 401. A test checking only that the number of sessions fell from two to one would have missed the wrong-device error. Restore the original target and rerun.
+
+### Test three meanings of sign out
+
+A household tablet, a trusted laptop and a conference kiosk belong to one test account. The owner is working from the laptop, the middle item in the list. The requirement changes from “end the kiosk session” to “keep only this laptop” and eventually “require a fresh sign-in everywhere”.[^focus]
+
+Save as `devices.mjs` in the same folder. Run `node devices.mjs`. Each snapshot asks the service about each device again. An earlier success stored in a JavaScript variable could never detect revocation.
+
+```js
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { betterAuth } from 'better-auth'
+import { testUtils } from 'better-auth/plugins'
+
+const auth = betterAuth({
+  baseURL: 'http://localhost:3000', secret: randomBytes(32).toString('hex'),
+  plugins: [testUtils()]
+})
+const { test } = await auth.$context
+const user = await test.saveUser(test.createUser())
+const devices = await Promise.all([1, 2, 3].map(() => test.login({ userId: user.id })))
+async function active() {
+  return Promise.all(devices.map(async ({ headers }) =>
+    Boolean(await auth.api.getSession({ headers, query: { disableCookieCache: true } }))))
+}
+const headers = devices[1].headers
+assert.deepEqual(await active(), [true, true, true])
+await auth.api.revokeOtherSessions({ headers })
+assert.deepEqual(await active(), [false, true, false])
+await auth.api.revokeSessions({ headers })
+assert.deepEqual(await active(), [false, false, false])
+console.log('three snapshots passed')
+```
+
+The three rows should read **yes yes yes**, **no yes no**, **no no no**. If only the kiosk should have ended, the desired middle row is **yes yes no**. Use the first experiment's targeted operation with the kiosk token. A global session purge would needlessly interrupt the trusted tablet.
+
+> [!ai] Transfer exercise
+> A hospital workstation is shared between people. The worker selects “leave this workstation” without asking to end activity on a managed phone. Decide what needs clearing locally, what must be invalidated on the server and what the next person should see on Back.
+
+> [!tip]- Separate the old screen from a new read
+> A rendered patient name can survive in local state even when a new API call is refused.
+
+> [!success]- Worked design
+> End the workstation's session on the server. Use the library's sign-out flow to clear the relevant browser state. Discard private local data, navigate to a signed-out view and test history navigation. Confirm a fresh read with the prior workstation identity is denied and the unrelated phone retains its intended access. Treat a failed server call as incomplete revocation. Keep sensitive content hidden and provide a recovery path. The in-memory experiment checks only the server-side decisions.
+
+## Read a real application boundary #level/mid
+
+In `apps/game/src/lib/session.ts`, `readSessionUser(headers)` calls the library, checks the result and returns selected identity fields. `getOptionalSessionUser` turns a rejected lookup into a null result. Inspect the separate caller in `apps/game/src/app/api/adventure/route.ts`. It reads the current session identity from request headers. Do this by reading the source only.[^repo]
+
+> [!ai] Design review
+> For optional greeting text, a missing name may be acceptable during an outage. For a payroll approval, absence and lookup failure require different handling. Neither should allow the write. Record the outage without session secrets and let the operator retry. Never convert an unavailable account into a fresh empty player save.
+
+On Next.js, the auth endpoint receives requests through the documented `toNextJsHandler` integration. The protected report is a separate [[Next.js Route Handlers#One address for data|Route Handler]]. Resolving a session inside one screen cannot protect an independent route, action or scheduled export. Check access at each entry and constrain the data query.[^roles]
+
+## Diagnose delayed revocation #level/senior
+
+The telephone reports a successful read a minute after revocation. At least four different observations could look like “it still works”. Ask for a request time, an anonymous device label, whether a request left the device and which store was consulted. Never request a copy of a user's cookie.[^focus]
+
+| Evidence | Candidate explanation | Next controlled test |
+| --- | --- | --- |
+| No new request | Old page restored | Open a fresh route against the test account |
+| Uncached session lookup refuses but ordinary lookup succeeds | A cached session view | Compare the cache configuration and documented lifetime |
+| Two live lookups both succeed | Wrong target or an unsuccessful revocation | Compare the device labels before and after the command |
+| Session valid, removed office still readable | Stale grants or absent resource check | Compare the grant read and the report query in one trace |
+| Read began before the change | In-flight work | Record when permission was checked and when the result was released |
+
+A cookie cache can allow an old session view to survive until revalidation. Choose the allowed delay explicitly. For operations demanding a live check use the documented bypass or disable that cache. Neither option updates a second cache of office grants. A read-before-write sequence can also race a role change. A financial approval may require the grant predicate at commit. Revisit [[Auth Concepts Scenario - Revoke Access Immediately#Separate a lost role from an expired identity|the revocation scenario]].[^focus]
+
+> [!ai] Design challenge
+> A role changes at 10:02. An export authorized at 10:01 becomes downloadable at 10:04. The policy forbids new downloads after removal. Give a design that meets this requirement and a counterexample for a weaker design.
+
+> [!tip]- Count the decisions
+> Permission to start a job and permission to read its output occur at different times.
+
+> [!success]- Worked decision
+> Keep the artifact private. Bind it to its office and owner. Check the current grant on every download before issuing bytes. A long-lived public URL created at job submission bypasses the later decision. Test the departing worker, a retained worker and a member of another office. If policy also forbids completion after removal, add a publication check and cancel or quarantine unfinished work. Already delivered bytes cannot be recalled by revoking a session.
+
+## Check yourself
+
+> [!question]- Why does the example recreate the service for a new run?
+> The sessions and assignments are disposable. The new process gives the test a known starting point without deleting real user data.
+
+> [!question]- Which experiment distinguishes a broken session lookup from a missing grant?
+> Use the same valid device for two offices, then revoke only that device and repeat. A missing grant affects one office. A missing session prevents both reads.
+
+> [!ai] Verification
+> Both programs passed on Node 24.22.3 with Better Auth 1.7.32. They exercise the library in memory. Delivery of cookies through a deployed proxy, account recovery by email and synchronizing multiple stores require separate integration tests.
+
+[^focus]: [[src 2026-12-29 account decisions#Sessions]]
+[^test]: [[src 2026-12-29 account decisions#Test fixtures]]
+[^repo]: [[src 2026-12-29 account decisions#Repository boundary]]
+[^roles]: [[src 2026-12-29 account decisions#Access decisions]]
+
+> [!lesson-nav] Auth Concepts · 10 of 12
+> [[Auth Concepts RBAC|← Previous]] · [[_Auth Concepts|Topic map]] · [[Auth Concepts Scenario - Revoke Access Immediately|Next → Scenario - Revoke Access Immediately]]

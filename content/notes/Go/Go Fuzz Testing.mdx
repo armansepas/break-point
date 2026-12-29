@@ -1,0 +1,127 @@
+---
+id: go/fuzz-testing
+title: "Go Fuzz Testing"
+description: "Turn a delivery fee mistake into a repeatable test, then distinguish a bad threshold from arithmetic overflow."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 go fuzz testing]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [go, enriched, howto]
+---
+
+# Go Fuzz Testing
+
+## 80/20
+
+Two bowls at 1,000 cents each qualify for free delivery. A checkout that charges 2,300 still passes a test asking only whether the total covers the food. Fuzzing tries variations of supplied inputs. You must tell it which outcomes count as mistakes.[^focus]
+
+## Give the search a rule
+
+A **seed** is a starting example like 2,000. A **property** is a promise you can check on every input, such as “the difference between total and food must equal the agreed fee.” The collection of starting examples is the seed corpus.[^focus]
+
+Mina removes one bowl. Food falls from 2,000 to 1,000 cents. Delivery rises from zero to 300. She pays 1,300 and saves 700. Remove both bowls and even the fee disappears. Those three examples come from the Saffron receipt rule. Predict the total at 1,999 before running the file.
+
+In a fresh directory run `go mod init example.com/fee` with Go 1.27.5. Save this as `fee_test.go`. The [[Go Testing and Tooling#1. A test is a function|test runner]] finds the `Fuzz` name. Read `*testing.F` as a handle to the search, and `*testing.T` as the handle for one attempt. `uint16` stores [[Programming Fundamentals Bits and Overflow#Signed and unsigned|nonnegative integers]] through 65,535. This limit keeps the experiment small.
+
+```go
+package fee
+
+import "testing"
+
+func total(food uint16) uint16 {
+    if food > 0 && food < 2000 {
+        return food + 300
+    }
+    return food
+}
+
+func FuzzTotal(f *testing.F) {
+    for _, n := range []uint16{0, 1000, 1999, 2000, 65535} {
+        f.Add(n)
+    }
+    f.Fuzz(func(t *testing.T, food uint16) {
+        got := total(food)
+        want := int(food)
+        if food >= 1 && food <= 1999 {
+            want += 300
+        }
+        if int(got) != want {
+            t.Fatalf("food=%d got=%d want=%d", food, got, want)
+        }
+    })
+}
+```
+
+`range` visits the five values and `_` discards their positions. Each `Add` supplies one number of the same type the inner function expects. `:=` names a result. The two comparisons joined by `&&` must both hold. For 1,999 the independent calculation starts at 1,999 and adds 300, so both paths reach 2,299. `!=` asks whether they disagree. Each `%d` prints the next integer.[^focus]
+
+## Reproduce a boundary mistake
+
+A boundary test picks the values just before and at a rule change. At 1,999 and 2,000 the totals move **down** from 2,299 to 2,000. A check that spending more always increases the total would reject correct code.
+
+Run `go test`. Now change only the first `food < 2000` to `food <= 2000`. Run again. The message `food=2000 got=2300 want=2000` singles out equality. If the fee amount itself were wrong, the 1,000 case would fail too. Restore the strict comparison. Repeat both commands below.[^focus]
+
+```sh
+go test
+go test -fuzz='^FuzzTotal$' -fuzztime=2s -parallel=1
+```
+
+The first command replays known inputs. The second selects this exact target, tries changes for a limited time with one worker and can save a new failure under `testdata/fuzz/FuzzTotal`. Use the printed `go test -run` command to isolate it. Keep that file as a future check. An already failing seed needs no discovery. Reset by returning to the listing in a fresh directory.[^focus]
+
+## Keep a failure after the search ends
+
+A regression test repeats an input that used to break the program. For example, food worth 48 cents should cost 348 delivered. A saved input lets another developer repeat the mistake without waiting for the search to find 48 again.[^focus]
+
+In the original file replace the condition in `total` with `food > 0 && food < 2000 && (food%10 == 0 || food == 1999)`. Here `%` gives the remainder after division and `||` means either condition suffices. This deliberately bad shortcut charges only multiples of ten and one hand-picked price. Which starting case exposes it?
+
+None. Both paid examples qualify. Run the two commands above. One local search reported `food=48 got=48 want=348`. The remainder is 8, so the shortcut skipped delivery. Your search may find a different number or run out of time. If needed, add `f.Add(uint16(48))` immediately before `f.Fuzz` and rerun the ordinary test.
+
+Go tries to simplify a discovered failure while preserving the error. The resulting value need not be the smallest failing number. A saved file in our run contained these lines.[^focus]
+
+```text
+go test fuzz v1
+uint16(48)
+```
+
+Run `go test` again before fixing anything. It now fails even without `-fuzz`. Restore the original condition, leave the file in place and run again. All six cases pass. Share the file with the fix. Other inputs saved under `$GOCACHE/fuzz` help future searches on that machine. Ordinary tests do not replay those cache entries.[^focus]
+
+What if all machines must check a particular discount tomorrow? Add its boundary directly with `f.Add`. Waiting for a mutation leaves the check to chance.
+
+## Separate policy from arithmetic
+
+#level/mid
+
+An [[Programming Fundamentals Bits and Overflow#Overflow|overflow]] can turn a large charge into a tiny one. Remove `&& food < 2000` from the first condition. The 2,000 case now fails by 300. At 65,535 you see **299**. Adding 300 produces 65,835, then the stored value loses 65,536. Converting that result to `int` afterwards preserves the damage.[^focus]
+
+Restore the upper bound and rerun. The biggest subtotal that gets an addition is 1,999. If a courier adds 300 to *every* nonempty order, change the return type to `int`, widen both return paths and use `int(food) + 300`. Update the independent rule to `food > 0`. Require 65,835 before accepting that product change.
+
+## Choose what to search
+
+#level/senior
+
+For a small numeric domain, every value can be checked. Replace the search with a test that uses `for i := 0; i <= 65535; i++`, sets `food := uint16(i)` and repeats the inner calculation. The loop counter must hold 65,536 to leave the loop. A 16-bit counter wraps back to zero.[^focus]
+
+For a text editor the possible inputs grow with every character. In the official `FuzzReverse` tutorial, reversing twice can recover the original bytes even if the intermediate text is broken. A second check asks whether valid text stays valid. Keep each attempt independent. If a failure disappears on replay, check for leftover state from another input before changing the expected result.[^focus]
+
+> [!ai] Verified
+> Go 1.27.5 reproduced the equality and overflow failures. The shortcut passed five seeds, failed on a generated 48 and passed after repair with the saved input. The restored file passed the seeds and a two-second search. This run gives no guarantee about untried values. The policy changes are exercises.
+
+## Check yourself
+
+A parking meter adds 50 cents to positive balances below 500. Build the seed list, explain why a charge of 550 on 500 might pass a weak test and choose a check if inputs are limited to whole cents through 600.
+
+> [!tip]- Hint
+> Which two adjacent numbers fall on opposite sides of each change? Count the possible balances.
+
+> [!success]- Answer
+> Use 0, 1, 499, 500 and 600. Expect 0, 51, 549, 500 and 600. A lower bound accepts 550 on 500. Compare the exact fee on all 601 balances using the loop in [[Go Fuzz Testing#Choose what to search]]. Keep the five named cases to explain failures.
+
+[^focus]: [[src 2026-12-29 go fuzz testing]]
+
+> [!lesson-nav] Go · 13 of 16
+> [[Go Testing and Tooling|← Previous]] · [[_Go|Topic map]] · [[Go Saffron Dispatch Board|Next → Saffron Dispatch Board]]

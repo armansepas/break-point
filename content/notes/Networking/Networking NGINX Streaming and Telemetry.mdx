@@ -1,0 +1,139 @@
+---
+id: networking/nginx-streaming-and-telemetry
+title: "Networking NGINX Streaming and Telemetry"
+description: "Run a private NGINX edge, observe path rewriting and upgrade headers, compare TCP forwarding and read connection metrics."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 networking delivery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [networking, howto, enriched]
+---
+
+# Networking NGINX Streaming and Telemetry
+
+## 80/20
+
+An HTTP reverse proxy can select paths and transform headers. A stream proxy forwards transport data. Measure both the public response and the upstream exchange before assigning a failure to the application.[^focus]
+
+A kitchen board used to poll once per minute. Its replacement connects once and waits for live events. Regular requests still work. The new board either receives all updates at closing time or disconnects while the kitchen is quiet. Those are different failures with different repairs.
+
+## Read a request at both listeners
+
+Two local HTTP listeners let you see a public request and the path received by its upstream, the next service in the chain. A third listener forwards TCP without parsing the application path. The official [WebSocket example](https://nginx.org/en/docs/http/websocket.html) supplies a conditional Connection header. This fixture makes the resulting header visible without needing a WebSocket backend.[^ref]
+
+Use a private empty scratch directory on Linux. Run `nginx -V` and check the executable includes stream support and the HTTP stub status module. The tested build was NGINX 1.31.11 with `--with-stream --with-http_stub_status_module --with-http_ssl_module --with-http_v2_module`. If your distribution ships a dynamic stream module, load that matching module according to its package instructions or use a build with static support. No privileged ports or machine-wide configuration changes are needed.
+
+Save as `proxy.conf`. The port numbers are local to this exercise. If any are in use, change all matching addresses in both the file and the commands. The configuration's first server acts as a visibly labeled test double. Its echo response must stay private.
+
+```nginx
+worker_processes 1;
+pid logs/lab.pid;
+error_log logs/errors.log notice;
+events { worker_connections 64; }
+http {
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        '' close;
+    }
+    geo $audience {
+        default other;
+        127.0.0.1/32 local;
+    }
+    log_format trace '$request_method $uri $status $audience '
+                     '$upstream_addr $upstream_status $request_time $upstream_response_time';
+    access_log logs/trace.log trace;
+    server {
+        listen 127.0.0.1:18371;
+        location / { return 200 "received $request_uri; connection=$http_connection\n"; }
+    }
+    server {
+        listen 127.0.0.1:18370;
+        location = /metrics {
+            allow 127.0.0.1;
+            deny all;
+            stub_status;
+        }
+        location /api/ { proxy_pass http://127.0.0.1:18371/; }
+        location /feed/ {
+            proxy_http_version 1.1;
+            proxy_buffering off;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_pass http://127.0.0.1:18371;
+        }
+        location / { return 404; }
+    }
+}
+stream {
+    server {
+        listen 127.0.0.1:18372;
+        proxy_pass 127.0.0.1:18371;
+    }
+}
+```
+
+Run the following from the directory containing that file. Prefix and config arguments on each command select the lab's own PID and logs. Only send quit after your own instance has started successfully.
+
+```bash
+mkdir -p logs
+nginx -p "$PWD/" -c proxy.conf -t
+nginx -p "$PWD/" -c proxy.conf
+curl -sS 'http://127.0.0.1:18370/api/menu?id=7'
+curl -sS http://127.0.0.1:18370/feed/menu
+curl -sS -H 'Upgrade: websocket' -H 'Connection: Upgrade' http://127.0.0.1:18370/feed/board
+curl -sS http://127.0.0.1:18372/api/menu
+curl -sS http://127.0.0.1:18370/metrics
+cat logs/trace.log
+nginx -p "$PWD/" -c proxy.conf -s quit
+```
+
+The syntax check and the five loopback requests ran on the pinned build. First the upstream saw `/menu?id=7`. The proxy_pass URI replaced the matching prefix. Next it saw `/feed/menu` with connection close. With the upgrade request, it saw `/feed/board` with connection upgrade. Through the stream listener it saw `/api/menu` unchanged. The final response reported active connections and counters. Delete the scratch directory after shutdown to reset the logs.
+
+## Distinguish three long-lived protocols
+
+An SSE response remains HTTP and carries text events. A classic HTTP/1.1 WebSocket handshake requests a protocol switch. A gRPC call carries its own messages over HTTP/2. The word streaming alone cannot determine the proxy configuration.[^ref]
+
+#level/mid
+
+**Periodic screen updates.** Suppose the origin flushes a new price every five seconds. The board sees no change for a minute, then twelve updates arrive together. Record event timestamps at origin and client. If direct access receives each item promptly, test the specific feed location with response buffering off. If both paths deliver one batch, inspect application flushing first. Request buffering instead governs the upload toward the origin. Disabling it cannot force a delayed response writer to flush.
+
+**Collaborative board.** A WebSocket client expects a successful protocol switch and a compatible peer. Connection and Upgrade are hop-specific in HTTP/1.1. The map chooses upgrade only when an Upgrade value exists. The local server returns 200 for inspection, so the test proves header forwarding and does not establish a tunnel. Replace the echo upstream with a real authorized WebSocket application to require a 101 response and an application message. See [[Node Backend Live Updates and Reconnects#Resume after event 41|the local socket fixture]]. A silent peer may hit proxy_read_timeout, which bounds the gap between reads. Choose a deliberate heartbeat and stale-peer policy. A longer timeout alone keeps dead clients longer.
+
+**Inventory RPC.** For a gRPC method such as `/stock.Inventory/Watch`, route to a gRPC-aware server with `grpc_pass grpc://127.0.0.1:50051;` in an appropriate HTTP/2 location. Use grpcs for a TLS upstream with service verification configured. The NGINX gRPC module needs HTTP/2 support. A successful HTTP status can carry an application error in gRPC trailers. Verify the final RPC status, deadline and message count. A WebSocket Upgrade header is not how this method starts. This branch is a design comparison and requires a separate gRPC service.[^ref]
+
+## Measure the correct side of a proxy
+
+A proxied request produced two HTTP log lines in this lab. One identified upstream 127.0.0.1:18371. The other came from the echo listener itself. Counting both as independent customers doubles apparent traffic.
+
+#level/senior
+
+Use separate access logs per listener or include the server port and an appropriate request ID. The example records `$uri` without the raw query. A path can itself include sensitive identifiers, so normalize values before exporting metrics. A missing upstream value is compatible with a locally returned response. A list of upstream attempts can explain a slow success after a failed peer. Compare [[Networking NGINX in Production#Locate a slow reply at the proxy|request and upstream time]].
+
+The status module shows active connections, accepted and handled connections, requests, and reading, writing and waiting states. One scrape in this small lab showed seven accepted connections and six HTTP requests. The status request itself contributes traffic. A TCP stream acceptance need not be an HTTP request, and one persistent connection can carry multiple requests. Compare counter deltas over the same interval and keep status private.
+
+A geo block maps a source address to a label. Here only the loopback fixture should report local. In production the visible source can be another proxy. Establish the trusted address boundary before deriving identity or quotas. A map derives a value from variables. Neither construct authenticates the user. The separate commercial active health-check module has different availability from passive observations of traffic. Verify the exact module and edition before proposing configuration.[^ref]
+
+## Catch a false success
+
+The test returns 200 and connection upgrade. A teammate declares WebSocket support proven. What additional evidence must a deployment test produce?
+
+> [!success]- Cross the application boundary
+> Verify a successful handshake from a real client and server, an authorized message in both directions, a controlled idle interval, interruption and resubscription. A 200 from the echo listener proves only that an ordinary HTTP request arrived.
+
+An image download works through port 18372, but a path-based canary rule does nothing. Which choice would you change?
+
+> [!success]- Put the decision where the input is visible
+> The stream block forwards TCP to one backend. Use an HTTP listener if the routing policy needs a decrypted request path. Keep the stream block when the upstream must own transport termination and a connection-level decision is enough. Verify which service receives the exact path and query.
+
+
+[^focus]: [[src 2026-12-29 networking delivery labs#Proxy deployment]]
+[^ref]: [[src 2026-12-29 networking delivery labs#Proxy deployment]]
+
+> [!lesson-nav] Networking · 15 of 16
+> [[Networking DNS Trust and Resolver Choice|← Previous]] · [[_Networking|Topic map]] · [[Networking Scenario - Trace a Broken Release|Next → Scenario - Trace a Broken Release]]

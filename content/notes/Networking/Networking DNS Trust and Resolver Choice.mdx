@@ -1,0 +1,110 @@
+---
+id: networking/dns-trust-and-resolver-choice
+title: "Networking DNS Trust and Resolver Choice"
+description: "Explain a missing private name, separate DNS transport from record validation and recover from negative caching."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 networking delivery labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [networking, concept, enriched]
+---
+
+# Networking DNS Trust and Resolver Choice
+
+## 80/20
+
+Record which resolver answered, which record type was requested and whether the answer was positive, empty or failed. Encrypted DNS protects a transport leg. DNSSEC validates signed data. Neither selects the correct private view for you.[^focus]
+
+Mina's work dashboard loads over the office network. At home a new encrypted resolver returns a name error. Opening a public customer menu works on both. Did the domain expire, did encryption fail, or did the laptop ask a server that has never been given the private name?
+
+## Compare two resolver views
+
+A resolver looks up a name on a caller's behalf. A zone holds a set of records under administrative control. In split DNS, the same question can have different intended answers depending on the client's network or chosen resolver.[^ref]
+
+Use the documentation name `board.example`. The office resolver's A record gives `192.0.2.8`. Its AAAA query completes with no IPv6 record. The public view denies the name entirely. A resolver that cannot complete its work may instead respond SERVFAIL. Write down the response code, answer records and relevant authority information together.
+
+| Result | Evidence in this example | Next diagnostic |
+| --- | --- | --- |
+| NOERROR with A | This view supplies an IPv4 address | Test delivery to the application using its intended name |
+| NOERROR with no requested type | Name exists but the requested type is absent after normal resolution | Compare the other address family |
+| NXDOMAIN | This view reports no such name | Check private routing of the question and cached negatives |
+| SERVFAIL | Resolution could not complete successfully | Inspect resolver diagnostics and available extended errors |
+| No reply | No DNS answer reached this caller in time | Check transport and resolver availability |
+
+A CNAME chain or referral can also make a response look empty at first glance. Follow the final owner and inspect the authority section before labeling it NODATA. An address record by itself says nothing about an application listening at the selected port. Continue with [[Networking IP Addresses and Ports#Two desks behind one address|the two-service test]].
+
+## Reproduce a cached absence
+
+A negative response can be remembered. For the ordinary authoritative negative response in RFC 2308, the negative lifetime comes from the smaller of the zone's SOA record TTL and the SOA MINIMUM field. A later-created positive record cannot retroactively erase that answer.[^ref]
+
+Run `python3 views.py` in an empty directory. This model caches a single name and A question per resolver. No external DNS is contacted. A public record is introduced at time 10 after an earlier negative response.
+
+```python
+cache = {}
+def ask(view, now):
+    if view in cache and now < cache[view][1]:
+        return cache[view][0]
+    if view == 'office':
+        answer, ttl = '192.0.2.8', 120
+    elif now < 10:
+        answer, ttl = 'NXDOMAIN', min(300, 60)
+    else:
+        answer, ttl = '198.51.100.7', 30
+    cache[view] = (answer, now + ttl)
+    return answer
+
+assert ask('public', 0) == 'NXDOMAIN'
+assert ask('public', 15) == 'NXDOMAIN'
+assert ask('office', 15) == '192.0.2.8'
+assert ask('public', 60) == '198.51.100.7'
+print(cache)
+```
+
+At time 15 the new public record exists but the public resolver still has 45 seconds of negative lifetime. The office resolver independently returns its private address. Replacing the dictionary key with a constant accidentally lets the first view answer for the second. Production caches need proper names, classes, record-type semantics and view isolation. NXDOMAIN can apply across record types, while a missing AAAA record alone cannot erase a valid A answer.
+
+For a planned migration, inspect earlier negative responses as well as the positive TTL. Preprovision names where possible. Test from each intended view before announcing a cutover. A browser restart may clear one local cache while leaving a recursive resolver's cached answer intact.
+
+## Choose who sees and validates the question
+
+DNS over HTTPS carries DNS messages in HTTPS requests. DNS over TLS uses a dedicated TLS transport. DNS over QUIC defines a QUIC mapping. These secure the configured leg to the resolver. That resolver still processes the name.[^ref]
+
+#level/mid
+
+DNSSEC instead authenticates signed DNS data. A validating resolver begins from configured trust material, follows evidence about delegated zones and evaluates the signed record sets and denials it receives. A securely validated absence can be an entirely correct answer. An unsigned delegation and a failed validation of data expected to be secure have different meanings. An encrypted connection to a resolver alone cannot assert that the answer came from a correctly signed zone.
+
+A managed laptop that directs all names to an external encrypted resolver can lose the office view and disclose private queries to the external operator. A managed split policy can route only the designated corporate suffix to an authorized resolver reachable through the work network. Test a public name, an intended private name and a missing private name before and after network changes. Avoid substituting an arbitrary public DNS server for an internal query during debugging.
+
+## Separate the next privacy boundary
+
+A client can hide its DNS question on the local network yet still expose an intended server name during connection setup. Encrypted Client Hello, or ECH, protects inner TLS ClientHello information when supported and correctly configured. An observer can still see a destination IP and traffic characteristics. The resolver and the selected service have their own visibility.[^ref]
+
+#level/senior
+
+A public site with an encrypted resolver but no ECH support still needs the usual certificate and name checks. An internal admin portal that requires a client certificate adds a separate identity decision. In mutual TLS the service checks a client certificate as well as the client verifying the service. Map that authenticated identity to allowed operations. A valid device certificate alone cannot authorize every employee action. See [[Networking TLS and Certificates#A certificate belongs to a name|the service-name check]].
+
+If one managed fleet fails after a certificate rollout, first inspect the resolver answer, then the server certificate, then whether the service requested and accepted the intended client identity. A successful TLS handshake followed by a 403 points toward application policy. A failure before a connection is attempted sends you back to resolution. Retain the last known-good managed configuration and test rollback on an isolated device.
+
+## Restore private access
+
+The office resolver returns NOERROR with A. The managed browser reports NXDOMAIN while a command-line client works on the same machine. Both can reach public services. Which comparison is decisive?
+
+> [!success]- Follow the actual resolver
+> Compare the effective resolver, view and cached negative age used by each client. A browser-specific encrypted resolver can bypass a system split policy. Restore the intended managed suffix route and verify it with a known private fixture. Changing the public zone to expose the private name is an inappropriate repair.
+
+An operator believes disabling validation is the fastest response to a sudden SERVFAIL. Another resolver gives the expected address. What evidence is missing?
+
+> [!success]- Keep the trust contract
+> Compare the same name, type, view and time at authorized validating resolvers. Check their diagnostic reports, authoritative publication state, relevant validity periods and clock health. Confirm both are expected to see the same zone. Repair the publication or resolver configuration and verify a normally validated answer. An address from a different view proves too little.
+
+
+[^focus]: [[src 2026-12-29 networking delivery labs#Naming and trust]]
+[^ref]: [[src 2026-12-29 networking delivery labs#Naming and trust]]
+
+> [!lesson-nav] Networking · 14 of 16
+> [[Networking Congestion and QUIC Recovery|← Previous]] · [[_Networking|Topic map]] · [[Networking NGINX Streaming and Telemetry|Next → NGINX Streaming and Telemetry]]

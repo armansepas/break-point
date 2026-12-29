@@ -4,13 +4,13 @@ title: "Networking IP Addresses and Ports"
 description: "One machine runs the website and a data service. How does a request reach the right one?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 networking docs]]"]
+sources: ["[[src 2026-12-29 networking delivery labs]]", "[[src 2026-11-29 networking docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [IP address, CIDR, private IP ranges, port numbers, ephemeral ports, socket, 0.0.0.0 vs 127.0.0.1]
 tags: [networking, ip, ports]
 ---
@@ -147,6 +147,39 @@ A connection succeeds but the body contains counters instead of dishes. Which de
 >
 > [[Networking IP Addresses and Ports#4. Ports: which program|Review the reasoning]].
 
+## Bind two sockets and prove ownership
+
+A port is one part of a local endpoint. A TCP listener and UDP receiver can both use port 5300 on the same address because the transport distinguishes them. The numeric port alone cannot identify which receiver a client is testing.[^delivery]
+
+Use `python3 endpoints.py` with Python 3.14.10. This fixture chooses a local ephemeral TCP port and tries to bind UDP to the same number. If another process already holds that UDP port, rerun for a different port. All sockets close at the end.
+
+```python
+import socket as s
+with s.socket() as tcp, s.socket(s.AF_INET, s.SOCK_DGRAM) as udp:
+    tcp.bind(('127.0.0.1', 0))
+    tcp.listen()
+    destination = tcp.getsockname()
+    udp.bind(destination)
+    with s.create_connection(destination, timeout=2) as client:
+        peer, address = tcp.accept()
+        with peer:
+            assert address == client.getsockname()
+            assert peer.getsockname() == destination
+            print('same destination', udp.getsockname() == destination)
+            print('source', address, 'destination', destination)
+```
+
+Expect true and two different endpoint pairs. The accepted socket's peer is the client's local address. The listening socket can continue accepting connections because each accepted connection has a distinct source and destination combination. Try opening a second client while the first is still connected. Record both source ports and check that the server port stays fixed.
+
+#level/senior
+
+A video service can pass a TCP health check and still lose UDP media. Conversely, a local success over IPv4 cannot prove an IPv6 listener exists. Check the actual transport, address family and interface, then verify the application reply on each supported path. A wildcard bind can expand exposure and does not solve a protocol mismatch. Compare [[Networking Link Delivery and IPv6#Repair a two-interface tablet|two identical link-local spellings]].
+
+> [!success]- Why does a printer work on the host but fail from a separate container?
+> A loopback address designates the caller's own network environment. Verify the listener and the container's intended destination in that environment. Use the service address over an authorized network and keep unrelated ports private. Testing only the host's loopback misses this path.
+
+[^delivery]: [[src 2026-12-29 networking delivery labs#Test tools]]
+
 ## Check yourself
 
 > [!question]- Your app works with `curl localhost:4000` inside the container but not from the host. First thing to check?
@@ -178,5 +211,5 @@ A connection succeeds but the body contains counters instead of dishes. Which de
 
 [^focus]: [[src 2026-11-29 networking docs]]
 
-> [!lesson-nav] Networking · 3 of 10
+> [!lesson-nav] Networking · 3 of 16
 > [[Networking Overview|← Previous]] · [[_Networking|Topic map]] · [[Networking TCP and UDP|Next → TCP and UDP]]

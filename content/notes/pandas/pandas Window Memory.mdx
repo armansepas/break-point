@@ -1,0 +1,127 @@
+---
+id: pandas/window-memory
+title: "pandas Window Memory"
+description: "Compare count, time, expanding and exponentially weighted windows when a sample disappears."
+type: concept
+sources: ["[[src 2026-12-29 pandas window memory]]"]
+status: draft
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+aliases: []
+levels: [junior, mid, senior]
+tags: [pandas, enriched]
+---
+
+# pandas Window Memory
+
+## 80/20
+
+A cook records waits of 10, 10 and 40 minutes. The last two average 25. The whole shift averages 20. Before drawing a line through those orders, say which old observations the line should remember.[^focus] [Check yourself](#check-yourself)
+
+## Which orders are still in the window
+
+A window is the set of readings used at one point on a chart. With a two-order window, the third order pushes the first one out. A window that expands keeps all three.[^focus]
+
+> [!ai] Kitchen exercise
+> The waits are invented. Each row represents one completed order at Olive Kitchen. The clock records completion, so a diner still in the queue cannot appear in this sample.
+
+Draw three boxes on paper. At the first completion only 10 is known. At the second, divide 20 by two. Now add 40. For an end-of-shift summary divide 60 by three. For the two most recent completions divide 50 by two. Predict what happens if the second order finished an hour earlier.
+
+In an empty folder follow [[_pandas#The running example|the reporting setup]] and run `uv venv --python 3.12`, then `uv pip install pandas==3.1.2`. Save the blocks in order in `study.py`. Run `uv run --no-project python study.py` after each addition. Each run rebuilds the data in memory.
+
+```python
+import pandas as pd
+
+times = pd.to_datetime(["2026-12-01 12:00", "2026-12-01 12:05", "2026-12-01 13:05"])
+wait = pd.Series([10, 10, 40], index=times)
+pair = wait.rolling(2).mean()
+shift = wait.expanding().mean()
+hour = wait.rolling("60min").mean()
+assert pd.isna(pair.iloc[0])
+assert pair.iloc[-1] == 25 and shift.iloc[-1] == 20
+assert hour.iloc[-1] == 40
+print(pair.tolist(), shift.tolist(), hour.tolist())
+```
+
+A [[pandas Series and DataFrame#1. A Series: values + index|Series]] pairs each reading with its time. Read `pair.iloc[-1]` as “take the last result by position.” The first pair prints `nan`, a missing number. A fixed count defaults to requiring a full window. Set `min_periods=1` if a single order is enough, and display that count beside the average. Expanding and time-based windows here start at one valid reading.[^focus]
+
+The hour ends at 13:05. By default it includes 13:05 and excludes exactly 12:05. Include both ends and the result changes to 25. A fixed count ignores the hour-long silence entirely. The choice changes the operational message from “two recent completions averaged 25” to “only one completion in the last hour, taking 40.” No version measures the age of waiting orders. For that, read the open tickets at 13:05.
+
+```python
+assert wait.rolling("60min", closed="both").mean().iloc[-1] == 25
+assert wait.rolling(2, min_periods=1).mean().iloc[0] == 10
+```
+
+## Give each new reading half the vote #level/mid
+
+A sensor displays 10 degrees and then measures 40. Giving the old display half the vote and the new measurement half produces 25. Repeating this rule gives older readings less influence each time.
+
+A greenhouse operator wants a display that responds to warming without dropping an old reading all at once. Start with 10, read 10 again, then 40. The display moves from 10 to 10 to 25. Now measure 10 again. A two-reading average remains 25 because the pair changed from 10 and 40 to 40 and 10. Our display falls to 17.5. The order matters.
+
+```python
+air = pd.Series([10, 10, 40, 10])
+display = air.ewm(alpha=0.5, adjust=False).mean()
+assert display.tolist() == [10, 10, 25, 17.5]
+assert air.rolling(2).mean().iloc[-1] == 25
+print(air.ewm(alpha=0.5).mean().round(2).tolist())
+```
+
+`ewm` builds an exponentially weighted window. Here `alpha` gives the new reading a share of 0.5. Each further update halves the influence that remains. With `adjust=False` the first value starts the display. The default `adjust=True` instead gives the first three readings weights of 0.25, 0.5 and 1. Divide their weighted sum of 47.5 by 1.75 to get 27.14. The fourth default value is 18. A difference at startup can come from this setting even when no data went missing.[^focus]
+
+Would this show an instantaneous temperature alarm? A reading of 40 could cross a limit of 35 while both displays stay below it. Use the original measurement for that decision. Also, a half per reading only means a half per minute if readings arrive every minute.
+
+## Recover a missing sample #level/senior
+
+A gap between 10 and 40 produces 30 under one weighting rule and 25 under another. Keep the gap in the input while investigating. Removing the row loses evidence of the missed observation.
+
+```python
+gap = pd.Series([10, None, 40])
+
+def last(series, skip):
+    return series.ewm(alpha=0.5, adjust=False, ignore_na=skip).mean().iloc[-1]
+
+assert last(gap, False) == 30
+assert last(gap, True) == 25
+assert last(gap.dropna(), False) == 25
+assert last(gap.fillna(0), False) == 22.5
+```
+
+For the default `ignore_na=False`, two positions separate the observations. The old weight decays to 0.25. The new weight is 0.5. Divide `10 × 0.25 + 40 × 0.5` by their sum, 0.75. Ignoring the gap leaves two equal weights. Filling zero actually updates the display to 5 before the 40 arrives. A missing thermometer reading offers no evidence of freezing.
+
+The 3.1.2 release records a fix for exactly this combination of missing data, half weighting and both switches false.[^focus] If a chart changes after an upgrade, compare the original time labels, row count and missing positions first. Run the four checks on the same frozen input in both environments. A difference on identical rows isolates a calculation change. A missing timestamp points upstream. Keep the last trusted report labelled with its cutoff while you rebuild from the start of the series. Starting the new display from the latest raw observation discards its history.
+
+## Check yourself
+
+A machine records 4 at 09:00, 8 at 09:10 and 20 at 09:40. Build a last-half-hour mean and a whole-run mean. A dashboard shows 14 for the half hour. Give two ways that could happen and one new observation that distinguishes them. Choose a display for a lifetime production average.
+
+> [!tip]- First observation
+> Mark the left edge of the half hour. Which reading sits on it?
+
+> [!tip]- Separate the explanations
+> Move only the middle time one minute earlier and keep the values in order.
+
+> [!success]- Worked answer
+> `s.rolling("30min").mean()` ends at 20 and `s.expanding().mean()` ends at 32 divided by 3. Both `closed="both"` and a two-row mean give 14. Move 09:10 to 09:09 and only the two-row mean still gives 14. For a lifetime average per measurement keep the expanding mean across shifts. For a lifetime average per minute you would need durations or regular sampling. Revisit [[pandas Window Memory#Which orders are still in the window|window membership]].
+
+Try the changed clock in the same file.
+
+```python
+for minute, both in [("10", 14), ("09", 20)]:
+    clock = pd.to_datetime(["09:00", "09:" + minute, "09:40"], format="%H:%M")
+    s = pd.Series([4, 8, 20], index=clock)
+    assert s.rolling("30min").mean().iloc[-1] == 20
+    assert s.rolling("30min", closed="both").mean().iloc[-1] == both
+    assert s.rolling(2).mean().iloc[-1] == 14
+    assert s.expanding().mean().iloc[-1] == 32 / 3
+```
+
+> [!ai] Verified
+> Ran the Python blocks together on Python 3.12.10 and pandas 3.1.2. The comparison with older software uses release evidence only.
+
+[^focus]: [[src 2026-12-29 pandas window memory#Evidence|pandas 3.1.2]]
+
+> [!lesson-nav] pandas · 12 of 17
+> [[pandas Time Series Basics|← Previous]] · [[_pandas|Topic map]] · [[pandas Plotting|Next → Plotting]]

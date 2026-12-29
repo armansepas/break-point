@@ -4,13 +4,13 @@ title: "Networking NGINX Basics"
 description: "The home page loads but the dishes request goes to the wrong service. Where is the split?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 networking docs]]"]
+sources: ["[[src 2026-12-29 networking delivery labs]]", "[[src 2026-11-29 networking docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [NGINX, nginx config, server block, location matching, proxy_pass, server_name, default_server]
 tags: [networking, nginx, reverse-proxy]
 ---
@@ -225,6 +225,23 @@ The backend now expects `/api/dishes/7`, but receives `/dishes/7`. What is the s
 >
 > [[Networking NGINX Basics#4. `proxy_pass`: the trailing slash matters|Review the reasoning]].
 
+## Prove which listener changed the path
+
+A customer opens `/api/menu?id=7`. The service contract expects `/menu?id=7`. A second application under `/feed/menu` expects its prefix to survive. A blanket rule to strip every ingress prefix breaks the second application.[^delivery]
+
+Run [[Networking NGINX Streaming and Telemetry#Read a request at both listeners|the isolated proxy]] first. The API target ends in a slash and receives the menu without the public prefix. The feed target has no URI and receives the full path. The stream listener preserves the API prefix because it forwards TCP rather than rewriting an HTTP request.
+
+#level/senior
+
+Add a local exact location for `/feed/menu` returning status 204 on the public listener. Send `/feed/menu?cursor=41` again. The query string does not prevent the exact path match. The response now has no body and the access log lacks an upstream address. Changing only proxy_pass in the unused prefix location cannot change that result. Remove the experimental location and confirm a fresh request returns the echo text and upstream status again.
+
+For a versioned API, store acceptance cases as triples of public path, expected upstream path and expected response. Include the bare prefix, a trailing slash, a query, an unknown sibling and a path that looks similar but must stay outside the application. Validate syntax separately from behavior. A valid directive with the wrong URI is still a broken release.
+
+> [!success]- A path test passes yet a customer sees a different application. Why?
+> The same URI can exist under another server block. Preserve the intended Host value and listener when reproducing the request. A default host receiving a correct path can still produce the wrong body. Check a distinctive harmless application marker.
+
+[^delivery]: [[src 2026-12-29 networking delivery labs#Proxy deployment]]
+
 ## Check yourself
 
 > [!question]- Which location handles `/documents/1.jpg` given `location /documents/` and `location ~* \.jpg$`?
@@ -254,5 +271,5 @@ The backend now expects `/api/dishes/7`, but receives `/dishes/7`. What is the s
 
 [^focus]: [[src 2026-11-29 networking docs]]
 
-> [!lesson-nav] Networking · 9 of 10
+> [!lesson-nav] Networking · 9 of 16
 > [[Networking HTTP Versions|← Previous]] · [[_Networking|Topic map]] · [[Networking NGINX in Production|Next → NGINX in Production]]

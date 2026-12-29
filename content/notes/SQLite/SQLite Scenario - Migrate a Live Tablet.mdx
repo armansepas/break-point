@@ -1,0 +1,124 @@
+---
+id: sqlite/scenario-migrate-a-live-tablet
+title: "SQLite Scenario - Migrate a Live Tablet"
+description: "Replace loosely typed receipt amounts without losing linked rows, views or evidence of a bad import, then rehearse rollback and compatibility checks."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 sqlite production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sqlite, enriched, scenario]
+---
+
+# SQLite Scenario - Migrate a Live Tablet
+
+> [!ai] Teaching incident
+> Six offline registers accept amounts as text. A new report expects integer cents. One operator sees a receipt for `12?`. Every line item must remain linked to its original receipt ID. The worked fixture uses memory. In service, stop writers during the cutover, take a tested backup and trial the exact procedure on a disposable copy.
+
+## Decide what the data means
+
+An amount spelled 0050 can mean fifty cents if the old contract stores integral cents. It can also be an identifier whose spelling matters. The migration requires a documented unit before choosing an integer representation. Compare [[SQLite Strict Tables and Generated Columns#Inspect the value that survived]].
+
+Start a fresh `sqlite3 :memory:` session using [[SQLite Receipts on a Tablet#Start a file|the SQLite shell]]. The database starts empty and disappears when you leave with `.quit`. Use the same session for the blocks in this chapter.
+
+```sql
+PRAGMA foreign_keys=ON;
+CREATE TABLE receipt(id INTEGER PRIMARY KEY, cents TEXT);
+CREATE TABLE line(id INTEGER PRIMARY KEY, receipt_id INTEGER REFERENCES receipt(id));
+CREATE INDEX receipt_amount ON receipt(cents);
+CREATE VIEW totals AS SELECT id,cents FROM receipt;
+INSERT INTO receipt VALUES(7,'0050'),(8,'12?');
+INSERT INTO line VALUES(31,7),(32,8);
+SELECT id,quote(cents) FROM receipt
+WHERE cents IS NULL OR cents='' OR cents GLOB '*[^0-9]*' OR length(cents)>9;
+```
+
+
+The query flags ID 8 and `'12?'`. The pattern rejects a value containing any non-digit. The nine-digit maximum is this example's import policy. Existing IDs, child lines, a view and a secondary index are part of the contract. Inventory the live schema with `SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name`. Save trigger and view definitions too, including views referencing other views.
+
+Guessing 12 loses evidence. A cast can accept a numeric prefix, so casting first could make the invalid source pass a later test. Quarantine ambiguous rows or stop the conversion. For this rehearsal an authoritative receipt independently confirms 125 cents. Record the original value, evidence, correction and operator in the real migration record. Only then proceed with the guarded update below.
+
+## Rebuild in a transaction
+
+#level/mid
+
+The new shape changes storage rules. The documented generalized rebuild creates the replacement first, copies explicit values, removes the old structure and gives the replacement the original name. Renaming the old table first can redirect dependencies to the wrong name.[^focus]
+
+The foreign-key setting belongs to this connection. Change it before BEGIN, isolate this migration from ordinary application access and restore it even on failure. Run each block interactively and stop at the first unexpected result. Before starting, record the old user version and back up a real file with [[SQLite Readers Writers and Backups#Rehearse recovery]].
+
+
+```sql
+UPDATE receipt SET cents='125' WHERE id=8 AND cents='12?';
+PRAGMA foreign_keys=OFF;
+BEGIN IMMEDIATE;
+CREATE TABLE receipt_next(id INTEGER PRIMARY KEY,
+  cents INTEGER NOT NULL CHECK(cents>=0)) STRICT;
+INSERT INTO receipt_next SELECT id,cents FROM receipt;
+SELECT id,cents FROM receipt_next ORDER BY id;
+DROP VIEW totals;
+DROP TABLE receipt;
+ALTER TABLE receipt_next RENAME TO receipt;
+CREATE INDEX receipt_amount ON receipt(cents);
+CREATE VIEW totals AS SELECT id,cents FROM receipt;
+PRAGMA foreign_key_check;
+PRAGMA integrity_check;
+SELECT l.id,t.id,t.cents FROM line l JOIN totals t ON t.id=l.receipt_id ORDER BY l.id;
+PRAGMA user_version=2;
+```
+
+
+The converted rows must be 7 with 50 and 8 with 125. The foreign-key check must return **no rows**. The structural check must return `ok`. The join must show `31|7|50` and `32|8|125`. Compare count, exact identities, values and rebuilt object names. The user version change is inside the transaction. None of these inspection commands automatically rolls back when a diagnostic result is bad.
+
+For a first rehearsal choose the rollback path. Run only this block. The approved correction preceded BEGIN, so row 8 remains the text 125, while the new table and version change disappear. Re-run the rebuild from the foreign-key setting after reviewing this outcome.
+
+```sql
+ROLLBACK;
+PRAGMA foreign_keys=ON;
+PRAGMA foreign_keys;
+PRAGMA user_version;
+SELECT id,typeof(cents),quote(cents) FROM receipt ORDER BY id;
+```
+
+For the second rehearsal, once every assertion passes and a transaction is still active, use the commit path instead.
+
+```sql
+COMMIT;
+PRAGMA foreign_keys=ON;
+PRAGMA foreign_keys;
+PRAGMA user_version;
+SELECT id,typeof(cents),quote(cents) FROM receipt ORDER BY id;
+```
+
+Expect enforcement 1, version 2 and integer values on both receipts. If a statement fails, inspect transaction state, roll back any active migration and restore enforcement before returning the connection. A real application runner should turn unexpected query results into failures and close the dedicated connection in cleanup.
+
+## Choose a rollout path
+
+#level/senior
+
+A closed kiosk can tolerate one maintenance interval. A continuously writing store may need an additive migration. Add a second field, ship compatible readers, populate verified batches and compare writes before switching reads. That costs extra storage and a period of dual representation. Keep a single authority for corrections and a deterministic rule for mismatches. For a fleet whose oldest runtime cannot parse STRICT tables, first upgrade the runtime or delay the schema change.
+
+Budget space for the replacement, rebuilt indexes and transaction files. Measure a copy with production-like row sizes and interrupt it at the copy, swap and post-commit boundaries. A pre-commit failure is a rollback case. A post-commit application regression may require compatible software or forward repair. Restoring yesterday's file over a register that accepted new orders would discard paid work. Preserve both versions and reconcile the later transactions before any recovery decision.
+
+## Make the decision
+
+On a disposable copy, remove receipt 8 from the replacement before checking constraints. The database reports structural integrity ok. The join now returns only line 31. Give a decision and demonstrate exactly which check catches the missing relationship. Then change the issue to a valid but wrong amount.
+
+> [!tip]- Hint
+> A join can hide the row whose parent vanished. A relationship check cannot know a price was mistyped.
+
+> [!success]- Worked solution
+> Stop and roll back. With enforcement temporarily off, the foreign-key check identifies line 32 as orphaned. The structure can still be valid. If 125 became 152, both integrity checks could pass. Compare each ID and amount to the approved snapshot, then rerun the exact joined assertions in [[SQLite Scenario - Migrate a Live Tablet#Rebuild in a transaction]]. Keep the old version available until a fresh process and the oldest supported client can both complete a sale.
+
+## Thirty-second answer
+
+I would verify units and quarantine ambiguous amounts before conversion. On an isolated copy I would rehearse a transactional rebuild, preserve identifiers and dependencies, and require both integrity checks plus an exact business comparison. I would verify recovery before reopening writers and keep a separate plan for any orders accepted after cutover.
+
+[^focus]: [[src 2026-12-29 sqlite production workflows#Migration]]
+
+> [!lesson-nav] SQLite · 9 of 10
+> [[SQLite Statement Lifetimes and Locking|← Previous]] · [[_SQLite|Topic map]] · [[SQLite What Is New|Next → What Is New]]

@@ -4,13 +4,13 @@ title: "Networking TLS and Certificates"
 description: "The browser reports a certificate for the wrong site. Is an encrypted connection enough?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 networking docs]]"]
+sources: ["[[src 2026-12-29 networking delivery labs]]", "[[src 2026-11-29 networking docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-02-10
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [TLS, SSL, TLS 1.3, TLS handshake, certificate chain, Let's Encrypt, ACME, HTTPS certificate, RFC 9846]
 tags: [networking, tls, security, certificates]
 ---
@@ -241,6 +241,28 @@ A renewal changes the expiry date and the mismatch remains. Which evidence expla
 >
 > [[Networking TLS and Certificates#4. Certificates and the chain of trust|Review the reasoning]].
 
+## Roll out client identity without losing the service name
+
+A courier's handheld connects to a private dispatch service. The server authenticates itself with a certificate for the dispatch name. The client also presents a device certificate. These two checks answer different questions. A correctly named service can refuse an unknown device, and a recognized device must still verify which service it reached.[^delivery]
+
+Run [[Node Backend HTTPS and HTTP2#Prove the service name check with a second client|the two-name TLS fixture]] to isolate the server identity decision. It changes only the requested name while preserving address and trust. For a mutual TLS rollout, prepare a staging matrix using managed test identities.
+
+| Service check | Client identity | Application permission | Expected boundary |
+| --- | --- | --- | --- |
+| Wrong service name | Approved tablet | Allowed | Client stops before an HTTP request |
+| Verified | Missing required certificate | Unknown | TLS peer refuses the session under a mandatory client policy |
+| Verified | Accepted tablet | Wrong restaurant | Application denies access |
+| Verified | Accepted tablet | Correct restaurant | Authorized request reaches the assigned trip |
+
+#level/senior
+
+During a device-issuer rotation, establish the approved new trust chain before switching devices. Test a fresh handshake from both supported cohorts, then retire the old issuer under the rollout policy. A connection that stayed open during the change cannot prove that new handshakes work. Preserve a rollback that restores the previous trusted configuration without disabling verification. Track rejection phase and device cohort without logging private credentials.
+
+> [!success]- A certificate was renewed, but one city still presents the old one. Where do you look?
+> Compare the actual TLS termination point, intended name, selected site and certificate dates on fresh authorized connections. Different edges can retain different deployment states under one address. Reissuing the certificate again cannot update a listener that never loaded it.
+
+[^delivery]: [[src 2026-12-29 networking delivery labs#Naming and trust]]
+
 ## Check yourself
 
 > [!question]- Why is the TLS 1.3 handshake one round trip faster than TLS 1.2's?
@@ -279,5 +301,5 @@ A renewal changes the expiry date and the mismatch remains. Which evidence expla
 
 [^focus]: [[src 2026-11-29 networking docs]]
 
-> [!lesson-nav] Networking · 7 of 10
+> [!lesson-nav] Networking · 7 of 16
 > [[Networking Routing NAT and Proxies|← Previous]] · [[_Networking|Topic map]] · [[Networking HTTP Versions|Next → HTTP Versions]]

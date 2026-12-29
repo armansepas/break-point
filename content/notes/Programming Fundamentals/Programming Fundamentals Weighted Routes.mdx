@@ -1,0 +1,124 @@
+---
+id: programming-fundamentals/weighted-routes
+title: "Programming Fundamentals Weighted Routes"
+description: "Choose between fewest stops, earliest arrival, lowest net fee and cheapest shared construction."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 weighted-routes]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2028-12-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [programming-fundamentals, enriched]
+---
+
+# Programming Fundamentals Weighted Routes
+
+Mina's order is out for delivery. From the kitchen K the courier can reach her door D in nine minutes or ride two minutes to the bridge B and two more to D. Which route would you show for a four-minute promise?
+
+## 80/20
+
+A weight is the amount you pay to follow one connection. Add minutes along a ride, count transfers on a shuttle ticket, or pay once for each cable you install. Write down exactly what the customer pays for before choosing a search. A direct ride can win on stops and lose on minutes.[^focus]
+
+> [!ai] Paper lab
+> The route estimates extend the “Out for delivery” stage in `apps/docs/src/app/saffron/order.ts`. The lab supplies fixed times. The app itself does no routing. Draw the arrows below and erase all pencilled totals between runs.
+
+## From a tentative time to a route
+
+A tentative time is your cheapest offer so far. Write “9 via K” at D when you discover the direct road. Keep the pencil handy because a second road can improve it.[^1]
+
+```mermaid
+flowchart LR
+  K[Kitchen] -->|9| D[Door]
+  K -->|2| B[Bridge]
+  B -->|2| D
+  K -->|5| P[Park]
+  P -->|0| D
+```
+
+Each arrow is a one-way [[Programming Fundamentals Graphs, BFS and DFS#1. Vocabulary and representation|graph edge]]. Zero means a free transfer in this simplified map. A missing arrow gives no permission to travel.[^1]
+
+[[Programming Fundamentals Graphs, BFS and DFS#2. BFS: shortest paths by hops|Breadth-first search]] checks every one-road destination before two-road destinations. That settles a shuttle dispute if every ride costs one ticket. At three minutes per road it also minimizes time because multiplying every count by three preserves order. Try that reasoning with the actual labels. The first door costs nine, yet the two-road trip costs four.
+
+Use **Dijkstra's algorithm** when every cost is at least zero. Circle the smallest uncircled total you know, then try each arrow leaving that place. Trying a better total and replacing the old one is called **relaxation**. Store the previous place with the new total so you can print directions.[^1]
+
+| Circle | Arithmetic | Waiting, cheapest first |
+| --- | --- | --- |
+| K at 0 | Add each outgoing time to zero | B 2, P 5, D 9 |
+| B at 2 | 2 + 2 beats 9, replace both time and previous place | D 4, P 5 |
+| D at 4 | Stop for Mina, or continue for all addresses | P 5 |
+| P at 5 | 5 + 0 loses to 4 | empty |
+
+Read D back to B back to K, then reverse those letters. If the screen prints “4 minutes direct”, inspect the previous place. A correct sum and wrong directions isolate a different defect from the nine-minute answer caused by stopping at discovery. Remove both incoming alternatives to D and rerun. Now direct really is correct. Remove the direct road too and leave D unknown, never zero.
+
+### Why circling works
+
+#level/mid
+
+Suppose the next circle costs four. On any competing route, find its first uncircled place. Its circled predecessor already offered it a time, so that first crossing costs at least four along the competing route. The remaining roads cannot subtract minutes. A tie may change directions, never the arrival time.[^1]
+
+On paper scan every remaining place. For V places this takes at most V scans of V entries. Princeton's `DijkstraSP.relax` uses an indexed [[Programming Fundamentals Trees, Heaps and Tries#4. Heaps and priority queues|priority queue]] so it can find D's existing entry and lower its key from nine to four. With E arrows this takes at most order `(V + E) log V` work for V above one. If you insert another slip instead, discard a slip whose time differs from the current best before expanding it. The tray may then hold one slip per improvement.[^1]
+
+Try the actual Princeton `tinyEWD` fixture. From 0 the first offers are 4 at 0.38 and 2 at 0.26. Place 2 offers 7 at 0.60. Place 4 offers 7 at 0.75. Which previous place survives? Keep 2 because 0.60 costs less. Multiply every input by 100 to do this check in whole units.[^1]
+
+## Credits and repeated passes
+
+A credit subtracts from a bill. A direct shipment costs 2 tokens, shipment to a depot costs 5, and the depot pays a 6-token credit for the last leg. The net bill through the depot is minus 1. Circling the destination at 2 would end the search too soon.[^1]
+
+#level/mid
+
+Label those places S, A and D with A the depot. **Bellman–Ford** can reconsider a place. Start S at zero and leave the others unknown. Scan every arrow in this deliberately inconvenient order. Ignore arrows starting at unknown places.[^1]
+
+| Pass | A to D costs −6 | S to D costs 2 | S to A costs 5 |
+| --- | --- | --- | --- |
+| 1 | no known A | D becomes 2 | A becomes 5 |
+| 2 | D becomes −1 | keep −1 | keep 5 |
+| Check | unchanged | unchanged | unchanged |
+
+With no improving loop, remove repeated stretches without increasing cost. A route visiting V places once uses at most V minus one arrows. Each complete pass can propagate at least one more arrow along such a route. That gives a worst case of V minus one passes over E arrows plus one check. Stop early after a whole unchanged pass. Princeton's queue variant revisits places whose totals changed.[^1]
+
+#level/senior
+
+Add D to A for 4. The round trip subtracts two each time. D at −1 can now become −3, then −5. An improvement on the extra pass signals a reachable negative cycle. Follow outgoing arrows from improved destinations to flag affected prices. A separate warehouse reachable only by a direct arrow from S still has a finite bill. An unreachable cycle cannot trigger the check if you skip unknown starting places.[^1]
+
+If the credit is good only once, the repeated discount is a modelling error. Draw two copies of each place, “unused” and “spent”. A discounted crossing moves to spent, with no way back to unused. Give the ordinary return leg its normal price in both copies. At D spent a return trip for 4 followed by an ordinary leg for 1 now **adds** five. Check that the first discount survives and the second cannot fire.
+
+## Paying for a network
+
+A minimum spanning tree connects every site for the smallest total installation bill. Buy each two-way link once. If A–B costs 2, B–C costs 2 and A–C costs 3, buy the first two for 4. Travelling from A to C on that network costs 4 even though the direct link costs 3.[^1]
+
+#level/senior
+
+**Kruskal** sorts links by installation cost and joins separate groups. Add site D with C–D costing 6 and A–D costing 8. After both twos, A, B and C already belong together. Skip the three because it closes a loop. Buy the six and stop at three links for four sites. Total 10. Isolated D instead leaves two groups, a forest, and no complete plan.[^1]
+
+Why is the cheapest join safe? A competing tree must cross from the group to the outside somewhere along the path between the proposed endpoints. Insert the proposed link and remove that crossing from the resulting loop. Connectivity survives and cost cannot rise. Equal costs can give several valid plans. **Prim** grows just one group by its cheapest outward link. Starting at D it chooses 6, 2, 2. It pays the same 10 in a different order.[^1]
+
+A clinic requiring a second route after any one cable breaks must reject either tree. Remove C–D and D goes dark. Adding A–D gives a ring costing 18 in which every single break leaves a path. That is a resilience test, separate from the minimum tree guarantee.
+
+## Check yourself
+
+On paper design directions, diagnose a suspicious bill and decide which network to fund. Reset every total first.
+
+1. K to D costs 7, K to X costs 3, X to D costs 4 and X to Y costs 0. Print one route to D, the time at Y and what changes if the last road into D from X falls to 2.
+2. An audit reports an unlimited discount. S reaches D for 8. Only U and V have a loop, with U to V costing −5 and V to U costing 2. Add S to U for 1, then V to D for 9. At which change should the quote for D disappear?
+3. Three sheds offer two-way cables for AB 4, AC 4, BC 1. Choose links for minimum construction, then for a maximum travel cost of four from A.
+
+> [!tip]- Hints
+> Record both parts of each offer. Trace arrows into and out of the discount. List every pair of cables and compute both the invoice and the longest trip.
+
+> [!success]- Worked decisions
+> 1. [[Programming Fundamentals Weighted Routes#From a tentative time to a route|Relaxing from X]] gives Y at 3. The seven ties, so keep direct under strict improvement. At five replace both fields and print K, X, D.
+> 2. [[Programming Fundamentals Weighted Routes#Credits and repeated passes|The extra pass]] cannot reach U initially. Adding S to U makes a reachable loop saving three, but D still costs eight. Only the final exit to D lets its bill fall forever.
+> 3. [[Programming Fundamentals Weighted Routes#Paying for a network|Construction]] costs five with either four plus the one. The far shed then costs five to reach. Buy both fours for eight to meet the travel limit.
+
+
+Try [[Programming Fundamentals Interview - Weighted Routes]].
+
+[^focus]: [[src 2026-12-29 weighted-routes]]
+[^1]: [[src 2026-12-29 weighted-routes]]
+
+> [!lesson-nav] Programming Fundamentals · 16 of 23
+> [[Programming Fundamentals Graphs, BFS and DFS|← Previous]] · [[_Programming Fundamentals|Topic map]] · [[Programming Fundamentals Searching and Sorting|Next → Searching and Sorting]]

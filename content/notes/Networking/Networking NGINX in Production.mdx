@@ -4,7 +4,7 @@ title: "Networking NGINX in Production"
 description: "One backend is restarting. What happens to an order sent during the restart?"
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 networking docs]]"]
+sources: ["[[src 2026-12-29 networking delivery labs]]", "[[src 2026-11-29 networking docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -293,6 +293,23 @@ A log lists two upstream attempts. An analyst subtracts the last one only and bl
 >
 > [[Networking NGINX in Production#2. Passive health checks and failover|Review the reasoning]].
 
+## Audit a retry that made success look cheap
+
+A dashboard reports almost no failures. A synthetic access record shows upstream statuses `502, 200`, upstream durations `0.750, 0.120` seconds and a final request time of 0.890 seconds. The user waited for two attempts. Counting only successful upstream calls hides the failed peer.[^delivery]
+
+Compute 750 plus 120 milliseconds of upstream time. The remaining 20 ms is a residual in this simplified sequential trace. It can include other proxy work and client transfer. It does not identify CPU time. In the isolated [[Networking NGINX Streaming and Telemetry#Measure the correct side of a proxy|dual-listener trace]], distinguish the service's own log line from the proxy's list of attempts before counting requests.
+
+#level/senior
+
+Repeat the thought experiment for 1,000 public requests where 100 need one extra attempt. The upstream receives 1,100 attempts. If the surviving service can handle only 1,050 in that interval, retry traffic alone pushes it over budget. Bound retries by time and attempts. Distinguish a safe repeated read from a write that might already have committed. A response partially sent to the client also limits the ability to switch upstreams.
+
+For a public menu, an eligible cached response during a dependency outage can protect capacity if the freshness policy permits. For current payment state, substituting yesterday's successful response is dangerous. Return pending and reconcile at the owner. Check cache keys, personalized responses and authorization before enabling shared caching.
+
+> [!success]- One peer fails only on its first request after idle. Should every failure trigger a second POST?
+> First correlate idle duration, connection lifetime and whether the application received or committed the first write. Repair connection management and verify on a disposable endpoint. Preserve the business identifier across any retry. Better aggregate success alone cannot prove one effect.
+
+[^delivery]: [[src 2026-12-29 networking delivery labs#Proxy deployment]]
+
 ## Check yourself
 
 > [!question]- You configured two upstream servers but the logs show only one getting traffic. What do you check?
@@ -328,5 +345,5 @@ A log lists two upstream attempts. An analyst subtracts the last one only and bl
 
 [^focus]: [[src 2026-11-29 networking docs]]
 
-> [!lesson-nav] Networking · 10 of 10
-> [[Networking NGINX Basics|← Previous]] · [[_Networking|Topic map]] · [[_Web Platform|Next → Web Platform]]
+> [!lesson-nav] Networking · 10 of 16
+> [[Networking NGINX Basics|← Previous]] · [[_Networking|Topic map]] · [[Networking Link Delivery and IPv6|Next → Link Delivery and IPv6]]

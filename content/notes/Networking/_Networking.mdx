@@ -4,7 +4,7 @@ title: "Networking"
 description: "Mina taps a menu link on her phone. The browser knows a name. How does the request reach a particular machine?"
 type: map
 status: draft
-sources: ["[[src 2026-11-29 networking docs]]"]
+sources: ["[[src 2026-12-29 networking delivery labs]]", "[[src 2026-11-29 networking docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -27,7 +27,7 @@ tags: [networking, tcp-ip, dns, http, tls, nginx]
 Start with [[Networking DNS Resolution]]. Then open [[Networking HTTP Versions]]. Explain how an address lookup failure differs from a slow response.
 
 > [!abstract] What this topic is
-> A practical "little networking": just enough of the TCP/IP stack, DNS, HTTP/1.1–3, [[Networking TLS and Certificates|TLS]] and NGINX to put a web app on the Internet and debug it when it breaks (sources: current RFCs incl. TLS 1.3 as RFC 9846, NGINX 1.31.10 mainline / 1.30.8 stable, Let's Encrypt docs, 2026-11).
+> A practical "little networking": just enough of the TCP/IP stack, DNS, HTTP/1.1–3, [[Networking TLS and Certificates|TLS]] and NGINX to put a web app on the Internet and debug it when it breaks (sources: current RFCs incl. TLS 1.3 as RFC 9846, NGINX 1.31.11 mainline / 1.30.9 stable in the December labs, with earlier dated examples retained).
 > By the end you can follow one request from a phone to your app hop by hop, and write and debug an NGINX config that does TLS, HTTP/2 and HTTP/3, load balancing, caching and rate limiting.
 
 ## The running example
@@ -58,7 +58,8 @@ flowchart TB
   C --> D
   E --> F
   G --> H
-  class A,B,C,D,E,F,G,H,I internal-link
+  I --> R0["Networking Link Delivery and IPv6"] --> R1["Networking BGP Anycast and Edge Caches"] --> R2["Networking Congestion and QUIC Recovery"] --> R3["Networking DNS Trust and Resolver Choice"] --> R4["Networking NGINX Streaming and Telemetry"] --> R5["Networking Scenario - Trace a Broken Release"]
+  class A,B,C,D,E,F,G,H,I,R0,R1,R2,R3,R4,R5 internal-link
 ```
 *Click a box to open that note. Read left to right: each note is one more hop of the same request.*
 
@@ -75,14 +76,20 @@ flowchart TB
 | 7 | [[Networking HTTP Versions]] | HTTP/1.1 vs HTTP/2 vs HTTP/3, head-of-line blocking, QUIC, ALPN, `Alt-Svc` | HTTP/2 and HTTP/3 for customers on bad Wi-Fi |
 | 8 | [[Networking NGINX Basics]] | config tree, server selection, location matching, `proxy_pass` slash rule, proxy headers | one site routing `/` to web and `/api/` to the API |
 | 9 | [[Networking NGINX in Production]] | `upstream` balancing, failover, TLS termination, caching, rate limiting, header inheritance | a launch-ready front door |
+| 10 | [[Networking Link Delivery and IPv6]] | Trace IPv6 and next-hop state | A printer and gateway model |
+| 11 | [[Networking BGP Anycast and Edge Caches]] | Separate routing policy from cache age | A two-site rollback |
+| 12 | [[Networking Congestion and QUIC Recovery]] | Explain a slow long-distance transfer | A QUIC loss calculation |
+| 13 | [[Networking DNS Trust and Resolver Choice]] | Distinguish resolver views from validation | A negative-cache simulator |
+| 14 | [[Networking NGINX Streaming and Telemetry]] | Observe a rewritten path and upgrade headers | An isolated NGINX instance |
 
 ## Practice
 
-Coming next: no scenarios or capstone yet.
+Reproduce the two-part failure locally. Then try the questions with the logs hidden.
 
 | Kind | Note | Trains |
 |---|---|---|
-| — | none yet | — |
+| Scenario | [[Networking Scenario - Trace a Broken Release]] | Separate stale content, path rewriting and missing events. |
+| Interview | [[_Networking Interview]] | Fourteen independent delivery decisions. |
 
 ## Reference
 
@@ -102,20 +109,20 @@ Coming next: no scenarios or capstone yet.
 
 ## Not covered yet
 
-- BGP and how networks find each other on the Internet
-- IPv6 details (neighbor discovery, SLAAC), ARP and the link layer
-- TCP congestion-control [[Programming Fundamentals First Words#Algorithm|algorithms]] (CUBIC, BBR) and tuning (buffers, `somaxconn`)
-- DNSSEC, encrypted DNS (DoH, RFC 8484, is in raw but not taught), split-horizon DNS
-- QUIC internals (RFC 9001/9002), Encrypted Client Hello, mutual TLS (client certificates)
-- CDNs and anycast, WebSockets through NGINX, gRPC proxying
-- NGINX `stream` module (L4 proxying), the new control [[Programming Fundamentals First Words#API|API]] and [[Programming Fundamentals First Words#JSON|JSON]] module, active health checks, `map`/`geo`, logging and metrics
-- Firewalls, VPNs, `iptables`/`nftables`
+The delivery labs model routing and loss decisions without operating a live routing domain. Remaining work includes firewall and VPN policy labs, a running gRPC service, cross-site failover under load, managed client certificate rotation, the NGINX control and JSON modules, and platform-specific congestion tuning.
+
+See [[src 2026-12-29 networking delivery labs]] for the exact experimental boundaries.
 
 ## Coverage
 
 | Decision | Study | Practice |
 | --- | --- | --- |
 | Plan an address change | [[Networking DNS Resolution#4. TTL: how long anyone may cache]] | [[Networking DNS Resolution#Plan an address change]] |
+| Trace IPv6 and next-hop state | [[Networking Link Delivery and IPv6#Choose the next local recipient]] | [[Networking Link Delivery and IPv6#Repair a two-interface tablet]] |
+| Separate routing policy from cache age | [[Networking BGP Anycast and Edge Caches#Find the serving site]] | [[Networking BGP Anycast and Edge Caches#Challenge the nearest-site story]] |
+| Explain a slow long-distance transfer | [[Networking Congestion and QUIC Recovery#Count bytes in flight]] | [[Networking Congestion and QUIC Recovery#Decide what to change]] |
+| Distinguish resolver views from validation | [[Networking DNS Trust and Resolver Choice#Compare two resolver views]] | [[Networking DNS Trust and Resolver Choice#Restore private access]] |
+| Observe a rewritten path and upgrade headers | [[Networking NGINX Streaming and Telemetry#Read a request at both listeners]] | [[Networking NGINX Streaming and Telemetry#Catch a false success]] |
 
 ## Practice by lesson
 
@@ -128,9 +135,15 @@ Coming next: no scenarios or capstone yet.
 - [[Networking HTTP Versions#Two downloads share a lost packet|Two downloads share a lost packet]] · HTTP Versions
 - [[Networking NGINX Basics#Trace a prefix through the proxy|Trace a prefix through the proxy]] · NGINX Basics
 - [[Networking NGINX in Production#Locate a slow reply at the proxy|Locate a slow reply at the proxy]] · NGINX in Production
+- [[Networking Link Delivery and IPv6#Repair a two-interface tablet|Repair a two-interface tablet]] · Link Delivery and IPv6
+- [[Networking BGP Anycast and Edge Caches#Challenge the nearest-site story|Challenge the nearest-site story]] · BGP Anycast and Edge Caches
+- [[Networking Congestion and QUIC Recovery#Decide what to change|Decide what to change]] · Congestion and QUIC Recovery
+- [[Networking DNS Trust and Resolver Choice#Restore private access|Restore private access]] · DNS Trust and Resolver Choice
+- [[Networking NGINX Streaming and Telemetry#Catch a false success|Catch a false success]] · NGINX Streaming and Telemetry
 
 ### More practice paths
 
+- [[Networking Scenario - Trace a Broken Release#Defend the repair|Defend the repair]] · Release exercise
 - [[Networking Start Here#Move one kitchen display|Move one kitchen display]] · Start Here
 
 > [!lesson-nav] Networking

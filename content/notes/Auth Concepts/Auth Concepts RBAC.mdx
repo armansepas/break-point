@@ -4,13 +4,13 @@ title: "Auth Concepts RBAC"
 description: "A manager can edit dishes. Can she edit another restaurant’s dishes?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 auth-concepts docs]]"]
+sources: ["[[src 2026-12-29 account decisions]]", "[[src 2026-11-29 auth-concepts docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [role-based access control, permissions, authorization checks, ABAC, ReBAC, IDOR, deny by default]
 tags: [auth, security, authorization]
 ---
@@ -216,6 +216,40 @@ A North editing form opened at 11:55 writes successfully at 12:10. The service s
 >
 > Compare [[Auth Concepts RBAC#3. Deny by default, check every request|checking each request]] with [[Auth Concepts Sessions and Cookies#5. Expire on the server: idle, absolute, logout|a separate session deadline]].
 
+## Approve a report in two stages #level/senior
+
+A role identifies a set of actions. For an expense report worth 600 units, “can review reports” still leaves the office, amount, original author and current state unresolved. Start with the requested action and the specific object.[^field]
+
+> [!ai] Local policy
+> The reviewer must work for the same office, have a sufficient approval limit and be different from the author. Only pending reports can change. On an office transfer, old approval rights end immediately. Compare the route screen and a queue worker that receives a delayed review.
+
+Save as `review.mjs` and run `node review.mjs`. A missing grant should never reach the state transition. The second call demonstrates why the current record matters even when the reviewer has not changed.
+
+```js
+import assert from 'node:assert/strict'
+function canApprove(user, report) {
+  return Boolean(user && user.role === 'reviewer' &&
+    user.office === report.office && user.id !== report.author &&
+    Number.isSafeInteger(user.limit) && Number.isSafeInteger(report.amount) &&
+    report.amount > 0 && report.amount <= user.limit && report.state === 'pending')
+}
+const user = { id: 3, office: 'west', role: 'reviewer', limit: 600 }
+const item = { author: 7, office: 'west', amount: 600, state: 'pending' }
+assert.equal(canApprove(user, item), true)
+assert.equal(canApprove(user, { ...item, state: 'approved' }), false)
+for (const changed of [null, { ...user, id: 7 }, { ...user, office: 'east' },
+  { ...user, limit: 599 }, { ...user, role: 'reader' }]) {
+  assert.equal(canApprove(changed, item), false)
+}
+```
+
+The fixture assumes validated records. In a database-backed application, two requests may see the same pending version. Recheck the necessary grant and condition the transition on current state in a transaction. Inspect the number of rows changed. If it is zero, obtain a fresh authorized view before deciding what to show. A second email must not be sent as if another approval occurred.
+
+> [!question]- A reviewer moves offices while an approval is queued. Should a worker trust the old role in the message?
+> The stated policy requires current membership at approval time. Fetch the authoritative grant again. An audit of what the reviewer could see yesterday answers a different question. Compare [[Auth Concepts Device Sessions and Access Decisions#Diagnose delayed revocation|the export decision]].
+
+[^field]: [[src 2026-12-29 account decisions#Access decisions]]
+
 ## Check yourself
 
 > [!question]- Sam is an owner. Why isn't `hasPermission(sam, "dish:update-own")` enough to let him edit dish `j1`?
@@ -240,5 +274,5 @@ A North editing form opened at 11:55 writes successfully at 12:10. The service s
 
 [^focus]: [[src 2026-11-29 auth-concepts docs]]
 
-> [!lesson-nav] Auth Concepts · 9 of 11
-> [[Auth Concepts OAuth and OIDC|← Previous]] · [[_Auth Concepts|Topic map]] · [[Auth Concepts Scenario - Revoke Access Immediately|Next → Scenario - Revoke Access Immediately]]
+> [!lesson-nav] Auth Concepts · 9 of 12
+> [[Auth Concepts OAuth and OIDC|← Previous]] · [[_Auth Concepts|Topic map]] · [[Auth Concepts Device Sessions and Access Decisions|Next → Device Sessions and Access Decisions]]

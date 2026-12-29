@@ -1,0 +1,95 @@
+---
+id: tanstack-query/refresh-failures
+title: "TanStack Query Refresh Failures"
+description: "A station board can retain 08:00 after two failed reads, so show the warning alongside the old time."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 tanstack-query state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [tanstack-query, enriched, concept]
+---
+
+# TanStack Query Refresh Failures
+
+## 80/20
+
+A station board can retain 08:00 after two failed reads, so show the warning alongside the old time.[^focus]
+
+## Read a failed refresh
+
+A refresh asks again for a fact you already have. The board starts with 08:00 for train 7. A failed [[Programming Fundamentals First Words#Promise|pending result]] tells you the new read failed. What happened to the previous answer?
+
+`setQueryData` writes the old time without calling a supplier. `staleTime: 0` allows an immediate new read. `throw` turns each attempt into a failure. `catch` handles the final rejection and `?.` reads a field only if the record exists. The word offline here is just an error message. No network detector is involved.[^focus]
+
+## Run the experiment
+
+Use the [[TanStack Query Menu Identity#Run the experiment|empty project setup]] from the first lab.
+
+Save this as `retry.ts`. Run `npx tsx retry.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { QueryClient } from '@tanstack/react-query'
+const client = new QueryClient()
+let attempts = 0
+const queryKey = ['train', 7]
+client.setQueryData(queryKey, '08:00')
+try {
+  await client.fetchQuery({
+    queryKey, staleTime: 0, retry: 1, retryDelay: 0,
+    queryFn: async () => {
+      attempts++
+      throw new Error('offline fixture')
+    }
+  })
+} catch {
+  const state = client.getQueryState(queryKey)
+  console.log(attempts, state?.status, state?.data)
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with TanStack Query 5.109.0. The records and failures are invented for this exercise.
+
+Expect `2 error 08:00`. One original call plus one retry failed. The status describes the outcome and the data still carries the earlier time. Delete the seed line and run again. The last field becomes `undefined`, meaning there is no previous time to show. Restore the seed and replace the throw with `return '08:05'`. The catch block now stays silent. Print `client.getQueryData(queryKey)` after the block to see 08:05.
+
+```mermaid
+flowchart LR
+ A[Previous 08:00] --> B[Attempt fails] --> C[Retry fails] --> D[Warn beside 08:00]
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+The official React example’s `QueryClientProvider` supplies one client to its children. `useQuery` observes a record while the component is present. On a first load with no answer show progress, then a retry action on failure. On refresh, keep an old timetable labelled as last known. If a service returns an error response as an ordinary value, no rejection reaches the retry logic. The upstream example explicitly checks `response.ok` and throws. Distinguish that mistake from retry suppression by logging the returned value and attempt count.
+
+The usual browser hook retries three times with increasing delays. Server rendering defaults to zero retries. The imperative `fetchQuery` path also disables retries when no policy is supplied in this version. Our explicit zero delay makes the test quick. For temporary failures bound the wait and space out retries. Repeating a malformed train number unchanged cannot correct it.
+
+#level/senior
+
+At Saffron a last-known stock of two can guide browsing. It cannot authorize selling two bowls. If stock checks fail, keep the basket editable and require fresh confirmation at checkout. For a historical receipt an old copy may be perfectly useful. Decide separately whether you can display a copy and whether you can act on it. A failing first read with no data needs an unavailable state, never a fabricated zero.
+
+## Check yourself
+
+A kiosk allows three total calls and has a saved price of zero. How do you keep a free item visible on failure?
+
+> [!tip]- Hint
+> Count the original call. Test absence separately from numeric truth.
+
+> [!success]- Answer
+> Set retry to two. Check whether data is undefined. Zero is a valid old price, so label it last known and disable unconfirmed purchase. A truth test hides it. Revisit [[TanStack Query Refresh Failures#Read a failed refresh|the worked decision]].
+
+Continue with [[_TanStack Query#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 tanstack-query state lab#Retries|TanStack Query 5.109.0 evidence and upstream example]].
+
+> [!lesson-nav] TanStack Query · 2 of 6
+> [[TanStack Query Menu Identity|← Previous]] · [[_TanStack Query|Topic map]] · [[TanStack Query Stock Invalidation|Next → Stock Invalidation]]
