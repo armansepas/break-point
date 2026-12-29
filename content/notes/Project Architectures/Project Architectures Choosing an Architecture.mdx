@@ -121,6 +121,33 @@ Record the pressure, options, chosen boundary and a signal that would make you r
 
 [[Project Architectures Extracting Dispatch|Work through the Saffron example]] · [[src 2026-12-27 saffron module boundaries|Evidence and scope]]
 
+## Decide whether the exporter deserves a service
+
+A slow export can make checkout wait. If the wait disappears when the export is paused, you have a reason to isolate its work. You still need to find what the two operations share.[^focus]
+
+> [!ai] Worked example
+> In a simulated run checkout takes 80 milliseconds without the export and 700 with it. Moving the export into another process leaves checkout at 680. Limiting simultaneous database reads restores 90. The second process still competed for the same database. Start with the read limit and a test that the export still finishes on time.
+
+Now suppose the database stays idle but a large calculation blocks the request thread. Design the smallest experiment that distinguishes a worker from a separate network service.
+
+> [!tip]- Hint
+> Keep the calculation and input size fixed. Change where the calculation runs once.
+
+> [!success]- Work through the change
+> Run the calculation on a worker and measure checkout and export completion together. If both meet the target, independent deployment needs a separate justification. Moving the whole feature over the network adds variables that obscure the initial diagnosis.
+>
+> Review [[Project Architectures Choosing an Architecture#2. Let the pain pick the next step|finding the measured constraint]].
+
+A proposed decision says “split for scale” and names no failure threshold. Rewrite it so another engineer knows when to reverse it.
+
+> [!tip]- Hint
+> Give both checkout and the nightly export a measurable condition.
+
+> [!success]- Check the diagnosis
+> For example, keep the read limit only if checkout stays below 150 milliseconds in the agreed load test and the export finishes before opening. If either fails, restore the previous limit and inspect the shared database. The numbers are local acceptance criteria.
+>
+> Compare [[Project Architectures Choosing an Architecture#Write down a reversible choice|a reversible change]] with [[Project Architectures Monolith vs Microservices vs Serverless#4. The microservice premium and its prerequisites|the cost of a separate service]].
+
 ## Check yourself
 
 > [!question]- Your API has rich checkout rules and a dozen trivial list endpoints. One style for all?

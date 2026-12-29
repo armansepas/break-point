@@ -196,6 +196,33 @@ Splitting trips by restaurant keeps a kitchen’s rows together. Courier 7 takes
 
 [[System Design Durable Courier Claims|Work through the Saffron example]] · [[src 2026-12-27 saffron marketplace reliability|Evidence and scope]]
 
+## Find the query that crosses every restaurant
+
+A shard is one part of a dataset stored separately. If restaurants A and B live on different machines, an order history for a diner who used both may require both machines.[^focus]
+
+> [!ai] Worked example
+> Imagine A has three orders from Mina and B has two. A restaurant dashboard can read its own three or two. Mina’s full history must combine five, sort them together and use a stable tie-breaker. Copying A to a replica still cannot supply the two records stored only on B.
+
+A stores orders at minutes 8, 5 and 2. B stores orders at 9 and 3. Show the first three entries of Mina’s history, newest first. Is taking only one row per shard sufficient?
+
+> [!tip]- Hint
+> Merge the ordered lists by comparing their current heads. Notice which shard supplies the second and third results.
+
+> [!success]- Work through the change
+> The first three are B9, A8 and A5. One per shard supplies only two rows. Fetch enough candidates from each, merge, then apply the global limit. For this small example at most three per shard suffice.
+>
+> Review [[System Design Databases and Sharding#5. Sharding (across servers)|routing an operation to a shard]].
+
+A rider claims one active order on A and another on B. Both local unique checks pass. Why would adding more read replicas fail to fix it?
+
+> [!tip]- Hint
+> Draw the complete set of assignments each local check can inspect.
+
+> [!success]- Check the diagnosis
+> Each shard knows only part of the rider’s history. Coordinate active claims through one authority keyed by rider or a suitable cross-shard transaction. A new copy of A still lacks B’s decision. Race two orders on distinct shards in the acceptance test.
+>
+> Compare [[System Design Databases and Sharding#3. Replication|what copying data solves]] with [[System Design Durable Courier Claims#One rider, two orders|the independent rider constraint]].
+
 ## Check yourself
 
 > [!question]- Replicas or shards for a 600:1 read-heavy delivery app?

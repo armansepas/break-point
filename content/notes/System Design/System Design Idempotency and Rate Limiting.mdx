@@ -201,6 +201,33 @@ One shopper retries the same checkout four times. Another submits four genuinely
 
 [[System Design Durable Courier Claims|Work through the Saffron example]] · [[src 2026-12-27 saffron marketplace reliability|Evidence and scope]]
 
+## Count requests and purchases separately
+
+Three attempts can consume three request allowances while producing one purchase. In this exercise every incoming request pays one token before the service checks whether it has seen the purchase key.[^focus]
+
+> [!ai] Worked example
+> The bucket starts full at three and refills by one token each whole second, up to three. At second zero requests A, A and B arrive. The first A creates a receipt, the second returns it, and B creates another. The bucket is empty. A fourth request C must wait even though the database holds only two purchases.
+
+Continue at second two with C, C and D, all arriving together. List the admitted requests, remaining allowance and total receipts since the start.
+
+> [!tip]- Hint
+> Apply refill first. Charge repeated attempts even if they return old work.
+
+> [!success]- Work through the change
+> Two tokens have returned. Both C requests enter, leaving zero for D. Only the first C adds a purchase. The cumulative receipt count is three. A different policy could charge repeats differently, so state the order explicitly.
+>
+> Review [[System Design Idempotency and Rate Limiting#4. The token bucket|the refill rule]].
+
+A service limits every customer to one request per minute. A reply disappears and the same purchase is repeated two minutes later under a new key. Why can a duplicate still occur?
+
+> [!tip]- Hint
+> Ask which record connects these requests across the minute boundary.
+
+> [!success]- Check the diagnosis
+> The time window admits the second request and a fresh key looks like a new purchase. Retain the original attempt identity and saved outcome for the supported retry period. Test a delayed repeat and a genuinely new purchase separately.
+>
+> Compare [[System Design Idempotency and Rate Limiting#2. Idempotency keys|the identity of a purchase]] with [[Saffron Order Journey#The second tap|a second tap at checkout]].
+
 ## Check yourself
 
 > [!question]- Why must the key and the insert share one transaction?

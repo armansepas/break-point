@@ -191,6 +191,33 @@ A dependency times out. The browser, gateway and worker each allow three total a
 
 [[System Design Tracking During Outages|Work through the Saffron example]] · [[src 2026-12-27 saffron marketplace reliability|Evidence and scope]]
 
+## Fit retries inside the remaining time
+
+A 900-millisecond page budget does not give each dependency 900 milliseconds. If local work takes 150 and the response needs 100, at most 650 remain for the remote operation and any pause before retrying.[^focus]
+
+> [!ai] Worked example
+> A first read consumes 300 milliseconds and a planned pause consumes 100. That leaves 250 for a second attempt. Giving the second read another full 300 would overspend by 50. This paper model ignores scheduling overhead, so a real service also needs margin.
+
+Change the total deadline to 750 while preserving the local work, response time, first read and pause. The shortest useful retry is 180 milliseconds. Should the caller start it?
+
+> [!tip]- Hint
+> Subtract the reserved response time before calculating the remaining allowance.
+
+> [!success]- Work through the change
+> Only 100 milliseconds remain. Skip the attempt and use the defined fallback if the dependency is optional. Starting a read that cannot fit risks delaying the response with no useful result.
+>
+> Review [[System Design Reliability Patterns#1. Timeouts on every remote call|the end-to-end deadline]].
+
+A trace shows a browser making two attempts, each reaching a gateway that makes three attempts, each of which starts two downstream calls. Why might a setting described as “one retry” create twelve calls?
+
+> [!tip]- Hint
+> Draw branches for attempts, counting the original call at each level.
+
+> [!success]- Check the diagnosis
+> Two times three times two gives twelve in the worst case. Assign retry ownership to one layer for safe operations and propagate the remaining deadline. Test a persistent failure and count actual calls at the deepest dependency.
+>
+> Compare [[System Design Reliability Patterns#2. Retries: selfish medicine|the number of attempts]] with [[System Design Dinner Rush Capacity#When the line gets longer|what happens when demand exceeds capacity]].
+
 ## Check yourself
 
 > [!question]- Why is a slow dependency worse than a dead one?

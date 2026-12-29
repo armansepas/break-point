@@ -136,6 +136,33 @@ A load balancer chooses which running copy receives a request. Server A and serv
 
 [[System Design Durable Courier Claims|Work through the Saffron example]] · [[src 2026-12-27 saffron marketplace reliability|Evidence and scope]]
 
+## Drain a server during a rolling restart
+
+Removing a server from new traffic and finishing requests already running on it are separate steps. If server A has three active orders, sending new work to B does not finish those three.[^focus]
+
+> [!ai] Worked example
+> Stop assigning new requests to A. Its three requests finish after one, three and eight seconds. A five-second shutdown limit interrupts the last one. The client may have missed a reply after the order committed, so a retry must recover the original result. Merely seeing B healthy says nothing about A’s unfinished requests.
+
+Two servers can each handle 40 requests per second. During the drain the system receives 55 per second for eight seconds. Assume B is the only destination and excess requests queue. How much work waits?
+
+> [!tip]- Hint
+> Measure B’s unused capacity after the routing change, then multiply the deficit by the duration.
+
+> [!success]- Work through the change
+> B is short by 15 requests per second. Over eight seconds that adds 120 waiting requests. Add capacity or reduce admitted work before starting the drain if the delay is unacceptable.
+>
+> Review [[System Design Scaling and Load Balancing#4. Health checks|the traffic readiness check]].
+
+A shopper’s basket vanishes only when their next request reaches B. Both servers pass their health checks. Which state is likely trapped, and how would you test the repair?
+
+> [!tip]- Hint
+> Force two consecutive requests for one shopper through different instances.
+
+> [!success]- Check the diagnosis
+> A basket held only in A’s memory disappears on B. Store the required state in a suitable shared location or carry verified state through the request. Alternate A and B, then stop A and confirm the same basket survives.
+>
+> Compare [[System Design Scaling and Load Balancing#2. Stateless servers|moving requests between instances]] with [[Node Backend Graceful Shutdown#How it works|draining a server before shutdown]].
+
 ## Check yourself
 
 > [!question]- Why must servers be stateless to scale horizontally?

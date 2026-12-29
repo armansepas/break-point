@@ -69,6 +69,33 @@ A new offer after cancellation needs a new version even if the courier becomes e
 > [!ai] Verified
 > PostgreSQL 17.11 returned one row, then zero for the stale update. The script caught the duplicate active courier and succeeded after release. These were sequential statements. [[Go Saffron Dispatch Tests]] exercises concurrent callers in memory.
 
+## Stop an old tap claiming a reopened trip
+
+A trip can be open twice. Revision 3 can mean open before a cancellation and revision 5 open again after it. A delayed tap for 3 must not win the new offer.[^focus]
+
+> [!ai] Worked example
+> Mina sees open revision 3. Ali claims it, creating 4. Dispatch releases that assignment and reopens at 5. Mina’s old tap arrives. Checking only that the rider field is empty would accept it. Requiring the original offer revision rejects the stale tap even though the visible status looks familiar.
+
+Two riders now hold revision 5. The first claim commits and advances it to 6. Write the changed-row counts and final owner if the second claim uses the same original revision.
+
+> [!tip]- Hint
+> Re-evaluate every condition against the row left by the first committed update.
+
+> [!success]- Work through the change
+> The first update changes one row. The second changes zero because the owner and revision have changed. Keep the first rider. If the first transaction rolls back instead, the second may still succeed.
+>
+> Review [[System Design Durable Courier Claims#Claim only the offer you saw|the conditional claim]].
+
+A rider’s claim changed zero rows after a lost reply. Support wants to tell the rider they lost. Which facts must be read first?
+
+> [!tip]- Hint
+> Compare the caller, current owner and original offer identity. A zero count has several explanations.
+
+> [!success]- Check the diagnosis
+> A matching committed claim for that rider and offer is a successful retry. A different rider means conflict. A reopened offer calls for a fresh decision. Use the saved assignment history rather than treating every miss as defeat.
+>
+> Compare [[System Design Durable Courier Claims#Interpret a missing response|distinguishing a retry from a conflict]] with [[System Design Idempotency and Rate Limiting#2. Idempotency keys|repeating a request safely]].
+
 ## Check yourself
 
 > [!question]- Does a unique order ID alone prevent courier 7 from taking 42 and 43?

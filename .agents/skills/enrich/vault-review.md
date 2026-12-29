@@ -67,30 +67,30 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Networking
 
-- `networking/dns-resolution` · Practice added — Plan an address change
-- `networking/http-versions` · Unread
-- `networking/ip-addresses-and-ports` · Unread
-- `networking/nginx-basics` · Links repaired only
-- `networking/nginx-in-production` · Links repaired only
-- `networking/overview` · Unread
-- `networking/routing-nat-and-proxies` · Unread
-- `networking/tcp-and-udp` · Unread
-- `networking/tls-and-certificates` · Unread
+- `networking/dns-resolution` · Applied practice — Separate a name change from an address change
+- `networking/http-versions` · Applied practice — Two downloads share a lost packet
+- `networking/ip-addresses-and-ports` · Applied practice — Two desks behind one address
+- `networking/nginx-basics` · Applied practice — Trace a prefix through the proxy
+- `networking/nginx-in-production` · Applied practice — Locate a slow reply at the proxy
+- `networking/overview` · Applied practice — Trace a request backward from a symptom
+- `networking/routing-nat-and-proxies` · Applied practice — Choose where to route by path
+- `networking/tcp-and-udp` · Applied practice — Reassemble two tickets from a byte stream
+- `networking/tls-and-certificates` · Applied practice — A certificate belongs to a name
 - `networking/start-here` · Unread
 - `networking/index` · Map links added · Links repaired
 
 ## Web Platform
 
-- `web-platform/cors-and-preflight` · Links repaired only
-- `web-platform/cookies` · Links repaired only
-- `web-platform/fetch-api` · Links repaired only
-- `web-platform/http-headers` · Unread
-- `web-platform/http-methods` · Links repaired only
-- `web-platform/http-status-codes` · Practice added — Handle a bodyless success
-- `web-platform/indexeddb` · Unread
-- `web-platform/overview` · Unread
+- `web-platform/cors-and-preflight` · Applied practice — Did the update leave the browser
+- `web-platform/cookies` · Applied practice — Explain a cookie that survives logout
+- `web-platform/fetch-api` · Applied practice — Read a body exactly once
+- `web-platform/http-headers` · Applied practice — Distinguish what you send from what you want
+- `web-platform/http-methods` · Applied practice — Replace a quantity or increment it
+- `web-platform/http-status-codes` · Applied practice — Follow a redirect after an order
+- `web-platform/indexeddb` · Applied practice — Save a draft and its pending change together
+- `web-platform/overview` · Applied practice — Which windows share an origin
 - `web-platform/scenario-sign-in-works-in-postman-but-not-in-the-browser` · Links repaired only
-- `web-platform/web-storage` · Unread
+- `web-platform/web-storage` · Applied practice — Remember a basket without changing its meaning
 - `web-platform/index` · Map links added · Links repaired
 
 ## JavaScript
@@ -253,13 +253,13 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Zod
 
-- `zod/basics` · Unread
+- `zod/basics` · Applied practice — Use the parsed title
 - `zod/capstone-job-board-shared-validators` · Unread
-- `zod/error-messages` · Unread
-- `zod/objects-and-arrays` · Practice added — Validate a whole basket
-- `zod/overview` · Unread
-- `zod/primitives-and-strings` · Unread
-- `zod/refinements-and-transforms` · Unread
+- `zod/error-messages` · Applied practice — Keep two errors separate
+- `zod/objects-and-arrays` · Applied practice — Validate a delivery choice
+- `zod/overview` · Applied practice — Reject an invalid response early
+- `zod/primitives-and-strings` · Applied practice — Trim before measuring
+- `zod/refinements-and-transforms` · Applied practice — Convert a positive quantity
 - `zod/scenario-validate-job-postings-from-an-ats-webhook` · Unread
 - `zod/index` · Map links added
 
@@ -292,7 +292,7 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `front-end-interview/behavioral/behavioral-expert` · Unread
 - `front-end-interview/behavioral/behavioral-intermediate` · Unread
 - `front-end-interview/behavioral/behavioral-senior` · Unread
-- `front-end-interview/field-guide` · Practice added — A click inside Save. Tailwind CSS teaching section and exercises added
+- `front-end-interview/field-guide` · Applied practice — Keep keyboard focus after removing a row
 - `front-end-interview/git-and-ci-cd/git-and-ci-cd-basics` · Unread
 - `front-end-interview/git-and-ci-cd/git-and-ci-cd-expert` · Unread
 - `front-end-interview/git-and-ci-cd/git-and-ci-cd-intermediate` · Unread
@@ -351,20 +351,20 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `saffron/interview/order` · Unread
 - `saffron/interview/running-a-marketplace` · Unread
 - `saffron/interview/index` · Unread
-- `saffron/ai` · Unread
+- `saffron/ai` · Applied practice — Compare two forecasts made at different times
 - `saffron/capstone` · Unread
-- `saffron/analytics` · Unread
-- `saffron/docker` · Unread
-- `saffron/from-one-kitchen-to-a-marketplace` · Unread
-- `saffron/kafka` · Unread
-- `saffron/linux` · Unread
-- `saffron/node` · Unread
-- `saffron/journey` · Practice added — Separate repeats from new meals
-- `saffron/payment-and-refund-lifecycle` · Unread
-- `saffron/postgres` · Unread
-- `saffron/python` · Unread
-- `saffron/queues` · Unread
-- `saffron/restaurant-menus-and-order-changes` · Unread
+- `saffron/analytics` · Applied practice — Which lunch counts as completed
+- `saffron/docker` · Applied practice — Replace a service without losing a file
+- `saffron/from-one-kitchen-to-a-marketplace` · Applied practice — Separate three promises at checkout
+- `saffron/kafka` · Applied practice — Count facts instead of delivery attempts
+- `saffron/linux` · Applied practice — Locate a failure before restarting
+- `saffron/node` · Applied practice — Do not give every retry a fresh deadline
+- `saffron/journey` · Applied practice — A changed basket during a lost reply
+- `saffron/payment-and-refund-lifecycle` · Applied practice — Reconcile two partial refunds
+- `saffron/postgres` · Applied practice — Reserve two ingredients together
+- `saffron/python` · Applied practice — Reject the wrong unit at the kitchen door
+- `saffron/queues` · Applied practice — A late result from an old worker
+- `saffron/restaurant-menus-and-order-changes` · Applied practice — Refund only the topping that was bought
 - `saffron/recovery` · Unread
 - `saffron/changes` · Unread
 - `job-board/index` · Map links added
@@ -372,18 +372,18 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 ## Scaling Saffron
 
 - `scaling-saffron/lunch-rush` · Unread
-- `scaling-saffron/checkout` · Practice added — Sell the last bowl once
-- `scaling-saffron/deploy` · Unread
-- `scaling-saffron/hono` · Hono teaching section and exercises added
-- `scaling-saffron/ubuntu` · Unread
-- `scaling-saffron/monitoring` · Unread
-- `scaling-saffron/recovery` · Unread
-- `scaling-saffron/payments` · Unread
-- `scaling-saffron/database` · Unread
-- `scaling-saffron/uploads` · Unread
-- `scaling-saffron/basket` · Unread
-- `scaling-saffron/redis` · Unread
-- `scaling-saffron/workers` · Unread
+- `scaling-saffron/checkout` · Applied practice — Resolve a retry while stock is zero
+- `scaling-saffron/deploy` · Applied practice — Do not confuse starting with serving
+- `scaling-saffron/hono` · Applied practice — Keep the health route independent
+- `scaling-saffron/ubuntu` · Applied practice — Turn a vague order rule into a test
+- `scaling-saffron/monitoring` · Applied practice — Count errors without losing the denominator
+- `scaling-saffron/recovery` · Applied practice — Prove that a backup predates a missing receipt
+- `scaling-saffron/payments` · Applied practice — Handle duplicate payment news before dispatch
+- `scaling-saffron/database` · Applied practice — Find a constraint that exists only in code
+- `scaling-saffron/uploads` · Applied practice — Publish an approved image only once
+- `scaling-saffron/basket` · Applied practice — Keep a draft separate from the submitted basket
+- `scaling-saffron/redis` · Applied practice — Keep a stale read from deciding a sale
+- `scaling-saffron/workers` · Applied practice — A worker returns after the replacement
 - `scaling-saffron/index` · Map links added
 
 ## Node Backend
@@ -432,26 +432,26 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `sql/interview/interview-reporting` · Unread
 - `sql/interview/interview-serving-and-change` · Unread
 - `sql/interview/index` · Unread
-- `sql/aggregation` · Unread
-- `sql/constraints` · Unread
-- `sql/data-modification` · Unread
-- `sql/indexes` · Unread
-- `sql/joins` · Practice added — Keep the order without a courier
-- `sql/merge-and-upserts` · Unread
-- `sql/migrations` · Unread
-- `sql/normalization` · Unread
-- `sql/nulls-and-predicates` · Unread
-- `sql/ordering-and-pagination` · Unread
-- `sql/overview` · Unread
-- `sql/relationships` · Unread
-- `sql/set-operations` · Unread
-- `sql/subqueries-and-ctes` · Unread
-- `sql/tables-and-keys` · Unread
-- `sql/transactions-and-isolation` · Unread
-- `sql/types-and-expressions` · Unread
-- `sql/views-and-materialized-views` · Unread
-- `sql/what-is-new` · Unread
-- `sql/window-functions` · Unread
+- `sql/aggregation` · Applied practice — Count confirmed sales only
+- `sql/constraints` · Applied practice — Test an optional comparison
+- `sql/data-modification` · Applied practice — Close the same dish twice
+- `sql/indexes` · Applied practice — Order the search keys
+- `sql/joins` · Applied practice — Find kitchens without a match
+- `sql/merge-and-upserts` · Applied practice — Interpret an incomplete feed
+- `sql/migrations` · Applied practice — Keep two application versions working
+- `sql/normalization` · Applied practice — Move a shared address
+- `sql/nulls-and-predicates` · Applied practice — Count unknown prices explicitly
+- `sql/ordering-and-pagination` · Applied practice — Continue after a tied time
+- `sql/overview` · Applied practice — Describe the requested rows
+- `sql/relationships` · Applied practice — Model a shared tag
+- `sql/set-operations` · Applied practice — Preserve evidence from two feeds
+- `sql/subqueries-and-ctes` · Applied practice — Ask whether anything matches
+- `sql/tables-and-keys` · Applied practice — Keep names separate from identity
+- `sql/transactions-and-isolation` · Applied practice — Recover one optional step
+- `sql/types-and-expressions` · Applied practice — Preserve a fraction
+- `sql/views-and-materialized-views` · Applied practice — Choose a freshness promise
+- `sql/what-is-new` · Applied practice — Choose the preceding measurement
+- `sql/window-functions` · Applied practice — Restart a running count
 - `sql/start-here` · Unread
 - `sql/index` · Map links added
 
@@ -469,27 +469,27 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `postgresql/interview/interview-replication-contracts` · Unread
 - `postgresql/interview/interview-tenant-boundaries` · Unread
 - `postgresql/interview/index` · Unread
-- `postgresql/connection-pools-and-session-state` · Unread
-- `postgresql/explain-analyze-and-buffers` · Unread
-- `postgresql/full-text-search` · Unread
-- `postgresql/index-methods-and-visibility` · Unread
-- `postgresql/jsonb-and-gin` · Unread
-- `postgresql/locks-and-deadlocks` · Practice added — Draw the waiting cycle
-- `postgresql/logical-replication-and-cutovers` · Unread
-- `postgresql/mvcc-and-snapshots` · Unread
-- `postgresql/monitoring-and-incident-triage` · Unread
-- `postgresql/online-schema-changes` · Unread
-- `postgresql/partitioning-and-retention` · Unread
-- `postgresql/physical-replication-and-failover` · Unread
-- `postgresql/prepared-plans` · Unread
-- `postgresql/ranges-and-temporal-keys` · Unread
-- `postgresql/roles-and-row-security` · Unread
-- `postgresql/serializable-transactions-and-retries` · Unread
-- `postgresql/standby-reads-and-wait` · Unread
-- `postgresql/statistics-and-selectivity` · Unread
-- `postgresql/vacuum-and-freezing` · Unread
-- `postgresql/wal-and-point-in-time-recovery` · Unread
-- `postgresql/what-is-new` · Unread
+- `postgresql/connection-pools-and-session-state` · Applied practice — Budget the overlap
+- `postgresql/explain-analyze-and-buffers` · Applied practice — Multiply a loop count
+- `postgresql/full-text-search` · Applied practice — Separate matches from order
+- `postgresql/index-methods-and-visibility` · Applied practice — Inspect index-only reads
+- `postgresql/jsonb-and-gin` · Applied practice — Tell absent keys from null
+- `postgresql/locks-and-deadlocks` · Applied practice — Claim independent tickets
+- `postgresql/logical-replication-and-cutovers` · Applied practice — Verify a cutover beyond counts
+- `postgresql/mvcc-and-snapshots` · Applied practice — Explain two valid totals
+- `postgresql/monitoring-and-incident-triage` · Applied practice — Find the missing seconds
+- `postgresql/online-schema-changes` · Applied practice — Enforce before validating history
+- `postgresql/partitioning-and-retention` · Applied practice — Place a midnight order
+- `postgresql/physical-replication-and-failover` · Applied practice — Identify an acknowledged loss
+- `postgresql/prepared-plans` · Applied practice — Compare unequal parameter values
+- `postgresql/ranges-and-temporal-keys` · Applied practice — Check a gap between shifts
+- `postgresql/roles-and-row-security` · Applied practice — Distinguish a denied read from an empty one
+- `postgresql/serializable-transactions-and-retries` · Applied practice — Retry the decision
+- `postgresql/standby-reads-and-wait` · Applied practice — Wait on the reader that matters
+- `postgresql/statistics-and-selectivity` · Applied practice — Expose a correlated estimate
+- `postgresql/vacuum-and-freezing` · Applied practice — Explain space after a delete
+- `postgresql/wal-and-point-in-time-recovery` · Applied practice — Find the missing recovery segment
+- `postgresql/what-is-new` · Applied practice — Budget a table rewrite
 - `postgresql/index` · Map links added
 
 ## Caching
@@ -529,21 +529,21 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Go
 
-- `go/errors` · Links repaired only
-- `go/generics` · Unread
-- `go/goroutines-and-channels` · Unread
-- `go/http-server` · Links repaired only
-- `go/json` · Unread
-- `go/methods-and-interfaces` · Unread
-- `go/overview` · Links repaired only
-- `go/packages-and-modules` · Links repaired only
-- `go/saffron-dispatch-board` · Unread
-- `go/saffron-dispatch-tests` · Unread
-- `go/slices-and-maps` · Practice added — Read a three-way lookup
-- `go/sync-and-context` · Links repaired only
-- `go/testing-and-tooling` · Unread
-- `go/types-and-structs` · Unread
-- `go/what-is-new` · Unread
+- `go/errors` · Applied practice — Keep a lookup error recognizable
+- `go/generics` · Applied practice — Constrain only the operation
+- `go/goroutines-and-channels` · Applied practice — Identify each reply
+- `go/http-server` · Applied practice — Commit a status once
+- `go/json` · Applied practice — Keep zero visible
+- `go/methods-and-interfaces` · Applied practice — Choose a store contract
+- `go/overview` · Applied practice — Restart the dispatch board
+- `go/packages-and-modules` · Applied practice — Separate package and module
+- `go/saffron-dispatch-board` · Applied practice — Release both sides of a claim
+- `go/saffron-dispatch-tests` · Applied practice — Race for one rider
+- `go/slices-and-maps` · Applied practice — Protect the original tag list
+- `go/sync-and-context` · Applied practice — Respect the shorter deadline
+- `go/testing-and-tooling` · Applied practice — Make retries a table case
+- `go/types-and-structs` · Applied practice — Separate two numeric identities
+- `go/what-is-new` · Applied practice — Compare the same workload
 - `go/interview/courier-dispatch` · Unread
 - `go/interview/index` · Unread
 - `go/index` · Map links added · Links repaired
@@ -561,60 +561,60 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `python/interview/interview-packaging-and-quality` · Unread
 - `python/interview/interview-text-money-and-time` · Unread
 - `python/interview/index` · Unread
-- `python/3-14-and-3-15-changes` · Unread
-- `python/async-queues-and-backpressure` · Practice added — Count queued and unfinished work
-- `python/async-with-asyncio` · Unread
-- `python/beautiful-soup-selectors` · Unread
-- `python/built-in-types-and-comprehensions` · Unread
-- `python/csv-and-json-lines` · Unread
-- `python/classes-and-dunder-methods` · Unread
-- `python/dataclasses-and-protocols` · Unread
-- `python/dates-and-time-zones` · Unread
-- `python/decimal-money` · Unread
-- `python/decisions-and-indentation` · Unread
-- `python/dictionaries-and-missing-values` · Unread
-- `python/dispatch-and-class-hooks` · Unread
-- `python/enums-and-exhaustive-matching` · Unread
-- `python/exceptions-and-context-managers` · Unread
-- `python/first-file-and-repl` · Unread
-- `python/first-importable-module` · Unread
-- `python/functions-closures-and-decorators` · Unread
-- `python/functions-from-scratch` · Unread
-- `python/httpx-clients-and-transports` · Unread
-- `python/heaps-and-binary-search` · Unread
-- `python/iterators-and-generators` · Unread
-- `python/logging-and-diagnostics` · Unread
-- `python/loops-and-lists` · Unread
-- `python/modules-packages-and-imports` · Unread
-- `python/numpy-arrays-and-broadcasting` · Unread
-- `python/objects-names-and-mutability` · Unread
-- `python/overview` · Unread
-- `python/paths-and-atomic-files` · Unread
-- `python/projects-with-uv` · Unread
-- `python/queues-and-dependency-graphs` · Unread
-- `python/redis-cache-expiry` · Unread
-- `python/regular-expressions` · Unread
-- `python/requests-and-http-status` · Unread
-- `python/rich-terminal-reports` · Unread
-- `python/ruff-and-type-checks` · Unread
-- `python/sqlite-transactions` · Unread
-- `python/setup-with-uv` · Unread
-- `python/slicing-and-unpacking` · Unread
-- `python/sorting-and-ranking` · Unread
-- `python/standard-library-highlights` · Unread
-- `python/subprocesses-and-exit-codes` · Unread
-- `python/testing-with-pytest` · Unread
-- `python/threads-processes-and-interpreters` · Unread
-- `python/tracebacks-and-debugging` · Unread
-- `python/type-hints-and-type-checkers` · Unread
-- `python/typer-commands` · Unread
-- `python/unicode-and-encodings` · Unread
-- `python/values-and-input` · Unread
-- `python/what-is-new` · Unread
-- `python/wheels-and-publishing` · Unread
-- `python/pandas-join-checks` · Unread
-- `python/pytest-isolation` · Unread
-- `python/uv-workspaces` · Unread
+- `python/3-14-and-3-15-changes` · Applied practice — Keep interpolated values separate
+- `python/async-queues-and-backpressure` · Applied practice — Trace a blocked producer
+- `python/async-with-asyncio` · Applied practice — Cancel a sibling safely
+- `python/beautiful-soup-selectors` · Applied practice — Handle a missing heading
+- `python/built-in-types-and-comprehensions` · Applied practice — Keep repeated free items
+- `python/csv-and-json-lines` · Applied practice — Read a comma inside a title
+- `python/classes-and-dunder-methods` · Applied practice — Define a price range
+- `python/dataclasses-and-protocols` · Applied practice — Isolate two dish drafts
+- `python/dates-and-time-zones` · Applied practice — Compare the same delivery twice
+- `python/decimal-money` · Applied practice — Choose where to round
+- `python/decisions-and-indentation` · Applied practice — Put an exception first
+- `python/dictionaries-and-missing-values` · Applied practice — Distinguish an omitted note
+- `python/dispatch-and-class-hooks` · Applied practice — Dispatch before decoding
+- `python/enums-and-exhaustive-matching` · Applied practice — Add an order state
+- `python/exceptions-and-context-managers` · Applied practice — Keep a failed import closed
+- `python/first-file-and-repl` · Applied practice — Make a calculation visible
+- `python/first-importable-module` · Applied practice — Make import quiet
+- `python/functions-closures-and-decorators` · Applied practice — Capture two rates
+- `python/functions-from-scratch` · Applied practice — Separate output from a result
+- `python/httpx-clients-and-transports` · Applied practice — Record the outgoing path
+- `python/heaps-and-binary-search` · Applied practice — Insert at either edge
+- `python/iterators-and-generators` · Applied practice — Resume a page stream
+- `python/logging-and-diagnostics` · Applied practice — Trace a rejected row
+- `python/loops-and-lists` · Applied practice — Stop after accepted titles
+- `python/modules-packages-and-imports` · Applied practice — Repeat an import deliberately
+- `python/numpy-arrays-and-broadcasting` · Applied practice — Subtract one target per row
+- `python/objects-names-and-mutability` · Applied practice — Copy one nested basket
+- `python/overview` · Applied practice — Follow the first failing line
+- `python/paths-and-atomic-files` · Applied practice — Publish the whole report
+- `python/projects-with-uv` · Applied practice — Reproduce a teammate’s environment
+- `python/queues-and-dependency-graphs` · Applied practice — Wait for two inputs
+- `python/redis-cache-expiry` · Applied practice — Separate tenant prices
+- `python/regular-expressions` · Applied practice — Reject an extra suffix
+- `python/requests-and-http-status` · Applied practice — Keep a literal plus sign
+- `python/rich-terminal-reports` · Applied practice — Render literal brackets
+- `python/ruff-and-type-checks` · Applied practice — Catch the wrong input type
+- `python/sqlite-transactions` · Applied practice — Roll back an incomplete pair
+- `python/setup-with-uv` · Applied practice — Locate the active project
+- `python/slicing-and-unpacking` · Applied practice — Split without losing the middle
+- `python/sorting-and-ranking` · Applied practice — Break ties by name
+- `python/standard-library-highlights` · Applied practice — Count dishes rather than tags
+- `python/subprocesses-and-exit-codes` · Applied practice — Protect a filename with spaces
+- `python/testing-with-pytest` · Applied practice — Exercise the fee boundary
+- `python/threads-processes-and-interpreters` · Applied practice — Reassemble worker results
+- `python/tracebacks-and-debugging` · Applied practice — Find the source of a blank price
+- `python/type-hints-and-type-checkers` · Applied practice — Preserve a legitimate zero
+- `python/typer-commands` · Applied practice — Distinguish parsing from policy
+- `python/unicode-and-encodings` · Applied practice — Keep the display spelling
+- `python/values-and-input` · Applied practice — Separate a code from a count
+- `python/what-is-new` · Applied practice — Rehearse a patch upgrade
+- `python/wheels-and-publishing` · Applied practice — Catch an omitted template
+- `python/pandas-join-checks` · Applied practice — Diagnose a multiplied join
+- `python/pytest-isolation` · Applied practice — Catch a leaking fixture
+- `python/uv-workspaces` · Applied practice — Declare the real dependency
 - `python/index` · Map links added
 
 ## Web Scraping
@@ -785,21 +785,21 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 - `project-architectures/interview/saffron-boundaries` · Unread
 - `project-architectures/interview/index` · Unread
-- `project-architectures/choosing-an-architecture` · Unread
-- `project-architectures/clean-architecture` · Unread
-- `project-architectures/dependency-direction-and-boundaries` · Practice added — Replace the receipt printer
-- `project-architectures/domain-driven-design-basics` · Unread
-- `project-architectures/extracting-dispatch` · Unread
-- `project-architectures/feature-folders-and-vertical-slices` · Links repaired only
-- `project-architectures/feature-sliced-design` · Unread
-- `project-architectures/folder-structures-for-nextjs-and-hono` · Links repaired only
-- `project-architectures/hexagonal-ports-and-adapters` · Links repaired only
-- `project-architectures/layered-architecture` · Links repaired only
-- `project-architectures/monolith-vs-microservices-vs-serverless` · Links repaired only
-- `project-architectures/monorepo-vs-polyrepo` · Links repaired only
-- `project-architectures/overview` · Unread
-- `project-architectures/saffron-module-boundaries` · Unread
-- `project-architectures/what-is-new` · Unread
+- `project-architectures/choosing-an-architecture` · Applied practice — Decide whether the exporter deserves a service
+- `project-architectures/clean-architecture` · Applied practice — Apply one cancellation deadline in two interfaces
+- `project-architectures/dependency-direction-and-boundaries` · Applied practice — Read the arrows in a refund request
+- `project-architectures/domain-driven-design-basics` · Applied practice — Two meanings of a restaurant closing
+- `project-architectures/extracting-dispatch` · Applied practice — Compare dispatch decisions at one revision
+- `project-architectures/feature-folders-and-vertical-slices` · Applied practice — Change one request without moving the whole menu
+- `project-architectures/feature-sliced-design` · Applied practice — Compose a rating control without an import cycle
+- `project-architectures/folder-structures-for-nextjs-and-hono` · Applied practice — Share a pickup rule with a second client
+- `project-architectures/hexagonal-ports-and-adapters` · Applied practice — Agree what reserving a table means
+- `project-architectures/layered-architecture` · Applied practice — Follow a minimum order through three layers
+- `project-architectures/monolith-vs-microservices-vs-serverless` · Applied practice — Isolate a busy photo conversion job
+- `project-architectures/monorepo-vs-polyrepo` · Applied practice — Roll out an event change across two releases
+- `project-architectures/overview` · Applied practice — Separate four choices behind one change
+- `project-architectures/saffron-module-boundaries` · Applied practice — Resolve a conflict between support and dispatch
+- `project-architectures/what-is-new` · Applied practice — Read an old order on a new support screen
 - `project-architectures/start-here` · Unread
 - `project-architectures/index` · Map links added · Links repaired
 
@@ -808,87 +808,87 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `system-design/interview/saffron-at-scale` · Unread
 - `system-design/interview/index` · Unread
 - `system-design/start-here` · Unread
-- `system-design/caching-and-cdns` · Links repaired only
-- `system-design/consistency-and-cap` · Links repaired only
-- `system-design/databases-and-sharding` · Unread
-- `system-design/dinner-rush-capacity` · Practice added — Drain the dinner backlog
-- `system-design/durable-courier-claims` · Unread
-- `system-design/idempotency-and-rate-limiting` · Links repaired only
-- `system-design/interview-playbook` · Unread
-- `system-design/nearby-courier-search` · Unread
-- `system-design/observability` · OpenTelemetry teaching section and exercises added
-- `system-design/overview` · Unread
-- `system-design/queues-and-events` · Unread
-- `system-design/reliability-patterns` · Unread
-- `system-design/requirements-and-estimates` · Unread
-- `system-design/scaling-and-load-balancing` · Unread
+- `system-design/caching-and-cdns` · Applied practice — Keep an old photograph out of a new menu
+- `system-design/consistency-and-cap` · Applied practice — Keep a booking promise during a network split
+- `system-design/databases-and-sharding` · Applied practice — Find the query that crosses every restaurant
+- `system-design/dinner-rush-capacity` · Applied practice — Convert a burst into a recovery deadline
+- `system-design/durable-courier-claims` · Applied practice — Stop an old tap claiming a reopened trip
+- `system-design/idempotency-and-rate-limiting` · Applied practice — Count requests and purchases separately
+- `system-design/interview-playbook` · Applied practice — Turn an interview promise into a failure test
+- `system-design/nearby-courier-search` · Applied practice — Choose a courier when pickup times tie
+- `system-design/observability` · Applied practice — Count slow requests hidden by the average
+- `system-design/overview` · Applied practice — Separate a promise from its notification
+- `system-design/queues-and-events` · Applied practice — Recover one bad job without repeating good ones
+- `system-design/reliability-patterns` · Applied practice — Fit retries inside the remaining time
+- `system-design/requirements-and-estimates` · Applied practice — Budget the traffic from a map screen
+- `system-design/scaling-and-load-balancing` · Applied practice — Drain a server during a rolling restart
 - `system-design/scenario-daily-job-alert-emails` · Unread
-- `system-design/search` · Unread
-- `system-design/tracking-during-outages` · Unread
-- `system-design/what-is-new` · Unread
+- `system-design/search` · Applied practice — Repair a delayed search update
+- `system-design/tracking-during-outages` · Applied practice — Reconnect without rolling back the map
+- `system-design/what-is-new` · Applied practice — Match each release claim to its evidence
 - `system-design/index` · Map links added · Links repaired
 
 ## Rust
 
-- `rust/enums-and-match` · Unread
-- `rust/error-propagation` · Unread
-- `rust/functions-and-decisions` · Unread
-- `rust/iterators-and-filters` · Unread
-- `rust/modules-and-visibility` · Unread
-- `rust/option-and-job-lookup` · Unread
-- `rust/ownership-and-borrowing` · Practice added — Print a title twice
-- `rust/result-and-parsing` · Unread
-- `rust/setup-and-cargo` · Unread
-- `rust/string-slices` · Unread
-- `rust/structs-and-methods` · Unread
-- `rust/unit-tests` · Unread
-- `rust/variables-and-types` · Unread
-- `rust/vectors-and-loops` · Unread
-- `rust/rustjx-first-route` · Unread
-- `rust/rustjx-page-loaders` · Unread
-- `rust/rustjx-server-rendering` · Unread
-- `rust/rustjx-visible-jobs` · Unread
+- `rust/enums-and-match` · Applied practice — Add a sold-out state
+- `rust/error-propagation` · Applied practice — Stop at the right failure
+- `rust/functions-and-decisions` · Applied practice — Change the serving limit
+- `rust/iterators-and-filters` · Applied practice — Keep eligible titles
+- `rust/modules-and-visibility` · Applied practice — Reuse a service rule
+- `rust/option-and-job-lookup` · Applied practice — Handle a missing dish
+- `rust/ownership-and-borrowing` · Applied practice — Borrow a title for a check
+- `rust/result-and-parsing` · Applied practice — Parse a bounded count
+- `rust/setup-and-cargo` · Applied practice — Run the intended project
+- `rust/string-slices` · Applied practice — Cut a multibyte title
+- `rust/structs-and-methods` · Applied practice — Read the correct record
+- `rust/unit-tests` · Applied practice — Kill a boundary bug
+- `rust/variables-and-types` · Applied practice — Choose mutable state
+- `rust/vectors-and-loops` · Applied practice — Keep a second traversal
+- `rust/rustjx-first-route` · Applied practice — Distinguish two page files
+- `rust/rustjx-page-loaders` · Applied practice — Check the data contract
+- `rust/rustjx-server-rendering` · Applied practice — Inspect the initial document
+- `rust/rustjx-visible-jobs` · Applied practice — Keep enough information to filter
 - `rust/index` · Map links added
 
 ## Drizzle ORM
 
-- `drizzle-orm/drizzle-bulk-writes` · Unread
-- `drizzle-orm/drizzle-caching-and-replicas` · Unread
-- `drizzle-orm/drizzle-connection-lifecycle` · Unread
-- `drizzle-orm/drizzle-constraints-and-indexes` · Practice added — Choose the uniqueness boundary
-- `drizzle-orm/drizzle-custom-types` · Unread
-- `drizzle-orm/drizzle-defaults-and-generated-columns` · Unread
-- `drizzle-orm/drizzle-defining-relations` · Unread
-- `drizzle-orm/drizzle-deterministic-seeding` · Unread
-- `drizzle-orm/drizzle-dynamic-queries` · Unread
-- `drizzle-orm/drizzle-filters-and-operators` · Unread
-- `drizzle-orm/drizzle-grouping-and-aggregates` · Unread
-- `drizzle-orm/drizzle-inserts-and-upserts` · Unread
-- `drizzle-orm/drizzle-joins-and-aliases` · Unread
-- `drizzle-orm/drizzle-kit-configuration` · Unread
-- `drizzle-orm/drizzle-kit-generate-and-migrate` · Unread
-- `drizzle-orm/drizzle-kit-push-and-pull` · Unread
-- `drizzle-orm/drizzle-nested-queries` · Unread
-- `drizzle-orm/drizzle-pagination` · Unread
-- `drizzle-orm/drizzle-postgresql-column-types` · Unread
-- `drizzle-orm/drizzle-postgresql-setup` · Unread
-- `drizzle-orm/drizzle-prepared-queries` · Unread
-- `drizzle-orm/drizzle-relational-api-migration` · Unread
-- `drizzle-orm/drizzle-row-level-security` · Unread
-- `drizzle-orm/drizzle-runtime-validation` · Unread
-- `drizzle-orm/drizzle-sql-templates` · Unread
-- `drizzle-orm/drizzle-schema-declarations` · Unread
-- `drizzle-orm/drizzle-schemas-and-sequences` · Unread
-- `drizzle-orm/drizzle-select-and-projections` · Unread
-- `drizzle-orm/drizzle-serverless-performance` · Unread
-- `drizzle-orm/drizzle-studio-and-schema-checks` · Unread
-- `drizzle-orm/drizzle-subqueries-and-set-operations` · Unread
-- `drizzle-orm/drizzle-team-migrations` · Unread
-- `drizzle-orm/drizzle-the-orm-mental-model` · Unread
-- `drizzle-orm/drizzle-transactions` · Unread
-- `drizzle-orm/drizzle-updates-and-deletes` · Unread
-- `drizzle-orm/drizzle-views` · Unread
-- `drizzle-orm/drizzle-what-is-new` · Unread
+- `drizzle-orm/drizzle-bulk-writes` · Applied practice — Recover a broken batch
+- `drizzle-orm/drizzle-caching-and-replicas` · Applied practice — Locate a stale menu
+- `drizzle-orm/drizzle-connection-lifecycle` · Applied practice — Budget a rolling deployment
+- `drizzle-orm/drizzle-constraints-and-indexes` · Applied practice — Price an index decision
+- `drizzle-orm/drizzle-custom-types` · Applied practice — Preserve adjacent cent amounts
+- `drizzle-orm/drizzle-defaults-and-generated-columns` · Applied practice — Follow a rename through three fields
+- `drizzle-orm/drizzle-defining-relations` · Applied practice — Separate navigation from enforcement
+- `drizzle-orm/drizzle-deterministic-seeding` · Applied practice — Repeat a seed honestly
+- `drizzle-orm/drizzle-dynamic-queries` · Applied practice — Keep the base restriction
+- `drizzle-orm/drizzle-filters-and-operators` · Applied practice — Handle an unknown closing time
+- `drizzle-orm/drizzle-grouping-and-aggregates` · Applied practice — Count beyond a multiplied join
+- `drizzle-orm/drizzle-inserts-and-upserts` · Applied practice — Interpret a skipped insert
+- `drizzle-orm/drizzle-joins-and-aliases` · Applied practice — Choose one winner per parent
+- `drizzle-orm/drizzle-kit-configuration` · Applied practice — Trace a misplaced migration
+- `drizzle-orm/drizzle-kit-generate-and-migrate` · Applied practice — Roll out a required field
+- `drizzle-orm/drizzle-kit-push-and-pull` · Applied practice — Identify which side is authoritative
+- `drizzle-orm/drizzle-nested-queries` · Applied practice — Filter children without hiding parents
+- `drizzle-orm/drizzle-pagination` · Applied practice — Page through a tied price
+- `drizzle-orm/drizzle-postgresql-column-types` · Applied practice — Keep an exact total
+- `drizzle-orm/drizzle-postgresql-setup` · Applied practice — Prove the connection target
+- `drizzle-orm/drizzle-prepared-queries` · Applied practice — Distinguish structure from values
+- `drizzle-orm/drizzle-relational-api-migration` · Applied practice — Test a relation migration on ties
+- `drizzle-orm/drizzle-row-level-security` · Applied practice — Test old and new ownership
+- `drizzle-orm/drizzle-runtime-validation` · Applied practice — Separate create and patch input
+- `drizzle-orm/drizzle-sql-templates` · Applied practice — Read the parameter list
+- `drizzle-orm/drizzle-schema-declarations` · Applied practice — Rename a property safely
+- `drizzle-orm/drizzle-schemas-and-sequences` · Applied practice — Explain a gap in receipt numbers
+- `drizzle-orm/drizzle-select-and-projections` · Applied practice — Keep a public card small
+- `drizzle-orm/drizzle-serverless-performance` · Applied practice — Count the database trips
+- `drizzle-orm/drizzle-studio-and-schema-checks` · Applied practice — Identify what passed
+- `drizzle-orm/drizzle-subqueries-and-set-operations` · Applied practice — Choose which duplicates matter
+- `drizzle-orm/drizzle-team-migrations` · Applied practice — Reconcile two migration branches
+- `drizzle-orm/drizzle-the-orm-mental-model` · Applied practice — Inspect an empty result
+- `drizzle-orm/drizzle-transactions` · Applied practice — Undo the last reservation
+- `drizzle-orm/drizzle-updates-and-deletes` · Applied practice — Reject a stale manager
+- `drizzle-orm/drizzle-views` · Applied practice — Compare two menu reports
+- `drizzle-orm/drizzle-what-is-new` · Applied practice — Check a preview in isolation
 - `drizzle-orm/interview/interview-connections` · Unread
 - `drizzle-orm/interview/interview-database-objects` · Unread
 - `drizzle-orm/interview/interview-kit-workflows` · Unread
@@ -983,10 +983,10 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 - `sqlite/interview/tablet-receipts` · Unread
 - `sqlite/interview/index` · Unread
-- `sqlite/query-plans-and-indexes` · Unread
-- `sqlite/readers-writers-and-backups` · Unread
-- `sqlite/receipts-on-a-tablet` · Unread
-- `sqlite/reservations-and-rollback` · Practice added — Roll back a missing receipt
+- `sqlite/query-plans-and-indexes` · Applied practice — Serve the waiting screen
+- `sqlite/readers-writers-and-backups` · Applied practice — Schedule a second writer
+- `sqlite/receipts-on-a-tablet` · Applied practice — Keep identical bowls distinct from repeats
+- `sqlite/reservations-and-rollback` · Applied practice — Reserve several portions
 - `sqlite/what-is-new` · Unread
 - `sqlite/index` · Map links added
 

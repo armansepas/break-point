@@ -219,6 +219,33 @@ A fake board and a PostgreSQL adapter both expose Claim. Run one sequence agains
 
 [[Project Architectures Saffron Module Boundaries|Work through the Saffron example]] · [[src 2026-12-27 saffron module boundaries|Evidence and scope]]
 
+## Agree what reserving a table means
+
+A reservation port promises one result for a given table and time. If a second party asks for the same place, every implementation must report a conflict instead of silently replacing the first booking.[^focus]
+
+> [!ai] Worked example
+> Write the contract before choosing storage. A request identifies a table, a slot and a booking attempt. The first request for table 4 at 19:00 succeeds. A retry of that attempt returns its original confirmation. A different attempt for the same slot conflicts. Test the memory adapter with that sequence before adding a database.
+
+Extend the test with the same table at 20:00 and another table at 19:00. Assume slots do not overlap. How many independent confirmations should remain?
+
+> [!tip]- Hint
+> Write down the pair that identifies a scarce place, independently of the retry identifier.
+
+> [!success]- Work through the change
+> Three bookings should remain. The original occupies table 4 at 19:00. The later time and the other table are separate places. A rule unique on table alone would reject the 20:00 booking incorrectly.
+>
+> Review [[Project Architectures Hexagonal Ports and Adapters#2. A port is a purposeful conversation|a purposeful port]].
+
+The memory test passes, but two database clients both receive confirmations for table 4 at 19:00. What test and storage guarantee are missing?
+
+> [!tip]- Hint
+> Make the clients start before either can observe the other’s result.
+
+> [!success]- Check the diagnosis
+> Run competing attempts through independent connections and require one stored booking and one conflict. Enforce the pair in shared storage with one protected operation. A sequential memory test cannot establish how concurrent writes behave.
+>
+> Compare [[Project Architectures Hexagonal Ports and Adapters#5. One contract test, every adapter|a shared adapter test]] with [[Project Architectures Clean Architecture#4. Only simple data crosses a boundary|the data crossing a boundary]].
+
 ## Check yourself
 
 > [!question]- Is the test suite a driving or a driven adapter?
