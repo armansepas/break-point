@@ -22,6 +22,12 @@ Scope can be a whole topic (`TypeScript`), a subtopic ("generics in TypeScript")
 
 A topic name means the full subject by default. A starter, a workshop, the existing sidebar and the features used by Saffron are possible routes through it. None sets its boundary. Keep published navigation working and write full chapters at every entry point. For an explicitly narrow request, record the boundary and report completion only for that slice.
 
+### Whole Library assignments
+
+For a whole-vault pass use the Library collections in `apps/docs/src/app/page.tsx`. Read the current groups and compare with the manifest. Include the dynamically collected More topics and reconcile Interviews with their owning subjects. Keep one owner per category. Process one topic at a time inside that category and one document at a time within that topic. With parallel work explicitly requested, queue categories beyond the repository concurrency limit. A separately assigned project such as Saffron has one dedicated owner and is excluded from overlapping queues.
+
+For each document inspect the actual lesson, follow its prerequisites and source branches, author and run the cases, then record the evidence and remaining gaps by immutable ID. Before moving on, check its inbound and outbound learning path. Preserve a resumable handoff for unfinished branches. The coordinator owns shared navigation, cross-topic changes, integration and release checks. A completed assignment, page count or passing build alone never closes a category.
+
 ## 1. Derive the syllabus independently
 
 Before using the vault as a checklist, build two inventories from scratch.
