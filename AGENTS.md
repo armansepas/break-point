@@ -15,6 +15,12 @@ Raw docs go in (`content/raw/`). Verified, linked, MDX-valid lessons, interview 
 6. **Latest docs, never memory.** Before writing about any library, framework, tool, or spec, fetch its **current official docs** (and release notes) into `content/raw/`, and write from those. Record exact versions and fetch dates in `content/sources/`.
 7. **Never break the MDX or ID contract.** Every note must compile as valid MDX v3, resolve every `[[wikilink]]`, and preserve its immutable frontmatter `id` and challenge/question IDs so user progress in SQLite/libSQL never breaks. Run `pnpm content:validate` before committing content changes.
 
+## One interface for every game
+
+- Keep every game, arcade, battle, practice and review screen inside the Break Point app shell. Register new modes in `apps/game/src/components/Modes.tsx`. Use the shared `Navbar`, `GameFrame` and `GameTools` for the masthead, title, actions and game menu. Never hide the masthead or create a separate game brand, toolbar or navigation scheme.
+- Keep the same order and positions on every route. The title sits on the left, game actions sit beside the menu on the right, and the play area starts below. Keep core play controls next to the board or editor. Use the app’s wrap width, serif headings, Inter body, charcoal surfaces, gold actions, thin dividers, icons and focus styles. Reserve unique colors and artwork for gameplay and meaningful feedback.
+- Check the game against All games and an existing mode on desktop and a narrow phone. Verify keyboard and touch access, Escape, focus return, pause and resume, and that menus never cover required controls or cause horizontal scrolling.
+
 ## Live players — preserve earned progress
 
 This game has live players. Treat published saves and unlocks as a compatibility contract.
