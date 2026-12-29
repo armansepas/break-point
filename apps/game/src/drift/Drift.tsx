@@ -4,13 +4,11 @@ import {
   ArrowLeft,
   Swords,
   Map,
-  Pause,
+  BookOpen,
   Users,
-  Radio,
   Navigation,
   ChevronRight,
   X,
-  Diamond,
   TrainFront,
 } from "lucide-react";
 import { useJournal } from "../wild/useJournal";
@@ -171,6 +169,8 @@ function Game({
   const [stopped, stop] = useState(false);
   const job = a.jobs.find((j) => !earned.includes(j.mark)),
     clears = atlas.filter((i) => sealed(i, earned)).length;
+  const tutorial = a === atlas[0] && job === a.jobs[0];
+  const untimed = tutorial || calm;
   const caches = earned.filter(
     (k) => k.startsWith("drift/") && k.endsWith("/cache"),
   ).length;
@@ -246,8 +246,8 @@ function Game({
       tell("Facing " + a.name + " • Follow the beam");
     }
   }
-  const latest = useRef({ panel, open, interact, a });
-  latest.current = { panel, open, interact, a };
+  const latest = useRef({ panel, open, interact, a, untimed });
+  latest.current = { panel, open, interact, a, untimed };
   useEffect(() => {
     function down(e: KeyboardEvent) {
       const ctx = latest.current,
@@ -277,7 +277,7 @@ function Game({
     function blur() {
       s.keys.clear();
       if (latest.current.panel === "field") latest.current.open("pause");
-      else if (latest.current.panel === "code") {
+      else if (latest.current.panel === "code" && !latest.current.untimed) {
         s.paused = true;
         stop(true);
       }
@@ -292,10 +292,10 @@ function Game({
     };
   }, [s]);
   useEffect(() => {
-    if (panel !== "code" || calm || stopped) return;
+    if (panel !== "code" || untimed || stopped) return;
     const timer = setInterval(() => tick((v) => v + 1), 1000);
     return () => clearInterval(timer);
-  }, [panel, calm, stopped]);
+  }, [panel, untimed, stopped]);
   const pressure = core.pressure(
     seconds,
     misses,
@@ -304,9 +304,10 @@ function Game({
   );
   useEffect(() => {
     if (panel !== "code") return;
-    s.threat = calm ? null : pressure;
-    if (!calm && !pressure) open("lost");
-  }, [panel, pressure, calm]);
+    s.paused = untimed || stopped;
+    s.threat = untimed ? null : pressure;
+    if (!untimed && !pressure) open("lost");
+  }, [panel, pressure, untimed, stopped]);
   function begin(reset: boolean) {
     if (reset) write(a === atlas[0] && job === a.jobs[0] ? "sub 2\n" : "");
     tick(0);
@@ -367,10 +368,6 @@ function Game({
         <>
           <header>
             {home}
-            <b>DRIFTLINE</b>
-            <span>
-              {clears}/16 <Radio size={15} /> {caches} <Diamond size={14} />
-            </span>
             <button
               aria-label="Map"
               onClick={() => {
@@ -379,31 +376,44 @@ function Game({
               }}
             >
               <Map />
+              <span>Map</span>
             </button>
             <button aria-label="Boss hunts" onClick={() => open("hunts")}>
               <Swords />
+              <span>Hunts</span>
             </button>
             <button aria-label="Crew" onClick={() => open("crew")}>
               <Users />
+              <span>Crew</span>
             </button>
-            <button aria-label="Pause" onClick={() => open("pause")}>
-              <Pause />
+            <button aria-label="Field guide" onClick={() => open("pause")}>
+              <BookOpen />
+              <span>Guide</span>
             </button>
           </header>
           <div className="dl-task">
-            <small>
-              {s.ride ? "FREIGHT LINE" : a.id.toUpperCase() + " / " + p.name}
-            </small>
             <h1>{s.ride?.b.name ?? a.name}</h1>
             <p>
-              {message ||
-                file?.file ||
-                (cargo ? "Deliver to " + cargo.file : "") ||
-                (job
-                  ? "Restore " + job.title
-                  : !p.votes[a.id]
-                    ? "Decide where the power goes"
-                    : "Station online")}
+              {s.ride
+                ? "On the train. You’ll disembark automatically."
+                : nearCache
+                  ? "Take the amber to gain three extra seconds for each repair."
+                  : file
+                    ? cargo === file
+                      ? "Deliver the parcel here."
+                      : file.file
+                    : message ||
+                      (cargo
+                        ? "Deliver to " + cargo.file
+                        : !atTower
+                          ? "Follow the compass to your waypoint. Walk into the sea to sail."
+                          : job
+                            ? "Open the station and program Moth, your drone, to repair " +
+                              job.title +
+                              "."
+                            : !p.votes[a.id]
+                              ? "Open the station to choose who gets power."
+                              : "Station online. Open the map to choose your next island.")}
             </p>
           </div>
           <button
@@ -461,8 +471,7 @@ function Game({
             </button>
           )}
           <footer>
-            WASD move　 Shift sprint　 Drag to look　 M map　 B hunts　 C crew　
-            Esc pause
+            WASD to move　 Shift to sprint　 Drag to look　 Esc for help
           </footer>
         </>
       ) : panel === "hunts" ? (
@@ -477,7 +486,7 @@ function Game({
             s.goal = target;
             s.yaw = Math.atan2(target.x - p.x, p.z - target.z);
             open("field");
-            tell("Follow the waypoint · B for hunts");
+            tell("Follow the compass. Open Hunts at the station to continue.");
           }}
         />
       ) : (
@@ -489,7 +498,19 @@ function Game({
             key={panel}
           >
             <div className="dl-bar">
-              <small>DRIFTLINE　 /　 {panel.toUpperCase()}</small>
+              <small>
+                {
+                  {
+                    pause: "Field guide",
+                    station: "Station",
+                    map: "Map",
+                    crew: "Crew",
+                    code: "Drone editor",
+                    lost: "Repair failed",
+                    ending: "Driftline",
+                  }[panel]
+                }
+              </small>
               <button aria-label="Close" onClick={() => open("field")}>
                 <X />
               </button>
@@ -497,20 +518,20 @@ function Game({
             {panel === "station" && (
               <>
                 <h2>{a.name}</h2>
-                <p>{a.story}</p>
-                {message && <p className="dl-good">{message}</p>}
-                <button onClick={() => open("hunts")}>
-                  <Swords size={18} />
-                  Boss hunts & weapon forge
-                </button>
-                {a.jobs.map((j) => (
-                  <div className="dl-line" key={j.mark}>
-                    {earned.includes(j.mark) ? "✓" : j === job ? "◆" : "○"}　
-                    {j.title}
-                  </div>
-                ))}
+                {message && (
+                  <p className="dl-good" role="status">
+                    {message}
+                  </p>
+                )}
                 {job ? (
                   <>
+                    <p>
+                      Repair all three circuits to restore power here. Then
+                      choose who gets it.
+                    </p>
+                    <h3>
+                      Circuit {a.jobs.indexOf(job) + 1} of 3 · {job.title}
+                    </h3>
                     <p>{job.goal}</p>
                     <button className="sun" onClick={() => begin(true)}>
                       Program Moth <ChevronRight />
@@ -542,6 +563,23 @@ function Game({
                     ))}
                   </>
                 )}
+                <details>
+                  <summary>Station story and circuits</summary>
+                  <p>{a.story}</p>
+                  {a.jobs.map((j) => (
+                    <div className="dl-line" key={j.mark}>
+                      {earned.includes(j.mark)
+                        ? "✓ "
+                        : j === job
+                          ? "Next · "
+                          : ""}
+                      {j.title}
+                    </div>
+                  ))}
+                </details>
+                <button onClick={() => open("hunts")}>
+                  <Swords /> Boss hunts
+                </button>
                 <h3>Freight lines</h3>
                 {earned.includes(a.jobs[0].mark) ? (
                   <>
@@ -572,7 +610,7 @@ function Game({
                     open("map");
                   }}
                 >
-                  View imports
+                  Open route map
                 </button>
               </>
             )}
@@ -580,24 +618,38 @@ function Game({
               <>
                 <h2>{job.title}</h2>
                 <p>{job.goal}</p>
-                <div className="dl-meter">
-                  {calm
-                    ? "Practice · no pursuit"
-                    : "Hunters close in · " + pressure + " s"}
-                  <button
-                    onClick={() => {
-                      s.paused = !stopped;
-                      stop(!stopped);
-                    }}
-                  >
-                    {stopped ? "Resume" : "Pause"}
-                  </button>
-                </div>
-                <p>
-                  Start with X. Each line changes the result. For example,{" "}
-                  <code>add 1</code> turns 4 into 5. X and Y always mean the
-                  original readings.
-                </p>
+                {tutorial ? (
+                  <p>
+                    The first line, <code>sub 2</code>, reserves two units. When
+                    X is 1, that gives −1. Type <code>max 0</code> on the second
+                    line to avoid pumping a negative amount. Then choose Deploy.
+                    Take your time.
+                  </p>
+                ) : (
+                  <>
+                    <div className="dl-meter">
+                      {untimed
+                        ? "Practice without a timer"
+                        : "Hunters arrive in " + pressure + " s"}
+                      {!untimed && (
+                        <button
+                          onClick={() => {
+                            s.paused = !stopped;
+                            stop(!stopped);
+                          }}
+                        >
+                          {stopped ? "Resume" : "Pause"}
+                        </button>
+                      )}
+                    </div>
+                    <p>
+                      Start with X. Write one command per line to match every
+                      example. For instance, <code>add 1</code> turns 4 into 5.
+                      X and Y always refer to the original readings.
+                    </p>
+                  </>
+                )}
+                <small>Examples · X, Y → expected result</small>
                 <div className="dl-cases">
                   {samples.map(([x, y]) => (
                     <code key={x}>
@@ -620,25 +672,28 @@ function Game({
                 </button>
                 <button
                   onClick={() => {
-                    write("");
+                    write(tutorial ? "sub 2\n" : "");
                     tell("");
                   }}
                 >
                   Reset
                 </button>
                 <button onClick={() => open("station")}>Retreat</button>
-                <p>
-                  Use a number, X or Y after each command. Inputs range from 0
-                  to 20.
-                </p>
-                <code>
-                  add + · sub − · mul × · div ÷ (truncate) · mod remainder · min
-                  smaller · max larger · ge ≥ · eq =
-                </code>
-                <p>
-                  Comparisons return 1 for true and 0 for false.{" "}
-                  <code>max 0</code> keeps a negative result at zero.
-                </p>
+                <details>
+                  <summary>Command reference</summary>
+                  <p>
+                    Use a number, X or Y after each command. Inputs range from 0
+                    to 20.
+                  </p>
+                  <code>
+                    add + · sub − · mul × · div ÷ (truncate) · mod remainder ·
+                    min smaller · max larger · ge ≥ · eq =
+                  </code>
+                  <p>
+                    Comparisons return 1 for true and 0 for false.{" "}
+                    <code>max 0</code> keeps a negative result at zero.
+                  </p>
+                </details>
                 <details>
                   <summary>Walk through a solution</summary>
                   <pre>{job.program}</pre>
@@ -764,17 +819,38 @@ function Game({
             )}
             {panel === "pause" && (
               <>
-                <h2>Deliver tomorrow</h2>
+                <h2>Restore power across 16 islands</h2>
                 <p>
-                  You carry the missing minute. Restore three circuits at each
-                  of 16 stations and choose who gets the power. Follow the amber
-                  beams. Walk into open water to launch your skiff.
+                  {clears} stations repaired · {votes} power decisions ·{" "}
+                  {caches} amber collected
                 </p>
+                <h3>Repair a station</h3>
                 <p>
-                  Move with WASD or the arrows. Drag to look, press E to
-                  interact, M for the map and C for your crew. On touch, hold
-                  the direction buttons and drag the scenery.
+                  Follow the compass to the tower. Open the station and choose
+                  Program Moth. Your first repair starts the trains. Finish all
+                  three to direct power to Iona or Rook.
                 </p>
+                <h3>Hunt a boss</h3>
+                <p>
+                  Open Hunts and read a scroll. Build a weapon if you like, then
+                  answer scout questions at the boss’s station to unlock the
+                  fight.
+                </p>
+                <h3>Explore the codebase</h3>
+                <p>
+                  Each island is part of the app. Use the map to track a station
+                  or deliver files along their import routes. Walk into the sea
+                  to launch your skiff.
+                </p>
+                <details>
+                  <summary>Controls</summary>
+                  <p>
+                    Move with WASD or the arrows. Drag to look and tap the
+                    compass to face your waypoint. Press E to interact, M for
+                    the map, B for hunts and C for crew. On touch, hold a
+                    direction and drag the scenery.
+                  </p>
+                </details>
                 <button className="sun" onClick={() => open("field")}>
                   Resume
                 </button>
@@ -806,7 +882,8 @@ function Game({
                 <h2>Source atlas</h2>
                 <p>
                   {files.length} files · {rails.length} inter-region import
-                  routes. Select a region to inspect its files.
+                  routes. Select an island and track its station. Tap the
+                  compass to face it, then move forward.
                 </p>
                 <div className="dl-chart">
                   <svg viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -819,8 +896,8 @@ function Game({
                         y2={40 + b.z / 16}
                         stroke={
                           u === selected || b === selected
-                            ? "#ffbb69"
-                            : "#47605f"
+                            ? "#ecbd76"
+                            : "#686865"
                         }
                         strokeWidth=".45"
                       />

@@ -3,15 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Check,
-  ChevronRight,
-  Crosshair,
-  Flame,
-  LockKeyhole,
+  ArrowRight,
+  ArrowLeft,
   Shield,
-  Swords,
   X,
   Zap,
 } from "lucide-react";
+import { Scroll } from "./Scroll";
+import { route, scrolls } from "./guide";
 import { docs } from "../lib/world";
 import { atlas } from "./atlas";
 import { cache, distance, nearest, type Point } from "./navigation";
@@ -76,6 +75,85 @@ export function HuntPanel({
   const panel = useRef<HTMLElement>(null);
   const has = (key: string) => s.earned.includes(seal(h, key));
   const missing = locks(h, s.earned);
+  const plan = route(slot, s.earned, near);
+  const boss = h.name.split(",")[0];
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const collect = () => {
+    if (!has("scroll")) earn(seal(h, "scroll"));
+  };
+  function patrol(i: number) {
+    pick(i);
+    go("scout");
+  }
+  const action = (() => {
+    switch (plan.next) {
+      case "scroll":
+        return {
+          label: "Read " + h.weapon + " scroll",
+          description:
+            "Start with the scroll. It teaches the skill that counters " +
+            boss +
+            " and opens the weapon editor.",
+          run: () => go("scroll"),
+        };
+      case "travel":
+        return {
+          label: "Track " + island.name,
+          description:
+            "Fight at the station in " +
+            island.name +
+            ". Follow the compass, then reopen Hunts when you reach the tower.",
+          run: () => track(island),
+        };
+      case "relic":
+        return {
+          label: "Hunt " + hunts[plan.prior].name.split(",")[0],
+          description:
+            "Open the vault with three relics. You still need the " +
+            hunts[plan.prior].relic +
+            ".",
+          run: () => change(plan.prior),
+        };
+      case "amber":
+        return {
+          label: "Find amber",
+          description:
+            "Vesper’s gate needs amber. Follow the compass to the gold crystal, collect it and return to this station.",
+          run: () => track(cache(local)),
+        };
+      case "scout":
+        return {
+          label: "Challenge " + names[plan.scout],
+          description:
+            "Answer " +
+            (plan.needed - plan.collected === 2
+              ? "two scout questions"
+              : "one scout question") +
+            " to open the arena. Each part adds 2 damage to your first hit.",
+          run: () => patrol(plan.scout),
+        };
+      case "battle":
+        return {
+          label: "Enter arena",
+          description:
+            "The arena is open. Reduce " +
+            boss +
+            " to zero health, then solve the final question to claim the " +
+            h.relic +
+            ".",
+          run: fight,
+        };
+      case "won":
+        return {
+          label: near ? "Rematch" : "Track " + island.name,
+          description:
+            "You earned the " +
+            h.relic +
+            ". You can replay the fight or choose another hunt.",
+          run: () => (near ? fight() : track(island)),
+        };
+    }
+  })();
   const defenseId = defense(core, h, battle);
   const fighting = screen === "battle" || screen === "scout";
   useEffect(() => {
@@ -114,7 +192,7 @@ export function HuntPanel({
     go("journal");
   }
   function forge() {
-    edit(weapon(slot)?.source ?? template(slot));
+    edit(drafts[h.id] ?? weapon(slot)?.source ?? template(slot));
     go("forge");
   }
   function fight() {
@@ -156,6 +234,7 @@ export function HuntPanel({
       if (controller.signal.aborted) return;
       const shot = rows[0];
       if (build) {
+        setDrafts({ ...drafts, [h.id]: source });
         p.weapons = { ...p.weapons, [h.id]: { source, label: shot.label } };
         store();
         earn(seal(h, "weapon"));
@@ -163,7 +242,12 @@ export function HuntPanel({
         tell("Equipped " + shot.label + " · " + rows.length + " tests passed");
       } else move(shot);
     } catch (e) {
-      if (!controller.signal.aborted) tell((e as Error).message);
+      if (!controller.signal.aborted)
+        tell(
+          draft.includes("___") && build
+            ? "Replace every ___ before testing. Open the hint below the editor if you need help."
+            : (e as Error).message,
+        );
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -194,7 +278,8 @@ export function HuntPanel({
     }
   }
   const lesson = (
-    <>
+    <details className="dl-lessons">
+      <summary>Related lessons</summary>
       <a
         className="hunt-lesson"
         href={docs + lessons[slot]}
@@ -202,7 +287,15 @@ export function HuntPanel({
         rel="noreferrer"
       >
         <BookOpen size={16} />
-        Open the linked lesson ↗
+        {
+          [
+            "Filtering a list",
+            "Choosing array methods",
+            "Remembering values with a Set",
+            "Keeping zero with ??",
+          ][slot]
+        }{" "}
+        ↗
       </a>
       <div className="hunt-basics">
         {["Loop", "Array", "Condition", "Return value"].map((word) => (
@@ -218,7 +311,7 @@ export function HuntPanel({
           </a>
         ))}
       </div>
-    </>
+    </details>
   );
   const back = <button onClick={() => go("journal")}>Back to hunts</button>;
   return (
@@ -230,180 +323,168 @@ export function HuntPanel({
         aria-label="Boss hunts"
       >
         <div className="dl-bar">
-          <small>
-            {island.name}　 /　 {screen === "journal" ? "Boss hunts" : screen}
-          </small>
+          {screen === "journal" ? (
+            <span>Boss hunts</span>
+          ) : (
+            <button className="link" onClick={() => go("journal")}>
+              <ArrowLeft />
+              {boss}
+            </button>
+          )}
+          <span>
+            {screen === "scroll" ? h.weapon + " scroll" : island.name}
+          </span>
           <button aria-label="Close hunts" onClick={close}>
             <X />
           </button>
         </div>
         {screen === "journal" && (
           <>
-            <nav>
-              {hunts.map((boss, i) => (
+            <nav aria-label="Choose a boss">
+              {hunts.map((item, i) => (
                 <button
-                  key={boss.id}
+                  key={item.id}
                   aria-pressed={i === slot}
                   onClick={() => change(i)}
                 >
-                  {s.earned.includes(seal(boss, "relic")) ? "✓ " : ""}
-                  {boss.name.split(",")[0]}
+                  {s.earned.includes(seal(item, "relic")) && <Check />}
+                  {item.name.split(",")[0]}
                 </button>
               ))}
             </nav>
             <h2>{h.name}</h2>
-            <p>
-              {
-                [
-                  "A bell forged from shipwrecks. Split your shot to pierce its shell.",
-                  "A rogue stag leaves false tracks. Find its nearest real footprint.",
-                  "The smith feeds on echoes. Strike each frequency only once.",
-                  "The clock stole a minute from every island. Use three relics to open its vault.",
-                ][slot]
-              }
-            </p>
+            <p>{scrolls[slot].intro}</p>
             {note && (
               <p className="dl-good" role="status">
                 {note}
               </p>
             )}
-            <div className="hunt-steps">
+            <div className="dl-next">
+              <h3>
+                {plan.next === "won" ? "Hunt complete" : "What to do next"}
+              </h3>
+              <p>{action.description}</p>
+              <button
+                className="sun"
+                disabled={
+                  !!s.ride && ["travel", "won", "amber"].includes(plan.next)
+                }
+                onClick={action.run}
+              >
+                {action.label}
+                <ArrowRight />
+              </button>
+              {s.ride && (
+                <p>Wait for your train to arrive to track a destination.</p>
+              )}
+            </div>
+            <h3>Hunt progress</h3>
+            <div className="dl-checklist">
               <button onClick={() => go("scroll")}>
                 <BookOpen />
-                {has("scroll") ? "Reread" : "Read"} {h.weapon} scroll
+                {h.weapon} scroll
+                <span>{has("scroll") ? "Collected" : "Unread"}</span>
               </button>
               <button disabled={!has("scroll")} onClick={forge}>
-                <Flame />
+                <Zap />
                 {has("weapon")
                   ? "Edit " + weapon(slot)?.label
                   : "Forge " + h.weapon}
+                <span>
+                  {!has("scroll")
+                    ? "Read scroll first"
+                    : has("weapon")
+                      ? "Equipped"
+                      : "Optional"}
+                </span>
               </button>
+              <details>
+                <summary>
+                  Scout parts <span>{plan.collected} of 3</span>
+                </summary>
+                <p>
+                  {near
+                    ? "Pick a scout to earn its part. Each unique part gives you one spark for this fight."
+                    : "Travel to " +
+                      island.name +
+                      " station to meet these scouts."}
+                </p>
+                {parts.map((part, i) => (
+                  <button key={part} disabled={!near} onClick={() => patrol(i)}>
+                    {names[i]}
+                    <span>
+                      {has(part) && <Check />}
+                      {part}
+                    </span>
+                  </button>
+                ))}
+              </details>
+              <details>
+                <summary>
+                  {h.relic}
+                  <span>
+                    {has("relic")
+                      ? "Recovered"
+                      : missing.length
+                        ? "Locked"
+                        : "Arena open"}
+                  </span>
+                </summary>
+                <p>
+                  Defeat {boss} to claim this relic. You can use the starter
+                  bolt or code a stronger weapon.
+                </p>
+                {missing.map((m) => (
+                  <div key={m} className="dl-line">
+                    {m}
+                  </div>
+                ))}
+              </details>
             </div>
-            <h3>Scout patrol</h3>
-            <p>
-              Answer a quick question to take a part. Each distinct part starts
-              this fight with one spark, worth +2 damage.
-            </p>
-            <div className="hunt-parts">
-              {parts.map((part, i) => (
-                <button
-                  key={part}
-                  disabled={!near}
-                  onClick={() => {
-                    pick(i);
-                    go("scout");
-                  }}
-                >
-                  {has(part) ? <Check /> : <Crosshair />}
-                  {part}
-                </button>
-              ))}
-            </div>
-            <h3>
-              {has("relic") ? "✓ " : ""}
-              {h.relic}
-            </h3>
-            {missing.map((item) => (
-              <div key={item} className="hunt-lock">
-                <LockKeyhole size={15} />
-                {item}
-              </div>
-            ))}
-            {missing.some((v) => v.includes("amber")) && (
-              <button onClick={() => track(cache(local))}>
-                Track local amber
-              </button>
-            )}
-            {!near ? (
-              <button
-                className="sun"
-                disabled={!!s.ride}
-                onClick={() => track(island)}
-              >
-                Track {island.name} station <ChevronRight />
-              </button>
-            ) : (
-              <button
-                className="sun"
-                disabled={!!missing.length}
-                onClick={fight}
-              >
-                <Swords />
-                {has("relic") ? "Rematch" : "Enter arena"}
-              </button>
-            )}
-            <p>
-              {near
-                ? "Bring a forged weapon or fight with your starter bolt."
-                : "Reach the station to fight its scouts and boss. You can study and forge anywhere."}
-            </p>
           </>
         )}
         {screen === "scroll" && (
-          <>
-            <h2>{h.weapon} scroll</h2>
-            <p>{h.scroll}</p>
-            <pre>{h.example}</pre>
-            <h3>Apply it in battle</h3>
-            <p>{h.contract}</p>
-            {lesson}
-            <button
-              className="sun"
-              onClick={() => {
-                earn(seal(h, "scroll"));
-                go("journal");
-              }}
-            >
-              {has("scroll") ? "Return to hunts" : "Collect scroll"}
-            </button>
-          </>
+          <Scroll
+            slot={slot}
+            lesson={lesson}
+            collected={has("scroll")}
+            onContinue={() => {
+              collect();
+              forge();
+            }}
+            onBack={() => {
+              collect();
+              go("journal");
+            }}
+          />
         )}
         {screen === "forge" && (
           <>
             <h2>Forge {h.weapon}</h2>
-            <p>{h.contract}</p>
+            <p>{scrolls[slot].task}</p>
+            <code>
+              {JSON.stringify(h.cases[2][0])} → {JSON.stringify(h.cases[2][1])}
+            </code>
+            <h3>Complete the code</h3>
             <p>
-              Replace each ___ in JavaScript. The game calls solve with a list
-              of readings. Your returned list becomes the shot pattern.
+              Replace each <code>___</code> in <code>solve</code>. Leave{" "}
+              <code>button</code> as it is for your first test.
             </p>
-            <details>
-              <summary>Scroll and sample</summary>
-              <p>{h.scroll}</p>
-              <pre>{h.example}</pre>
-            </details>
-            <div className="hunt-fixtures">
-              {h.cases.map(([input, want]) => (
-                <code key={JSON.stringify(input)}>
-                  {JSON.stringify(input)} → {JSON.stringify(want)}
-                </code>
-              ))}
-            </div>
             <textarea
               value={draft}
               maxLength={5000}
-              onChange={(e) => edit(e.target.value)}
+              onChange={(e) => {
+                edit(e.target.value);
+                setDrafts({ ...drafts, [h.id]: e.target.value });
+                tell("");
+              }}
               aria-label="Weapon code"
               autoCapitalize="off"
               spellCheck={false}
             />
-            <p>
-              Name your attack in button. Choose <code>burst</code> for +3
-              damage, <code>ward</code> to block 3, or <code>drain</code> to
-              heal 2 on a hit. The game runs button on each shot.
-            </p>
             <details>
-              <summary>Build a button that changes modes</summary>
-              <p>
-                Replace your button function with this one. values[0] reads the
-                first signal. With [4, 2] the first signal is 4, so you block 3
-                damage. With [1, 4] the first signal is 1 and you heal 2 on a
-                hit. Keep the same name for both modes.
-              </p>
-              <pre>
-                {
-                  'function button(values) {\n  if (values[0] > 2) return ["Nova", "ward"];\n  return ["Nova", "drain"];\n}'
-                }
-              </pre>
+              <summary>Show a hint</summary>
+              <p>{scrolls[slot].hint}</p>
             </details>
             {note && <p role="status">{note}</p>}
             <button
@@ -417,12 +498,45 @@ export function HuntPanel({
               disabled={busy}
               onClick={() => {
                 edit(template(slot));
+                setDrafts({ ...drafts, [h.id]: template(slot) });
                 tell("");
               }}
             >
               Reset
             </button>
             {back}
+            <details>
+              <summary>Test cases and scroll</summary>
+              <p>{h.scroll}</p>
+              <pre>{h.example}</pre>
+              <div className="hunt-fixtures">
+                {h.cases.map(([input, want]) => (
+                  <code key={JSON.stringify(input)}>
+                    {JSON.stringify(input)} → {JSON.stringify(want)}
+                  </code>
+                ))}
+              </div>
+            </details>
+            <details>
+              <summary>Customize the attack button</summary>
+              <p>
+                Name your attack in button. Choose <code>burst</code> for +3
+                damage, <code>ward</code> to block 3, or <code>drain</code> to
+                heal 2 on a hit. The game runs button on each shot.
+              </p>
+
+              <p>
+                Replace your button function with this one. values[0] reads the
+                first signal. With [4, 2] the first signal is 4, so you block 3
+                damage. With [1, 4] the first signal is 1 and you heal 2 on a
+                hit. Keep the same name for both modes.
+              </p>
+              <pre>
+                {
+                  'function button(values) {\n  if (values[0] > 2) return ["Nova", "ward"];\n  return ["Nova", "drain"];\n}'
+                }
+              </pre>
+            </details>
             <details>
               <summary>Worked build</summary>
               <pre>{template(slot, true)}</pre>
@@ -460,9 +574,22 @@ export function HuntPanel({
               <>
                 <div className="hunt-intent">
                   <Shield />
-                  {defenseId === 1 && readsFeint(battle)
-                    ? "Parry · guard until you can feint again."
-                    : defenses[defenseId]}
+                  {defenses[defenseId].split(" · ")[0]} ·{" "}
+                  {defenseId === 0
+                    ? "Attack now for double damage."
+                    : defenseId === 5
+                      ? "Guard against the charged blow or fire Rewind."
+                      : defenseId === 1
+                        ? readsFeint(battle)
+                          ? "Guard until you can feint again."
+                          : "Feint to avoid a parry. Then attack."
+                        : weapon(defenseId - 2)
+                          ? "Fire " +
+                            weapon(defenseId - 2)?.label +
+                            " to counter this defense."
+                          : readsFeint(battle)
+                            ? "Guard until the boss forgets your feint."
+                            : "Feint, then fire your bolt at the exposed boss."}
                 </div>
                 <p>
                   Turn {battle.turn + 1} · {battle.boost}{" "}
@@ -498,7 +625,7 @@ export function HuntPanel({
                     equipped && (
                       <button
                         key={w.id}
-                        className="sun"
+                        className="weapon"
                         disabled={busy}
                         onClick={() => program(i, false)}
                       >
@@ -536,7 +663,14 @@ export function HuntPanel({
         {(screen === "scout" || (screen === "battle" && !battle.life)) && (
           <>
             <h2>{screen === "scout" ? names[scout] : "Break the core"}</h2>
-            <p>{question[0]}</p>
+            <p>
+              {screen === "scout"
+                ? "Choose an answer to earn the " +
+                  parts[scout] +
+                  ". Wrong guesses are free."
+                : "Choose the correct answer to finish the boss. A miss restores a quarter of its health and costs you 4."}
+            </p>
+            <h3>{question[0]}</h3>
             {question[1].map((value, i) => (
               <button key={value} disabled={!!result} onClick={() => choose(i)}>
                 {value}
@@ -550,8 +684,14 @@ export function HuntPanel({
                 {question[3]}
               </p>
             )}
+            {result ? (
+              <button className="sun" onClick={() => go("journal")}>
+                Continue hunt <ArrowRight />
+              </button>
+            ) : (
+              back
+            )}
             {lesson}
-            {back}
           </>
         )}
         {screen === "victory" && (

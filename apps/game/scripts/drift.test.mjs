@@ -154,3 +154,35 @@ test("later bosses survive a large opening shot and adapt to the weapon that str
     0,
   );
 });
+
+import { route, scrolls } from "../src/drift/guide.ts";
+test("hunt guidance follows arena locks without requiring a custom weapon", () => {
+  for (const [slot, h] of hunts.entries()) {
+    const entry = scrolls[slot];
+    assert.equal(entry.readings.length, entry.trace.length);
+    assert.equal(entry.readings.length, entry.output.length);
+    const marks = [];
+    const next = () => route(slot, marks, true).next;
+    assert.equal(next(), "scroll");
+    marks.push(seal(h, "scroll"));
+    if (slot === 3) {
+      assert.equal(next(), "relic");
+      marks.push(...hunts.slice(0, 3).map((i) => seal(i, "relic")));
+    }
+    assert.equal(route(slot, marks, false).next, "travel");
+    assert.equal(next(), "scout");
+    marks.push(seal(h, parts[0]));
+    if (slot === 1) {
+      assert.equal(next(), "scout");
+      marks.push(seal(h, parts[1]));
+    }
+    if (slot === 2) {
+      assert.equal(next(), "amber");
+      marks.push("drift/heart/cache");
+    }
+    assert.deepEqual(locks(h, marks), []);
+    assert.equal(next(), "battle");
+    marks.push(seal(h, "relic"));
+    assert.equal(next(), "won");
+  }
+});

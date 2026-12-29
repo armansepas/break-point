@@ -91,10 +91,12 @@ export function explore(
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(61, 1, 0.1, 1200);
+  let frozen = false;
   const resize = new ResizeObserver(() => {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (w && h) {
+      frozen = false;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -636,7 +638,11 @@ export function explore(
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.06, (now - last) / 1000);
     last = now;
-    if (state.paused && !state.duel && draw && now - draw < 180) return;
+    // Keep the last frame while reading. Refresh occasionally as textures arrive.
+    const reading = state.paused && !state.duel;
+    if (reading && frozen && coat === state.profile.coat && now - draw < 4000)
+      return;
+    frozen = reading;
     if (!state.paused) clock += dt;
     const p = state.profile,
       keys = state.keys;
