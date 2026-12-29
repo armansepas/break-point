@@ -19,6 +19,24 @@ tags: [hono, enriched]
 
 A middleware function decides whether the next function runs. A museum ticket check can stop a visitor at the door with a 403. If the check passes, the exhibit handler can return a 200 and the outer attendance counter can record the finished status. Track both directions of the trip to explain which code actually ran.[^focus] [Check yourself](#check-yourself)
 
+## How many functions handled this one URL?
+
+A museum asks for `/exhibits/7`. Several functions can match that path, yet the visitor expects one answer. Hono separates matching, which identifies candidates, from execution, which determines how far the request travels. A rule attached to a group of paths can participate without knowing how exhibit 7 is stored.
+
+Think of the request [[Programming Fundamentals First Words#Object|object]] as describing what came in. The context, usually named `c`, also holds work in progress. A guard can use `c.set` to record an identity after checking a pass. A later function can use `c.get` to read it. The visitor did not add a new field to the incoming message. The server learned something and kept it locally for this trip. The next visitor starts with a fresh context.
+
+### An answer and permission to continue are different things
+
+A guard returning `c.text('Closed', 403)` constructs a response and stops there. A guard calling `await next()` lets later code choose a response. On the way back, the outer function reads `c.res`. It does not need the exhibit handler to know that an attendance counter exists. In particular, assigning the result of `await next()` to a variable and treating it as the visitor's response confuses the completion signal with the response stored on the context.
+
+Suppose the attendance counter wraps the guard. A refusal looks like a perfectly normal completed trip to the counter. It can read status 403. Move the counter behind the guard and the refusal vanishes from its records. The visitor sees identical words on screen in both versions. The two deployments answer different reporting questions.
+
+### Why a failure can look like a successful wait
+
+A thrown error inside a downstream handler can be turned into a response by Hono's error handling. An outer middleware can resume after its wait and see status 500. Counting every resumed wait as a successful visit would include that failure. Read the response for the outcome and use the error path for the cause. A deliberate 500 response and an unexpected exception can produce the same number.
+
+This is also why the [[Node Backend Middleware#What exactly is next?|meaning of next]] matters more than the diagram of nested functions. Nesting explains who resumes first. The framework decides which errors cross that boundary as exceptions and which arrive as completed responses.[^exposition]
+
 ## One request has one context
 
 A [[Programming Fundamentals First Words#Request|request]] such as `GET /exhibits/7` asks for one exhibit. A [[Programming Fundamentals First Words#Response|response]] such as `200` with the text `Moon rock` gives the result. Hono chooses a [[Scaling Saffron First Hono API#Match a Hono route|route by method and path]]. The handler is the function that produces that result. Middleware is another function registered along the way.
@@ -163,6 +181,8 @@ A third-party package can be a good fit for a schema, identity provider or telem
 > The sequence is `arrive, inspect, normal, 403`. The exhibit lookup never happens. Calling the continuation twice violates Hono's dispatch contract and can trigger a duplicate-next error after earlier effects have already run. Give each branch exactly one return or continuation. Put the counter outside the guard after `await next()`, check the final status, and label exceptions separately with `c.error`. Re-run all three rows, then add a handler that returns 403 directly.
 
 Continue with [[Hono Route Composition]] and contrast [[Node Backend Middleware#Run the request chain|a hand-built Node chain]].
+
+[^exposition]: [[src 2026-12-29 hono middleware guide]]
 
 [^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Middleware, Context, HTTPException, Testing, Factory Helper, Third-party Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
 

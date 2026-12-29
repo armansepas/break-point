@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [mid, senior]
 aliases: [Caching layers, Cache-aside, CDN, Thundering herd, Request coalescing, Negative caching]
 tags: [enriched, system-design, caching, cdn, performance]
@@ -35,6 +35,14 @@ Cache a popular menu close to readers and decide how long an old copy is accepta
 Saffron serves ~1,000 read QPS and ~600 reads per write (from [[System Design Requirements and Estimates]]).
 The same "Lemon rice bowl at Olive Kitchen" page is read thousands of times between edits. Each read runs the same query.
 Caching that page in a few layers cuts [[Programming Fundamentals First Words#Database|database]] load by orders of magnitude. The catch: an owner edits the price and some customers still see the old one for a while.
+
+## When two requests may share an answer
+
+A [[Programming Fundamentals First Words#Cache|cache]] is a place that keeps a previous answer so the next reader can avoid repeating the work. The cache key is the description used to decide whether a stored answer belongs to this request. A missing detail in that description can return a perfectly fresh answer to the wrong question.[^mechanism]
+
+Suppose two readers open the same public exhibition page. One asks for French and one for Spanish. If the server selects a translation from a request header but the shared cache considers only the address, whichever visitor arrives first can determine the other visitor’s language. The HTTP response field `Vary` tells a compliant cache which request headers affect reuse. Distinct language paths are another way to put the distinction in the request.
+
+A content delivery network, or CDN, places shared copies near readers. That reduces long trips to the original server and multiplies the places where a bad reuse rule matters. A private ticket balance needs a different policy from public exhibit text. Shortening the storage time can reduce how long an error lasts while still serving the wrong balance on the very next request.
 
 ## The picture
 
@@ -226,6 +234,8 @@ The gallery changes Saturday hours at second 25 and invalidates only the English
 > [!ai]- Earlier checks (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `cacheAside` passes `tsc --strict`. A `node:test` test ran 100 concurrent `get("dish-42")` calls on a cold cache: **1** load. A second read was a hit; after the TTL passed (fake clock), it reloaded once. The Redis swap is described, not tested here.
+
+[^mechanism]: [[src 2026-12-29 systems practice labs]]
 
 ## Related
 

@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "GPT-6 · unknown · Codex"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: [graceful shutdown, SIGTERM, SIGINT, server.close, draining connections, closeAllConnections]
 tags: [node, backend, http, operations]
@@ -20,6 +20,14 @@ tags: [node, backend, http, operations]
 ## 80/20
 
 Stop accepting new work before closing resources. An order already being saved still needs its database connection. Give active requests a bounded time to finish.[^focus] [Check yourself](#check-yourself)
+
+## Close dependencies in the opposite direction
+
+A server uses a database pool to save an order. Closing the pool when shutdown starts may strand a request that already passed validation but has yet to ask for its first connection. No database activity at this instant does not mean nobody will need the database again.
+
+Stopping admission creates a finite group whose work can be tracked. A request in that group may still launch a write. If the route starts it and immediately sends a receipt, counting open responses can reach zero while the write is outstanding. Track the promise that represents the actual obligation or hand it to a durable queue before considering the request complete.
+
+A long-lived subscription has a different natural endpoint from a short save. Give it a reconnect path so it can leave voluntarily. A final deadline bounds how long the process waits. Knowing which jobs can be safely resumed makes that deadline an operational decision.[^exposition]
 
 > [!ai] Saffron · Try it
 > A deployment starts while a customer is submitting. What should happen to the running [[Programming Fundamentals First Words#Request|request]]?
@@ -252,6 +260,8 @@ A second request never completes. Why is waiting for every connection forever ri
 [^1]: [[src 2026-11-29 node-backend docs]]: http (`server.close()`, `closeAllConnections()`, `closeIdleConnections()`, `server[Symbol.asyncDispose]()`)
 [^2]: [[src 2026-11-29 node-backend docs]]: process (Signal events)
 [^3]: [[src 2026-11-29 node-backend docs]]: process (`process.exit`, `process.exitCode`)
+
+[^exposition]: [[src 2026-12-29 node service drills]], [[src 2026-11-29 node-backend docs]]
 
 [^focus]: [[src 2026-11-29 node-backend docs]]
 

@@ -9,7 +9,7 @@ created: 2026-12-15
 updated: 2026-12-29
 verified:
 review_after: 2027-06-15
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [senior]
 aliases: []
 tags: [postgresql, enriched, concept]
@@ -20,6 +20,12 @@ tags: [postgresql, enriched, concept]
 ## 80/20
 
 A delete can leave old row versions for readers that still need them. Once those readers finish, ordinary vacuum can reclaim space for future writes even if the table file stays the same size.[^focus] [Check yourself](#check-yourself)
+
+## Why deleting stock can leave the file unchanged
+
+A deletion changes what a new reader sees immediately after commit. An earlier [[PostgreSQL MVCC and Snapshots#Why a second read changed|snapshot]] may still need the deleted version. PostgreSQL must first establish that no relevant reader can need it before reclaiming the space.
+
+Ordinary vacuum makes eligible space reusable inside the relation. Free space scattered among pages containing live rows rarely shrinks the file by the same amount. Freezing serves a separate purpose. Transaction numbers are finite and eventually wrap around. Marking sufficiently old committed versions as safely in the past lets future readers interpret them correctly even after those numbers cycle.[^mechanism]
 
 > [!ai] Saffron · Try it
 > An owner updates a title repeatedly. Why is the old data still taking space?
@@ -113,6 +119,8 @@ SELECT count(*),pg_relation_size('purge') AS after_refill FROM purge;
 ## Related
 
 [[SQL Indexes]] · [[PostgreSQL Index Methods and Visibility]]
+
+[^mechanism]: [[src 2026-12-15 postgresql server and operations]]
 
 [^lab19]: [[src 2026-12-15 postgresql server and operations]] · PostgreSQL 19.0, checked 2026-12-15.
 

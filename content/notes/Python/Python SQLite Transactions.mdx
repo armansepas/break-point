@@ -8,7 +8,7 @@ created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, python]
@@ -31,6 +31,14 @@ Group related writes in one transaction. If the second insert fails and the exce
 ## The pattern
 
 A transaction groups writes. With autocommit disabled the connection context commits a successful block and rolls back on an escaping exception. Closing the connection is a separate obligation.[^1]
+
+## Why the first successful insert can disappear
+
+With the table already committed, one new transaction attempts two inserts for ID 7. After the first statement the writing connection can read a row for 7. The transaction still has a choice about whether to keep that work. The second insert violates the primary key rule.
+
+The duplicate error interrupts the statement. The connection’s context manager then observes how control leaves its block. If the error escapes, the context rolls the transaction back, removing the first row as well. A handler outside the block sees an empty table whose definition survived the earlier commit.
+
+Catching the duplicate inside the block changes the signal received by the context manager. Under this statement’s normal conflict behavior the first insert remains pending, and a normal exit can commit it. Where the handler sits therefore expresses whether a partial batch is acceptable.[^explain]
 
 ## Run it
 
@@ -154,6 +162,8 @@ Without clearing the existing four, call `book(True, 4)`. Would this catch prema
 [^1]: [[src 2026-12-16 python and uv]] — sqlite3 transaction control, parameters and connection context manager.
 
 [^focus]: [[src 2026-12-16 python and uv]]
+
+[^explain]: [[src 2026-12-29 sqlalchemy savepoint recovery]] · [[src 2026-12-16 python and uv]].
 
 > [!lesson-nav] Python · 37 of 54
 > [[Python Dates and Time Zones|← Previous]] · [[_Python|Topic map]] · [[Python Subprocesses and Exit Codes|Next → Subprocesses and Exit Codes]]

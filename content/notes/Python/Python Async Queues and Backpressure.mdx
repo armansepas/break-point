@@ -33,6 +33,14 @@ A bounded queue makes a fast producer wait when all slots are full. Taking an it
 
 A bounded asyncio queue suspends put when full. A consumer awaits get, processes the item and acknowledges each retrieval. join waits for the outstanding count to reach zero.[^1]
 
+## Why an empty queue can still have unfinished work
+
+A queue holds two waiting orders, A and B. A third producer trying to put C must wait. A worker removes A and frees a slot. C can now enter even while the worker is still preparing A. The queue contains two items again, but the system has three unfinished orders.
+
+Each successful put adds to the count of unfinished work. A get removes a waiting item. A later `task_done()` accounts for one finished retrieval. After the last get, queue length can be zero while `join()` still waits for acknowledgments. This is why draining a queue and completing work are separate milestones.
+
+A size limit slows producers only if they actually wait for admission. Starting unlimited background tasks that each wait to put an item merely moves the backlog into those tasks.[^explain]
+
 ## Run it
 
 Save `async_queues_and_backpressure.py` beside `pyproject.toml`. Predict the output, then run `uv run python async_queues_and_backpressure.py`.
@@ -174,6 +182,8 @@ What changes if the worker is cancelled while still waiting on an empty queue? W
 [^1]: [[src 2026-12-16 python and uv]] — asyncio queues, tasks and cancellation.
 
 [^focus]: [[src 2026-12-16 python and uv]]
+
+[^explain]: [[src 2026-12-29 python application trials#Ordering and operations]] · [[src 2026-12-16 python and uv]].
 
 > [!lesson-nav] Python · 40 of 54
 > [[Python Threads Processes and Interpreters|← Previous]] · [[_Python|Topic map]] · [[Python Logging and Diagnostics|Next → Logging and Diagnostics]]

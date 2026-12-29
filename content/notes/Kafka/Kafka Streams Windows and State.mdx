@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [kafka, enriched, howto]
@@ -40,6 +40,12 @@ KTable<Windowed<String>, Long> counts = orders
 ```
 
 A serde converts typed data to bytes and back. The grouped key chooses whose counter changes. The window adds which five-minute interval it belongs to. The store name gives the application a way to find that materialized result. A repeated order event adds another count. For “unique orders” first deduplicate by stable order identity with an explicit lifetime. For “currently open” derive changes from order status and subtract cancellations or completions. A count of incoming messages cannot answer both questions.
+
+## Why closing time depends on arriving records
+
+A report groups sales by the time printed on each receipt. A receipt stamped 12:59 can arrive after one stamped 13:01. One clock describes when the sale happened. Another describes when the computer saw it. Reporting by arrival would shift the first sale into the next hour.
+
+For a time window based on record timestamps, the processing task uses progress through those timestamps to decide when a window is too old for further changes. A grace period allows some late records to revise an earlier total. With no new records, waiting beside a wall clock need not advance that progress. Conversely, a record dated far ahead can make later arrivals appear very late. A displayed total needs a clear rule for when revisions stop.[^mechanism]
 
 ## Run a clock by hand
 
@@ -97,6 +103,8 @@ The count lives in a state store associated with a task. A backed-up store can r
 
 > [!success]- Worked solution
 > The first interval has 2 and 4, the second 5 and 8. Time 8 closes the first, so 1 misses. Zero grace also rejects 4. For fraud use an overlapping or event-driven rolling calculation with a stable alert identity and a reset rule. For monthly reporting use actual calendar boundaries in the required timezone, a close policy and amendments. Fixed 30-day windows drift across calendar months. Test midnight and a delayed refund against [[Kafka Streams Windows and State#Run a clock by hand]].
+
+[^mechanism]: [[src 2026-12-29 kafka production workflows#Processing]]
 
 [^focus]: [[src 2026-12-29 kafka production workflows#Processing]]
 

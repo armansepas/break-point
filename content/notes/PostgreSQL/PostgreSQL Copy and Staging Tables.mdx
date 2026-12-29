@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [postgresql, enriched, howto]
@@ -22,6 +22,12 @@ tags: [postgresql, enriched, howto]
 Load seven supplier rows, preserve five distinct failures and prove that a corrected file can be replayed without changing good prices twice.[^focus] [Check yourself](#check-yourself)
 
 At six each morning a supplier sends a CSV file. A blank price can mean “unknown,” while zero means a promotional item. Two rows disagree about the price of A. The old importer takes the last row it sees and replaces the catalogue. The first question is which differences can be recovered after parsing.
+
+## Why accepting a file and accepting a sale are separate decisions
+
+A supplier sends the text 007 in one field. It might be a count of seven or a product code whose leading zeroes matter. Converting every numeric-looking field on arrival destroys the evidence needed to tell those meanings apart.
+
+A staging table is an intermediate place to keep the supplier’s representation. Loading text first lets a later step apply different conversion rules, associate an error with an input row and compare repeated business identifiers before updating the live table. There is still an earlier boundary. Broken quoting can prevent the file reader from finding the next row at all. A text column can preserve a bad quantity only after the reader has recognized the field containing it.[^mechanism]
 
 ## Keep the original evidence
 
@@ -111,6 +117,8 @@ If both A lines reach one UPSERT that tries to modify the same row twice, Postgr
 
 > [!success]- Worked solution
 > Both variations still have two rows for A. To allow exact repeats compare all authoritative fields, preserve both input records and choose a single representative only when they agree. Verify seven parsed, five rejected and two accepted, then compare E and F against the catalogue and the batch identity. An empty input cannot supply that evidence. Revisit [[PostgreSQL Copy and Staging Tables#Keep the original evidence]].
+
+[^mechanism]: [[src 2026-12-29 postgresql production workflows#Loading]]
 
 [^focus]: [[src 2026-12-29 postgresql production workflows#Loading]]
 

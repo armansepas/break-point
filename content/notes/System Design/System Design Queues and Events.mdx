@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [mid, senior]
 aliases: [Message queues, Async processing, Background jobs, Event-driven architecture, Transactional outbox, Dead-letter queue, At-least-once delivery]
 tags: [enriched, system-design, queues, events, async, postgresql]
@@ -28,13 +28,21 @@ Save the order and record the work owed before responding. A queue lets email wa
 > Keep the submission durable and [[Programming Fundamentals First Words#Queue|queue]] the notification. Show the accepted order independently of the later email.
 
 > [!abstract] In one breath
-> A **queue** lets the [[Programming Fundamentals First Words#Request|request]] do the must-have part now (save the order) and hand slow or flaky work (emails, search indexing, PDF parsing) to **workers** later. Queues deliver **at least once**, so workers must tolerate duplicates. **Events** go one step further: a service announces "this happened" and doesn't care who listens.
+> A **queue** lets the [[Programming Fundamentals First Words#Request|request]] do the must-have part now (save the order) and hand slow or flaky work (emails, search indexing, PDF parsing) to **workers** later. With **at-least-once delivery**, workers must tolerate duplicates. **Events** go one step further: a service announces "this happened" and doesn't care who listens.
 
 ## The story
 
 When a customer clicks **Checkout**, the [[Programming Fundamentals First Words#API|API]] saves the order, emails the customer, emails the owner, updates search counts and parses the CV.
 Done inline, one slow email provider makes "Checkout" take 8 seconds. If it fails, the user sees an error for an order that *was* saved.
 Instead: save the row and an event in one [[Programming Fundamentals First Words#Transaction|transaction]], return **201** in milliseconds, and let workers do the rest.
+
+## What changes hands when a worker acknowledges a message
+
+A queue holds work until a consumer can take responsibility for it. An **acknowledgment** is the consumer’s signal that the queue may stop trying to deliver this item. The moment that signal is sent determines what can be lost or repeated during a crash.[^mechanism]
+
+Consider a request to prepare a monthly statement. A worker acknowledges first and then crashes before saving the file. A queue honoring that acknowledgment can now consider the request finished while the customer has nothing. Reverse the steps and another gap appears. The worker saves the file and crashes before acknowledging. A queue configured for redelivery may give the same job to another worker.
+
+A stable statement identifier lets a replacement recognize the completed file and finish the acknowledgment. A request to prepare a statement assigns work. An event saying the statement is ready records a fact that several listeners may care about. Sending email and updating a dashboard each need their own understanding of whether they processed that fact.
 
 ## The picture
 
@@ -215,6 +223,8 @@ Suppose A printed a physical label before pausing. Does the lease prevent B from
 > [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > Ran on a scratch [[Programming Fundamentals First Words#Database|database]]: the order + outbox insert committed together; with worker A holding a `FOR UPDATE SKIP LOCKED` lock on row 1 for 3 s, worker B immediately got row 2. The success path set `processed_at`; the failure path set `attempts = 1` and hid the row (`available_at > now()`). `$1`/`$2` are app-supplied [[Programming Fundamentals First Words#Parameter|parameters]].
+
+[^mechanism]: [[src 2026-12-29 system recovery labs]]
 
 ## Related
 

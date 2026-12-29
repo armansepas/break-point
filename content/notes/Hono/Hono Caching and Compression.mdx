@@ -19,6 +19,14 @@ tags: [hono, enriched]
 
 A train timetable can avoid rebuilding an answer, avoid resending unchanged bytes, or send fewer bytes. Those are three distinct savings. Request the same timetable twice, count handler calls, inspect the second status and compare the decoded body before deciding which optimization worked.[^focus] [Check yourself](#check-yourself)
 
+## What work disappears when a timetable is reused?
+
+A timetable takes a database read, a conversion to text and a transfer to the passenger. A fresh cached answer can avoid all three at the origin. A conditional request can save the transfer while still asking the origin whether its version changed. Compression can shrink the transfer even when the origin rebuilds the whole document.
+
+Suppose a validator is calculated by hashing the finished text. The server must obtain that text before it can decide to reply with 304. Moving the check earlier requires a reliable version representing everything that can affect the response. A train record's revision alone misses a translated station name changed in another table.
+
+Middleware order expresses these costs. A cache hit can skip every later function. A language chooser that runs too late cannot help select the right entry. If compressed bytes are stored, the selected encoding also matters. Draw the exact representation at the storage point before choosing the key.[^exposition]
+
 ## Choose a cache identity
 
 A cache remembers an earlier result under a key. If `/departures` returns different words in French and English, storing one result under just the path would show some travelers the wrong language. [[Caching Keys#4. Put every input of the answer in the key|Every input that changes the result]] must be accounted for. `Vary` describes the request headers that select the representation.
@@ -160,6 +168,8 @@ Register compression outside a cache if storage should hold a single original bo
 > Two distinct language keys should produce two builds. Test the actual German text as well, since distinct keys alone could still store English twice. A 304 proves conditional handling, while the counter shows the handler still ran. Keep tickets behind ownership checks with private no-store responses. For schedules try outer request ID, conditional check, shared cache and handler, adding compression with a tested validator and Vary strategy. Test two users and both visit orders.
 
 Continue with [[Hono Observability and Context]] to tell a cache hit from a fast handler.
+
+[^exposition]: [[src 2026-12-29 hono middleware guide]]
 
 [^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Cache Middleware, ETag Middleware, Compress Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
 

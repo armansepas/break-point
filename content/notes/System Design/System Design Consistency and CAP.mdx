@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [mid, senior]
 aliases: [CAP theorem, PACELC, Consistency models, Linearizability, Eventual consistency, Read your writes]
 tags: [enriched, system-design, consistency, distributed-systems, cap]
@@ -35,6 +35,14 @@ A copy can still show six euros after the owner saves seven. Decide which reads 
 An owner changes a dish's price from "€6.00" to "€7.00", clicks Save, and the page reloads showing **€6.00**.
 The write went to the Postgres primary; the reload read from a replica 200 ms behind. Nothing crashed, yet the owner thinks the save failed and edits again.
 Meanwhile, a customer seeing the old price for a few seconds is harmless. Same data, two different consistency needs.
+
+## Why a disconnected copy cannot infer the latest answer
+
+A **partition** occurs when parts of a system cannot exchange messages they need. From one side, a message that was delayed and a message that was never sent can look identical. That missing evidence is the reason consistency and availability can conflict.[^mechanism]
+
+Imagine two offices with copies of a permit register. Both begin with permit 9 available. Communication stops. At the east office the permit may have been issued and the applicant told it is theirs, or nobody may have applied. The west office has exactly the same information in both histories.
+
+A read that promises the effect of every previously completed write must now distinguish those histories. Returning available could contradict an accepted issuance. Returning issued could invent one. Waiting for agreement protects the promise while giving up a successful answer during the interruption. A historical report can instead say “available as of 09:00” because it makes a weaker claim. Choosing which operation needs which promise comes before choosing a replication product.
 
 ## The picture
 
@@ -190,6 +198,8 @@ What if both sides accept a sale of the last kettle during the split?
 > [!ai]- Earlier checks (2026-11-29, TypeScript 7.0.2)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `pick-pool.ts` passes `tsc --strict`, and a `node:test` test confirmed `primary` within 5 s of `markWrote`, `replica` after it and for other users (with an injected time). `pg_last_wal_replay_lsn` appears in the PostgreSQL 19 replication docs (26.2.5); the lag-window idea itself is ours.
+
+[^mechanism]: [[src 2026-12-29 system recovery labs]]
 
 ## Related
 

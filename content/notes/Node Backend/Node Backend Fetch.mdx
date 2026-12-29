@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "GPT-6 · unknown · Codex"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: [fetch in Node, undici, AbortSignal.timeout, AbortSignal.any, HTTP client]
 tags: [node, backend, http, fetch]
@@ -20,6 +20,22 @@ tags: [node, backend, http, fetch]
 ## 80/20
 
 Distinguish an unavailable network from an HTTP error. A partner can answer with 503, so check the response status even after the awaited call succeeds.[^focus] [Check yourself](#check-yourself)
+
+## Two network conversations share one deadline
+
+A browser asks the restaurant service for a menu. That service asks a pricing partner for today's quote. On the first connection Node is a server. On the second it is a client. The two messages have different destinations, credentials and lifetimes. Even when the route looks like a single line returning `fetch(url)`, there are two independent conversations.
+
+Suppose the browser can usefully wait 800 milliseconds. Reading the restaurant record has already cost 300. Giving the partner a fresh 800 allows the operation to run past the original budget. A **deadline** fixes an end time. A timeout limits one wait. With 500 remaining and 100 reserved for building the page, the partner now has at most 400. A second attempt inherits whatever remains. These numbers describe this example's policy.
+
+### The first reply can arrive on time and still be useless
+
+A partner can send a status and then stall halfway through a price list. The first wait for a response finishes, but the [[Web Platform Fetch API#What became available at each await?|body read]] still needs time. Clearing the cancellation timer as soon as headers arrive leaves the slowest operation unprotected. Keep the policy in force through consumption. If a status makes the body unnecessary, consume it within bounds or cancel it so the client can release resources.
+
+A failure has a location as well as a cause. A partner's 404 for an optional promotion can mean an ordinary menu without a discount. A 404 for a required restaurant might determine the entire page. A connection error establishes neither fact. Translate the upstream result according to what the caller was promised.
+
+### Why the server needs its own trust decision
+
+The inbound customer's cookies belong to their conversation with your service. A partner call is a new request. Copying every incoming header can disclose credentials to a different recipient. Construct the small set the partner needs. If several partners contribute to one page, decide which work can continue after the visitor disconnects. Stopping a disposable quote is different from losing track of an order already accepted.[^exposition]
 
 > [!ai] Saffron · Try it
 > A restaurant service never replies. How long should the dish page wait?
@@ -349,6 +365,8 @@ A log shows HTTP 200 and a later decoding failure. Why can both be true?
 
 [^1]: [[src 2026-11-29 node-backend docs]]: globals (`fetch`, Custom dispatcher, `AbortSignal.timeout`, `AbortSignal.any`)
 [^2]: [[src 2026-11-29 node-backend docs]]: learn "Using the Fetch API with Undici in Node.js"
+
+[^exposition]: [[src 2026-12-29 node service drills]], [[src 2026-11-29 node-backend docs]]
 
 [^focus]: [[src 2026-11-29 node-backend docs]]
 

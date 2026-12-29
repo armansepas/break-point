@@ -19,6 +19,14 @@ tags: [hono, enriched]
 
 An upgrade can leave a health endpoint green while old sessions disappear, guarded paths change or a response starts throwing. Compare a recorded request matrix on the old and candidate versions. The examples target Hono 5.0.6 and the official v4-to-v5 migration guide.[^focus] [Check yourself](#check-yourself)
 
+## Why upgrading one side can expose a second failure
+
+A client receives status 503 and a short HTML error page from an intermediary. It expected JSON. The failed service and the failed attempt to read the error body are two events in sequence. A client that reports only the last exception can make a service outage look like a formatting defect.
+
+A patch preserving the original status changes what the caller can learn without changing the bytes the server sent. An upgrade test using only successful JSON would see identical results before and after. The revealing input is the one that crosses two contracts at once.
+
+A major upgrade can change the contract earlier still. A module may fail to load before a route exists, or a guard may match a different set of paths. Establish which stage the request reached before attributing an observed difference to handler logic.[^exposition]
+
 ## Separate a major change from a patch
 
 A release number has components. Moving from version 4 to 5 crosses a major boundary. Moving within 5 to 5.0.6 picks up a particular set of fixes. The [5.0.6 release](https://github.com/honojs/hono/releases/tag/v5.0.6) includes a client fix preserving error status when error JSON is invalid, JSX rendering fixes and a proxy body-lifetime fix. A server returning malformed JSON is still a server error worth repairing. Add a client test that records status separately from a parsing failure.
@@ -115,6 +123,8 @@ Arrange a supported reauthentication and reissue flow. Keep account ownership an
 > Record handler entry and the exception type. A reached `c.json(undefined)` yields a serialization error, while an unmatched route normally gives 404. Compare cookie acceptance across server versions and inspect whether the browser actually sends the cookie on the same origin and path. Mixed cookie contracts and a browser policy failure leave different evidence. Send valid JSON with a wrong field type and confirm rejection before business work. A successful compile cannot provide that runtime guarantee.
 
 Return to [[_Hono]] for the chapter and regression-test map.
+
+[^exposition]: [[src 2026-12-29 hono middleware guide]]
 
 [^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Migrating to v5, HTTPException, Mount Middleware, Bearer Auth Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
 

@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid]
 aliases: [cache-aside, read-through, write-through, write-behind, write-back, prefetch cache, lazy loading]
 tags: [caching, redis, valkey, patterns]
@@ -20,6 +20,12 @@ tags: [caching, redis, valkey, patterns]
 ## 80/20
 
 In cache-aside, the application checks the copy first and loads the database on a miss. After saving a new dish name, remove the cached version so the next reader fetches the change.[^focus] [Check yourself](#check-yourself)
+
+## Who gets the first slow request after an edit
+
+A menu editor changes a price. With cache-aside the application updates the authoritative store and removes the cached entry. The next diner who needs that price loads it and repopulates the cache. This postpones work until a reader actually wants the dish. A rarely visited menu might never need to be copied again.
+
+Updating the cached representation during the write moves that cost to the editor. It can make subsequent reads faster, but the design must account for the database accepting a change while the cache update fails. Delaying the authoritative write instead creates a stronger obligation. The pending change now needs protection because losing it could lose an edit the application already acknowledged.[^mechanism]
 
 > [!ai] Saffron · Try it
 > The [[Programming Fundamentals First Words#Cache|cache]] has no entry for dish 7. Who fills it?
@@ -241,6 +247,8 @@ A catalogue writes revision 8 to its database at noon. A crash leaves revision 7
 > Both can still be 7. A local miss reloads the stale shared value. Compare the authoritative revision, shared value and local value in order. Repair the shared copy after commit and clear or update readers. A durable pending change record can make a lost notification recoverable.
 >
 > Deliver repair 8 after revision 9. A blind write would restore stale data. Compare revisions or invalidate and reload the current value. Verify the new value through a second process.
+
+[^mechanism]: [[src 2026-11-29 caching docs]]
 
 [^trial]: [[src 2026-12-29 caching production workflows#Tracking]]
 

@@ -33,6 +33,14 @@ Include the organization and dish number in a private cache key so two restauran
 
 A Redis client sends commands to a separate server. SET with ex writes a value and expiry together. GET returns None for a missing key. This local test replaces the server calls while checking the client arguments.[^1]
 
+## A cache entry has a value and a lifetime
+
+A cache stores a result that can be reconstructed from another source. When a lookup misses, the reader obtains the current title from the database and stores it under a key identifying the organization, dish and representation. With an expiry of sixty seconds, repeated readers can use that saved title during the interval.
+
+Suppose the title changes ten seconds later. Unless something updates or invalidates the key, the cached value may disagree with the database for roughly fifty more seconds. Expiry bounds the lifetime of this particular write. A new write can change that deadline.
+
+Supplying the expiry with the write avoids a gap between saving a value and assigning its lifetime. A plain replacement can remove an existing expiry. The server’s remaining-lifetime command distinguishes a missing key from one that exists without any expiry.[^explain]
+
 ## Run it
 
 First run `uv add redis` in the project. Save `redis_cache_expiry.py` beside `pyproject.toml`. Predict the output, then run `uv run python redis_cache_expiry.py`.
@@ -143,6 +151,8 @@ The writer always uses keepttl, including on the first insert. Which check disti
 [^1]: [[src 2026-12-16 python and uv]] · [[src 2026-12-16 python libraries]] — redis-py connections and Redis SET EX.
 
 [^focus]: [[src 2026-12-16 python and uv]] · [[src 2026-12-16 python libraries]]
+
+[^explain]: [[src 2026-12-29 python application trials#Projects and integrations]] · [[src 2026-12-16 python libraries]].
 
 > [!lesson-nav] Python · 53 of 54
 > [[Python pandas Join Checks|← Previous]] · [[_Python|Topic map]] · [[Python What Is New|Next → What Is New]]

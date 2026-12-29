@@ -36,6 +36,14 @@ A normal import runs a module’s top-level code once and reuses the loaded modu
 You want to run it as `python -m scrape stats data/raw/dishes.jsonl`, have the tests import `scrape.clean`, and stop hitting baffling errors: "attempted relative import with no known parent package", "partially initialized module".
 And `scrape stats` shouldn't wait for the heavy report libraries that only `scrape report` needs.
 
+## What the second import actually reuses
+
+The first ordinary import of `scrape.clean` locates the module, creates a module object and records it under that qualified name before executing its top-level code. A later import under the same name can retrieve the existing object. This explains why a module-level list can retain entries between calls made from different files.
+
+It also explains a circular dependency. While clean is still being initialized, it imports errors. If errors immediately asks clean for a class defined further down the file, the module already exists but that class name has yet to be bound. A file can be present on disk and still fail to supply the requested object.
+
+Moving shared definitions into a third module gives both callers an initialization path that ends. It also makes it clearer which module should own any shared mutable state.[^explain]
+
 ## The picture
 
 ```mermaid
@@ -309,6 +317,8 @@ Change the module to export a list containing two. Compare appending four with r
 [^11]: [[src 2026-11-30 python docs]]: whatsnew/3.15.rst, "PEP 810: Explicit lazy imports"
 
 [^focus]: [[src 2026-11-30 python docs]]
+
+[^explain]: [[src 2026-12-29 python application trials#Language and representation]] · [[src 2026-11-30 python docs]].
 
 > [!lesson-nav] Python · 22 of 54
 > [[Python Exceptions and Context Managers|← Previous]] · [[_Python|Topic map]] · [[Python Type Hints and Type Checkers|Next → Type Hints and Type Checkers]]

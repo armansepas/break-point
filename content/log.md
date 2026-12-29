@@ -59,3 +59,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Extend 37 recall files with worked incidents, rehearse upgrade failures and test Rust and RustJX projects.
 - [2026-12-29] enrich | Add 48 recall questions across three subjects, exercise recoverable menu publication and validate data-layer failure cases.
 - [2026-12-29] enrich | Add Git merge and release practice, extend 63 front-end banks and complete map and interview cross-links across all 52 subjects.
+- [2026-12-29] enrich | Teach request execution, POST bodies, storage decisions, message delivery, language semantics and system behavior before labs.

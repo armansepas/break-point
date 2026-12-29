@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [sqlite, enriched, howto]
@@ -22,6 +22,12 @@ tags: [sqlite, enriched, howto]
 An order can have a missing region, an explicitly empty region and a matching search term. Preserve the distinction when extracting fields and maintaining a text index.[^focus] [Check yourself](#check-yourself)
 
 A grocery application stores product cards as JSON documents, text representing named fields and arrays. Checkout needs exact region filtering. A shopper typing “rice” needs whole-word search. An importer must distinguish a supplier who omitted a region from one who explicitly cleared it. A single substring filter cannot satisfy all three.
+
+## Why searching a word differs from reading a field
+
+A menu document might store a title, a price and directions. Reading the price follows a known path through the document. Finding every dish whose description mentions ginger starts with a word and asks where it occurs. Those requests run in opposite directions.
+
+An expression index can organize rows by a particular extracted value. A full-text index instead records which documents contain each searchable term. If the searchable text lives in another table, its index must follow edits and deletions there. A successful lookup of the current menu by identifier can coexist with stale search results because the two paths read different representations of the same content.[^mechanism]
 
 ## Read documents without losing absence
 
@@ -113,6 +119,8 @@ Expect only 1 on a build with R*Tree. A conventional index on a customer ID is p
 
 > [!success]- Worked solution
 > Use `SELECT m.id,count(t.key) FROM menu m LEFT JOIN json_each(m.doc,'$.tags') t ON true GROUP BY m.id`. An empty array gives zero matches. Check `json_type` before applying the supplier patch. For stale search inspect the update trigger and its old term deletion, then run the external-content integrity check on a copy. Repair maintenance and rebuild once. Repeat insert, update, delete and rollback checks from [[SQLite JSON and Search Indexes#Recover a search index that looks populated]].
+
+[^mechanism]: [[src 2026-12-29 sqlite production workflows#Search]]
 
 [^focus]: [[src 2026-12-29 sqlite production workflows#Search]]
 

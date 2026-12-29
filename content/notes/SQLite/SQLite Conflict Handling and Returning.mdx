@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [sqlite, enriched, howto]
@@ -22,6 +22,12 @@ tags: [sqlite, enriched, howto]
 A duplicate identity can mean a harmless retry, a newer revision or a conflicting request. Make the database distinguish these cases and inspect what survives rollback.[^focus] [Check yourself](#check-yourself)
 
 Two offline tablets report the same receipt A. The server sends revision 2 with a corrected amount. An older revision 1 arrives afterward. A blind update would undo the correction, and ignoring every duplicate would keep the first mistake. The business needs the highest authorized revision.
+
+## When two arrivals mean one business event
+
+An offline tablet sends receipt 42. The server already has receipt 42 because the earlier reply disappeared. A uniqueness constraint can detect the collision. It cannot tell whether the new arrival is the same receipt, a later correction or a numbering mistake on another tablet. The chosen unique key and the update policy together supply that meaning.
+
+An upsert can leave the original row alone or update selected values from the proposed row. A version comparison can protect a newer correction from an older retry. If that condition prevents any change, there may be no returned row. A caller that needs to distinguish “already current” from “conflicting details” must still compare the stored business values.[^mechanism]
 
 ## Compare incoming and stored rows
 
@@ -105,6 +111,8 @@ SQLite buffers RETURNING output during the modification. Returning every column 
 
 > [!success]- Worked solution
 > Reuse the saved result only for 500. Report a payload conflict for 501, then select the row to verify revision and amount. For reporting, read the final row inside the transaction and persist a pending notification there. Publish only a committed intent and tolerate retries with a stable operation ID. A trigger result alone still does not prove commit. Reproduce this in [[SQLite Conflict Handling and Returning#Compare incoming and stored rows]].
+
+[^mechanism]: [[src 2026-12-29 sqlite production workflows#Writes]]
 
 [^focus]: [[src 2026-12-29 sqlite production workflows#Writes]]
 

@@ -23,6 +23,12 @@ Record work with a sale, wake a listener and reclaim abandoned work. A missed si
 
 Olive Kitchen accepts orders 42 and 43. One chime sounds. Should the kitchen print one ticket or two? A printer that turns each chime into one ticket will leave somebody hungry.
 
+## What happens in the gap after a sale
+
+Saving an order and telling a kitchen printer are two separate actions. Send first and the sale might roll back after a slip appears. Commit first and a crash might leave a paid order with no slip. Reversing the order of the calls simply moves the failure window.
+
+An outbox changes what the database promises. It saves the order together with a durable instruction to print. A worker can discover outstanding instructions after a restart. A notification can wake that worker quickly, while scanning the table recovers work missed during a disconnect. The final uncertainty now sits at the printer. If it accepts a slip just before the worker fails, repeating the instruction is safe only if the receiving end can recognize that delivery.[^mechanism]
+
 ## Separate the signal from the work
 
 An outbox is a table of actions the application owes. Row `e1` means “dispatch order 42”. A notification signals that the worker should look at the table. Two rows can produce one signal. The row also survives while the printer is disconnected.[^focus]
@@ -158,6 +164,8 @@ A public timetable display can simply fetch the latest schedule again. A missed 
 
 > [!ai] Verified
 > PostgreSQL 19.0 and psql on a private local socket gave one wake, claims 1 and 2 for e1, then update counts 0 and 1. The lab simulates timeout and uses one session. It does not measure printer delivery or concurrent worker fairness.
+
+[^mechanism]: [[src 2026-12-29 postgresql production workflows#Dispatch]]
 
 [^focus]: [[src 2026-12-29 postgresql production workflows#Dispatch]]
 

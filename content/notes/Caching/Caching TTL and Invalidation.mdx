@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid]
 aliases: [TTL, time to live, cache invalidation, cache expiry, EXPIRE, versioned keys, negative caching]
 tags: [caching, redis, valkey]
@@ -20,6 +20,12 @@ tags: [caching, redis, valkey]
 ## 80/20
 
 Invalidate a saved price when the owner edits it, and give the copy an expiry time. A five-minute lifetime limits how long that copy can survive if an import misses the invalidation.[^focus] [Check yourself](#check-yourself)
+
+## Two clocks can disagree about freshness
+
+The kitchen changed a price at noon. A slow reader that obtained the old price just before noon writes it into a cache at 12:01 with five minutes to live. The expiry clock now measures time since the copy was stored. It has no knowledge that the source already changed.
+
+Removing the key at noon cannot cancel a read already in progress. If the application needs a tighter promise, it can compare source revisions when publishing or select a different key for each current version. Each strategy depends on a trustworthy way to determine the current revision. A short lifetime alone limits reuse of that particular copy after insertion.[^mechanism]
 
 > [!ai] Saffron · Try it
 > A manager closes a dish. How long could it remain in a saved search result?
@@ -188,6 +194,8 @@ try {
 > Both Redis 8.12.2 and Valkey 9.2.2 returned minus two, about 60, minus one, about 60 and minus two. Minus two means absent. Minus one means present without an expiry. A normal overwrite removed the first timer. KEEPTTL retained the deadline established by the preceding timed SET.
 >
 > For a fixed campaign end, resetting the full duration on every edit could extend the offer. Preserve a valid existing deadline or set the intended absolute expiry. Test a missing key independently because it has no deadline to preserve.
+
+[^mechanism]: [[src 2026-12-29 caching production workflows#Expiry]]
 
 [^trial]: [[src 2026-12-29 caching production workflows#Expiry]]
 

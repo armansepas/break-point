@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "GPT-6 · unknown · Codex"
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
 aliases: [Node streams, backpressure, stream.pipeline, highWaterMark, NDJSON export, Readable.from]
 tags: [node, backend, streams]
@@ -20,6 +20,14 @@ tags: [node, backend, streams]
 ## 80/20
 
 Let the slower side set the pace. When a write returns false, that chunk was accepted. Pause until the drain signal before writing more.[^focus] [Check yourself](#check-yourself)
+
+## Why an accepted write can tell you to stop
+
+A file reader produces four blocks while a customer's connection carries one. Three blocks have to wait somewhere. Repeat that imbalance and a fast reader can fill the server's memory even though the complete file never appears in a single variable. A stream makes incremental processing possible. **Backpressure** communicates when the producer needs to slow down.
+
+When a writable stream returns `false` from `write`, it has already taken responsibility for that block. The signal concerns the *next* block. Sending the same block again after `drain` duplicates data. Ignoring the signal leaves more data queued. The threshold is an instruction about pace, so a single large write can take the queue past it.
+
+A transform can change the arithmetic. A small compressed input might expand into many blocks of output. Counting incoming bytes alone then gives a poor estimate of downstream memory. Each stage needs to respect the slower side, and a disconnected client needs a way to stop the file reader as well.[^exposition]
 
 > [!ai] Saffron · Try it
 > A dish export is larger than available memory. Must it fit in memory at once?
@@ -236,6 +244,8 @@ The file contains A, B, B, C only under load. How could a test reproduce the fai
 
 [^1]: [[src 2026-11-29 node-backend docs]]: stream (Types of streams, Buffering, `stream.pipeline`, `getDefaultHighWaterMark`, `readable.pipe` caveat)
 [^2]: [[src 2026-11-29 node-backend docs]]: learn "Backpressuring in Streams"
+
+[^exposition]: [[src 2026-12-29 node service drills]], [[src 2026-11-29 node-backend docs]]
 
 [^focus]: [[src 2026-11-29 node-backend docs]]
 

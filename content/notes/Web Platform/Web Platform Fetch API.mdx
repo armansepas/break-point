@@ -21,6 +21,32 @@ tags: [web, http, javascript]
 
 A completed fetch can still return a 404. Check the status before treating the body as a successful result.[^focus] [Check yourself](#check-yourself)
 
+## How a JavaScript value becomes a POST
+
+A buyer chooses two tickets. On the page, `2` might be a number in a JavaScript object. On the wire, the server receives a sequence of bytes. The browser and the server need an agreement for turning one into the other. That agreement explains most of the options in a call to `fetch`.
+
+### One order, three representations
+
+In memory, `{ quantity: 2 }` has a property whose value is a number. `JSON.stringify` produces the text `'{"quantity":2}'`. Sending that string as a body gives Fetch text it can encode as bytes. The `Content-Type: application/json` header tells the receiver which reading rules to apply. Adding that header alone never calls the serializer. Passing an ordinary object where a string is expected can give the server the very unhelpful text `[object Object]`.
+
+A traditional form might send `quantity=2`. The digits look the same, but a form reader usually yields a string. The receiving code must decide whether `"02"`, `"2.0"` and an empty field are acceptable. An upload form might instead send a file alongside that field. Its parts need separators. With `FormData`, leave the content type to the browser so the separator named in the header matches the one in the body.
+
+The [[Web Platform HTTP Methods|method]] supplies another independent fact. POST asks the target resource to process the enclosed representation according to its rules. A search endpoint might calculate a quote without saving anything. A sale endpoint might create a ticket. Sending identical JSON twice says nothing on its own about whether a second ticket should exist.
+
+### What became available at each await?
+
+First the browser needs an accessible response. It can hand you a `Response` once status and headers are available, even while the final bytes are still crossing the network. A 409 conflict can therefore fulfill the [[Programming Fundamentals First Words#Promise|promise]] from `fetch`. The server successfully explained why it refused the purchase.
+
+Then `response.json()` consumes the body and interprets it as JSON. If the connection breaks midway, this second wait can fail after the first succeeded. A perfectly complete HTML sign-in page can also fail here. Even a successful 204 normally has no body to parse. Decide what the endpoint promises for each status before deciding which reader to call.
+
+Finally the parsed value still needs a meaning. `{"quantity":"two"}` is valid JSON. It violates an agreement that requires a numeric quantity. That third decision belongs to application validation. Logging only “request failed” collapses a network failure, a deliberate refusal, an unreadable body and an unexpected value into one mystery.
+
+### When the browser hides the answer
+
+A browser may need permission from a different origin before sending a JSON POST. If the [[Web Platform CORS and Preflight|preflight]] fails, the purchase request can be withheld. If the purchase goes through and its response lacks the required permission, the browser can withhold the answer from the script instead. Both situations can leave the same error in the page.
+
+This distinction matters more than the text of the exception. A lost reply cannot establish that the sale failed. A durable attempt identifier lets the seller recognize the same intention again. See [[Next.js POST Requests and Live Receipts#Start at the button|the path from a button to a receipt]] for what must survive across a retry.[^exposition]
+
 > [!ai] Saffron · Try it
 > The [[Programming Fundamentals First Words#Request|request]] finished but the [[Programming Fundamentals First Words#Server|server]] replied with a failure. Why did the page still try to draw a card?
 
@@ -408,6 +434,8 @@ Run [[Web Platform Concurrent HTTP Edits#Run two editors on one machine|two over
 [^3]: [[src 2026-11-29 web-platform docs]]: Using the Fetch API (Canceling a request), AbortSignal.timeout()
 [^4]: [[src 2026-11-29 web-platform docs]]: Window: fetch() method (Exceptions)
 [^5]: [[src 2026-11-29 web-platform docs]]: CORS guide (Functional overview)
+
+[^exposition]: [[src 2026-12-29 ticket office]], [[src 2026-11-29 web-platform docs]]
 
 [^focus]: [[src 2026-11-29 web-platform docs]]
 

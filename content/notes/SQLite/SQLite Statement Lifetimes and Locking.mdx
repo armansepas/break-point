@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [sqlite, enriched, howto]
@@ -22,6 +22,12 @@ tags: [sqlite, enriched, howto]
 A reused statement can retain an old parameter, and a reused read transaction can retain an old decision. Reset the state that actually owns the mistake.[^focus] [Check yourself](#check-yourself)
 
 A kiosk assigns order 1 to Ada. Order 2 arrives without an assignee but prints Ada’s name. A separate kiosk tries to reserve two items after another writer has already sold one. Both bugs look like stale data. The first lives in a statement. The second lives in a transaction.
+
+## The program, its inputs and the current result
+
+SQLite turns the text of a statement into a small executable program. A placeholder gives that program a slot for a value such as the receipt number. Binding fills the slot. Stepping runs the program until it produces a result row, reaches completion or encounters a problem.
+
+A row means a result is available now. It need not be the final result, and an unfinished statement can hold a read open while the application waits for a person. Resetting rewinds the execution while retaining the bound values unless cleared or replaced. That distinction explains how a reused statement can accidentally retrieve the previous customer’s receipt when a new binding is omitted.[^mechanism]
 
 ## Run one statement three times
 
@@ -125,6 +131,8 @@ A long-lived result cursor can also retain a read snapshot. In WAL mode a checkp
 
 > [!success]- Worked solution
 > Bind slot 2 to NULL on iteration 2 and explicitly bind Ada again on 3, or clear every iteration and bind only for 1 and 3. Require exactly one unassigned line. For initial contention retry admission within a deadline. For a stale snapshot end the transaction and redo the read and conditional write. With insufficient stock expect zero updates and no payment intent. Test both schedules from [[SQLite Statement Lifetimes and Locking#Reproduce a stale writer]].
+
+[^mechanism]: [[src 2026-12-29 sqlite production workflows#Execution]]
 
 [^focus]: [[src 2026-12-29 sqlite production workflows#Execution]]
 

@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [postgresql, enriched, howto]
@@ -22,6 +22,12 @@ tags: [postgresql, enriched, howto]
 Run one stock reservation through a SQL function and an audit trigger, then show which writes disappear together after a failed operation.[^focus] [Check yourself](#check-yourself)
 
 A restaurant has three rice portions. Two mobile clients each ask for two. A manager also wants an audit of real quantity changes, including a nightly stock import that bypasses the mobile application. These requirements have different owners. The reservation has a result the caller needs. The audit must follow every applicable write path.
+
+## Where a database rule gets its authority
+
+A stock adjustment function is an operation callers can choose to invoke. A trigger connects an operation to a table event, so a stock update from a second application can run the same audit logic even if that application has never heard of the function. The difference is who initiates the call.
+
+A row trigger sees one affected row at a time. A statement affecting a thousand rows can therefore cause a thousand audit writes. Those writes normally share the original transaction. A rollback removes both the stock change and its audit rows. This is useful when the audit means “committed changes”, but insufficient when the requirement includes unsuccessful attempts.[^mechanism]
 
 ## Make an audit follow a write
 
@@ -100,6 +106,8 @@ A function used inside a SELECT participates in the caller's transaction. A proc
 
 > [!success]- Worked solution
 > The no-op contributes none. Two real changes contribute two until rollback, then none of those two survive. Application-only logic can miss the import. The AFTER trigger covers matching changes through either route. A failed-attempt log needs a separate deliberate path with its own privacy and durability policy. Test each with one successful write, one rollback and one caller lacking required privileges in [[PostgreSQL Functions and Triggers#Choose who runs the code]].
+
+[^mechanism]: [[src 2026-12-29 postgresql production workflows#Routines]]
 
 [^focus]: [[src 2026-12-29 postgresql production workflows#Routines]]
 

@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [kafka, enriched, howto]
@@ -30,6 +30,12 @@ Kafka’s KRaft controllers agree on cluster metadata, the catalogue containing 
 For three controller voters, two can agree without the third. For five, three must remain. An observer reading the log does not add a vote. On a three-controller installation take one down for maintenance and the other two can still elect a leader. If another is already unreachable, stop the maintenance. Some existing data paths can continue during metadata trouble. Avoid promising that every write fails immediately or that a successful read proves a healthy control plane.
 
 Contrast a topic with three copies and [[Kafka Replication and Acknowledgements#Predict a write|minimum in-sync replicas]] of two. If only one replica remains in sync, all-acknowledged production is blocked even with all controllers healthy. Conversely, enough in-sync copies cannot form a controller majority. Check actual voting and replica sets per operation. Eligible leader replicas can affect which candidates are safe after failures. Check cluster feature level, especially for upgraded clusters, before inferring eligibility from an old rule about the in-sync list.
+
+## Why an election cannot restore an order
+
+The controller catalogue answers “which server should accept the next record for partition 2?” The partition log answers “what did order 42 say?” The catalogue can remain available even if every usable copy of partition 2 is offline. It records where the data belongs without containing the order itself.
+
+Consider three voting controllers and three copies of a particular order partition. Losing one controller still leaves two voters able to agree. Losing a data server instead changes which copies can receive and confirm the next write. A combined server can do both jobs, so a single failure can consume capacity in both groups. Maintenance planning must account for the two roles separately.[^mechanism]
 
 ## Inspect an actual cluster
 
@@ -78,6 +84,8 @@ An operator sees two under-replicated partitions, zero under the configured mini
 
 > [!success]- Worked solution
 > A and C still form a controller majority, but only D remains for the partition. Restore another in-sync copy before stopping B. For old reads inspect the earliest retained offset and compare a known cold position with a hot one. If the position is retained, check remote access, remote read errors and retrieval latency. If it has expired, restore from an independent archive or report the missing history. A consumer reset cannot re-create bytes. See [[Kafka Scenario - Recover a Stalled Pipeline#Reconcile the recovery boundary]].
+
+[^mechanism]: [[src 2026-12-29 kafka production workflows#Operations]]
 
 [^run]: [[src 2026-12-29 kafka production workflows#Local evidence]]
 

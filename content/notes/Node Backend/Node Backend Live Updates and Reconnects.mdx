@@ -21,6 +21,14 @@ tags: [node, backend, howto, enriched]
 
 Choose a transport by the direction and frequency of messages. Give the application its own recovery protocol. After a disconnect, an ordered event ID and retained history can repair the gap even when the old connection is gone.[^focus]
 
+## What must survive a disconnected screen?
+
+A delivery map and a payment ledger both update while someone watches. The map may only need the latest position. Receiving location 44 can make positions 42 and 43 irrelevant. A ledger that skips two entries could hide a charge and a refund even if the displayed balance is correct.
+
+That difference determines what a reconnect must ask for. A snapshot supplies current state. A sequence of identified events supplies intervening changes. To resume after event 41 the server needs an agreed order, a record of later events and a rule for what to do when 41 has aged out. Opening another connection supplies none of those facts.
+
+There is a subtle gap between reading history and starting a live subscription. Event 45 can occur between the two operations. One design subscribes first, buffers new arrivals, then merges them with history by identity. Duplicates become possible, but the overlap can be detected. A silent gap is much harder to repair.[^exposition]
+
 Mina's order switches from paid to ready while her train enters a tunnel. The phone reconnects and shows paid forever. The socket is healthy again. What information does the server need to correct the screen?
 
 ## Decide what the screen owes the user
@@ -161,6 +169,8 @@ A stock ticker can skip old prices. A trade ledger must preserve every accepted 
 > [!success]- Compare the same five inputs
 > For one ticker symbol retain the latest price 5 and count four superseded observations. For the ledger, keep 1 through 3 only if 4 and 5 can be recovered from durable history or explicitly refused before acceptance. Pause the source or disconnect and resume from the last applied trade. Silently dropping the oldest accepted trade changes the record.
 
+
+[^exposition]: [[src 2026-12-29 node runtime field labs]]
 
 [^focus]: [[src 2026-12-29 node runtime field labs#Live delivery]]
 [^ref]: [[src 2026-12-29 node runtime field labs#Live delivery]]

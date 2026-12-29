@@ -21,6 +21,38 @@ tags: [node, backend, http, middleware, pattern]
 
 Trace both directions. If logging wraps the route and waits for it, logging can measure the whole request and see the final status.[^focus] [Check yourself](#check-yourself)
 
+## Why one call creates two directions
+
+A customer asks for dish 7. The kitchen lookup needs a dish number. The access check needs a customer. The timing code needs neither. It needs to know when the attempt began and when the rest of the work ended. **Middleware** lets us express that last job once, even when the work in the middle changes from looking up a dish to changing an address.
+
+Start with an ordinary [[Programming Fundamentals First Words#Function|function]] call. A timer saves the current time, calls a lookup, and subtracts the saved time when the lookup returns. The lookup never calls the timer. The timer was already running and has a place to continue. Now insert a permission check between them. The timer calls the check, the check calls the lookup. The lookup has to finish before the check can finish, and the check has to finish before the timer can finish. That is where the reverse order comes from. Nobody needs to maintain a second list sorted backwards.
+
+### What exactly is next?
+
+Imagine passing the timer a small function meaning “check permission and then fetch dish 7 for this customer.” This is a [[Programming Fundamentals First Words#Callback|callback]]. We could call it `runTheRest`. Frameworks often call it `next`. The timer gets a different rest-of-the-job from the permission check. Inside the check, the remaining job is only “fetch dish 7.” The shared spelling hides two different starting positions.
+
+Passing a function postpones a decision. If we passed the **result** of looking up the dish, we would already have performed the lookup. By passing the ability to start it, we allow a refusal to save the trip to storage altogether. This difference also explains why “call next and then decide” is a serious bug on a purchase route. Changing the eventual reply to 403 cannot take back a sale.
+
+A [[Programming Fundamentals First Words#Promise|promise]] represents an outcome available later. In a chain where `next()` returns a promise for the remaining work, `await` suspends this invocation of the timer until that outcome is available. The saved start time still belongs to that invocation. Another customer can enter the very same timer function while the first one waits. Nothing forces the two customers to finish in arrival order.
+
+### Three places to keep the same number
+
+Suppose a route allows a maximum of five dishes. We can pass 5 to a function that **builds** the check at application startup. The returned function remembers 5 through a [[Programming Fundamentals First Words#Closure|closure]]. This builder is a middleware factory. The limit belongs to a route and can safely outlive any one customer.
+
+The actual basket size belongs to one request. A local variable is enough if only the check needs it. If the invoice writer also needs the validated basket, the check can attach that value to the request's **context**, an object the framework passes along this particular chain. Moving the basket into the factory beside the limit accidentally gives all requests the same storage. Customer B can overwrite A's basket while A waits. A constant policy, a private intermediate result and a fact shared downstream have three different lifetimes.
+
+### The order describes a policy
+
+Consider a restaurant with a public menu and private member prices. A cache remembers a previous response to save the cost of building it again. If the cache answers by dish number before the membership check runs, a member's discounted price can become the public price. Moving the check earlier establishes who is looking. It still leaves a second problem. Two authorized readers can be entitled to different prices. Reuse requires a key that distinguishes the allowed representations, or a decision to keep those responses private.
+
+Timing introduces a different constraint. A timer outside the cache measures the experience of both readers. A timer inside measures only the work on a cache miss. Both clocks can be correct while reporting wildly different averages. Draw the early exits before choosing the location of a measurement. Anything behind an exit sees a selected subset of traffic.
+
+### Where a wrapper stops helping
+
+A route handler translates a particular incoming request into a particular reply. Middleware controls which handlers get a turn and what surrounds that turn. A business rule such as “a refunded ticket cannot be redeemed” has to survive a second entrance, perhaps a background importer with no HTTP request. Put that decision next to the state change and have both entrances use it. A route check can still reject obviously unsuitable requests early.
+
+Finally, “the next function finished,” “the server finished writing” and “the customer read the receipt” are separate observations. A handler can return a response with a body still being produced. Express also uses `next` to dispatch work without promising the caller an awaitable completion signal. The spelling of the call alone tells you very little. The [[Hono Request Lifecycle#Who owns the response|Hono response contract]] and the framework comparison below show which conclusions each observer can draw.[^exposition]
+
 > [!ai] Saffron · Try it
 > Every dishes [[Programming Fundamentals First Words#Request|request]] needs timing and an account check. Which step should run first?
 
@@ -694,6 +726,8 @@ A rollout changes who may export a report. A dry run computes what the new rule 
 [^body]: [[src 2026-12-29 middleware experiments#Body readers]]
 
 [^lab]: [[src 2026-12-29 middleware experiments#Checkout source]]
+
+[^exposition]: [[src 2026-12-29 middleware experiments]], [[src 2026-12-29 request execution]], [[src 2026-11-29 node-backend docs]]
 
 [^focus]: [[src 2026-11-29 node-backend docs]]
 

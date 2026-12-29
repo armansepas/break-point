@@ -21,6 +21,28 @@ tags: [nextjs, http, sqlite, react]
 
 A ticket sale can be saved even if the browser never receives the receipt. Keep the attempt number through a retry, verify the saved result, then refresh what the buyer sees.[^focus]
 
+## Follow the purchase across three kinds of state
+
+Mina changes a quantity from one to two. The button already says “Buy two.” No sale exists yet. The selected number lives in the page. A saved order will live at the seller. A separate departures board may still display yesterday's snapshot of availability. These three copies change for different reasons, which is why a working button can coexist with a stale screen.
+
+### What actually crosses the boundary?
+
+In a native form, named controls supply fields. A field called `quantity` with the visible value 2 normally arrives as text. A server function attached to the form can receive those fields as `FormData`. React and Next arrange the POST that invokes it. The notation looks like passing a local function, but the server receives a message. It cannot inspect an arbitrary variable in the browser's memory.
+
+An independent mobile client needs an address and a documented message format. A [[Next.js Route Handlers|Route Handler]] can expose that contract. A browser calling it with [[Web Platform Fetch API#One order, three representations|JSON]] has to choose how to encode the data and interpret the returned status. The two entrances can call the same purchase function. That function still needs a trusted customer identity, a current price and a rule for competing buyers.
+
+### The instant a decision becomes durable
+
+Imagine only one ticket remains. Two browsers both read “1 available.” That observation grants neither one a reservation. A seller can arrange for the change to succeed only if stock is still positive, then save the receipt with that change in one transaction. A transaction groups changes so a failure cannot leave half the sale saved. The losing buyer needs an explanation even if their browser sent a completely valid form.
+
+Now change one detail. A single buyer sends twice after losing the reply. Stock protection alone permits two sales if there were two seats. The seller also needs to recognize repeated delivery of the same intention. Store the attempt identity alongside the decision and compare the submitted details on reuse. A deliberate second purchase gets a fresh identity. Two buyers competing and one buyer retrying are different problems.
+
+### Why the receipt can be right while the board is wrong
+
+The mutation can return the newly saved receipt directly. A board might read a previously stored result to avoid rebuilding it for every visitor. Refreshing the screen asks for another rendering. Whether that rendering reads fresh stock depends on the [[Next.js Caching and Revalidation|reuse policy]] of its data source. Invalidation tells a particular cache to reconsider what it holds. It cannot repair an incorrect sale.
+
+Finally, the seller can display the receipt while an unrelated seat map is still being prepared. [[Next.js Streaming a Menu|Streaming]] changes when the reader sees each piece. It offers no extra guarantee about which writes were saved. Keep the purchase decision independent of a slow optional panel and the panel can fail without inviting the customer to pay again.[^exposition]
+
 ## Start at the button
 
 A buyer taps **Buy two**. One button press means one intended purchase. A POST is a request asking the receiver to process the supplied information. That might create a purchase, calculate a quote or search a timetable. Only the first operation should change the sold count. Read [[Web Platform Fetch API#2. Sending data|how a request body travels]] before running the desk.
@@ -416,6 +438,8 @@ The office now shows a sponsor message from a slow service. Keep purchases usabl
 
 > [!ai] Verification
 > The production build ran on Node 24.22.3 and Next.js 16.5.3. A local Chromium test saw the loading state, reloaded, withheld the first 201 after the write, replayed the same identifier for 200, navigated home and back, checked 400, 409, 415 and 422, and sent concurrent copies. The table records that run. The private account, upload and sponsor designs are transfer exercises.
+
+[^exposition]: [[src 2026-12-29 paper ticket actions]], [[src 2026-12-29 ticket office]]
 
 [^focus]: [[src 2026-12-29 ticket office#Mutations and navigation]]
 [^versions]: [[src 2026-12-29 ticket office#Lab versions]]

@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [kafka, enriched, howto]
@@ -38,6 +38,12 @@ table  r1  r2           final committed keys after a write failure
 ```
 
 If audit reaches 3, can support promise all three rows are queryable? No. Audit is another reader. Even a sink's position needs interpretation against its own write and commit contract.
+
+## Three places can remember different progress
+
+A file reader knows where a receipt ends in the input file. Kafka knows where the emitted record sits in its partition. A database writer knows whether its insert committed. All three can describe receipt 42 with different numbers because each number addresses a different piece of storage.
+
+A source task can publish the receipt and stop before its input position is saved. Reading that part of the file again can produce a second record at a new Kafka position. A sink that treats each position as a new sale would charge twice. A stable receipt identity lets the destination recognize the same sale even when it arrived through two different records. The connector's restart behavior and the destination's write policy therefore belong in the same design.[^mechanism]
 
 ## Load a real plugin
 
@@ -108,6 +114,8 @@ For an incompatible payload, preserve topic, partition, offset and the original 
 
 > [!success]- Worked solution
 > Inspect `grep -i 'failed to find' /tmp/connect.log`, then restore the path and verify r1 at offset zero on a clean topic. Increasing the consumer timeout cannot install a plugin. For r3, commit a unique event ID and the business change in one database transaction. On conflict compare the stored payload or fingerprint. Ignore an identical repeat, flag a mismatched event and require a distinct correction carrying its own version. A blind overwrite hides corruption. See [[Kafka Replay and Delivery Guarantees#Compare two identifiers]].
+
+[^mechanism]: [[src 2026-12-29 kafka production workflows#Connect]]
 
 [^run]: [[src 2026-12-29 kafka production workflows#Local evidence]]
 

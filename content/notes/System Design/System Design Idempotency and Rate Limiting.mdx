@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [mid, senior]
 aliases: [Idempotency, Idempotency key, Idempotent API, Rate limiting, Token bucket, HTTP 429, Load shedder]
 tags: [enriched, system-design, idempotency, rate-limiting, api-design, reliability]
@@ -35,6 +35,14 @@ Give one checkout attempt a stable key. If the reply disappears, retry with that
 A customer on a train taps **Submit order**. The request reaches the [[Programming Fundamentals First Words#API|API]] and the row is saved, but the [[Programming Fundamentals First Words#Response|response]] is lost in a tunnel.
 The app retries. Without protection, the owner now sees **two** identical orders.
 The same week, a scraper hammers `GET /dishes?page=…` 200 times a second and search slows for everyone.
+
+## Why a repeated action and a repeated request count differently
+
+A repeated request consumes work even when it creates no new business result. **Idempotency** means that repeating the same intended operation leaves the agreed effect unchanged. A rate limit controls the amount of traffic a caller can send over time.[^mechanism]
+
+A club offers one membership renewal for the coming year. A member submits it, loses the reply and retries twice. There are three incoming requests, one intended renewal and perhaps three lookups of a saved result. Keeping a record of the renewal under an operation identifier allows the service to return the earlier outcome. Keeping the identifier and the completed change together closes the gap where a retry could repeat the change.
+
+Now two different members renew at once. Their forms may have identical fees and dates. Comparing form contents alone could merge unrelated actions. Scope each identifier to its owner and operation, and check whether repeated use carries the same intent. The traffic limit must still account for the cost of processing those lookups.
 
 ## The picture
 
@@ -262,6 +270,8 @@ A provider enforces ten calls in every rolling second. Can eight calls at 0.99 s
 > [!ai]- Earlier checks (2026-11-29, PostgreSQL 19.0, Node 24.22.3, TypeScript 7.0.2)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > SQL ran with literal values in place of `$n`: the first claim returned `claimed`, the retry returned 0 rows and replayed `{"status": 201, "orderId": 3}`, and there was exactly 1 order row. [[Programming Fundamentals First Words#Concurrency|Concurrency]], tested with two psql sessions: the second claim blocked until the first committed, then got 0 rows and read the saved response; after a rollback the second claim succeeded. The token bucket passes `tsc --strict`; a `node:test` test with a fake clock got 10 OKs, then `{ ok: false, retryAfterSec: 1 }`, then one OK after 1 s.
+
+[^mechanism]: [[src 2026-12-29 systems practice labs]]
 
 ## Related
 

@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [mid, senior]
 aliases: [cache stampede, dogpile, thundering herd, request coalescing, single-flight, cache lock, TTL jitter, stale-while-revalidate in app]
 tags: [caching, redis, valkey, concurrency]
@@ -20,6 +20,12 @@ tags: [caching, redis, valkey, concurrency]
 ## 80/20
 
 When a popular entry expires, let one request reload it while the others await that result. Sharing work inside one process can still leave four processes making four separate database calls.[^focus] [Check yourself](#check-yourself)
+
+## Why a popular key behaves differently at expiry
+
+A request takes half a second to rebuild a menu. At one hundred arrivals per second, roughly fifty callers may arrive before the first replacement is ready. Each can observe the same absence and start the same expensive query. The extra load can lengthen the query, letting even more callers join the burst.
+
+Sharing one in-flight calculation breaks that feedback loop for callers that can see it. A shared promise inside one process leaves other processes free to start their own fills. A time-limited lock coordinates more callers, but a slow holder can finish after its lease expires. An old result still needs protection from overwriting a newer one.[^mechanism]
 
 > [!ai] Saffron · Try it
 > A popular list expires as hundreds of users refresh. What protects the [[Programming Fundamentals First Words#Database|database]]?
@@ -220,6 +226,8 @@ Worker A acquires a lease at second 0 for five seconds and reads revision 3. At 
 > It can keep A from deleting B’s lock if the comparison and deletion are atomic. It cannot stop a separate unguarded publication of 3. Protect the publication itself with a current ownership or revision check where the value is stored. A separate check followed by a write can race again.
 >
 > Pause A after its read and let B finish first. Require the stored value to remain 4. If the protected operation is a payment, enforce identity at the payment boundary regardless of cache leadership.
+
+[^mechanism]: [[src 2026-12-29 caching production workflows#Expiry]]
 
 [^trial]: [[src 2026-12-29 caching production workflows#Tracking]]
 

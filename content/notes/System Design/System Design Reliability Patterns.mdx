@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6 · unknown · Codex"
 levels: [mid, senior]
 aliases: [Timeouts, Retries, Exponential backoff, Jitter, Circuit breaker, Load shedding, Cascading failures, Graceful degradation, Deadline propagation]
 tags: [enriched, system-design, reliability, resilience, retries]
@@ -35,6 +35,14 @@ Give the whole operation a deadline and choose one place to retry safe requests.
 Saffron's [[Programming Fundamentals First Words#API|API]] calls a CV-parsing service when a customer uploads a CV. Picture the day that service slows from 200 ms to 30 s (a teaching scenario).
 API requests wait, connections pile up, the API's worker pool fills, and now **menu search** fails too, though it never touches the CV parser.
 Every API [[Programming Fundamentals First Words#Server|server]] retries 3 times, so the parser gets 3× the traffic exactly while it's struggling. It never recovers until someone restarts everything.
+
+## Why waiting longer can make an outage spread
+
+A request that is waiting can still occupy a connection, a worker slot or memory. A sudden increase in waiting time can consume those limited resources even when the number of arrivals stays constant.[^mechanism]
+
+Suppose a booking service holds one connection per request and normally receives ten requests a second. With a steady half-second wait, about five connections are busy on average. A dependency that begins taking five seconds creates demand for about 50 simultaneous connections. A pool of 20 fills and later requests begin waiting before their own work starts.
+
+A timeout bounds a single wait. A limit on simultaneous calls protects capacity for other work. A circuit breaker temporarily stops attempting an operation after repeated failures and later admits probes to see whether service has recovered. These controls answer different parts of the timeline. Retrying every timeout immediately can add more demand at precisely the moment spare capacity has disappeared.
 
 ## The picture
 
@@ -252,6 +260,8 @@ What if the gateway returns after 300 milliseconds but a storage attempt keeps r
 > [!ai]- Earlier checks (2026-11-29, Node 24.22.3, TypeScript 7.0.2)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > `withRetry` and `CircuitBreaker` pass `tsc --strict`. `node:test` tests: transient errors retried then succeeded (3 calls, 2 sleeps); a non-retryable error made 1 call; a hung call was cut by `AbortSignal.timeout` and rejected with `TimeoutError` after 2 tries; the breaker tripped after 3 failures, failed fast without calling the dependency, closed after a successful half-open trial and re-opened after a failed one. The article shows its formulas as images, which the text capture lost, so the exact `random(0, min(cap, base × 2^attempt))` form here is our reading of "Full Jitter", not a quote.
+
+[^mechanism]: [[src 2026-12-29 systems practice labs]]
 
 ## Related
 

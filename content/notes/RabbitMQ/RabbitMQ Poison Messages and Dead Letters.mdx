@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [rabbitmq, enriched, howto]
@@ -22,6 +22,12 @@ tags: [rabbitmq, enriched, howto]
 A failed delivery can return immediately, wait for another attempt, or leave the work queue permanently. Test the counter your retry policy actually uses.[^focus] [Check yourself](#check-yourself)
 
 The label printer sees `quantity=blue`. Retrying it a thousand times cannot turn blue into a number. A valid label arriving during a printer outage looks equally unsuccessful to a dashboard. Decide which input or dependency must change before another attempt has value.
+
+## Why moving a failed message changes the failure
+
+One ticket fails because the receipt store is offline. Another fails because it has no order identifier. Time might repair the first condition. The same bytes sent back to the same parser cannot supply the missing identifier. Requeueing both immediately spends worker time on failures that still have the same cause.
+
+Dead-lettering asks the broker to route a failed or expired message through an exchange. That introduces a second delivery path with its own bindings and storage requirements. A disappearing message in the original queue alone provides no evidence of arrival at the review queue. The receiving process needs both the original business context and a reason to believe the problem was corrected before retrying.[^mechanism]
 
 ## Watch two counters diverge
 
@@ -109,6 +115,8 @@ The sample hardcodes queue arguments to stay reproducible. In a managed deployme
 
 > [!success]- Worked solution
 > Expect acquired count 2 with no counted delivery failure so far. Keep the final rejection without requeue, then require the exact ID and rejection reason in review. An empty source alone cannot pass. Pause or sharply limit provider attempts, isolate the malformed address and keep valid backlog durable. Resume with a bounded probe showing provider acceptance and business receipts. Watch retry rate and backlog age as concurrency rises. Use [[RabbitMQ Worker Capacity and Recovery#Count work in two places]] to include in-flight jobs.
+
+[^mechanism]: [[src 2026-12-29 rabbitmq production workflows#Dead letters]]
 
 [^run]: [[src 2026-12-29 rabbitmq production workflows#Local evidence]]
 

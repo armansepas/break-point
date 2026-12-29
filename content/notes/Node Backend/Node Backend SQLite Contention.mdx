@@ -21,6 +21,14 @@ tags: [node, backend, howto, enriched]
 
 A read transaction can keep seeing yesterday’s snapshot after another connection commits. In WAL mode a stale reader must end its transaction and reconsider the decision. Waiting alone cannot turn that old view into the current one.[^focus]
 
+## Why waiting cannot repair an old decision
+
+Two kitchen terminals read the same final portion. Under write-ahead logging, a reader can keep a stable view while another connection appends newer changes. This lets a long report finish without suddenly mixing old and new rows. It also means a reader's view can fall behind the latest committed state.
+
+Terminal A sells the portion. Terminal B wants to turn its earlier read into a write. Simply waiting for A to leave would still leave B reasoning from a world with one portion. SQLite can refuse that upgrade. B needs to end the old transaction and repeat the decision against a fresh view. Replaying only the final write would preserve the stale reasoning.
+
+Taking the writer position before reading changes where competition happens. The second writer now waits or fails before reaching the decision. The price is occupying that scarce position during the read. Keep unrelated network calls outside it.[^exposition]
+
 A shop has one bowl left. Two counters show one. Mina completes her purchase at counter B. Counter A still displays one, then its update fails. Did the stock change disappear?
 
 ## Draw two independent connections
@@ -153,6 +161,8 @@ A payment operation succeeds externally, then the local write fails busy. Should
 > [!success]- Draw the two owners
 > A database rollback cannot cancel an effect owned by the payment service. Persist a stable operation identity, query the payment outcome and reconcile before repeating. First test a pure local transaction using [[Node Backend Scenario - Recover a Live Kitchen#Lose the reply twice|the replay lab]], then explicitly model the external boundary.
 
+
+[^exposition]: [[src 2026-12-29 node runtime field labs]]
 
 [^focus]: [[src 2026-12-29 node runtime field labs#Database locks]]
 [^ref]: [[src 2026-12-29 node runtime field labs#Database locks]]

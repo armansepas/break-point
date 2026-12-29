@@ -21,6 +21,14 @@ tags: [node, backend, howto, enriched]
 
 Reuse workers for repeated CPU work. Give every accepted job a completion path, cap the waiting line and handle a worker exit even when there is no result. Separate processes are useful when you need a different executable or independent process lifecycle.[^focus]
 
+## Why free workers and a short queue can still mean a slow service
+
+Two workers each take a long image job. A tiny receipt calculation arrives next. Its own work may take almost no time, yet it waits behind whichever image finishes first. Looking only at the average calculation time hides that delay. Measure submission, assignment and completion separately.
+
+A pool keeps execution resources alive between jobs. A queue holds jobs that have no worker yet. Adding workers can reduce waiting until the workers compete for the same processor or memory. Increasing the queue merely lets more callers wait. Once a receipt's deadline has passed, starting it may waste scarce capacity.
+
+A worker can exit between taking a job and reporting its result. The parent still owes the caller an answer. Keep the assignment until a result or failure settles it. Replacing the worker restores capacity. Repeating the job safely depends on whether its earlier attempt could already have changed something.[^exposition]
+
 The price simulator normally returns in time. A damaged input kills the worker. The next order hangs forever even though the server is alive. Draw the outstanding promises before looking at the code.
 
 ## Name the owner of a job
@@ -174,6 +182,8 @@ A worker charged a card and died before sending its answer. Should the replaceme
 > [!success]- Separate compute from effects
 > Repeating a pure calculation is usually safe. A missing payment reply leaves an unknown outcome. Reconcile by a stable order key with the effect owner before any repeat. See [[Node Backend Capstone - One Ticket After a Retry#Interrupt checkout|the interrupted checkout]]. A shutdown also needs a policy for waiting requests and a final deadline, as in [[Node Backend Graceful Shutdown#Drain a checkout before closing its database|the drain sequence]].
 
+
+[^exposition]: [[src 2026-12-29 node runtime field labs]]
 
 [^focus]: [[src 2026-12-29 node runtime field labs#Isolation]]
 [^ref]: [[src 2026-12-29 node runtime field labs#Isolation]]

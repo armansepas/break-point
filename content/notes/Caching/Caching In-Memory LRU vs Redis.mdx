@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [mid, senior]
 aliases: [LRU cache, lru-cache, Redis vs in-memory cache, Valkey, eviction policy, maxmemory, L1 L2 cache, two-tier cache]
 tags: [caching, redis, valkey, memory]
@@ -20,6 +20,12 @@ tags: [caching, redis, valkey, memory]
 ## 80/20
 
 A local cache can evict the least recently used entry when space runs out. Each process owns its copy. Clearing one leaves three others stale, while a shared Redis entry gives all four one place to check.[^focus] [Check yourself](#check-yourself)
+
+## Where the copy lives changes what a hit costs
+
+A process-local cache can hand back a value without opening a network exchange. A least-recently-used policy, shortened to LRU, evicts an entry that has gone longest without access when space is needed. If three workers hold their own lists, each worker has its own idea of which dishes are popular.
+
+A shared Redis service gives those workers a common place to look. A miss filled by one can help another, and the copy can outlive an application restart. Even a hit now involves sending a request and decoding the result. A local layer above Redis can remove many round trips, at the cost of keeping the additional copies in agreement.[^mechanism]
 
 > [!ai] Saffron · Try it
 > One server remembers a search. Why does the second server still recompute it?
@@ -177,6 +183,8 @@ Each worker permits 10,000 local entries averaging 2,000 bytes of payload. A rol
 > One full worker stores 20 million bytes of values. Twelve workers could store 240 million bytes of values even with only 10,000 distinct hot keys in the entire service. A shared cache does not eliminate these private copies.
 >
 > A few 2-megabyte answers make entry count a poor memory bound. Measure payload distribution, set a byte budget and reject oversized values. Test a cold deployment and compare server misses while old replicas still exist.
+
+[^mechanism]: [[src 2026-12-29 caching production workflows#Tracking]]
 
 [^trial]: [[src 2026-12-29 caching production workflows#Tracking]]
 

@@ -19,6 +19,14 @@ tags: [hono, enriched]
 
 A parcel service receiving `{"count":2}` needs separate decisions about size, meaning and time. A small body can request a negative count. A valid order can arrive before a deadline and finish after it. Place each check where it can still prevent the relevant cost.[^focus] [Check yourself](#check-yourself)
 
+## Small requests can authorize enormous work
+
+The text `{"count":2000000}` fits easily into a small parcel request. Interpreting it as two million labels creates a very different memory demand. A body limit measures the input representation. Validation limits which instructions that representation may express. A deadline bounds how long a caller is prepared to wait.
+
+Order these decisions by what each one needs to know. Counting bytes can begin before a complete document exists. Checking that `count` is a positive integer requires parsing. Checking whether a shop can afford the run may require its account record. Doing that last lookup first spends database capacity on malformed input.
+
+A timeout can produce a response while the label generator is still busy. Releasing the caller and stopping the work require separate cooperation. A generator able to check a cancellation signal between batches can stop before issuing more labels. Already issued labels need an explicit recovery policy.[^exposition]
+
 ## Bound a body before reading it
 
 A body is the sequence of bytes accompanying a request. A byte is one unit of stored data. Under UTF-8 the letter `A` uses one byte and `é` uses two. A four-byte limit accepts `AAAA` or `éé`. A fifth byte changes the response to 413. Count bytes before turning a body into JavaScript objects.
@@ -161,6 +169,8 @@ A timer cannot interrupt synchronous code occupying the same JavaScript thread. 
 
 > [!success]- Answer
 > 11 gets 422, 10 gets 200 and an oversized malformed payload gets 413 first. A proxy can reject before Hono, or the request-ID middleware may be registered after the limit. Move ID generation first and compare an in-process request with a staging request through the proxy, recording accepted sizes. A retry needs a stable operation ID with durable deduplication at the effect boundary or reconciliation of the first job. An HTTP failure alone cannot establish whether printing occurred. Work the failure through [[Hono Scenario - The Slow Partner Import]].
+
+[^exposition]: [[src 2026-12-29 hono middleware guide]]
 
 [^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Body Limit Middleware, Timeout Middleware, Validation. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
 

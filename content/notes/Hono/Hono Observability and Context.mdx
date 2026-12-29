@@ -19,6 +19,14 @@ tags: [hono, enriched]
 
 Two searches start together and the second finishes first. A request ID connects each start to the correct finish. An elapsed time tells you where to look next. Neither proves which person was logged in. Keep identity, correlation and timing separate.[^focus] [Check yourself](#check-yourself)
 
+## A measurement includes only the code it surrounds
+
+A search waits for a pass check, a cache lookup and possibly a database query. A timer around the query can report excellent numbers while the pass check delays every visitor. A timer around the whole route can show a slowdown without identifying which part changed. Nested measurements answer different questions.
+
+If the total is 90 milliseconds and two parallel searches each take 70, their durations can sum to more than the total. A duration measures elapsed time inside a boundary. Overlapping intervals count the same wall time twice. Preserve start and finish relationships before adding measurements together.
+
+A request ID groups the evidence. Storing it on Hono's context gives each simultaneous trip its own label. Passing that label into a later job makes the connection explicit after the response ends. The label helps reconstruct events. It grants no permission to read them.[^exposition]
+
 ## Pair log lines with a request
 
 A log records an event. Hono's `logger()` normally prints a line before the handler and another with the status and elapsed time afterward. By itself the path cannot separate two identical simultaneous searches. Use `requestId` to put a correlation value in [[Hono Request Lifecycle#One request has one context|the context for this request]] and the response.
@@ -157,6 +165,8 @@ A named timer occupies one map entry. Starting the same name again can overwrite
 > Generate a fresh internal ID independently of the supplied header, return it under a documented name and compare two responses. Match proxy completion and handler counters to the same ID. A completed response with a missing end record points toward the log path, while an active dependency and no completion suggest a waiting handler. Parallel work can overlap for 40 milliseconds, leaving 60 milliseconds of elapsed work plus five of overhead. Summing both phases double-counts that overlap.
 
 Practice separating elapsed time from committed effects in [[Hono Scenario - The Slow Partner Import]].
+
+[^exposition]: [[src 2026-12-29 hono middleware guide]]
 
 [^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Logger Middleware, Request ID Middleware, Context Storage Middleware, Server-Timing Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
 

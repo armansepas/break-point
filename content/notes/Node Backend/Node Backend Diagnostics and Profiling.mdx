@@ -21,6 +21,14 @@ tags: [node, backend, howto, enriched]
 
 Measure the slow operation and an unrelated timer together. A late timer suggests the event loop could not service it. A CPU profile can identify running code while a dependency trace accounts for time spent waiting.[^focus]
 
+## Why two equally slow routes need different fixes
+
+A report opens after two seconds. One implementation spent most of that time waiting for storage. Another repeatedly sorted the same rows. A stopwatch at the browser sees the same delay. A processor profile samples where a running program spends its execution time, so these two reports can leave very different evidence.
+
+Imagine a lightweight health check arriving during the delay. A pending database operation can leave room to handle it. A long uninterrupted JavaScript sort occupies the thread that would run the check. Delays on unrelated requests are evidence of shared contention. They still leave several suspects, including a machine busy with other processes.
+
+A sampled stack is a chain of calls. If a report builder appears in most samples above a comparator, it can own much of the total cost while doing little work itself. Inspect the deepest repeated operation and its callers together. Making one comparison cheaper and asking for fewer sorts attack different causes.[^exposition]
+
 The receipt endpoint takes 150 milliseconds longer after a new menu scorer ships. The partner API also takes about 150 milliseconds. Both teams can reproduce the delay. What observation could tell their explanations apart?
 
 ## Measure a second clock
@@ -145,6 +153,8 @@ A new implementation halves sampled scorer time, but users still see the same ta
 > [!success]- Test the critical path
 > Compare matched request traces. The scorer may overlap a slower call or run on only a small fraction of slow requests. Check queueing and dependency waits at the same load. Report the local CPU reduction and the unchanged user outcome separately.
 
+
+[^exposition]: [[src 2026-12-29 node runtime field labs]]
 
 [^focus]: [[src 2026-12-29 node runtime field labs#Runtime evidence]]
 [^ref]: [[src 2026-12-29 node runtime field labs#Runtime evidence]]

@@ -9,7 +9,7 @@ created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [kafka, enriched, howto]
@@ -38,6 +38,12 @@ System.out.println(position.partition() + "/" + position.offset());
 Read this in order. Construct a record. Submit it. Wait for a result. Print where it landed. Waiting inside every loop makes the next submission depend on the previous round trip. Submit several first and collect their results, or attach callbacks that record successes and failures quickly. Bound outstanding work so a slow broker cannot turn an input burst into unlimited application memory. Check both immediate exceptions during submission and later delivery failures. A callback that blocks the client’s network thread can delay unrelated orders.
 
 What does position `2/91` say about the pizza? Only that the producer obtained a location in partition 2. [[Kafka Replication and Acknowledgements#Count the copies|The acknowledgement policy]] specifies what replies the broker had to collect. The oven runs on another timeline.
+
+## Why a quiet shop can wait longer
+
+A courier can leave when a tray fills or when its waiting period expires. The producer similarly collects encoded records for the same partition into a batch. Ten orders headed to one partition can fill a batch quickly. Ten orders spread across ten partitions can leave ten partial batches waiting. The total arrival rate alone does not predict the delay.
+
+Batching shares request overhead and lets compression exploit repeated bytes. A short wait can therefore reduce work per record and sometimes reduce queues under load. The same wait adds delay to isolated orders on an idle connection. A batch becoming ready only makes it eligible to send. Network capacity, broker acknowledgements and retries still influence when the caller learns the outcome.[^mechanism]
 
 ## Run a batching model
 
@@ -98,6 +104,8 @@ Keep delivery timeout at least the request timeout plus linger. A high retry cou
 
 > [!success]- Worked solution
 > A leaves at 2 and B at 3. A constant key concentrates load on one partition and may sacrifice parallel work. Keep the [[Kafka Keys and Partitions#Decide which events must travel together|business ordering boundary]]. Trace the two accepted request IDs, timestamps and stored orders. A late success is consistent with an impatient caller. If there is one order and one event but two printouts, switch to consumer recovery and printer deduplication. A lower linger alone explains neither pair of side effects.
+
+[^mechanism]: [[src 2026-12-29 kafka production workflows#Sending]]
 
 [^focus]: [[src 2026-12-29 kafka production workflows#Sending]]
 
