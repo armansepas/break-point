@@ -4,7 +4,7 @@ title: "Data Science Permutation Tests"
 description: "Count how surprising a five-minute difference would be under a specified random assignment."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 delivery experiments]]"]
+sources: ["[[src 2026-12-29 fixed table probabilities]]", "[[src 2026-12-27 delivery experiments]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -50,6 +50,67 @@ That 0.10 is a **p-value**. Under the stated null and random assignment, a diffe
 
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Data Science#Run the examples|study environment]]. The records illustrate the method.
+
+## Count tables with fixed totals #level/mid
+
+Fisher’s exact test asks how unusual a table of counts is when its row and column totals stay fixed. Imagine six shifts, three with a missed ticket. Give three shifts stickers at random. All three misses land on paper shifts. Only one of twenty assignments does that.[^fisher]
+
+> [!ai] An invented kitchen trial
+> Each shift has one recorded outcome, clear or missed. Every shift was observed and every set of three sticker shifts was equally likely. Decide before the trial whether harm would also trigger investigation.
+
+Write the table on paper. The first row is stickers, with three clear and zero missed. Paper has zero clear and three missed. A **margin** is a total at an edge of this table. Each row and each column adds to three. Once you know the number of clear sticker shifts, subtraction fills the other cells.
+
+| Clear sticker shifts | How the three sticker shifts are chosen | Ways |
+|---|---|---|
+| 0 | Take all misses | 1 |
+| 1 | Pick one of three clear and leave out one of three misses | 9 |
+| 2 | Leave out one clear and take one miss | 9 |
+| 3 | Take all clear | 1 |
+
+Four possible tables do not give four equally likely outcomes. An improvement-only question counts the last assignment, one in twenty. For a two-sided test SciPy counts tables whose probability is at most that of the observed table. The first and last qualify, two in twenty. The two-sided rule concerns table probabilities. Doubling the smaller tail can fail when the margins differ.[^fisher]
+
+In a fresh directory run `uv venv --python 3.12` and `uv pip install scipy==1.18.1`. Save this as `tables.py` and run `uv run --no-project python tables.py`. Each run rebuilds the counts.
+
+```python
+from scipy.stats import fisher_exact
+
+def chance(rows, direction="two-sided"):
+    return round(fisher_exact(rows, alternative=direction).pvalue, 6)
+
+trial = [[3, 0], [0, 3]]
+assert chance(trial, "greater") == 0.05
+assert chance(trial) == 0.1
+assert chance(trial[::-1], "greater") == 1
+assert chance(trial[::-1], "less") == 0.05
+assert chance([[1, 0], [0, 3]]) == 0.25
+print(chance(trial))
+```
+
+Read `trial[::-1]` as “visit the rows backwards.” The first column still means clear. With paper first, zero clear shifts is the smallest possible count. Every assignment gives at least zero, explaining the surprising 1. Check row labels and the saved direction before blaming rounding. Restore the planned comparison. Selecting a direction after seeing the result would change the question.
+
+## When a rare table is ordinary #level/senior
+
+One tester receives one prototype and three standard bulbs. Exactly one bulb survives, the prototype. Under random assignment the prototype has one chance in four of being that survivor. The other possible table has probability three quarters. Only the observed table is as unlikely as one quarter. A two-sided result of one half from doubling is wrong here.
+
+Now change ownership of the draw. One of two factories is selected to receive a process change. Each produces three bulbs. All three from that factory survive and none from the other does. A six-bulb table looks like the kitchen trial, but there were only two possible factory assignments. Under no effect, either assignment gives the same absolute gap. The two-sided assignment probability is one. Retrieve the allocation record before releasing a finding. If it is gone, report the counts and withhold the randomization claim. Review [[Data Science Randomized Kitchen Trials#Decide what changes together|what was assigned]].
+
+## Inspect a reversed experiment
+
+Four independent runs include one failure. One run chosen at random received a patch and failed. Write rows in patch-first order with success first. Calculate the chance of this much harm or worse. A colleague reports 1. Explain how to reproduce that result and decide what to report if the patch was assigned to the oldest machine on purpose.
+
+> [!tip]- Count allowed draws
+> Which single run must receive the patch to put the failure there?
+
+> [!tip]- Check the column
+> Harm means fewer successes in the first row. Compare the two possible directions.
+
+> [!success]- Worked answer
+> With `[[0, 1], [3, 0]]`, one of four choices puts the failure on the patch. The lower tail gives 0.25. The upper tail includes every possible count and gives 1. Deliberately choosing the oldest machine removes the equal-draw argument. Describe the result and plan a randomized repeat. Revisit [[Data Science Permutation Tests#Count tables with fixed totals|fixed totals]].
+
+> [!ai] Verified
+> Ran the isolated table exercise with Python 3.12.10 and SciPy 1.18.1.
+
+[^fisher]: [[src 2026-12-29 fixed table probabilities#Evidence|SciPy 1.18.1]]
 
 ## Enumerate a tiny trial
 

@@ -4,7 +4,7 @@ title: "Machine Learning Risk Scores and Calibration"
 description: "Check whether a warning score of 80 percent means eight late orders in ten comparable cases."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 scikit learn workflows]]"]
+sources: ["[[src 2026-12-29 fixed decision thresholds]]", "[[src 2026-12-27 scikit learn workflows]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -46,6 +46,71 @@ The higher group has more late orders, so its ordering looks useful. But 40% obs
 
 > [!ai] Verified with synthetic data
 > Ran the Python blocks in order with Python 3.13.3 in the [[_Machine Learning#Run the examples|study environment]]. The records illustrate the method.
+
+## Set the action threshold #level/mid
+
+A threshold turns a score into a decision. If dispatch calls at 0.30 or above, scores of 0.29 and 0.30 give different actions. Moving that boundary leaves the underlying forecasts alone.[^threshold]
+
+> [!ai] Dispatch exercise
+> Four independent historical orders had scores 0.1, 0.3, 0.4 and 0.8 at checkout. The second and fourth arrived late. These are untreated outcomes. Charge two points per call and ten per missed delay. Assume a call completely prevents that penalty for this exercise.
+
+Try the alternatives on paper. Calling nobody costs 20. A cutoff of 0.5 calls only the fourth customer and costs 12. At 0.3 the last three receive calls for six points. Calling everyone costs eight. A cutoff just above 0.3 saves one call but misses the second delay, costing 14. The difference between “above” and “at least” is observable even with the same model.
+
+Use a tiny model that copies its closest training neighborhood's fraction of late orders. Each training zone has ten examples. The second has three late orders, so its score is three tenths. These are separate records from the four evaluation orders. See [[Machine Learning Neighbors and Scale#Check yourself|how neighbors vote]].
+
+Create an empty folder, run `uv venv --python 3.12` and `uv pip install scikit-learn==1.10.0`. Save the block as `dispatch.py`. Run `uv run --no-project python dispatch.py` again to reset.
+
+```python
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.model_selection import FixedThresholdClassifier
+
+zones = [[z] for z in range(4) for _ in range(10)]
+late = [int(i < count) for count in [1, 3, 4, 8] for i in range(10)]
+orders = [[0], [1], [2], [3]]
+observed = [0, 1, 0, 1]
+
+def evaluate(limit):
+    rule = FixedThresholdClassifier(
+        KNeighborsClassifier(n_neighbors=10),
+        response_method="predict_proba", threshold=limit, pos_label=1
+    ).fit(zones, late)
+    calls = rule.predict(orders).tolist()
+    missed = sum(y for y, call in zip(observed, calls) if not call)
+    return calls, 2 * sum(calls) + 10 * missed
+
+assert evaluate(0.5) == ([0, 0, 0, 1], 12)
+assert evaluate(0.3) == ([0, 1, 1, 1], 6)
+assert evaluate(0.301) == ([0, 0, 1, 1], 14)
+print(evaluate(0.3))
+```
+
+Each one means late in training and call in the action list. The inner loop counts from zero to nine. For a count of three, only zero, one and two produce a one. The ten exact matches per zone make their numeric spacing irrelevant here. `predict_proba` supplies probabilities, `pos_label=1` selects the late class and `zip` pairs actions with outcomes in order. Keep the original order IDs in a real comparison.
+
+## Investigate a full queue #level/senior
+
+Three calls can be a good decision under the stated costs and still overwhelm two available operators. Keep the two highest scores, 0.8 and 0.4, and the replay costs 14. The missed 0.3 order is obvious afterward. Selecting it from the outcomes would use evidence unavailable to dispatch.
+
+For a second application, imagine inspecting parcels. A missed defect costs ten but an inspection costs five and catches only half of defects. Even at a reliable 0.8 risk the expected saving is four. Inspecting none wins under these assumptions. A required inspection would remove that choice. Confirm the intervention's effect separately before giving the forecast credit for preventing damage.
+
+If calls suddenly double, replay yesterday's scores through both rule versions. Identical decisions on those scores point toward new traffic or changing scores. A discrepancy concentrated exactly at 0.3 suggests a comparison or rounding change. Restore the previous rule and compare both versions on the next complete batch. Pick the threshold on development data, freeze it and estimate cost on later untouched orders. Four examples can check arithmetic and cannot establish a lasting advantage.[^threshold]
+
+## Decide under a call limit
+
+Three scores are 0.6, 0.6 and 0.2 in arrival order. You have one call. A replay shows two calls under a cutoff of 0.6. Build a deterministic selection rule and score it when only the second customer was late. Keep the two-point charge and ten-point penalty.
+
+> [!tip]- Look at the tie
+> Which thresholds can split equal scores?
+
+> [!tip]- Preserve decision time
+> Choose a second ordering fact known before anyone arrives.
+
+> [!success]- Worked answer
+> Rank by decreasing risk then earlier arrival and stop after one. The first gets called and the missed second delay costs ten more, for 12. Neither raising nor lowering one cutoff separates the pair. Picking the late customer after seeing outcomes understates the cost. Revisit [[Machine Learning Risk Scores and Calibration#Investigate a full queue|limited capacity]].
+
+> [!ai] Verified
+> Ran the dispatch block on Python 3.12.10 and scikit-learn 1.10.0. The cost and prevention assumptions are synthetic.
+
+[^threshold]: [[src 2026-12-29 fixed decision thresholds#Evidence|scikit-learn 1.10.0]]
 
 ## Audit a risk bucket
 

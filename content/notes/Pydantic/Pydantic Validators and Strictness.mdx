@@ -3,7 +3,7 @@ id: pydantic/validators-and-strictness
 title: "Pydantic Validators and Strictness"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 pydantic route tags]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -124,6 +124,80 @@ A minimum of 30 and maximum of 20 each satisfy a nonnegative integer rule. Toget
 > A strict less-than test excludes equality. Accept a minimum less than or equal to the maximum.
 >
 > Revisit [[Pydantic Validators and Strictness#The pattern|The pattern]], then [[Pydantic Models and Constraints#Validate after trimming|validate after trimming]].
+
+## Choose a delivery route
+
+A pickup needs a counter number. Delivery needs a street. With two optional fields, an empty order might pass and leave a courier guessing. A **union** means one of several permitted shapes. A **discriminator** is the field that selects one. Here `kind="pickup"` selects the counter rules before any counter is checked.[^lab]
+
+Install `python -m pip install pydantic==2.14.4` in a disposable environment. Save as `routes.py` and run `python routes.py`. Read `Literal["pickup"]` as “only this exact spelling”. The vertical bar joins alternatives. `gt=0` means greater than zero. [[Pydantic Validators and Strictness#The pattern|Strict validation]] rejects the text `"2"` even though it looks like the number 2.
+
+```python
+from typing import Literal
+from pydantic import BaseModel, Field, ValidationError
+
+class Pickup(BaseModel, extra="forbid"):
+    kind: Literal["pickup"]
+    counter: int = Field(gt=0, strict=True)
+
+class Delivery(BaseModel, extra="forbid"):
+    kind: Literal["delivery"]
+    street: str = Field(min_length=1)
+
+class Order(BaseModel):
+    route: Pickup | Delivery = Field(discriminator="kind")
+
+for data in [
+    {"kind": "pickup", "counter": 2},
+    {"kind": "delivery", "street": "Oak"},
+    {"counter": 2},
+    {"kind": "bike", "street": "Oak"},
+    {"kind": "pickup", "counter": "2"},
+    {"kind": "pickup", "counter": 2, "street": "Oak"},
+    {"kind": "delivery", "counter": 2},
+]:
+    try:
+        print(Order(route=data).route)
+    except ValidationError as exc:
+        print([(e["loc"], e["type"]) for e in exc.errors()])
+```
+
+The first two records produce a pickup for counter 2 and delivery to Oak. The next two never reach either model. A missing label produces `union_tag_not_found`. The value `bike` produces `union_tag_invalid`. In both cases the location stops at `route`. Asking the customer to retype their street would leave the selection problem untouched.
+
+#level/mid
+
+The fifth record reaches `route → pickup → counter` and fails with `int_type`. Change the text to a number and the first case proves it works. The sixth has a valid counter plus a stale street left by a form switch. `extra="forbid"` exposes that stale value as `extra_forbidden`. Clear the inactive control when changing modes and keep the server check. The final record reports both a missing street and an unwanted counter. Dispatch follows the supplied tag even when another branch has fields that look useful.[^lab]
+
+#level/senior
+
+For an old numeric code that can legitimately be text or an integer, an untagged union can be appropriate. Try these two interpretations of a badge.
+
+```python
+from pydantic import BaseModel, Field
+class Badge(BaseModel):
+    smart: int | str
+    first: int | str = Field(union_mode="left_to_right")
+
+print(Badge(smart="007", first="007"))
+```
+
+The default smart matcher keeps the exact string match `'007'`. Left-to-right stops when the integer conversion succeeds and returns 7. If the leading zeros identify a different locker, require text. If a route determines who gets a customer address, require an explicit route tag. Depending on a scoring tie between two similar models makes later field additions risky.[^lab]
+
+> [!ai] Verified
+> Pydantic 2.14.4 and CPython 3.13.3 reproduced the seven route results and both badge representations. This model checks shape. A street of spaces needs [[Pydantic Models and Constraints#Validate after trimming|a separate content rule]].
+
+### Add a locker pickup
+
+A third route needs a locker badge. Badge `"007"` must survive unchanged, and a delivery street must never pass into locker instructions.
+
+Extend the union. Check a valid badge, a number instead of text and a stale street. A new client sends a locker order to an older service and gets an error at `route` with no field name. Decide which side needs updating.
+
+> [!tip]- Hint
+> Separate the selection step from checking fields. Compare the list of known labels on each service.
+
+> [!success]- Worked answer
+> Define `class Locker(BaseModel, extra="forbid")` with `kind: Literal["locker"]` and `badge: str = Field(strict=True, min_length=1)`. Add `| Locker` to the route annotation. The string survives, 7 fails at badge and the extra street fails at street. An older service that reports `union_tag_invalid` needs the new branch before clients start emitting it. Relaxing counter validation cannot affect [[Pydantic Validators and Strictness#Choose a delivery route|tag selection]].
+
+[^lab]: [[src 2026-12-29 pydantic route tags]]
 
 ## Check yourself
 

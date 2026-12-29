@@ -1,0 +1,146 @@
+---
+id: code-quality/pre-push-checks
+title: "Code Quality Pre-Push Checks"
+description: "Check the commits a push proposes, including several destinations and a deletion."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 pre-push-checks]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [code-quality, enriched]
+---
+
+# Code Quality Pre-Push Checks
+
+The release manager sees 300 cents in the editor. The delivery release would charge 999. How could a test that just read 300 give permission to publish 999?
+
+## 80/20
+
+A pre-push [[Code Quality Git Hooks#1. Git hooks in one paragraph|hook]] runs locally before Git sends updates. Git supplies one line per proposed reference update. Inspect the proposed revision for each protected destination. A passing check on an unsaved release correction tells you nothing about the saved version.[^focus]
+
+## Find the outgoing fee
+
+A reference names a saved revision. If local `main` points to a commit containing 999, editing the working copy to 300 leaves that reference unchanged. Compare the [[Git Three Areas#3. The three diffs|working file and stored version]] before blaming a stale test.[^1]
+
+> [!ai] Verified
+> In a fresh Bash shell on Git 2.56.1, run these blocks in order. The two repositories live in a temporary folder. Neither needs a network connection. Restart in a fresh shell to reset. The toy policy requires the text 300 on release branches. It ignores trailing newlines and checks only this one file.
+
+```bash
+set -eu
+cd "$(mktemp -d)"
+git init -q --bare remote.git
+git init -q -b main work
+cd work
+git config user.name Lab
+git config user.email lab@example.invalid
+git config commit.gpgSign false
+git config core.hooksPath .git/hooks
+echo 300 > fee
+git add fee
+git commit -qm approved
+git branch approved
+echo 999 > fee
+git commit -qam wrong
+echo 300 > fee
+cat fee
+git show main:fee
+git show approved:fee
+```
+
+The bare repository holds the receiving branches without a working checkout. In the other repository, `approved` names the first commit. `main` advanced when we committed 999. The final edit reaches disk only. Read the outputs in order, 300, 999, 300. Running an editor test twice will still miss the outgoing error.
+
+```mermaid
+flowchart LR
+  A["approved 300"] --> C["release/a"]
+  B["main 999"] --> D["release/b"]
+  D --> E["Refuse both locally"]
+```
+
+The arrows show proposed destinations. One failed local check prevents both updates in this invocation.[^1]
+
+## Inspect every proposal
+
+Git sends four fields per line to the script's standard input, the stream read by `read`. For `main:refs/heads/release/b` they are the local name, proposed object ID, destination name and old destination ID. The colon separates what to send from where to put it.[^1]
+
+#level/mid
+
+For a new destination the **old** ID is all zeros. For deletion the **proposed** ID is all zeros. An ordinary update has two real IDs. A local name may even be an expression such as `HEAD~`. Match policy on the destination and inspect the proposed ID. The two command arguments are the remote name and location, separate from those input lines.[^1]
+
+```bash
+cat > .git/hooks/pre-push <<'END'
+#!/bin/sh
+while read -r local_ref proposed destination previous
+do
+  echo "$local_ref $proposed -> $destination $previous" >&2
+  case "$destination" in
+    refs/heads/release/*)
+      case "$proposed" in
+        *[!0]*) ;;
+        *) echo "Release deletion refused" >&2; exit 1 ;;
+      esac
+      amount=$(git show "$proposed:fee") || exit 1
+      test "$amount" = 300 || { echo "Unexpected fee $amount" >&2; exit 1; }
+      ;;
+  esac
+done
+END
+chmod +x .git/hooks/pre-push
+```
+
+The quoted `END` keeps Bash from expanding variables while writing the file. The first line chooses the shell. `chmod +x` makes the script executable. The outer pattern selects release destinations. In the inner pattern `*[!0]*` means “contains a character other than zero”. Anything else reaches the deletion refusal. `>&2` writes diagnostics to the error stream.[^1]
+
+`git show "$proposed:fee"` reads a file from that saved revision. The assignment captures its output. Failure to read the file triggers `exit 1` before any comparison. A missing file and a wrong price therefore both stop the push, with different evidence.
+
+## Test the receiver
+
+A local refusal should leave the receiving branch names unchanged. Use `git ls-remote` to read them independently. A green terminal message alone cannot establish which revisions arrived.[^1]
+
+```bash
+if git push ../remote.git approved:refs/heads/release/a main:refs/heads/release/b
+then exit 1; fi
+git ls-remote --heads ../remote.git
+git commit -qam corrected
+git push ../remote.git approved:refs/heads/release/a main:refs/heads/release/b
+git ls-remote --heads ../remote.git
+if git push ../remote.git :refs/heads/release/a
+then exit 1; fi
+git ls-remote --heads ../remote.git
+```
+
+The first conditional treats an unexpected success as a failed lab. Look for 999, then no remote heads. The corrected commit captures 300. The second push creates two heads with different IDs but equal fee contents. The final command with an empty source requests deletion. The hook refuses and the two IDs survive. To distinguish a disabled hook from a receiver rejection, look for the printed proposal and the explicit local refusal before inspecting remote policy.
+
+### What belongs on the server
+
+#level/senior
+
+For an experimental branch, early feedback on unfinished files may be exactly what a developer wants. For a production release, require a check on the proposed revision in [[Code Quality CI#A green check that tested yesterday’s fee|continuous integration]]. A developer can skip a local hook with `--no-verify`. A successful local hook also cannot force a server to accept both branches together. If the two must move together, request `--atomic` and fail the operation if the receiver lacks support.[^1]
+
+Consider a second policy requiring a translated menu on every release. A repository-wide test running in the current checkout could test English on main twice while the second branch lacks the translation. Inspect both proposed trees independently. If the test must run a full application, arrange an isolated build per distinct proposed commit and reuse its result only when all policy inputs match. Keep destination-specific decisions separate even for identical IDs.
+
+## Check yourself
+
+1. Change the policy to require a file named `menu` containing `ready` on every release. Leave the working file present but absent from the proposed commit. Show a failure, then a success on one branch.
+2. A deletion reaches your comparison as a missing file error. Both local and remote IDs have been logged. Which field isolates the bug?
+3. Two releases must move together even if the server refuses one. Decide where to check contents and what to request during publication.
+
+> [!tip]- Hints
+> Inspect a path inside a commit. Write a creation row beside a deletion row. Separate the time before sending from the time of acceptance.
+
+> [!success]- Worked review
+> 1. In a fresh lab replace the amount lookup with `state=$(git show "$proposed:menu") || exit 1` and compare `test "$state" = ready || exit 1`. Write `echo ready > menu`. Try `git push ../remote.git main:refs/heads/release/menu` before adding it. Expect a missing path. Run `git add menu` and `git commit -qm translated`, then repeat. [[Code Quality Pre-Push Checks#Find the outgoing fee|Inspect the saved object]] to explain the change.
+> 2. An all-zero proposed ID means [[Code Quality Pre-Push Checks#Inspect every proposal|deletion]]. Check it before opening the file. Testing the old ID instead would reject creation.
+> 3. Require checked revisions at the receiver and request [[Code Quality Pre-Push Checks#What belongs on the server|atomic publication]]. A local loop alone only handles failures detected before transmission.
+
+
+Try [[Code Quality Interview - Pre-Push Checks]].
+
+[^focus]: [[src 2026-12-29 pre-push-checks]]
+[^1]: [[src 2026-12-29 pre-push-checks]]
+
+> [!lesson-nav] Code Quality · 9 of 11
+> [[Code Quality Git Hooks|← Previous]] · [[_Code Quality|Topic map]] · [[Code Quality Commit Messages|Next → Commit Messages]]

@@ -39,6 +39,10 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Git
 
+- `git/backporting-a-fix` · Draft added — Git Backporting a Fix · Independent review pending.
+- `git/interview/backporting-a-fix` · Draft added — Git Interview - Backporting a Fix · Independent review pending.
+- `git/interview/index` · Draft added — _Git Interview · Independent review pending.
+
 - `git/branching-and-merging` · Applied practice — Can the branch move directly
 - `git/history` · Applied practice — Which changes belong to this release
 - `git/merge-conflicts` · Applied practice — Merge a price change and a rename
@@ -55,6 +59,10 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `git/index` · Map links added
 
 ## Code Quality
+
+- `code-quality/pre-push-checks` · Draft added — Code Quality Pre-Push Checks · Independent review pending.
+- `code-quality/interview/pre-push-checks` · Draft added — Code Quality Interview - Pre-Push Checks · Independent review pending.
+- `code-quality/interview/index` · Draft added — _Code Quality Interview · Independent review pending.
 
 - `code-quality/biome-linting` · Applied practice — Fix a warning without losing an effect
 - `code-quality/biome-setup` · Applied practice — Explain two different formatter results
@@ -238,6 +246,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `typescript/index` · Map links added
 
 ## React
+
+- `react/streaming-html` · Draft added — React Streaming HTML · Independent review pending.
 
 - `react/interview/interaction-and-diagnostics` · Unread
 - `react/interview/saffron-client` · Unread

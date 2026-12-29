@@ -1,0 +1,208 @@
+---
+id: react/streaming-html
+title: "React Streaming HTML"
+description: "Send a train departure board in stages, inspect its HTTP response and recover from a failed feed."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 react streamed documents]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [react, enriched, streaming]
+---
+
+# React Streaming HTML
+
+## 80/20
+
+A passenger opens Central station’s board. The station name is ready, but the platform lookup takes another 600 milliseconds. React can send “Central · Checking” immediately and fill in “Platform 7” later. Once that first part leaves the server, a failed lookup can change the screen but the response keeps its original status.[^focus] [Check yourself](#check-yourself)
+
+## Decide what can wait
+
+The **shell** is the part of a page React can finish before the slower sections are ready. On this board it contains the station name and the word “Checking”. A [[React Suspense and Error Boundaries#Waiting for one panel|Suspense boundary]] marks a part that may wait. Its fallback is what goes in that space meanwhile.[^focus]
+
+Try drawing the boundary in three places. Put it around the whole board and someone changing trains sees only “Checking”, with no assurance they opened Central. Put it around the platform and they can confirm the station. Remove it and the unfinished platform holds back the heading too. In the React reference, `ProfilePage` makes this same choice for posts inside a profile. The profile cover can stand on its own while posts load.[^focus]
+
+Now change the reader. A print service takes one document and never executes scripts. It must print a platform or an explicit instruction to ask staff. Sending a waiting label early buys it nothing. Compare [[React Streaming HTML#Read the same response three ways|the three render paths]] before choosing a policy.
+
+## Run a departure board
+
+A server turns a request such as `/early/ok` into a document. The first word selects when to send it. The second controls a simulated station feed. Each request gets its own result so a failure on one board cannot settle another board’s lookup.
+
+> [!ai] Local experiment
+> Use Node 24.22.3. In a new empty directory run `npm init -y`, then `npm install --save-exact react@19.3.1 react-dom@19.3.1`. Save the first file as `board.mjs` and run `node board.mjs`. Visit `http://127.0.0.1:43127/early/ok` on the same machine. Reload for a fresh lookup. Stop with Ctrl+C before editing and restart afterward. There is no database to reset.
+
+Read `h('h1', null, 'Central')` aloud as “describe a heading with no extra properties and the text Central.” Here `h` is a short local name for `createElement`, so this is [[React Reading JSX#Read the tags|the heading you would write as JSX]] without a build step. Passing `Panel` as a function lets React call it under the boundary. Calling `Panel()` while constructing the parent would read the data before that boundary exists.[^focus]
+
+The [[JavaScript Promises and Async Await#6. Newer helpers (ES2024–ES2026)|promise and its controls]] come together in `gate`. A promise represents a result due later. Reading it with `use` pauses the panel. Calling `resolve` supplies the words to display. Calling `reject` supplies a failure. Both the first read and React’s retry must see the same promise.[^focus]
+
+```js
+import { createServer } from 'node:http'
+import { createElement as h, Suspense, use } from 'react'
+import { renderToPipeableStream, renderToString } from 'react-dom/server'
+
+createServer((req, res) => {
+  const [, policy, fault] = req.url.split('/')
+  const gate = Promise.withResolvers()
+  function Panel() {
+    return h('p', null, use(gate.promise))
+  }
+  function Board() {
+    if (fault === 'shell') throw Error('station unavailable')
+    return h('html', null, h('body', null,
+      h('h1', null, 'Central'),
+      h(Suspense, { fallback: 'Checking' }, h(Panel))))
+  }
+  const page = h(Board)
+  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  if (policy === 'string') {
+    try { res.end(renderToString(page)) }
+    catch { res.writeHead(500).end('Station unavailable') }
+    return
+  }
+  let failed = false
+  let timer
+  function send() {
+    res.statusCode = failed ? 500 : 200
+    console.log('send', res.statusCode)
+    pipe(res)
+  }
+  const { pipe, abort } = renderToPipeableStream(page, {
+    onShellReady() {
+      console.log('shell')
+      if (policy !== 'wait') send()
+      timer = setTimeout(() => {
+        if (fault === 'stop') abort()
+        else if (fault === 'panel') gate.reject(Error('feed offline'))
+        else gate.resolve('Platform 7')
+      }, 600)
+    },
+    onError(error) {
+      failed = true
+      console.error(error.message, 'headers sent', res.headersSent)
+    },
+    onShellError() {
+      res.writeHead(500)
+      res.end('Station unavailable')
+    },
+    onAllReady() {
+      console.log('render complete')
+      if (policy === 'wait') send()
+    }
+  })
+  res.on('close', () => {
+    clearTimeout(timer)
+    if (!res.writableFinished) abort()
+  })
+}).listen(43127, '127.0.0.1')
+```
+
+The brackets in `const [, policy, fault]` skip the empty text before the first slash. Splitting `/wait/panel` gives `['', 'wait', 'panel']`. The timer starts as soon as React has a shell, even when the policy withholds it. Moving the timer into `send` would trap the waiting path. Sending would require the result and starting the lookup would require sending.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as Server
+  participant F as Feed
+  B->>S: GET /early/ok
+  S->>B: 200 Central and Checking
+  S->>F: Start simulated delay
+  F->>S: Platform 7
+  S->>B: Remaining HTML and reveal script
+```
+
+This lab deliberately starts the delay after the shell to make the order reproducible. A real application can start independent reads earlier.[^focus]
+
+## Read the same response three ways
+
+Streaming means one response can arrive in parts. The browser may have the heading before it has the platform. A [[Web Platform HTTP Status Codes#How it works|status code]] such as 200 describes the response. It does not count how many panels eventually succeeded.[^http]
+
+In a second terminal save this as `check.mjs` and run `node check.mjs`. Each pass reads another piece of text and appends it to what arrived earlier. The pattern between slashes looks for any of four labels, separated by `|`. Searching the accumulated text catches even a word split across two reads. Exact chunk counts can change. Inspect the labels and their order.
+
+```js
+for (const path of ['early/ok','wait/ok','string/ok','string/shell','early/panel','wait/panel','early/shell','early/stop']) {
+  const response = await fetch('http://127.0.0.1:43127/' + path)
+  let html = ''
+  for await (const text of response.body.pipeThrough(new TextDecoderStream())) {
+    html += text
+    console.log(path, response.status,
+      html.match(/Central|Checking|Platform 7|Station unavailable/g))
+  }
+}
+```
+
+1. **Passenger, `early/ok`.** React calls `onShellReady` when the heading and fallback are ready. Calling `pipe(res)` connects React’s output to Node’s response. The first read here contained Central and Checking. After the delay the accumulated text contained all three labels. In the browser the inline script replaced the visible waiting label. Seeing both strings in the downloaded text does not mean both are visible.
+2. **Printer, `wait/ok`.** Leave the same lookup running but connect the response in `onAllReady`. The first text contained Central and Platform 7 together. There was no intermediate message. The printer pays the full delay. For a document generated ahead of requests, also consider React’s static `prerenderToNodeStream`, which can wait for data at build time.[^focus]
+3. **Existing string template, `string/ok`.** `renderToString` returns immediately with Checking. This branch never starts our timer. Even if another process finished the lookup later, a returned string cannot acquire new characters. For already known text try replacing the panel body with `return h('p', null, 'Platform 7')` and opening `/string/ok`. It now contains the answer. Restore the pending read before the remaining tests.[^focus]
+
+**Can the printer just wait longer after downloading the early response?** Disable JavaScript and reload `/early/ok`. The platform arrives in the response, but Checking remains visible. Compare `/wait/ok` with the same setting. Platform 7 appears. The reveal script in this experiment can run without a React client bundle. [[React Hydration#Keep the first description consistent|Hydration]] is a further step that connects React to existing HTML for interaction. This program ships no client application.[^focus]
+
+## Find the last chance to change status
+
+A server may still choose a replacement document when the station fails before any bytes leave. A later panel failure can occur after a 200 has gone out. Log `res.headersSent` inside the error handler to tell these apart.[^http]
+
+#level/mid
+
+| Request | Evidence at the server | Result in this lab |
+| --- | --- | --- |
+| `early/shell` | Station throws before a shell exists, headers unsent | `onShellError` sends 500 and Station unavailable |
+| `string/shell` | The synchronous call throws | The surrounding catch sends the same 500 |
+| `early/panel` | Feed offline, headers already sent | 200 and Checking remain |
+| `wait/panel` | Feed offline, headers unsent | Our error flag chooses 500 when rendering finishes |
+| `early/stop` | The timer aborts rendering after the first write | 200 and Checking remain |
+
+Two requests give the same stuck screen. Look at the error before blaming the feed. The stop case called `abort()` without rejecting the promise. React can leave pending sections for client rendering, but there is no client renderer here. On a disconnected request the close handler clears this fixture’s timer and stops unfinished rendering. An actual remote lookup needs its own cancellation path. React cannot undo an external write.[^focus][^http]
+
+A monitoring rule that counts only 500s misses the failed early panel. Count feed failures separately. A second `writeHead` after the first write cannot repair the response. If the station itself might be missing and must produce a 404, decide that before sending the shell. For an optional advertisement, keep the board available even when the advertisement fails.
+
+## Give the printer a usable result
+
+A failed lookup can be an expected business outcome. If the station is open and the desk can help, turn that outcome into “Ask at desk” before the panel reads it. Keep unexpected failures visible to operators.
+
+#level/senior
+
+In the local fixture the only rejection is a known outage. Immediately after creating `gate`, add `const display = gate.promise.catch(() => 'Ask at desk')`. Change the read to `use(display)`. Create the derived promise once per request outside the rendering function. In a service with several causes, inspect and record the cause here and rethrow unexpected errors.
+
+Run `/wait/panel`. The original promise rejects, the handler returns text, the new promise fulfills, and the panel renders that text. The response is 200 under our policy. Run `/wait/ok` again to check Platform 7. With scripts enabled `/early/panel` can reveal the desk instruction too. With scripts disabled it still shows Checking. Handling a failed lookup and choosing how to deliver the result are separate decisions.
+
+Would this also fix `/early/stop`? No. Aborting the renderer never calls the rejection handler on the still-pending lookup. For a printer that needs a deadline, settle the data with an explicit unavailable result before ending rendering. If a confirmed platform is mandatory, reject the print job instead. Never substitute a guessed platform.
+
+## Dispatch exercise
+
+A station wants one printed card per journey. A card must work with scripts disabled, show the correct station and either give the confirmed platform or direct the reader to staff. A missing station must prevent printing.
+
+1. Build a second success case for Platform 9. Keep Platform 7 working. List the status and visible text for both journeys, an offline feed and a missing station.
+2. A kiosk logs 200 and the downloaded text contains Platform 9. The passenger sees Checking. Give two possible causes and a comparison that separates them.
+3. Change the contract. An automated departure gate accepts only confirmed platforms. Choose a failure policy and name the observable test that prevents an unsafe opening.
+
+> [!tip]- First observation
+> Compare the text in a downloaded response with the visible words after scripts run. Which one does the device consume?
+
+> [!tip]- Next experiment
+> Hold the destination fixed and change only the callback that connects the response. Check whether the lookup produced any platform at all.
+
+> [!success]- Worked solution
+> Keep the [[React Streaming HTML#Give the printer a usable result|recovered promise]]. Replace the successful timer branch with `else gate.resolve(fault === 'nine' ? 'Platform 9' : 'Platform 7')`. Use `/wait/nine` and `/wait/ok`. Expect 200 with Central and 9 or 7 respectively. The offline case gives 200 with Central and Ask at desk. The shell case gives 500 and Station unavailable. Reject that document at the printer.
+>
+> A stalled lookup and a blocked reveal script both explain Checking at first. An actual platform in this response rules out the still-pending lookup. Compare [[React Streaming HTML#Read the same response three ways|early and wait]] with scripts disabled, then enabled. If only the early path needs scripts, another feed retry cannot fix the kiosk.
+>
+> For the gate remove the desk conversion, use the waiting path and reject failed responses. Also require a confirmed platform in the gate’s data before allowing access. The [[React Streaming HTML#Find the last chance to change status|early failure]] is a regression case where accepting a 200 alone would let someone through.
+
+## Check yourself
+
+**Does `onAllReady` certify that every lookup succeeded?** No. The failed panel also reached it. Record errors independently and make the response decision before sending.
+
+**Why can a script-free printout differ from a passenger’s screen for the same URL?** The early response relies on a script to reveal later content. The printer needs the result in the initial visible document.
+
+> [!ai] Verified
+> Node 24.22.3 with React and React DOM 19.3.1 ran the eight HTTP cases. Chromium 145.0.7632.6 ran the early success, waiting success, string success, late failure, abort and shell failure with JavaScript enabled and disabled. The desk repair was checked with both settings. Timings and chunk grouping are local observations. The printer and gate are simulated requirements.
+
+[^focus]: [[src 2026-12-29 react streamed documents#Server rendering]]
+[^http]: [[src 2026-12-29 react streamed documents#Response evidence]]
+
+> [!lesson-nav] React · 16 of 20
+> [[React Suspense and Error Boundaries|← Previous]] · [[_React|Topic map]] · [[React Hydration|Next → Hydration]]

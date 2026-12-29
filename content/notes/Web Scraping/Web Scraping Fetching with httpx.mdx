@@ -4,13 +4,13 @@ title: "Web Scraping Fetching with httpx"
 description: "A fetch returns a sign-in page instead of listings. Did it succeed?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 menu conditional requests]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [httpx, httpx Client, AsyncClient, User-Agent]
 tags: [web-scraping, python, http, httpx]
 ---
@@ -166,6 +166,72 @@ The same fixture now redirects to a login page returning 200. Which additional c
 
 > [!success]- Worked answer
 > Verify the expected destination and page identity. Stop at an access boundary rather than interpreting the login page as catalogue data.
+
+## Refresh a saved menu
+
+A conditional GET asks “send me this menu if it changed.” The restaurant attaches a version label called an `ETag`, for example `"v1"`. Send that label back in `If-None-Match`. A 304 response means reuse the saved menu. Parsing its empty body as an empty menu could remove every dish from Saffron.[^lab]
+
+#level/mid
+
+Install with `python -m pip install httpx==0.29.0` in a disposable environment. Save as `refresh.py` and run `python refresh.py`. A mock transport sends requests to the local function `serve`. No restaurant receives traffic. This simulation compares just one exact label, including the quotation marks. Real servers also handle lists, a wildcard and weak comparison.[^lab]
+
+```python
+import httpx
+
+menu = ('"v1"', 'rice')
+def serve(request):
+    tag, text = menu
+    if request.headers.get("If-None-Match") == tag:
+        return httpx.Response(304, headers={"ETag": tag})
+    return httpx.Response(200, text=text, headers={"ETag": tag})
+
+def refresh(client, saved):
+    headers = {"If-None-Match": saved[0]} if saved else {}
+    r = client.get("https://menu.example/dishes", headers=headers)
+    print(r.status_code, repr(r.text))
+    if r.status_code == 304:
+        if saved is None:
+            raise ValueError("no saved menu")
+        return saved
+    r.raise_for_status()
+    if r.status_code != 200 or not r.text.strip():
+        raise ValueError("expected a complete menu")
+    return r.headers["ETag"], r.text
+
+with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+    first = refresh(client, None)
+    assert refresh(client, first) == first
+    menu = ('"v2"', 'soup')
+    assert refresh(client, first) == menu
+    assert refresh(client, None) == menu
+```
+
+The pair stores the label at position zero and text at position one. The first request has no condition. It prints `200 'rice'`. The second sends `"v1"`, prints `304 ''` and keeps rice. Change both the label and menu and the same request gets `200 'soup'`. The final call simulates losing local data and downloads soup again.
+
+Move `r.raise_for_status()` above the 304 check. The second call now raises `HTTPStatusError`. The error text calls this a redirect. Following another URL cannot supply the saved bytes. Handle 304 first, then check other statuses before replacing anything. Rerun to restore all four observations. If a server sends 304 even without a condition, stop and report the unexpected response.[^lab]
+
+#level/senior
+
+The example assumes one public text menu and a tag on every 200. For an untagged menu, keep the validated body and fetch it unconditionally next time. For HTML, run [[Web Scraping Fetching with httpx#Reject a plausible error page|the page checks]] before saving either member of the pair. Saving a new label alongside yesterday’s body could make every subsequent 304 preserve yesterday’s mistake.
+
+A different problem appears when one address serves two languages. If the response says `Vary: Accept-Language`, choose a stored version using the request language as well as the URL. A French request cannot borrow the English body simply because the address matches. This exercise omits general HTTP cache storage and freshness rules.[^lab]
+
+> [!ai] Verified
+> HTTPX 0.29.0 on CPython 3.13.3 produced 200, 304, 200, 200 and reproduced the misplaced status check.
+
+### Recover after a lost download
+
+A version label is useful only with the corresponding data. A disk cleanup can leave the label for rice while deleting the rice file.
+
+Start with an English label but no body. Add French support, then change the English menu while keeping French unchanged. Which requests should carry conditions? Show how to avoid overwriting the French copy when an English refresh fails.
+
+> [!tip]- Hint
+> Draw two rows with label and body columns. Cross out any row that cannot answer a 304.
+
+> [!success]- Worked answer
+> Start with two unconditional requests, one per language. Save two complete pairs. Send the English tag for English and replace only that pair on a valid 200. Send the French tag for French and retain its body on 304. Inject a 503 for English and verify that neither pair changes. Sharing a single “last tag” loses the distinction taught in [[Web Scraping Fetching with httpx#Refresh a saved menu]].
+
+[^lab]: [[src 2026-12-29 menu conditional requests]]
 
 ## Check yourself
 

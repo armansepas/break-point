@@ -1,0 +1,140 @@
+---
+id: git/backporting-a-fix
+title: "Git Backporting a Fix"
+description: "Move one change to an older release and prove the result still meets its local rules."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 backporting-a-fix]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [git, enriched]
+---
+
+# Git Backporting a Fix
+
+A kitchen wants today's 50-cent delivery discount on yesterday's release. Today's branch also contains an unfinished banner. Can you send only the discount?
+
+## 80/20
+
+A backport brings a change to an older release. A cherry-pick compares the selected commit with its parent, applies that difference where you are and normally makes a new commit. Check what the difference assumes about the receiving branch. A clean application can still produce a wrong bill.[^focus]
+
+## Select the change
+
+A [[Git Refs and HEAD#1. A branch is a file holding a commit ID|branch]] names a saved revision. Here `main` ends at the discount and `stable` starts before the banner. Picking the tip of main brings the difference from banner to discount.[^1]
+
+```mermaid
+flowchart LR
+  A["300"] --> B["300 and preview"] --> C["250 and preview"]
+  A --> D["250 on stable"]
+  C -. fee change .-> D
+```
+
+Solid arrows show parents leading to children. The dotted line records where the change came from.[^1]
+
+> [!ai] Verified
+> Run the blocks in order in a fresh Bash shell with Git 2.56.1. The first block creates a private temporary repository, sets local lab identity and disables inherited hooks and signing only there. The shell stops on unexpected failure. Start a new shell and rerun to reset. All fees are invented cents.
+
+```bash
+set -eu
+cd "$(mktemp -d)"
+git init -q -b main
+git config user.name Lab
+git config user.email lab@example.invalid
+git config commit.gpgSign false
+git config core.hooksPath /dev/null
+echo 300 > fee
+git add fee
+git commit -qm base
+git branch stable
+echo preview > banner
+git add banner
+git commit -qm preview
+echo 250 > fee
+git commit -qam discount
+git switch -q stable
+git cherry-pick -x main
+cat fee
+test ! -e banner
+git log -1 --format=%B
+git cherry-pick --empty=drop main
+```
+
+`echo 300 > fee` writes one line. `git add` proposes that file for the [[Git Three Areas#1. The index is the next commit|next snapshot]]. The later `-a` includes changes to tracked files. `-q` quiets routine output and `-m` supplies the message on commit. Switch to the **receiver** before picking. The source argument `main` selects just its tip here. Verify 250, a successful absence test and a message naming the source courtesy of `-x` on this clean pick.[^1]
+
+Predict a merge instead. At the starting fork a fast-forward to main would include both changes. Prefer that when the whole release is approved. If the discount instead calls a function introduced by the banner commit, inspect that dependency and test the old release before deciding to bring both changes or write a smaller compatible fix.
+
+### When nothing changes
+
+Picking the same discount again produces no difference on stable. The last command explicitly drops such a redundant change. The default stops for inspection. Use `--empty=keep` when a record is required even without changed files. An intentionally empty source commit is a different case. Use `--allow-empty` to preserve it. That option alone does not preserve a formerly useful patch that became redundant.[^1]
+
+#level/mid
+
+An empty result can mean a teammate already made the fix or the destination does not exercise the affected feature. Check the target's behaviour and history before skipping. A commit message saying “discount” cannot prove that the checkout reads this file.
+
+## Read the three prices
+
+A [[Git Merge Conflicts#4. The three versions live in the index|conflict]] preserves competing file versions. The regional fee is 400. The source changes 300 to 250. Choosing 250 blindly gives a 150-cent regional discount.[^1]
+
+```bash
+git switch -qc regional HEAD^
+echo 400 > fee
+git commit -qam regional
+if git cherry-pick main; then exit 1; fi
+git show :1:fee
+git show :2:fee
+git show :3:fee
+git cherry-pick --abort
+cat fee
+```
+
+`HEAD^` names the parent of stable's new commit. The conditional expects the pick to fail and stops the lab on unexpected success. Each `git show` reads one numbered version of `fee`. Expect 300 for the original, 400 here and 250 on the incoming side. Aborting restores 400. If any version differs, inspect the chosen revision before doing arithmetic.[^1]
+
+The owner confirms a relative discount of 50. Replay and examine the staged change before continuing. The one-command editor setting accepts the existing message for this lab.
+
+```bash
+if git cherry-pick main; then exit 1; fi
+echo 350 > fee
+git add fee
+git diff --cached
+git -c core.editor=true cherry-pick --continue
+cat fee
+git status --short
+```
+
+Expect a change from 400 to 350, then 350 and a clean short status. For a fixed national price of 250, the incoming value would instead be correct. Identical conflict markers cannot settle this business decision.
+
+### Recover a sequence
+
+#level/senior
+
+Suppose a translation lands first and the fee conflicts second in one multi-commit pick. `--continue` records the staged resolution and proceeds. `--skip` omits the current change and attempts the rest. `--abort` returns to before the sequence, including removing its first picked translation from the branch. `--quit` forgets sequencing state and leaves the work for manual handling. Separate completed commands are outside the sequence.[^1]
+
+For a merge commit, ask which parent supplies the baseline. If parent one contains the banner, parent two contains the discount, and the merge contains both, `-m 1` takes the difference against the banner parent, bringing the discount. Compare `git diff M^1 M` and `git diff M^2 M` first, replacing M with the actual merge ID. Parent numbers select the baseline, not the desired final file.[^1]
+
+## Check yourself
+
+1. Rebuild the lab with regional fee 600 and a national discount of 50. Require no banner and a clean final status.
+2. A translation and a price fix were picked together. The translation succeeded. The price conflicted. The release owner cancels both. Which command and which two checks?
+3. A merge combined taxes from its first parent and French labels from its second. Only the labels are approved. Explain the baseline and one reason to reject the result.
+
+> [!tip]- Hints
+> Compare the two starting fees. Count operations separately from commits. Write the contents of the merge beside each parent.
+
+> [!success]- Worked release review
+> 1. Change the regional input to 600 and resolution to 550. [[Git Backporting a Fix#Read the three prices|Check stages]] 300, 600, 250. After continuing, check `cat fee`, `test ! -e banner` and empty short status. Picking 250 would remove 350.
+> 2. Use [[Git Backporting a Fix#Recover a sequence|abort]] and compare the tip with the saved starting ID, then verify clean status. Skipping keeps the translation.
+> 3. Compare against parent one. Reject if the difference also includes a manual tax adjustment made during the merge. Review the actual difference even when the branch names sound right.
+
+
+Try [[Git Interview - Backporting a Fix]].
+
+[^focus]: [[src 2026-12-29 backporting-a-fix]]
+[^1]: [[src 2026-12-29 backporting-a-fix]]
+
+> [!lesson-nav] Git · 11 of 14
+> [[Git Undoing Things|← Previous]] · [[_Git|Topic map]] · [[Git Stash Worktrees and Bisect|Next → Stash Worktrees and Bisect]]

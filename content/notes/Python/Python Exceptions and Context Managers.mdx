@@ -4,13 +4,13 @@ title: "Python Exceptions and Context Managers"
 description: "Reading a damaged file raises an error halfway through. Who closes the file?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 python docs]]"]
+sources: ["[[src 2026-12-29 python exit stack]]", "[[src 2026-11-30 python docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [Python exceptions, try except, raise from, ExceptionGroup, except*, with statement, context manager, contextlib]
 tags: [enriched, python, exceptions, context-managers]
 ---
@@ -229,8 +229,96 @@ with ExitStack() as stack:          # however many heatLevels the data has
              for s in {j.heatLevel for j in cleaned}}
     for j in cleaned:
         files[j.heatLevel].write(j.title + "\n")
-# → lead.jsonl, medium.jsonl, hot.jsonl, all committed together at the end of the block
+# Each successful exit replaces one file. The set does not specify exit order.
 ```
+
+## When one replacement fails
+
+An `ExitStack` remembers cleanup steps as you add them. Enter mild and then hot, and Python exits hot first. Each [[Python Paths and Atomic Files#Publish the whole report|file replacement]] can succeed independently. A diner reading both menus might see yesterday’s mild prices alongside today’s hot prices.[^stack]
+
+#level/mid
+
+Save this as `publish.py` and run `python publish.py`. Each call restores two old files inside a disposable directory. `stage` hands back a temporary filename at `yield`. On normal exit it replaces the public file. Raising an error at that point simulates a failure before replacement. `finally` removes any remaining temporary file, even when another exit failed.[^stack]
+
+```python
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+@contextmanager
+def stage(path, fail):
+    pending = path.with_suffix(".tmp")
+    try:
+        yield pending
+        if path.name == fail:
+            raise OSError(path.name)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+def publish(folder, fail):
+    paths = [folder / "mild", folder / "hot"]
+    for path in paths:
+        path.write_text("old")
+    try:
+        with ExitStack() as stack:
+            for path in paths:
+                tmp = stack.enter_context(stage(path, fail))
+                tmp.write_text("new")
+    except OSError as error:
+        print("failed", error)
+    print([p.read_text() for p in paths])
+    assert not list(folder.glob("*.tmp"))
+
+with TemporaryDirectory() as name:
+    for fault in (None, "hot", "mild"):
+        publish(Path(name), fault)
+```
+
+Read each pair in **mild, hot** order. The order of replacements runs the other way. Predict the last pair before looking.
+
+| Injected fault | Hot exits first | Mild exits second | Public files |
+| --- | --- | --- | --- |
+| None | replaces hot | replaces mild | new, new |
+| hot | raises before replacement | receives the exception at `yield`, runs only cleanup | old, old |
+| mild | replaces hot | raises before replacement | old, new |
+
+The outer `except` reports the error after both exits. Moving that handler around the loop inside the block can hide a writing failure from the exits. They would then treat the block as successful. Let the error leave the block before reporting it.
+
+#level/senior
+
+Suppose an importer needs to open three input files before handing them to a reader. Record each successful open immediately with `enter_context`. If the third open fails, the first two close. Once all succeed, `pop_all()` moves the exits to a new stack. The receiving code must close it. Try this smaller model of the handoff.[^stack]
+
+```python
+from contextlib import ExitStack
+events = []
+with ExitStack() as preparing:
+    preparing.callback(events.append, "close menu")
+    preparing.callback(events.append, "close prices")
+    reader = preparing.pop_all()
+print(events)
+reader.close()
+print(events)
+```
+
+A callback is a function saved for later. The first print shows `[]`. Closing the new owner produces `['close prices', 'close menu']`. Omit the transfer and the original block performs both actions before the first print. Transferring exits postpones work. It cannot undo a replacement that already succeeded.
+
+> [!ai] Verified
+> CPython 3.14.10 on Linux produced all three pairs and both callback lists. The exercise assumes one writer and successful temporary file cleanup. The earlier fixed temporary name is unsuitable for simultaneous writers. An exception from its `else` branch can leave a temporary file.
+
+### Publish one menu version
+
+A single published file can hold both mild and hot prices. Readers opening that file once see one generation, even when their two lookups happen minutes apart.[^stack]
+
+Add a third file called drinks after hot. Predict what survives a hot failure. Then design a repair for a shop that must keep three separate files. Readers may hold a menu open through an update.
+
+> [!tip]- Hint
+> Write the exit order. Identify the one name all readers could consult before opening any price file.
+
+> [!success]- Worked answer
+> Drinks is new, hot and mild are old. Write all three files into a fresh version directory first. After verifying them, replace one small file containing the chosen directory name. Each reader reads that name once and uses it throughout. Keep old directories while readers need them. Inject a failure before switching the name and check that all three reads still use the old version. Reading the name afresh per dish reintroduces mixing. See [[Python Exceptions and Context Managers#When one replacement fails]].
+
+[^stack]: [[src 2026-12-29 python exit stack]]
 
 ## Gotchas
 

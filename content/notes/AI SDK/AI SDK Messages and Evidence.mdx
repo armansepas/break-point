@@ -4,7 +4,7 @@ title: "AI SDK Messages and Evidence"
 description: "Separate the instructions, the customer’s words and the records that can support an answer."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 offline embedding batches]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -57,6 +57,84 @@ Keep identity and access checks in the server. Give the model the minimum releva
 > The user’s request has changed. The saved payment state has not. Keep the message in its original role, retrieve authorized evidence and avoid announcing a refund.
 
 For repeated tasks, prefer a small set of decisions the program can check. Try [[AI SDK Structured Decisions]].
+
+## Retrieve only permitted evidence #level/mid
+
+An [[AI Embeddings and Similarity#Build a vector by counting|embedding]] represents an item by numbers. For this tiny index, a delivery question becomes `[1, 0]` and a menu question becomes `[0, 1]`. Two identical directions score one by [[AI Embeddings and Similarity#Measure direction|cosine similarity]]. Perpendicular directions score zero.[^vectors]
+
+> [!ai] Offline support desk
+> Mina asks for A's status. A is preparing. Another account's B is delivered. Both records concern delivery, so a perfect match can still leak someone else's receipt. Use only the synthetic records below. The fake model has no network connection or tools.
+
+In an empty directory with Node 24, run `npm init -y` then `npm install ai@7.1.22 tsx@4.23.16`. Save the following as `desk.mts`. Run `npx tsx desk.mts` to rebuild the index in memory. No key is needed.
+
+```ts
+import assert from 'node:assert/strict';
+import { embedMany, cosineSimilarity } from 'ai';
+import { MockEmbeddingModelV4 } from 'ai/test';
+
+const model = new MockEmbeddingModelV4({
+  maxEmbeddingsPerCall: 2,
+  doEmbed: async ({ values }) => ({
+    embeddings: values.map(value => value === 'menu' ? [0, 1] : [1, 0]),
+    warnings: [],
+  }),
+});
+const records = [
+  { owner: 'other', id: 'B', topic: 'status', fact: 'delivered' },
+  { owner: 'mina', id: 'A', topic: 'status', fact: 'preparing' },
+  { owner: 'mina', id: 'A', topic: 'menu', fact: 'rice bowl' },
+];
+
+async function answer(id: string, question: string) {
+  const allowed = records.filter(r => r.owner === 'mina' && r.id === id);
+  if (!allowed.length || !['status', 'menu'].includes(question)) return 'unknown';
+  const { embeddings } = await embedMany({
+    model, values: [question, ...allowed.map(r => r.topic)], maxParallelCalls: 1,
+  });
+  const [query, ...docs] = embeddings;
+  const matches = allowed.filter((r, i) =>
+    r.topic === question && cosineSimilarity(query, docs[i]) === 1);
+  return matches.length === 1 ? matches[0].fact : 'unknown';
+}
+
+assert.equal(await answer('A', 'status'), 'preparing');
+assert.deepEqual(model.doEmbedCalls.map(c => c.values.length), [2, 1]);
+assert.equal(await answer('B', 'status'), 'unknown');
+assert.equal(await answer('A', 'refund'), 'unknown');
+assert.equal(model.doEmbedCalls.length, 2);
+assert.equal(await answer('A', 'menu'), 'rice bowl');
+records.push({ ...records[1], fact: 'delivered' });
+assert.equal(await answer('A', 'status'), 'unknown');
+console.log('checks passed');
+```
+
+Read `...allowed.map` as “take the topic from each permitted row and spread the results into this list.” The first request sends status, status and menu. With a maximum of two inputs per call the mock sees two groups of sizes two and one. The first returned vector belongs to the query. Removing it leaves two vectors in record order. The exact topic check and unique match decide what can be displayed.
+
+## Investigate a convincing wrong match #level/senior
+
+A screen says delivered for A. Check the candidate IDs before looking at the scores. If B entered the search, both statuses scored one and a first-match rule could pick B. Contain the leak by disabling the affected lookup and checking access before constructing inputs. Filtering the displayed sentence afterward still sends unrelated data to the model. The test verifies that denied and unsupported requests add zero calls.
+
+If only A appears twice with different facts, account filtering worked. The last assertion reproduces that conflict. Hold the answer until an authoritative revision resolves it. Reordering the rows cannot establish which observation is current. Remove the appended record and rerun the original query to recover preparing.
+
+For a public recipe catalog, several rice recipes may be welcome. Return a ranked list of candidates with their titles. For two known topics on a single receipt, a direct lookup already supplies the answer. Remove the model in that case. Exact equality to one is a property of these invented unit vectors. It would discard useful approximate matches in a real catalog. Evaluate those against reviewed queries, including unrelated ones, before choosing a cutoff.
+
+## Trace the missing batch
+
+A permitted query and four public recipe titles enter the same mock with a limit of two. Predict the call sizes. A program tests only the first two returned vectors and says there are no matches. The last title is the only relevant one. Explain the evidence to collect and decide what to do if the last call failed.
+
+> [!tip]- Count inputs
+> Does the question consume a slot too?
+
+> [!tip]- Check completeness
+> Compare input positions with the returned array before removing the query.
+
+> [!success]- Worked answer
+> Expect groups of two, two and one. Five returned vectors implicate the caller's slicing. Compare the query against all four titles. If the batch failed, report incomplete retrieval and retry the read from the same catalog revision. A failed lookup gives no evidence of absence. Revisit [[AI SDK Messages and Evidence#Retrieve only permitted evidence|the batch trace]].
+
+> [!ai] Verified
+> Strict type check and offline execution with Node 24.22.3 and ai 7.1.22. The mock tests filtering, batching and response selection. It cannot establish language understanding.
+
+[^vectors]: [[src 2026-12-29 offline embedding batches#Evidence|AI SDK 7.1.22]]
 
 ## Preserve who made a claim
 

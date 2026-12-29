@@ -4,7 +4,7 @@ title: "AI Search and Heuristics"
 description: "A single manual call could fix a calendar clash. Two automated changes could cost less. Search keeps competing partial plans alive until the rule for choosing among them justifies a decision."
 type: concept
 status: draft
-sources: ["[[src 2026-12-22 berkeley cs188 reasoning]]"]
+sources: ["[[src 2026-12-29 opponents and chance]]", "[[src 2026-12-22 berkeley cs188 reasoning]]"]
 created: 2026-12-22
 updated: 2026-12-29
 verified:
@@ -109,6 +109,80 @@ That reasoning depends on preserving the cheaper route. In graph search, store t
 
 > [!question]- Can a current road estimate of nine minutes always be used as a guaranteed lower bound?
 > No. A quicker route could exist. An estimate used for ordering choices and a proven bound used to stop search serve different purposes.
+
+## Who picks the next move
+
+When you choose a route and an opponent then chooses a road to close, the best trip you can imagine may never happen. **Minimax** scores each of your moves by the least favorable reply and picks the highest of those scores. This assumes a rival who sees the move and seeks your lowest score.[^opponent]
+
+> [!ai] Paper game
+> You run a delivery team. Each point is a parcel delivered. Choose a depot, then a rival closes either the east or west gate. The rival wins exactly the points you lose. The numbers below are the complete rules, unrelated to real dispatch conditions.
+
+```mermaid
+flowchart TD
+  D["Pick a depot"] --> H["Hill"]
+  D --> P["Port"]
+  H --> E["East shut · 4"]
+  H --> W["West shut · 5"]
+  P --> X["East shut · 2"]
+  P --> Y["West shut · 10"]
+```
+
+Read from the ends back toward the first move. Each pair shows the replies available to one rival.[^opponent]
+
+At Hill the rival chooses four over five. At Port the rival chooses two over ten. You control only the choice between four and two, so take Hill. Picking ten assumes control of both turns. Can the rival guarantee that you deliver only two? No. They cannot make you choose Port.
+
+## Replace the rival with a draw #level/mid
+
+A **chance node** is a point where an outcome is drawn according to known probabilities. A fair coin choosing which gate closes gives Hill an average of 4.5 and Port an average of six. Maximizing these averages is called **expectimax**.[^opponent]
+
+Apply the rule in a print shop. A quiet machine always finishes five posters. A fast machine prints ten unless it jams, in which case it prints two. With one jam in four runs on average, the fast machine averages eight. With three jams in four it averages four. Record the jam frequency before choosing. If a single job must deliver four posters even after a jam, choose the quiet machine despite the first average.
+
+The probability boundary comes from asking how often losing eight posters wipes out a five-poster advantage. At five jams per eight runs the fast machine prints two five times and ten three times, 40 posters across eight runs. Both average five. A log that excludes jammed jobs will make the fast machine look unbeatable.
+
+## Stop reading a losing branch #level/senior
+
+**Alpha-beta pruning** skips replies that cannot change the minimax choice. In the depot game you already know Hill guarantees four. After reading Port's two, its minimum can only stay at two or fall. You can skip ten. That shortcut loses the winning choice in the coin game.[^opponent]
+
+Save this complete example as `gates.py` and run `python3 gates.py`. The tuples are pairs of parcel counts. The first result counts the guaranteed deliveries and the second counts the leaves inspected. Each run starts over.
+
+```python
+def search(hill, port):
+    guaranteed = min(hill)
+    if port[0] <= guaranteed:
+        return guaranteed, 3  # ties go to Hill
+    return max(guaranteed, min(port)), 4
+
+def average(pair, east):
+    return east * pair[0] + (1 - east) * pair[1]
+
+hill, port = (4, 5), (2, 10)
+assert search(hill, port) == (4, 3)
+assert search(hill, (10, 2)) == (4, 4)
+assert search(hill, (6, 7)) == (6, 4)
+assert average(port, 0.5) == 6 > average(hill, 0.5)
+assert average((2, 10), 0.625) == 5
+print(search(hill, port))
+```
+
+If a search gets faster, distinguish better ordering from an invalid shortcut. Reverse only the order of reply inspection while preserving each outcome's meaning. Full minimax and the shortcut should still agree on four. A changed value is evidence of a bug. Disable pruning, compare every leaf and restore it only when both orders agree. If you stop before real outcomes and substitute estimates, the guarantee applies to that estimated tree. A rival can still expose a poor estimate.
+
+## Audit a skipped reply
+
+The safe move scores six against either reply. A second move scores five then 15. Calculate the result against a rival and against a fair coin. A program returns six in both modes after inspecting three leaves. Design a test that separates a wrong probability from an invalid shortcut.
+
+> [!tip]- Count the evidence
+> Which score never reached the averaging step?
+
+> [!tip]- Force a complete search
+> Log the two probabilities and compare the same game with skipping disabled.
+
+> [!success]- Worked answer
+> The rival holds the second move to five, so keep six. The fair coin gives ten, so switch. With both replies forced, equal weights should restore ten. If six still wins, inspect whether the program assigned all weight to five or still used the minimum. Averaging only visited leaves cannot recover a missing 15. Return to [[AI Search and Heuristics#Stop reading a losing branch|the pruning condition]].
+
+> [!ai] Verified
+> Ran the depot search on Python 3.12.10. It implements a two-move tree only.
+
+[^opponent]: [[src 2026-12-29 opponents and chance#Evidence|Introduction to Artificial Intelligence, sections 3.2 and 3.3, online edition]]
 
 ## Choose the next search node
 
