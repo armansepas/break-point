@@ -106,6 +106,33 @@ The API's dish route sends `max-age=60, s-maxage=300, stale-while-revalidate=60,
 > [!ai] Added context, not from a source
 > MDN mentions CDN-specific headers such as `Surrogate-Control` and the standard `CDN-Cache-Control` (RFC 9213), which target only the CDN layer.[^2] Neither was fetched or tested here, so check your CDN's docs before relying on them. Next.js and similar frameworks set many of these headers for you; see [[_Next.js|Next.js]].
 
+## Account for time already spent at the edge
+
+A response already aged 45 seconds has only 15 seconds of browser freshness left under `max-age=60`. Crossing from a shared cache to a browser does not reset its age.[^focus]
+
+> [!ai] Worked example
+> Assume negligible transit time, no clock differences and a shared lifetime of 300 seconds. The edge receives the original at second 0 and serves it at 45 with `Age: 45`. At second 65 the browser has held it for only 20 seconds, but its age is 65. The browser can need a check while the edge still has a fresh copy.
+
+A menu arrives with age 70, browser lifetime 90 and shared lifetime 120. Build a table showing freshness immediately and 25 seconds later, with no intervening refresh.
+
+> [!tip]- Hint
+> Use the same response age in both columns and compare it with each lifetime separately.
+
+> [!success]- Work through the change
+> At 70 both can treat the response as fresh. At 95 the browser’s lifetime has passed while the shared copy still has 25 seconds of freshness. A browser check need not mean another database query.
+>
+> Review [[Caching CDNs and Shared Caches#1. Kinds of shared cache|the two kinds of cache]].
+
+The shared menu now includes a signed-in diner’s saved dishes. The operator reduces the shared lifetime from five minutes to one second. Why could the next customer still see that list?
+
+> [!tip]- Hint
+> Consider two customers arriving within the same second at the same edge location.
+
+> [!success]- Check the diagnosis
+> A shorter lifetime still permits reuse between people. Keep the shared response public and retrieve the saved dishes through a separate private response. In a local check alternate two identities without waiting for expiry and verify their lists stay distinct.
+>
+> Compare [[Caching CDNs and Shared Caches#8. Security: one cache, many users|the shared-cache privacy boundary]] with [[Caching Keys#4. Put every input of the answer in the key|the inputs that distinguish two answers]].
+
 ## Check yourself
 
 > [!question]- `max-age=60, s-maxage=300`: who keeps it how long?

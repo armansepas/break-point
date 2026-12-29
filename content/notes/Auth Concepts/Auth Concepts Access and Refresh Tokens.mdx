@@ -34,7 +34,7 @@ Use an access token for a protected resource. Use a refresh token at the authori
 ## The story
 
 The customer mobile app holds a JWT access token ([[Auth Concepts JWT]]) that expires after 10 minutes. Making Ada type her password every 10 minutes is unacceptable; making the token last 30 days means a stolen one works for 30 days.
-The fix splits the dishes: the access token is short and goes everywhere; the refresh token is long-lived but goes **only** to the auth [[Programming Fundamentals First Words#Endpoint|endpoint]], where it can be checked against a [[Programming Fundamentals First Words#Database|database]] and revoked.[^1]
+The short-lived access token goes to its intended resource server. The longer-lived refresh token goes **only** to the auth [[Programming Fundamentals First Words#Endpoint|endpoint]], where it can be checked against a [[Programming Fundamentals First Words#Database|database]] and revoked.[^1]
 
 ## The picture
 
@@ -61,7 +61,7 @@ sequenceDiagram
 ### 1. Two tokens, two dishes
 | | Access token | Refresh token |
 |---|---|---|
-| Sent to | every API call (`Authorization: Bearer`) | only the token/refresh endpoint |
+| Sent to | protected calls to its intended API (`Authorization: Bearer`) | only the token/refresh endpoint |
 | Lifetime | minutes | hours to days |
 | Format here | JWT, verified without a DB lookup | opaque random string, looked up in the DB |
 | If stolen | short-term impersonation, until `exp` | long-term impersonation, until rotated or revoked |
@@ -78,7 +78,7 @@ RFC 9700: refresh tokens for **public clients** "MUST be sender-constrained or u
 stateDiagram-v2
   [*] --> Active: issued at sign-in (new family)
   Active --> Used: presented once, successor issued
-  Used --> FamilyRevoked: presented AGAIN (reuse = theft)
+  Used --> FamilyRevoked: presented again (possible replay)
   Active --> FamilyRevoked: logout, password change, reuse elsewhere in family
   Active --> Expired: family end date passed
   FamilyRevoked --> [*]
@@ -130,7 +130,7 @@ Like session IDs, refresh tokens are random 256-bit strings, so the table stores
 >   family_id   uuid not null,               -- every rotation of one sign-in shares this
 >   user_id     text not null,
 >   expires_at  timestamptz not null,        -- copied from the first token: rotation never extends it
->   used_at     timestamptz,                 -- set when rotated; a second use = reuse = theft
+>   used_at     timestamptz,                 -- set when rotated; a second use signals possible replay
 >   revoked_at  timestamptz                  -- set on logout, password change or detected reuse
 > );
 > create index if not exists refresh_token_family on refresh_token (family_id);
@@ -214,6 +214,33 @@ Like session IDs, refresh tokens are random 256-bit strings, so the table stores
 
 > [!ai] Try this case
 > Five requests encounter an expired session together. Let them await one renewal attempt. Retry eligible requests at most as planned and end the session cleanly if renewal fails.
+
+## A renewal finishes after the screen closes
+
+A rotating refresh token works once. If the phone exchanges R1 for R2 at noon, the next renewal must use R2 even if the screen that started the exchange has closed.[^focus]
+
+> [!ai] Worked example
+> Draw the phone and the authorization server in two columns. At 11:59 both know R1. At 12:00 the server consumes R1 and returns R2. The phone saves R2 before it wakes requests waiting for a new access token. If it saves the token only in the disappearing screen, the next screen may still hold R1. Reuse is a warning, but this trace alone cannot identify the person who used it.
+
+Three menu requests discover expired access at once. The authorization server rotates on every renewal. Draw a schedule that makes one exchange and lets all three repeat their reads.
+
+> [!tip]- Hint
+> Mark the first request that sees expiry. What can the other two wait for instead of starting their own exchange?
+
+> [!success]- Work through the change
+> Let the first start renewal and have the others await the same result. Save the successor once, then repeat all three reads with the new access token. The renewal log should show one exchange, not three.
+>
+> Review [[Auth Concepts Access and Refresh Tokens#2. Rotation and reuse detection|rotation and reuse detection]].
+
+A test client sees a timeout after sending R1. The server log says R1 was consumed and R2 issued. Why did a second attempt with R1 end the session under a strict reuse policy?
+
+> [!tip]- Hint
+> Compare what the service committed with what the phone received.
+
+> [!success]- Check the diagnosis
+> The response disappeared after rotation. R1 was already invalid, and reuse triggered family revocation. Stop automatic retries and require a fresh sign-in under this policy. A lost reply is possible even when nobody stole a credential.
+>
+> Compare [[Auth Concepts Access and Refresh Tokens#Several requests need renewal|one renewal for competing requests]] with [[Auth Concepts JWT#3. The claims that matter|claims inside an access pass]].
 
 ## Check yourself
 

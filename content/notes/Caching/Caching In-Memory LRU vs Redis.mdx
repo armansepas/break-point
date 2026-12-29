@@ -139,6 +139,33 @@ Differences hit in this topic (as of 2026-11, Redis 8.12 / Valkey 9.2): `DELIFEQ
 > [!ai] Try this case
 > With room for two dishes, read A, B, then A again. When C arrives, remove B. Updating the record of recent use on reads is what distinguishes this from removing the oldest insertion.
 
+## Work out which copy was evicted
+
+Two servers with room for two entries each can make different eviction decisions. A read of A on the first server changes its local recency order without touching the second.[^focus]
+
+> [!ai] Worked example
+> Write oldest first. Both servers load A then B. The first reads A and now holds B, A. The second still holds A, B. Loading C on both removes B from the first and A from the second. The pair now holds A, C and B, C respectively. A miss on one machine cannot establish that nobody has the value.
+
+Start with empty two-entry stores. Server North reads A, B, A, C, B. Server South reads B, C, B. List the hits and final order on each. Assume each miss is loaded successfully.
+
+> [!tip]- Hint
+> Move a hit to the newest position before making room for the next miss.
+
+> [!success]- Work through the change
+> North hits only on the second A. C removes B, and the last B removes A, leaving C, B. South hits on the last B and also ends at C, B. Identical final contents can conceal different miss counts.
+>
+> Review [[Caching In-Memory LRU vs Redis#Evicting the least recently used item|tracking recent use]].
+
+A manager changes B. The shared store receives the new value but South keeps returning the old one without contacting it. What should the rollout test include?
+
+> [!tip]- Hint
+> Follow the read until the first place it can return an answer.
+
+> [!success]- Check the diagnosis
+> Exercise a warm local hit on each server after the shared update. Invalidate the local copies or change their versioned keys and bound their lifetime. A check of the shared store alone bypasses the stale read path.
+>
+> Compare [[Caching In-Memory LRU vs Redis#3. Two tiers and cross-process invalidation|removing copies from both tiers]] with [[Caching TTL and Invalidation#3. Invalidation strategies|removing obsolete copies]].
+
 ## Check yourself
 
 > [!question]- Four API processes each cache dish 42 in a `Map`. An edit arrives. What goes wrong?

@@ -182,6 +182,33 @@ Real run (fresh 1 s, stale 10 s, 200 ms load): cold read 200 ms; the read after 
 > [!warning] A cache lock is an optimisation, not a guarantee
 > FusionCache: the locker avoids duplicate work, "not a lock to protect correctness. Keep your factory safe to run more than once."[^3] The polling fallback above also calls `load()` again by design. Never put a side effect (sending an email, charging a card) inside a cache loader.
 
+## Count the loads behind a popular request
+
+If 60 customers ask for one cold menu at once, sharing the in-progress load can reduce 60 reads to one within a process. Four isolated processes can still start four loads.[^focus]
+
+> [!ai] Worked example
+> Assume each process receives 15 requests before its first load finishes. One starts the work and 14 wait. Across four processes, four requests start work and 56 wait. If all requests instead concern different menus, sharing by menu key saves no reads. Grouping unlike requests would give someone the wrong dinner.
+
+Two processes each receive ten overlapping requests for menu A and five for menu B. Count the database loads and waiting requests with one in-progress load per key per process.
+
+> [!tip]- Hint
+> Draw one box for each pair of process and menu. Count the first arrival in each box separately.
+
+> [!success]- Work through the change
+> Four boxes receive traffic, so four loads start. Of 30 requests, 26 join those loads. A single count of two would silently assume sharing across processes.
+>
+> Review [[Caching Stampede Protection#1. Request coalescing (single-flight) inside one process|coalescing within one process]].
+
+One hundred different menus expire on the hour. Each key is loaded exactly once, but the database still sees a burst. Which property should change?
+
+> [!tip]- Hint
+> Look for work shared by different keys. Is a duplicate request the source of this burst?
+
+> [!success]- Check the diagnosis
+> The keys are distinct. Spread expiry times within the allowed freshness budget and measure simultaneous reloads. A process-local duplicate guard can already be working perfectly while many independent keys expire together.
+>
+> Compare [[Caching Stampede Protection#4. Jitter: don't let keys expire together|spreading expirations across keys]] with [[System Design Reliability Patterns#3. Backoff and jitter|spacing out repeated attempts]].
+
 ## Check yourself
 
 > [!question]- Single-flight is in place, yet 4 API processes still send 4 queries. Why, and what fixes it?

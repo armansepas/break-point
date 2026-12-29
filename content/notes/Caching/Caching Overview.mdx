@@ -98,6 +98,33 @@ So a cache that holds only the hot working set can absorb most of the load.
 > [!ai] Added context, not from a source
 > "Measure first" is the usual advice: check the slow query or the hot [[Programming Fundamentals First Words#Endpoint|endpoint]] before adding a cache. A cache in front of an unindexed query hides the problem until the cache is cold. Indexes are covered in [[_PostgreSQL|PostgreSQL]].
 
+## Estimate the value of a saved answer
+
+A lookup that costs 2 milliseconds can save time when it avoids a 20-millisecond database read. If it misses, the same lookup adds two milliseconds before the original work.[^focus]
+
+> [!ai] Worked example
+> Use a paper model with 100 sequential reads and ignore fill costs. Without caching, 100 times 20 gives 2,000 milliseconds. With 80 hits, every read pays 2 and 20 misses pay another 20. Total time is 200 plus 400, or 600 milliseconds. With zero hits the total rises to 2,200.
+
+Find the smallest whole number of hits out of 100 that improves on this uncached total. Then double the lookup cost to 4 milliseconds and repeat.
+
+> [!tip]- Hint
+> Each hit avoids exactly 20 milliseconds. First cover the lookup cost paid by all 100 requests.
+
+> [!success]- Work through the change
+> At 2 milliseconds, ten hits save the 200 milliseconds spent on lookups, so eleven are needed for a strict improvement. At 4 milliseconds, twenty hits break even and twenty-one improve the total.
+>
+> Review [[Caching Overview#1. Why it pays|why repeated reads can pay off]].
+
+The team reports 90 hits out of 100, yet total time increases. Hits now avoid only a 1-millisecond read while each lookup still costs 2 milliseconds. Explain the result.
+
+> [!tip]- Hint
+> Compute the savings per hit using the new database cost.
+
+> [!success]- Check the diagnosis
+> Without the cache the run takes 100 milliseconds. With it the lookups alone cost 200, plus 10 for the misses. Even perfect reuse cannot beat the original in this model. Measure costs as well as hit counts.
+>
+> Compare [[Caching Overview#3. What it costs|the extra work a cache introduces]] with [[System Design Dinner Rush Capacity#Keep the units attached|comparing rates in the same units]].
+
 ## Check yourself
 
 > [!question]- Why does a cache that holds only a small part of the data still help a lot?

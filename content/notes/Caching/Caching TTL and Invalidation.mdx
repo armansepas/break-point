@@ -126,6 +126,33 @@ MDN: "There is no way to delete responses on an intermediate server that have be
 > [!ai] Added context, not from a source: don't refresh the TTL on read
 > Calling `EXPIRE` on every hit (a "sliding" TTL) means a hot key never expires, so a missed invalidation never heals. Sliding TTLs suit sessions (Redis's own `EXPIRE` "navigation session" pattern refreshes on each page view[^2]), not copies of DB rows.
 
+## Carry a freshness budget across layers
+
+Two independent 60-second lifetimes can leave an application showing a price almost two minutes old. The second layer may start its own timer just as the first copy is about to expire.[^focus]
+
+> [!ai] Worked example
+> At second 0 the shared store holds 800 cents. At second 1 the database changes to 900. A local cache reads the old shared copy at second 59 and gives it a fresh 60-second lifetime. It can now serve 800 until second 119. Passing along the original expiry would leave the local copy only one second.
+
+A copy expires at second 100. At second 86 a new reader wants to keep it for at most 30 more seconds without extending the original deadline. What lifetime can it use? Repeat at second 102.
+
+> [!tip]- Hint
+> Subtract the current time from the original expiry before applying the local limit.
+
+> [!success]- Work through the change
+> At 86 there are 14 seconds left, less than the local limit. At 102 no fresh time remains, so reload or follow an explicitly permitted stale-data policy. A fixed 30 seconds in both cases would exceed the budget.
+>
+> Review [[Caching TTL and Invalidation#1. TTL bounds staleness|the lifetime of a stored copy]].
+
+An edit invalidates only `dish:7`. A saved page of vegetarian results still shows its old price. How can one test expose the missing dependency?
+
+> [!tip]- Hint
+> Warm a detail view and two lists that display the same dish before editing it.
+
+> [!success]- Check the diagnosis
+> Read the detail view and both lists after the edit. Retire affected list keys, or advance a shared list version used by all new readers. Verify unrelated kitchens still hit their own current versions. A detail-only test cannot detect the stale lists.
+>
+> Compare [[Caching TTL and Invalidation#4. Versioned keys: retire a whole family at once|retiring a family of entries]] with [[Caching Patterns#1. Cache-aside (lazy loading): the default|the sequence of a cache miss]].
+
 ## Check yourself
 
 > [!question]- Why keep a TTL even when every write invalidates?

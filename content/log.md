@@ -37,3 +37,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Node Backend → added worker thread lab on 24.22.3, connected shared concurrency prerequisites and opened a 12-question interview bank.
 - [2026-12-29] enrich | Repaired missing cross-topic links with seven sourced teaching sections and paired exercises, plus four broken local or source references.
 - [2026-12-29] enrich | Node, SQLite and Kafka capstone → tested rollback, duplicate publication, replay and recovery with a disposable broker and local file.
+- [2026-12-29] enrich | Added practice and diagnostic cases with worked answers to 229 concept and how-to lessons across 15 subjects. Linked each new exercise from its subject map.

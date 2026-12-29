@@ -2,65 +2,67 @@
 
 2026-12-29 · Each line identifies a published page by immutable ID. Unread means a full review is outstanding even if a section was sampled. Practice added means only the named decision received a pair of exercises. Map changes do not count as lesson reviews. For each next pass derive the full source tree first, then record branch evidence and remaining tasks in the subject map.
 
+Applied practice means a dedicated decision and a failure case with answers were added to this lesson. Separate review of every official branch, individual example and prerequisite remains open.
+
 The initial cross-topic fetch left Go package pages and Google ML Crash Course pages inaccessible. Revisit those before certifying the respective branches.
 
 ## Programming Fundamentals
 
 - `programming-fundamentals/interview/representing-values` · Unread
 - `programming-fundamentals/interview/index` · Unread
-- `programming-fundamentals/arrays-lists-stacks-and-queues` · Unread
-- `programming-fundamentals/big-o-and-complexity` · Unread
-- `programming-fundamentals/bits-and-overflow` · Unread
-- `programming-fundamentals/concurrency-and-parallelism` · Clarified buffer ownership. Full review open.
-- `programming-fundamentals/conversion-and-coercion` · Unread
-- `programming-fundamentals/error-handling` · Unread
+- `programming-fundamentals/arrays-lists-stacks-and-queues` · Applied practice — A ticket arrives during service
+- `programming-fundamentals/big-o-and-complexity` · Applied practice — Count comparisons before buying hardware
+- `programming-fundamentals/bits-and-overflow` · Applied practice — Read a wrapping counter
+- `programming-fundamentals/concurrency-and-parallelism` · Applied practice — Two cooks reserve one bowl
+- `programming-fundamentals/conversion-and-coercion` · Applied practice — Separate a quantity from a locker code
+- `programming-fundamentals/error-handling` · Applied practice — Keep a failed lookup distinct from an empty menu
 - `programming-fundamentals/first-words` · Unread
-- `programming-fundamentals/graphs-bfs-and-dfs` · Unread
-- `programming-fundamentals/hash-maps-and-sets` · Unread
-- `programming-fundamentals/how-programs-run` · Unread
-- `programming-fundamentals/memory-stack-and-heap` · Unread
-- `programming-fundamentals/missing-values-and-defaults` · Unread
-- `programming-fundamentals/paradigms` · Unread
-- `programming-fundamentals/precision-and-bigint` · Unread
-- `programming-fundamentals/recursion-and-dynamic-programming` · Unread
-- `programming-fundamentals/requests-and-waiting` · Practice added — The reply that arrived too late
-- `programming-fundamentals/solid-and-clean-code` · Unread
-- `programming-fundamentals/searching-and-sorting` · Unread
-- `programming-fundamentals/testing-basics` · Unread
-- `programming-fundamentals/text-and-bytes` · Unread
-- `programming-fundamentals/trees-heaps-and-tries` · Unread
+- `programming-fundamentals/graphs-bfs-and-dfs` · Applied practice — Fewer stops or fewer minutes
+- `programming-fundamentals/hash-maps-and-sets` · Applied practice — Group receipts without losing repeats
+- `programming-fundamentals/how-programs-run` · Applied practice — Find which program actually ran
+- `programming-fundamentals/memory-stack-and-heap` · Applied practice — Find the last reference to a photograph
+- `programming-fundamentals/missing-values-and-defaults` · Applied practice — Keep a deliberate zero
+- `programming-fundamentals/paradigms` · Applied practice — Calculate before changing the basket
+- `programming-fundamentals/precision-and-bigint` · Applied practice — Recover the original identifier
+- `programming-fundamentals/recursion-and-dynamic-programming` · Applied practice — Count ways to fill a box
+- `programming-fundamentals/requests-and-waiting` · Applied practice — Two clocks on the same request
+- `programming-fundamentals/solid-and-clean-code` · Applied practice — Replace a receipt destination
+- `programming-fundamentals/searching-and-sorting` · Applied practice — Catch a broken search assumption
+- `programming-fundamentals/testing-basics` · Applied practice — Catch the one-cent boundary
+- `programming-fundamentals/text-and-bytes` · Applied practice — Fit a label into five bytes
+- `programming-fundamentals/trees-heaps-and-tries` · Applied practice — Choose the next urgent delivery
 - `programming-fundamentals/start-here` · Unread
 - `programming-fundamentals/index` · Map links added
 
 ## Git
 
-- `git/branching-and-merging` · Unread
-- `git/history` · Unread
-- `git/merge-conflicts` · Unread
-- `git/object-model` · Unread
-- `git/overview` · Unread
-- `git/rebase` · Unread
-- `git/refs-and-head` · Unread
-- `git/remotes` · Unread
-- `git/ssh-authentication` · Unread
-- `git/stash-worktrees-and-bisect` · Unread
-- `git/three-areas` · Practice added — Ship the translation alone
-- `git/undoing-things` · Unread
-- `git/workflows-and-commit-messages` · Unread
+- `git/branching-and-merging` · Applied practice — Can the branch move directly
+- `git/history` · Applied practice — Which changes belong to this release
+- `git/merge-conflicts` · Applied practice — Merge a price change and a rename
+- `git/object-model` · Applied practice — Rename a file without changing its contents
+- `git/overview` · Applied practice — Recover yesterday’s menu
+- `git/rebase` · Applied practice — Move a review onto a newer base
+- `git/refs-and-head` · Applied practice — Give a detached commit a name
+- `git/remotes` · Applied practice — Fetch while local work is pending
+- `git/ssh-authentication` · Applied practice — Choose the account before connecting
+- `git/stash-worktrees-and-bisect` · Applied practice — Narrow a regression with one reliable test
+- `git/three-areas` · Applied practice — Read two diffs for one price
+- `git/undoing-things` · Applied practice — Undo a public mistake without losing later work
+- `git/workflows-and-commit-messages` · Applied practice — Make a change reversible by intent
 - `git/index` · Map links added
 
 ## Code Quality
 
-- `code-quality/biome-linting` · Unread
-- `code-quality/biome-setup` · Links repaired only
-- `code-quality/ci` · Practice added — Reproduce the missing menu. Turborepo teaching section and exercises added
-- `code-quality/choosing-a-toolchain` · Links repaired only
-- `code-quality/commit-messages` · Unread
-- `code-quality/editor-setup` · Unread
-- `code-quality/git-hooks` · Unread
-- `code-quality/overview` · Unread
-- `code-quality/oxfmt` · Links repaired only
-- `code-quality/oxlint` · Unread
+- `code-quality/biome-linting` · Applied practice — Fix a warning without losing an effect
+- `code-quality/biome-setup` · Applied practice — Explain two different formatter results
+- `code-quality/ci` · Applied practice — Keep generated files out of a false green build
+- `code-quality/choosing-a-toolchain` · Applied practice — Choose which tool owns each file
+- `code-quality/commit-messages` · Applied practice — Write the reason a fee changed
+- `code-quality/editor-setup` · Applied practice — Stop a save from changing twice
+- `code-quality/git-hooks` · Applied practice — Protect the unstaged half of a file
+- `code-quality/overview` · Applied practice — Classify three defects in a checkout change
+- `code-quality/oxfmt` · Applied practice — Track a format change to its configuration
+- `code-quality/oxlint` · Applied practice — Separate syntax from type information
 - `code-quality/index` · Map links added · Links repaired
 
 ## Networking
@@ -111,47 +113,47 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `javascript/interview/interview-time-and-scheduling` · Unread
 - `javascript/interview/interview-values-and-coercion` · Unread
 - `javascript/interview/index` · Unread
-- `javascript/array-method-selection` · Unread
-- `javascript/axios-and-native-fetch` · Unread
-- `javascript/backtracking-and-subsets` · Unread
-- `javascript/binary-data-and-typed-arrays` · Unread
-- `javascript/binary-search-and-boundaries` · Unread
+- `javascript/array-method-selection` · Applied practice — One match or every match
+- `javascript/axios-and-native-fetch` · Applied practice — A different error path
+- `javascript/backtracking-and-subsets` · Applied practice — Pick two sides
+- `javascript/binary-data-and-typed-arrays` · Applied practice — Decode a length field
+- `javascript/binary-search-and-boundaries` · Applied practice — Insert beside duplicates
 - `javascript/capstone-searchable-job-feed` · Unread
-- `javascript/collections-and-immutability` · Unread
-- `javascript/complexity-and-correctness-proofs` · Unread
-- `javascript/concurrency-and-backpressure` · Unread
-- `javascript/date-fns-and-native-dates` · Unread
-- `javascript/dependency-ordering-and-cycles` · Unread
-- `javascript/designing-testable-modules` · Unread
-- `javascript/dynamic-programming-and-edit-distance` · Unread
-- `javascript/error-handling` · Unread
-- `javascript/event-loop` · Unread
-- `javascript/fetch-and-cancellation` · Unread
-- `javascript/function-composition-and-memoization` · Unread
+- `javascript/collections-and-immutability` · Applied practice — Copy a weekly menu
+- `javascript/complexity-and-correctness-proofs` · Applied practice — Preserve the earliest winner
+- `javascript/concurrency-and-backpressure` · Applied practice — Cap the kitchen queue
+- `javascript/date-fns-and-native-dates` · Applied practice — Read a calendar boundary
+- `javascript/dependency-ordering-and-cycles` · Applied practice — Separate reuse from a cycle
+- `javascript/designing-testable-modules` · Applied practice — Freeze a sale clock
+- `javascript/dynamic-programming-and-edit-distance` · Applied practice — Price a spelling correction
+- `javascript/error-handling` · Applied practice — Keep the original failure
+- `javascript/event-loop` · Applied practice — Order a receipt update
+- `javascript/fetch-and-cancellation` · Applied practice — Guard a late search
+- `javascript/function-composition-and-memoization` · Applied practice — Cache the right calculation
 - `javascript/game-foundations` · Unread
-- `javascript/graph-traversal-and-shortest-paths` · Unread
-- `javascript/greedy-interval-scheduling` · Unread
-- `javascript/hashing-and-two-sum` · Unread
-- `javascript/heaps-and-top-k` · Unread
-- `javascript/implementing-array-methods` · Unread
-- `javascript/implementing-map-filter-and-find` · Unread
-- `javascript/internationalization` · Unread
-- `javascript/iterators-and-generators` · Unread
-- `javascript/linked-lists-stacks-and-queues` · Unread
-- `javascript/lodash-and-native-utilities` · Unread
-- `javascript/measuring-performance` · Unread
-- `javascript/memory-and-resource-lifetimes` · Unread
-- `javascript/modules` · Unread
-- `javascript/numbers-bigint-and-json` · Unread
-- `javascript/operators-and-destructuring` · Unread
-- `javascript/overview` · Unread
-- `javascript/p-limit-and-task-queues` · Unread
-- `javascript/promises-and-async-await` · Practice added — Reassemble two panels
-- `javascript/property-descriptors-and-symbols` · Unread
-- `javascript/prototypes-and-classes` · Unread
-- `javascript/proxy-and-reflect` · Unread
-- `javascript/regular-expressions` · Unread
-- `javascript/retry-and-cancellation-policy` · Unread
+- `javascript/graph-traversal-and-shortest-paths` · Applied practice — Count roads or minutes
+- `javascript/greedy-interval-scheduling` · Applied practice — Book a shared counter
+- `javascript/hashing-and-two-sum` · Applied practice — Match two different items
+- `javascript/heaps-and-top-k` · Applied practice — Keep two hot dishes
+- `javascript/implementing-array-methods` · Applied practice — Add during traversal
+- `javascript/implementing-map-filter-and-find` · Applied practice — Stop after the first hit
+- `javascript/internationalization` · Applied practice — Sort numbered counters
+- `javascript/iterators-and-generators` · Applied practice — Spend a generator once
+- `javascript/linked-lists-stacks-and-queues` · Applied practice — Undo or serve next
+- `javascript/lodash-and-native-utilities` · Applied practice — Delay a search
+- `javascript/measuring-performance` · Applied practice — Pay for the index
+- `javascript/memory-and-resource-lifetimes` · Applied practice — Release a listener
+- `javascript/modules` · Applied practice — Read a live export
+- `javascript/numbers-bigint-and-json` · Applied practice — Keep a receipt identifier
+- `javascript/operators-and-destructuring` · Applied practice — Keep free delivery
+- `javascript/overview` · Applied practice — Separate language and host
+- `javascript/p-limit-and-task-queues` · Applied practice — Queue work before starting
+- `javascript/promises-and-async-await` · Applied practice — Keep a partial dashboard
+- `javascript/property-descriptors-and-symbols` · Applied practice — Copy a hidden field
+- `javascript/prototypes-and-classes` · Applied practice — Shadow a menu default
+- `javascript/proxy-and-reflect` · Applied practice — Delegate a getter
+- `javascript/regular-expressions` · Applied practice — Repeat a validation
+- `javascript/retry-and-cancellation-policy` · Applied practice — Budget a retry
 - `javascript/scenario-a-failing-company-batch` · Unread
 - `javascript/scenario-cache-eviction-under-load` · Unread
 - `javascript/scenario-disposing-a-live-feed` · Unread
@@ -162,18 +164,18 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `javascript/scenario-stale-search-results` · Unread
 - `javascript/scenario-unicode-search-highlights` · Unread
 - `javascript/scenario-unstable-ranked-pages` · Unread
-- `javascript/scope-and-closures` · Unread
-- `javascript/search-trees-and-tries` · Unread
-- `javascript/stable-merge-sort` · Unread
-- `javascript/strings-and-unicode` · Unread
-- `javascript/temporal` · Unread
-- `javascript/two-pointers-and-sliding-windows` · Unread
-- `javascript/values-and-types` · Unread
-- `javascript/vitest-and-native-testing` · Unread
-- `javascript/what-is-new` · Unread
-- `javascript/workers-and-shared-memory` · Unread
-- `javascript/zod-and-runtime-validation` · Unread
-- `javascript/this-keyword` · Unread
+- `javascript/scope-and-closures` · Applied practice — Separate two counters
+- `javascript/search-trees-and-tries` · Applied practice — Separate a prefix from a word
+- `javascript/stable-merge-sort` · Applied practice — Preserve arrival order
+- `javascript/strings-and-unicode` · Applied practice — Count what a reader sees
+- `javascript/temporal` · Applied practice — Choose the date on a voucher
+- `javascript/two-pointers-and-sliding-windows` · Applied practice — Shrink a repeated window
+- `javascript/values-and-types` · Applied practice — Compare two identical receipts
+- `javascript/vitest-and-native-testing` · Applied practice — Test a replaced timer
+- `javascript/what-is-new` · Applied practice — Ship a copying sort
+- `javascript/workers-and-shared-memory` · Applied practice — Choose copy or transfer
+- `javascript/zod-and-runtime-validation` · Applied practice — Validate a menu response
+- `javascript/this-keyword` · Applied practice — Pass a method to a button
 - `javascript/index` · Map links added
 
 ## TypeScript
@@ -191,36 +193,36 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `typescript/interview/interview-runtime-syntax` · Unread
 - `typescript/interview/interview-type-level-algorithms` · Unread
 - `typescript/interview/index` · Unread
-- `typescript/assertion-functions` · Unread
+- `typescript/assertion-functions` · Applied practice — Reject a blank identifier
 - `typescript/capstone-job-board-domain-and-api-client` · Unread
-- `typescript/classes-and-mixins` · Unread
-- `typescript/compatibility-and-variance` · Unread
-- `typescript/declaration-files` · Unread
-- `typescript/decorators` · Unread
-- `typescript/enums-and-namespaces` · Unread
-- `typescript/functions-and-overloads` · Unread
-- `typescript/generics` · Unread
-- `typescript/inference-and-literal-types` · Practice added — Draw the allowed states
-- `typescript/jsx-and-component-props` · Unread
-- `typescript/mapped-and-conditional-types` · Unread
-- `typescript/migrating-javascript-with-jsdoc` · Unread
-- `typescript/module-augmentation` · Unread
-- `typescript/modules` · Unread
-- `typescript/overview` · Unread
-- `typescript/package-exports` · Unread
-- `typescript/project-references` · Unread
-- `typescript/recursive-types` · Unread
+- `typescript/classes-and-mixins` · Applied practice — Keep methods on the instance
+- `typescript/compatibility-and-variance` · Applied practice — Send the wider input
+- `typescript/declaration-files` · Applied practice — Check the declared result
+- `typescript/decorators` · Applied practice — Wrap a receiver safely
+- `typescript/enums-and-namespaces` · Applied practice — Choose a list for a selector
+- `typescript/functions-and-overloads` · Applied practice — Pair each call with a result
+- `typescript/generics` · Applied practice — Keep the key specific
+- `typescript/inference-and-literal-types` · Applied practice — Keep a verb narrow
+- `typescript/jsx-and-component-props` · Applied practice — Make two button modes
+- `typescript/mapped-and-conditional-types` · Applied practice — Filter a union deliberately
+- `typescript/migrating-javascript-with-jsdoc` · Applied practice — Adopt checks one file at a time
+- `typescript/module-augmentation` · Applied practice — Load the patch as well
+- `typescript/modules` · Applied practice — Inspect emitted imports
+- `typescript/overview` · Applied practice — Trace outside data
+- `typescript/package-exports` · Applied practice — Test the packed package
+- `typescript/project-references` · Applied practice — Rebuild downstream projects
+- `typescript/recursive-types` · Applied practice — Choose a leaf case
 - `typescript/scenario-type-safe-analytics-events` · Unread
-- `typescript/template-literal-types` · Unread
-- `typescript/tuples-and-rest-parameters` · Unread
-- `typescript/type-tests` · Unread
-- `typescript/types-and-interfaces` · Unread
-- `typescript/unions-and-narrowing` · Unread
-- `typescript/unknown-input-and-validation` · Unread
-- `typescript/utility-types` · Unread
-- `typescript/what-is-new` · Unread
-- `typescript/satisfies-and-as-const` · Unread
-- `typescript/tsconfig-and-strict-options` · Unread
+- `typescript/template-literal-types` · Applied practice — Construct event names
+- `typescript/tuples-and-rest-parameters` · Applied practice — Keep the leading argument
+- `typescript/type-tests` · Applied practice — Prove a rejection survives
+- `typescript/types-and-interfaces` · Applied practice — Check an extra field
+- `typescript/unions-and-narrowing` · Applied practice — Handle a third result
+- `typescript/unknown-input-and-validation` · Applied practice — Reject a half-valid dish
+- `typescript/utility-types` · Applied practice — Prepare a partial edit
+- `typescript/what-is-new` · Applied practice — Compare two builds fairly
+- `typescript/satisfies-and-as-const` · Applied practice — Check an exhaustive label map
+- `typescript/tsconfig-and-strict-options` · Applied practice — Read a missing menu item
 - `typescript/index` · Map links added
 
 ## React
@@ -228,25 +230,25 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `react/interview/interaction-and-diagnostics` · Unread
 - `react/interview/saffron-client` · Unread
 - `react/interview/index` · Unread
-- `react/actions-and-forms` · Unread
+- `react/actions-and-forms` · Applied practice — Show one pending action
 - `react/saffron-checkout-and-tracking` · Unread
-- `react/compiler` · Unread
-- `react/components-and-props` · Unread
-- `react/effects` · Practice added — Switch kitchens without echoes
-- `react/events-and-portals` · Unread
-- `react/hydration` · Unread
-- `react/measuring-render-work` · Unread
-- `react/memoization` · Unread
-- `react/overview` · Unread
-- `react/reading-jsx` · Unread
-- `react/reducers-and-context` · Unread
-- `react/refs-and-the-dom` · Unread
-- `react/rules-of-hooks-and-custom-hooks` · Unread
-- `react/state-and-rendering` · Unread
-- `react/strict-mode-and-cleanup-tests` · Unread
-- `react/suspense-and-error-boundaries` · Unread
-- `react/transitions-and-deferred-values` · Unread
-- `react/what-is-new` · Unread
+- `react/compiler` · Applied practice — Catch impure menu rendering
+- `react/components-and-props` · Applied practice — Keep the right draft
+- `react/effects` · Applied practice — Calculate instead of synchronizing
+- `react/events-and-portals` · Applied practice — Follow a click through a portal
+- `react/hydration` · Applied practice — Agree on the initial clock
+- `react/measuring-render-work` · Applied practice — Compare equal interactions
+- `react/memoization` · Applied practice — Include every price input
+- `react/overview` · Applied practice — Share a basket count
+- `react/reading-jsx` · Applied practice — Render a calculated label
+- `react/reducers-and-context` · Applied practice — Reject a late transition
+- `react/refs-and-the-dom` · Applied practice — Remember a timer handle
+- `react/rules-of-hooks-and-custom-hooks` · Applied practice — Reuse a hook without sharing state
+- `react/state-and-rendering` · Applied practice — Apply two discounts in sequence
+- `react/strict-mode-and-cleanup-tests` · Applied practice — Count live subscriptions
+- `react/suspense-and-error-boundaries` · Applied practice — Isolate a slow recommendation
+- `react/transitions-and-deferred-values` · Applied practice — Keep typing immediate
+- `react/what-is-new` · Applied practice — Keep the receipt without motion
 - `react/index` · Map links added
 
 ## Zod
@@ -408,17 +410,17 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Auth Concepts
 
-- `auth-concepts/access-and-refresh-tokens` · Links repaired only
-- `auth-concepts/csrf-and-samesite` · Links repaired only
+- `auth-concepts/access-and-refresh-tokens` · Applied practice — A renewal finishes after the screen closes
+- `auth-concepts/csrf-and-samesite` · Applied practice — A link that should only open a form
 - `auth-concepts/capstone-job-board-token-api` · Links repaired only
-- `auth-concepts/jwt` · Links repaired only
-- `auth-concepts/oauth-and-oidc` · Links repaired only
-- `auth-concepts/overview` · Links repaired only
-- `auth-concepts/password-hashing` · Links repaired only
-- `auth-concepts/rbac` · Practice added — Scope the refund decision · Links repaired
+- `auth-concepts/jwt` · Applied practice — Decide when a pass is usable
+- `auth-concepts/oauth-and-oidc` · Applied practice — Keep two identity providers apart
+- `auth-concepts/overview` · Applied practice — A public menu and a private draft
+- `auth-concepts/password-hashing` · Applied practice — Upgrade a stored password record gradually
+- `auth-concepts/rbac` · Applied practice — A temporary shift has an end
 - `auth-concepts/scenario-revoke-access-immediately` · Links repaired only
-- `auth-concepts/sessions-and-cookies` · Better Auth teaching section and exercises added
-- `auth-concepts/token-storage-and-xss` · Unread
+- `auth-concepts/sessions-and-cookies` · Applied practice — Two clocks on one session
+- `auth-concepts/token-storage-and-xss` · Applied practice — A private cookie and a public review
 - `auth-concepts/index` · Map links added · Links repaired
 
 ## SQL
@@ -492,17 +494,17 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Caching
 
-- `caching/cdns-and-shared-caches` · Unread
+- `caching/cdns-and-shared-caches` · Applied practice — Account for time already spent at the edge
 - `caching/capstone-jobs-api-cache-layer` · Links repaired only
-- `caching/http-cache-control` · Links repaired only
-- `caching/http-validation-with-etag` · Links repaired only
-- `caching/in-memory-lru-vs-redis` · Unread
-- `caching/keys` · Practice added — Separate price variants
-- `caching/overview` · Unread
-- `caching/patterns` · TanStack Query teaching section and exercises added
+- `caching/http-cache-control` · Applied practice — Choose the right response for a saved draft
+- `caching/http-validation-with-etag` · Applied practice — A menu changes without changing its row count
+- `caching/in-memory-lru-vs-redis` · Applied practice — Work out which copy was evicted
+- `caching/keys` · Applied practice — One ingredient list in two orders
+- `caching/overview` · Applied practice — Estimate the value of a saved answer
+- `caching/patterns` · Applied practice — A slow reader puts the old value back
 - `caching/scenario-salary-insights-under-a-staleness-budget` · Unread
-- `caching/stampede-protection` · Unread
-- `caching/ttl-and-invalidation` · Unread
+- `caching/stampede-protection` · Applied practice — Count the loads behind a popular request
+- `caching/ttl-and-invalidation` · Applied practice — Carry a freshness budget across layers
 - `caching/start-here` · Unread
 - `caching/index` · Map links added · Links repaired
 
@@ -680,26 +682,26 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## AI Fundamentals
 
-- `ai-fundamentals/ai-agents-and-environments` · Unread
-- `ai-fundamentals/ai-attention-and-transformers` · Unread
-- `ai-fundamentals/ai-backpropagation` · Unread
-- `ai-fundamentals/ai-clustering` · Unread
-- `ai-fundamentals/ai-decisions-and-markov-decision-processes` · Unread
-- `ai-fundamentals/ai-embeddings-and-similarity` · Unread
-- `ai-fundamentals/ai-evaluation-and-bias` · Practice added — Measure two different errors
-- `ai-fundamentals/ai-generalization-and-overfitting` · Unread
-- `ai-fundamentals/ai-learning-from-data` · Unread
-- `ai-fundamentals/ai-linear-regression` · Unread
-- `ai-fundamentals/ai-logic-and-constraints` · Unread
-- `ai-fundamentals/ai-logistic-classification` · Unread
-- `ai-fundamentals/ai-loss-and-optimization` · Unread
-- `ai-fundamentals/ai-neural-networks` · Unread
-- `ai-fundamentals/ai-post-training-and-preferences` · Unread
-- `ai-fundamentals/ai-probability-and-bayes` · Unread
-- `ai-fundamentals/ai-reinforcement-learning` · Unread
-- `ai-fundamentals/ai-retrieval-and-failure-analysis` · Unread
-- `ai-fundamentals/ai-search-and-heuristics` · Unread
-- `ai-fundamentals/ai-tokens-and-language-models` · Unread
+- `ai-fundamentals/ai-agents-and-environments` · Applied practice — A courier at a locked gate
+- `ai-fundamentals/ai-attention-and-transformers` · Applied practice — Which earlier word matters
+- `ai-fundamentals/ai-backpropagation` · Applied practice — Check a weight update by hand
+- `ai-fundamentals/ai-clustering` · Applied practice — Group by a kitchen’s workload
+- `ai-fundamentals/ai-decisions-and-markov-decision-processes` · Applied practice — Is an inspection worth the delay
+- `ai-fundamentals/ai-embeddings-and-similarity` · Applied practice — Match direction despite different lengths
+- `ai-fundamentals/ai-evaluation-and-bias` · Applied practice — Check the smaller district
+- `ai-fundamentals/ai-generalization-and-overfitting` · Applied practice — Keep related tickets together
+- `ai-fundamentals/ai-learning-from-data` · Applied practice — Forecast before hiring a model
+- `ai-fundamentals/ai-linear-regression` · Applied practice — Convert a slope without changing the trip
+- `ai-fundamentals/ai-logic-and-constraints` · Applied practice — Reserve two loading bays
+- `ai-fundamentals/ai-logistic-classification` · Applied practice — Choose an alert by its consequences
+- `ai-fundamentals/ai-loss-and-optimization` · Applied practice — Compare two patterns of misses
+- `ai-fundamentals/ai-neural-networks` · Applied practice — Test the activation boundary
+- `ai-fundamentals/ai-post-training-and-preferences` · Applied practice — Separate usefulness from confidence
+- `ai-fundamentals/ai-probability-and-bayes` · Applied practice — Reverse the conditioning question
+- `ai-fundamentals/ai-reinforcement-learning` · Applied practice — Value a delayed reward
+- `ai-fundamentals/ai-retrieval-and-failure-analysis` · Applied practice — Score a missing policy
+- `ai-fundamentals/ai-search-and-heuristics` · Applied practice — Choose the next search node
+- `ai-fundamentals/ai-tokens-and-language-models` · Applied practice — Score a short phrase
 - `ai-fundamentals/interview/interview-decisions-under-uncertainty` · Unread
 - `ai-fundamentals/interview/interview-language-models-and-retrieval` · Unread
 - `ai-fundamentals/interview/interview-learning-from-data` · Unread
@@ -752,31 +754,31 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 - `langchain/interview/interview-retrieval-and-evidence` · Unread
 - `langchain/interview/saffron-support` · Unread
 - `langchain/interview/index` · Unread
-- `langchain/agents-and-tool-messages` · Unread
-- `langchain/choosing-a-chain-or-agent` · Unread
-- `langchain/conversation-memory` · Unread
-- `langchain/evidence-and-evaluation-lab` · Unread
-- `langchain/evidence-and-structured-output` · Unread
-- `langchain/first-local-conversation` · Unread
-- `langchain/model-providers` · Unread
-- `langchain/restaurant-policy-evidence` · Unread
-- `langchain/retrieval-and-generation` · Practice added — Answer only from the receipt
-- `langchain/saffron-support-tools` · Unread
-- `langchain/splitting-and-embeddings` · Unread
-- `langchain/ticket-validation` · Unread
-- `langchain/what-is-new` · Unread
-- `langchain/pgvector-retrieval` · Unread
+- `langchain/agents-and-tool-messages` · Applied practice — Join two tool replies
+- `langchain/choosing-a-chain-or-agent` · Applied practice — Choose who controls the next step
+- `langchain/conversation-memory` · Applied practice — Reopen two conversations
+- `langchain/evidence-and-evaluation-lab` · Applied practice — Measure retrieval separately
+- `langchain/evidence-and-structured-output` · Applied practice — Challenge a valid citation
+- `langchain/first-local-conversation` · Applied practice — Reconstruct the conversation
+- `langchain/model-providers` · Applied practice — Isolate a provider change
+- `langchain/restaurant-policy-evidence` · Applied practice — Resolve a policy boundary
+- `langchain/retrieval-and-generation` · Applied practice — Separate pickup from payment
+- `langchain/saffron-support-tools` · Applied practice — Exercise a tool under two callers
+- `langchain/splitting-and-embeddings` · Applied practice — Keep a condition with its rule
+- `langchain/ticket-validation` · Applied practice — Test absent and unknown numbers
+- `langchain/what-is-new` · Applied practice — Protect behavior across an upgrade
+- `langchain/pgvector-retrieval` · Applied practice — Retrieve within one restaurant
 - `langchain/index` · Map links added
 
 ## LangGraph
 
 - `langgraph/interview/interview-parallel-agent-workflows` · Unread
 - `langgraph/interview/index` · Unread
-- `langgraph/answer-assembly` · Unread
-- `langgraph/parallel-specialists` · Practice added — Join two independent checks
-- `langgraph/persistence-and-recovery` · Unread
-- `langgraph/state-and-nodes` · Unread
-- `langgraph/what-is-new` · Unread
+- `langgraph/answer-assembly` · Applied practice — Assemble only supported fields
+- `langgraph/parallel-specialists` · Applied practice — Reverse the completion order
+- `langgraph/persistence-and-recovery` · Applied practice — Recover a sent notification
+- `langgraph/state-and-nodes` · Applied practice — Preserve the question through a branch
+- `langgraph/what-is-new` · Applied practice — Test a failed checkpoint
 - `langgraph/index` · Map links added
 
 ## Project Architectures
@@ -903,15 +905,15 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## AI SDK
 
-- `ai-sdk/evaluation-and-release` · Unread
-- `ai-sdk/first-offline-reply` · Unread
-- `ai-sdk/messages-and-evidence` · Unread
-- `ai-sdk/react-chat-and-transport` · Unread
-- `ai-sdk/streaming-and-cancellation` · Unread
-- `ai-sdk/structured-decisions` · Unread
-- `ai-sdk/tool-loops-and-budgets` · Practice added — Budget a tool loop
-- `ai-sdk/tools-and-ownership` · Unread
-- `ai-sdk/what-is-new` · Unread
+- `ai-sdk/evaluation-and-release` · Applied practice — Reject a silent release
+- `ai-sdk/first-offline-reply` · Applied practice — Catch a disconnected prompt
+- `ai-sdk/messages-and-evidence` · Applied practice — Preserve who made a claim
+- `ai-sdk/react-chat-and-transport` · Applied practice — Keep two drafts apart
+- `ai-sdk/streaming-and-cancellation` · Applied practice — Route interleaved fragments
+- `ai-sdk/structured-decisions` · Applied practice — Audit a plausible decision
+- `ai-sdk/tool-loops-and-budgets` · Applied practice — Spend a request budget
+- `ai-sdk/tools-and-ownership` · Applied practice — Bind the account once
+- `ai-sdk/what-is-new` · Applied practice — Resume a split order number
 - `ai-sdk/interview/building-a-support-desk` · Unread
 - `ai-sdk/interview/index` · Unread
 - `ai-sdk/index` · Map links added
@@ -935,13 +937,13 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Data Analysis
 
-- `data-analysis/distributions-and-typical-trips` · Unread
-- `data-analysis/joins-and-double-counting` · Unread
-- `data-analysis/one-row-at-a-time` · Unread
-- `data-analysis/rates-and-missing-data` · Practice added — Bound the late rate
-- `data-analysis/segment-mix-and-retention` · Unread
-- `data-analysis/time-windows-and-reporting-delays` · Unread
-- `data-analysis/what-is-new` · Unread
+- `data-analysis/distributions-and-typical-trips` · Applied practice — Explain a long tail
+- `data-analysis/joins-and-double-counting` · Applied practice — Count two independent joins
+- `data-analysis/one-row-at-a-time` · Applied practice — Distinguish diners from orders
+- `data-analysis/rates-and-missing-data` · Applied practice — Find a decision boundary
+- `data-analysis/segment-mix-and-retention` · Applied practice — Weight the districts
+- `data-analysis/time-windows-and-reporting-delays` · Applied practice — Reopen a daily report
+- `data-analysis/what-is-new` · Applied practice — Protect a leading zero
 - `data-analysis/interview/reading-a-delivery-report` · Unread
 - `data-analysis/interview/index` · Unread
 - `data-analysis/start-here` · Unread
@@ -949,13 +951,13 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 ## Data Science
 
-- `data-science/bootstrap-and-decision-risk` · Unread
-- `data-science/confidence-intervals` · Unread
-- `data-science/correlation-and-causation` · Unread
-- `data-science/permutation-tests` · Unread
-- `data-science/randomized-kitchen-trials` · Practice added — Share one kitchen screen
-- `data-science/samples-and-populations` · Unread
-- `data-science/what-is-new` · Unread
+- `data-science/bootstrap-and-decision-risk` · Applied practice — Draw a repeated trip
+- `data-science/confidence-intervals` · Applied practice — Audit repeated intervals
+- `data-science/correlation-and-causation` · Applied practice — Test a curved relationship
+- `data-science/permutation-tests` · Applied practice — Enumerate a tiny trial
+- `data-science/randomized-kitchen-trials` · Applied practice — Pair the kitchens
+- `data-science/samples-and-populations` · Applied practice — Find the missing customer
+- `data-science/what-is-new` · Applied practice — Count extreme outcomes
 - `data-science/interview/testing-a-kitchen-change` · Unread
 - `data-science/interview/index` · Unread
 - `data-science/start-here` · Unread
@@ -965,15 +967,15 @@ The initial cross-topic fetch left Go package pages and Google ML Crash Course p
 
 - `machine-learning/interview/predicting-delivery-time` · Unread
 - `machine-learning/interview/index` · Unread
-- `machine-learning/a-first-delivery-forecast` · Unread
-- `machine-learning/inspecting-and-monitoring-models` · Unread
-- `machine-learning/lines-and-regularization` · Unread
-- `machine-learning/neighbors-and-scale` · Unread
-- `machine-learning/preprocessing-pipelines` · Unread
-- `machine-learning/risk-scores-and-calibration` · Unread
-- `machine-learning/trees-and-forests` · Unread
-- `machine-learning/validation-through-time` · Practice added — Rebuild the prediction clock
-- `machine-learning/what-is-new` · Unread
+- `machine-learning/a-first-delivery-forecast` · Applied practice — Price a late forecast
+- `machine-learning/inspecting-and-monitoring-models` · Applied practice — Shuffle a location signal
+- `machine-learning/lines-and-regularization` · Applied practice — Price an extra slope
+- `machine-learning/neighbors-and-scale` · Applied practice — Change the nearest trip
+- `machine-learning/preprocessing-pipelines` · Applied practice — Fill a missing distance
+- `machine-learning/risk-scores-and-calibration` · Applied practice — Audit a risk bucket
+- `machine-learning/trees-and-forests` · Applied practice — Average the trees
+- `machine-learning/validation-through-time` · Applied practice — Delay the training cutoff
+- `machine-learning/what-is-new` · Applied practice — Compare fitted reference values
 - `machine-learning/start-here` · Unread
 - `machine-learning/index` · Map links added
 

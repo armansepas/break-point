@@ -203,6 +203,33 @@ A menu reopens at second 40 in the original case. Old prices appear briefly and 
 > [!success]- Check the diagnosis
 > Only 30 seconds of inactivity have elapsed. Check whether the cached result was shown while a new request ran. Reopening also makes the query active again. Inspect the response before blaming eviction. Compare [[Programming Fundamentals First Words#Cache|a saved result]] with the latest server price.
 
+## A slow reader puts the old value back
+
+A miss can begin before an edit and finish afterwards. A reader that fetched 800 cents before an edit can repopulate an empty cache with 800 after the database already holds 900.[^focus]
+
+> [!ai] Worked example
+> Trace a reader and a writer side by side. The reader misses, retrieves revision 4 and pauses. The writer saves revision 5 and invalidates the copy. The reader resumes and stores revision 4. Every operation succeeded, but a later lookup sees the old price. A versioned key can isolate that late fill if new readers obtain the current revision reliably.
+
+Draw the same interleaving with keys `dish:7:v4` and `dish:7:v5`. After the pause, show where the old reader writes and what a reader that knows version 5 receives.
+
+> [!tip]- Hint
+> Keep the version attached to the value from the original read.
+
+> [!success]- Work through the change
+> The delayed reader fills only v4. The new reader looks for v5, misses if necessary and loads 900. Retire v4 separately. Assigning the old value to the latest key at completion would recreate the bug.
+>
+> Review [[Caching Patterns#1. Cache-aside (lazy loading): the default|the order of a cache-aside read]].
+
+A proposed fix deletes the cache before saving the new database price. A reader runs between those steps. Predict the stale value and give a repeatable test.
+
+> [!tip]- Hint
+> Pause the writer immediately after deletion. What price can the database return at that instant?
+
+> [!success]- Check the diagnosis
+> The reader can refill 800 before the write of 900. Force that schedule in a test, then assert a later read uses 900. Commit before invalidating and separately protect against the delayed fill above. Reversing only one pair of operations leaves another race.
+>
+> Compare [[Caching Patterns#Comparison|who owns the update]] with [[Caching TTL and Invalidation#4. Versioned keys: retire a whole family at once|retiring an entire group of keys]].
+
 ## Check yourself
 
 > [!question]- An owner renames dish 42. Under cache-aside, what do you do to the cached copy, and why not overwrite it?
