@@ -1,4 +1,5 @@
 "use client";
+import {GameTools} from "@/components/GameFrame";
 import { saveGrade } from "@/lib/mistakes";
 import { displayChoices } from "@/lib/choices";
 import { RecallAnswer } from "./RecallAnswer";
@@ -123,9 +124,7 @@ export function BattleArena({
   if (!enc)
     return (
       <main className="wrap trial">
-        <a className="textlink" href="/games">
-          ← Battles
-        </a>
+        <GameTools><a href="/games">All battles</a></GameTools>
         <div
           className="chapter"
           style={{ backgroundImage: imageFor(region ?? 0) }}
@@ -280,10 +279,12 @@ export function BattleArena({
   }
   return (
     <main className="wrap fight">
-      <div className="fightbar">
+      <GameTools>
         <button onClick={() => select(-1)} disabled={busy}>
-          ← Trial map
+          Trial map
         </button>
+      </GameTools>
+      <div className="fightbar">
         <span>
           {game.title} / {enc.title}
         </span>

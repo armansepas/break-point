@@ -1,4 +1,5 @@
 "use client";
+import { GameTools } from "@/components/GameFrame";
 import { useState } from "react";
 import { Lightbulb, Package, Medal } from "lucide-react";
 import { useJournal } from "@/wild/useJournal";
@@ -51,27 +52,29 @@ export function Arcade({ signal }: { signal: boolean }) {
             medal +
             " to unlock overtime"}
       </div>
-      <h1>{signal ? "Beacon keeper" : "Night dispatch"}</h1>
-      <nav aria-label="Rounds">
-        {levels.map((l, i) => (
+      <h1>{bonus ? "Overtime" : "Round " + (round + 1)}</h1>
+      <GameTools>
+        <nav aria-label="Rounds">
+          {levels.map((l, i) => (
+            <button
+              key={l.id}
+              disabled={i > count}
+              aria-current={round === i ? "step" : undefined}
+              onClick={() => play(i)}
+            >
+              {save.marks.includes(l.id) ? "✓ " : ""}
+              {i + 1}
+            </button>
+          ))}
           <button
-            key={l.id}
-            disabled={i > count}
-            aria-current={round === i ? "step" : undefined}
-            onClick={() => play(i)}
+            disabled={count < levels.length}
+            aria-current={bonus ? "step" : undefined}
+            onClick={() => play(levels.length)}
           >
-            {save.marks.includes(l.id) ? "✓ " : ""}
-            {i + 1}
+            Overtime
           </button>
-        ))}
-        <button
-          disabled={count < levels.length}
-          aria-current={bonus ? "step" : undefined}
-          onClick={() => play(levels.length)}
-        >
-          Overtime
-        </button>
-      </nav>
+        </nav>
+      </GameTools>
       <section key={seed + "-" + round}>
         {signal ? (
           <Signal

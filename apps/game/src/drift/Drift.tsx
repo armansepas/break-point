@@ -1,7 +1,7 @@
 "use client";
+import { GameTools, useGameMenu } from "@/components/GameFrame";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
-  ArrowLeft,
   Swords,
   Map,
   BookOpen,
@@ -154,6 +154,16 @@ function Game({
   status: string;
   links: string[];
 }) {
+  const menuOpen = useGameMenu();
+  useEffect(() => {
+    if (!menuOpen) return;
+    s.keys.clear();
+    const before = s.paused;
+    s.paused = true;
+    return () => {
+      s.paused = before;
+    };
+  }, [menuOpen, s]);
   const p = s.profile,
     a = nearest(p),
     earned = s.earned,
@@ -349,10 +359,10 @@ function Game({
     };
   }, [s]);
   useEffect(() => {
-    if (panel !== "code" || untimed || stopped) return;
+    if (menuOpen || panel !== "code" || untimed || stopped) return;
     const timer = setInterval(() => tick((v) => v + 1), 1000);
     return () => clearInterval(timer);
-  }, [panel, untimed, stopped]);
+  }, [panel, untimed, stopped, menuOpen]);
   const pressure = core.pressure(
     seconds,
     misses,
@@ -396,11 +406,6 @@ function Game({
     targetFiles.find((f) => f.file === focus) ??
     (file?.region === selected.id ? file : targetFiles[0]);
   const votes = Object.keys(p.votes).length;
-  const home = (
-    <a href="/" aria-label="Leave world">
-      <ArrowLeft size={17} />
-    </a>
-  );
   return (
     <>
       <div
@@ -423,8 +428,7 @@ function Game({
       />
       {panel === "field" ? (
         <>
-          <header>
-            {home}
+          <GameTools>
             <button
               aria-label="Map"
               onClick={() => {
@@ -447,7 +451,7 @@ function Game({
               <BookOpen />
               <span>Guide</span>
             </button>
-          </header>
+          </GameTools>
           <div className="dl-task">
             <h1>{s.ride?.b.name ?? a.name}</h1>
             <p>

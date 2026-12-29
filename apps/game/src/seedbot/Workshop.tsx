@@ -1,7 +1,7 @@
 "use client";
+import { GameTools, useGameMenu } from "@/components/GameFrame";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
-  Bot,
   Carrot,
   ChevronRight,
   Check,
@@ -177,22 +177,17 @@ function Game({
     );
   return (
     <main className="seed">
-      <div className="seedhead">
-        <div className="brandbot">
-          <Bot />
-          Seedbot
-        </div>
-        <span className="score">
+      <GameTools>
+        <small>
           {done.length} / {missions.length} complete
-        </span>
+        </small>
         <button onClick={() => open("map")}>
           <Map /> Campaigns
         </button>
         <button onClick={() => open("tools")}>
-          <Wrench /> Workshop{" "}
-          <b>{tools.filter(([id]) => done.includes(id)).length}</b>
+          <Wrench /> Workshop
         </button>
-      </div>
+      </GameTools>
       {warning && <p role="alert">{warning}</p>}
       {done.length === missions.length && (
         <p className="victory">
@@ -213,6 +208,9 @@ function Game({
             <X />
           </button>
         </div>
+        <p>
+          {done.length} of {missions.length} missions complete
+        </p>
         {panel === "map" ? (
           entries.map((z) => {
             const Icon = icons[z],
@@ -333,6 +331,7 @@ function MissionView({
   store,
   next,
 }: MissionProps) {
+  const menuOpen = useGameMenu();
   const key = "draft:" + m.id + ":" + l;
   const [code, setCode] = useState(() => read(key) ?? starter(m, l));
   const [running, run] = useState(false),
@@ -361,14 +360,14 @@ function MissionView({
   const frame = frames[step] || frames[0],
     last = frames.length - 1;
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || menuOpen) return;
     if (step >= last) {
       play(false);
       return;
     }
     const timer = setTimeout(() => seek(step + 1), 210);
     return () => clearTimeout(timer);
-  }, [playing, step, last]);
+  }, [playing, step, last, menuOpen]);
   function edit(value: string) {
     setCode(value);
     store(key, value);
@@ -469,7 +468,7 @@ function MissionView({
             </button>
           </div>
           <div className="readout">
-            PIP · TILE {frame.cell}　/　{frame.count} ACTIONS
+            Pip · Tile {frame.cell}　/　{frame.count} actions
           </div>
         </div>
         <div className="transport">

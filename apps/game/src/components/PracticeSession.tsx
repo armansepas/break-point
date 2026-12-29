@@ -41,7 +41,7 @@ interface GradeResponse {
 
 const DIFF_STYLE: Record<string, string> = {
   easy: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-  medium: "border-blue-500/30 bg-blue-500/10 text-blue-300",
+  medium: "border-transparent bg-transparent text-[var(--gold)]",
   hard: "border-purple-500/30 bg-purple-500/10 text-purple-300",
   expert: "border-rose-500/30 bg-rose-500/10 text-rose-300",
   boss: "border-amber-500/40 bg-amber-500/15 text-amber-300",
@@ -97,7 +97,7 @@ export function PracticeSession({
         <div className="mt-6 flex justify-center gap-3">
           <Link
             href="/review"
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+            className="gold"
           >
             Open Daily Review
           </Link>
@@ -129,7 +129,7 @@ export function PracticeSession({
 
         <div className="mt-6 grid grid-cols-3 gap-3">
           <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
-            <div className="text-2xl font-bold text-blue-400">+{sessionXp}</div>
+            <div className="text-2xl font-bold text-[var(--gold)]">+{sessionXp}</div>
             <div className="text-xs text-neutral-400">XP Earned</div>
           </div>
           <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
@@ -167,7 +167,7 @@ export function PracticeSession({
           <a className="textlink" href="/mistakes">Retry mistakes →</a>
           <Link
             href="/"
-            className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+            className="gold"
           >
             Back to Journeys →
           </Link>
@@ -306,7 +306,7 @@ export function PracticeSession({
               Combo ×{combo}
             </span>
           ) : null}
-          <span className="flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 font-semibold text-blue-300">
+          <span className="flex items-center gap-1 rounded-full border border-transparent bg-transparent px-2.5 py-1 font-semibold text-[var(--gold)]">
             <Zap className="h-3.5 w-3.5" />+{sessionXp} XP
           </span>
           <span className="text-neutral-400">
@@ -318,7 +318,7 @@ export function PracticeSession({
       {/* Progress bar */}
       <div className="mb-6 h-2 w-full overflow-hidden rounded-full bg-neutral-900">
         <div
-          className="h-full rounded-full bg-blue-500 transition-all duration-300"
+          className="h-full rounded-full bg-[var(--gold)] transition-all duration-300"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -338,7 +338,7 @@ export function PracticeSession({
             <span className="rounded-full border border-neutral-800 bg-neutral-950 px-2.5 py-0.5 text-[11px] text-neutral-400">
               {current.sourceType === "game_mcq" ? "Multiple Choice" : "Recall"}
             </span>
-            <span className="text-xs font-semibold text-blue-400">
+            <span className="text-xs font-semibold text-[var(--gold)]">
               +{current.xpReward} XP
             </span>
           </div>
@@ -349,7 +349,7 @@ export function PracticeSession({
               onClick={() => setDrawerLessonId(current.lessonId)}
               className="flex items-center gap-1.5 rounded-lg border border-neutral-700 px-3 py-1 text-xs font-medium text-neutral-200 hover:bg-neutral-800"
             >
-              <BookOpen className="h-3.5 w-3.5 text-blue-400" />
+              <BookOpen className="h-3.5 w-3.5 text-[var(--gold)]" />
               <span>Read lesson</span>
             </button>
           ) : null}
@@ -382,7 +382,7 @@ export function PracticeSession({
               const isSelected = selectedOption === idx;
               const isCorrectOption = grade?.correctOptionIndex === idx;
               let cls =
-                "border-neutral-800 bg-neutral-950/70 text-neutral-200 hover:border-blue-500/60 hover:bg-neutral-900";
+                "border-neutral-800 bg-neutral-950/70 text-neutral-200 hover:border-[var(--gold)] hover:bg-neutral-900";
               if (grade) {
                 if (isCorrectOption) {
                   cls = "border-emerald-500 bg-emerald-500/15 text-emerald-200";
@@ -423,7 +423,7 @@ export function PracticeSession({
                   type="button"
                   disabled={submitting}
                   onClick={handleRevealRecall}
-                  className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-500"
+                  className="mt-4 inline-flex items-center gap-2 gold"
                 >
                   <Eye className="h-4 w-4" />
                   <span>Reveal answer</span>
@@ -469,7 +469,7 @@ export function PracticeSession({
                           r: 4 as const,
                           label: "Easy",
                           sub: "4d+",
-                          cls: "border-blue-500/40 text-blue-300 hover:bg-blue-500/15",
+                          cls: "border-blue-500/40 text-[var(--gold)] hover:bg-amber-100/15",
                         },
                       ].map((btn) => (
                         <button
@@ -523,7 +523,7 @@ export function PracticeSession({
               {!grade.persisted ? (
                 <Link
                   href="/auth"
-                  className="text-xs text-blue-300 hover:underline"
+                  className="text-xs text-[var(--gold)] hover:underline"
                 >
                   Sign in to save progress →
                 </Link>
@@ -544,7 +544,7 @@ export function PracticeSession({
                     onClick={() => setDrawerLessonId(current.lessonId)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-800"
                   >
-                    <BookOpen className="h-3.5 w-3.5 text-blue-400" />
+                    <BookOpen className="h-3.5 w-3.5 text-[var(--gold)]" />
                     <span>
                       Read in Drawer: {current.lessonTitle ?? current.lessonId}
                     </span>
@@ -566,7 +566,7 @@ export function PracticeSession({
               <button
                 type="button"
                 onClick={handleNext}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+                className="inline-flex items-center gap-1.5 gold"
               >
                 <span>
                   {index + 1 >= challenges.length

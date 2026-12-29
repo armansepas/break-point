@@ -1,4 +1,5 @@
 "use client";
+import { GameTools, useGameMenu } from "@/components/GameFrame";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   Heart,
@@ -117,18 +118,18 @@ export function Adventure({
   const [last] = abilities.filter((a) => a.at <= seals).slice(-1);
   return (
     <main className="wild wrap">
+      <GameTools>
+        {quests.map((v) => (
+          <a
+            key={v.language}
+            aria-current={v === q ? "page" : undefined}
+            href={"/adventure?quest=" + v.language}
+          >
+            {v.name}
+          </a>
+        ))}
+      </GameTools>
       <div className="wildrow quest-tabs">
-        <nav>
-          {quests.map((v) => (
-            <a
-              key={v.language}
-              aria-current={v === q ? "page" : undefined}
-              href={"/adventure?quest=" + v.language}
-            >
-              {v.name}
-            </a>
-          ))}
-        </nav>
         {status.includes("retry") ? (
           <button onClick={() => persist(save)}>{status}</button>
         ) : (
@@ -398,10 +399,12 @@ function Scene({
     const id = setTimeout(() => setUnlock(""), 4500);
     return () => clearTimeout(id);
   }, [unlock]);
+  const menuOpen = useGameMenu();
   const [mode, setMode] = useState(f.mode),
     [hp, setHp] = useState(f.hp),
     [power, setPower] = useState(0),
-    [paused, pause] = useState(false),
+    [manualPause, pause] = useState(false),
+    paused = manualPause || menuOpen,
     [art, setArt] = useState<
       | "loading"
       | "failed"
@@ -475,7 +478,8 @@ function Scene({
       "ShiftRight",
     ];
     function press(e: KeyboardEvent) {
-      if (f.mode !== "roam" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (menuOpen || f.mode !== "roam" || e.ctrlKey || e.metaKey || e.altKey)
+        return;
       if (e.code === "Escape" && !e.repeat) {
         pause((p) => !p);
         return;
@@ -541,7 +545,7 @@ function Scene({
       window.removeEventListener("keyup", release);
       window.removeEventListener("blur", blur);
     };
-  }, [f, paused, mode, art]);
+  }, [f, paused, mode, art, menuOpen]);
   function stick(e: PointerEvent<HTMLDivElement>) {
     const pad = e.currentTarget;
     if (e.type === "pointerdown") pad.setPointerCapture(e.pointerId);
