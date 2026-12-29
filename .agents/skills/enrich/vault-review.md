@@ -279,6 +279,10 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Zod
 
+- `zod/interview/validation-boundaries` · Draft added — Zod Interview - Validation Boundaries · Independent review pending.
+- `zod/interview/index` · Draft added — _Zod Interview · Independent review pending.
+- `zod/publishing-a-contract` · Draft added — Zod Publishing a Contract · Independent review pending.
+
 - `zod/basics` · Applied practice — Use the parsed title
 - `zod/capstone-job-board-shared-validators` · Applied practice — Check the price range after a partial edit
 - `zod/error-messages` · Applied practice — Keep two errors separate
@@ -953,6 +957,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `rust/index` · Map links added
 
 ## Drizzle ORM
+
+- `drizzle-orm/drizzle-capstone-recover-a-retried-reservation` · Draft added — Drizzle Capstone - Recover a Retried Reservation · Independent review pending.
 
 - `drizzle-orm/drizzle-bulk-writes` · Applied practice — Recover a broken batch
 - `drizzle-orm/drizzle-caching-and-replicas` · Applied practice — Locate a stale menu

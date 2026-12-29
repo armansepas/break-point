@@ -4,12 +4,12 @@ title: "TanStack Form Validation"
 description: "An email rule complains after the first letter. When should the message appear?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 tanstack form docs]]"]
+sources: ["[[src 2026-12-29 form state cases]]", "[[src 2026-11-29 tanstack form docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [validators, onChangeAsync, revalidateLogic, zod TanStack Form]
 tags: [react, forms, tanstack, validation]
@@ -336,6 +336,43 @@ Skipping the browser form lets an empty contact reach the service. Where must th
 
 > [!success]- Worked answer
 > Repeat validation at the server boundary. Test a direct empty request and a valid form submission independently of when the UI displays feedback.
+
+## Prove what submission actually blocks
+
+A delivery instruction is optional for pickup but mandatory for a courier. A button that looks enabled before anyone types tells us very little about what will reach the save callback.[^statecase]
+
+> [!ai] Run the state changes without a screen
+> In a fresh folder run `npm install @tanstack/form-core@1.33.6`. Save this file as `case.mjs` and run `node case.mjs`. Mount connects an instance to its updates. Call the returned cleanup function when finished. An assertion stops the run if an expected result differs.
+
+```js
+import { FormApi, FieldApi } from '@tanstack/form-core'
+import assert from 'node:assert/strict'
+const sent = []
+const form = new FormApi({
+  defaultValues: { mode: 'courier', note: ' ' },
+  validators: { onSubmit: ({ value }) =>
+    value.mode === 'courier' && !value.note.trim() ? 'Add directions' : undefined },
+  onSubmit: ({ value }) => sent.push(value.mode)
+})
+const stop = form.mount()
+await form.handleSubmit()
+assert.deepEqual(sent, [])
+assert.deepEqual(form.state.errors, ['Add directions'])
+form.setFieldValue('mode', 'pickup')
+await form.handleSubmit()
+assert.deepEqual(sent, ['pickup'])
+assert.deepEqual(form.state.errors, [])
+stop()
+```
+
+The rule runs on submission. A blank instruction is acceptable only after the mode changes. If you want immediate feedback, choose another validation trigger too and test its timing separately. Keep the final service check because a caller can bypass the UI.
+
+> [!question]- The server rejects directions after a successful local check. Should you tell the person to fix a network error?
+> No. Distinguish an actionable refusal from an unknown delivery outcome. Preserve the draft and show the field or form reason. Before retrying a write with an unknown outcome, reconcile the previous attempt.
+
+Try [[TanStack Form Scenario - Standardize Forms Across an App#Migrate a draft and a publish path|Migrate a draft and a publish path]] to change the situation.
+
+[^statecase]: [[src 2026-12-29 form state cases]]
 
 ## Check yourself
 

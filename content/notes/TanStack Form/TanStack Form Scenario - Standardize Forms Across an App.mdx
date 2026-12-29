@@ -4,15 +4,15 @@ title: "TanStack Form Scenario - Standardize Forms Across an App"
 description: "Every team shows errors differently. What should the shared form design guarantee?"
 type: scenario
 status: draft
-sources: ["[[src 2026-11-29 tanstack form docs]]"]
+sources: ["[[src 2026-12-29 form state cases]]", "[[src 2026-11-29 tanstack form docs]]"]
 topics: ["[[_TanStack Form|TanStack Form]]"]
 uses: ["[[_Zod|Zod]]"]
 level: mid
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [mid, senior]
 aliases: [standardize forms, 20 forms scenario]
 tags: [scenario, tanstack, forms]
@@ -480,6 +480,43 @@ A migrated checkout shows the right typed value but produces no error until subm
 > If the field is still untouched, check that the input forwards blur to the field handler. If the store already contains the expected error, inspect the component’s subscription and display condition. Repeat on the optional nickname to catch an accidental global requirement.
 >
 > [[TanStack Form Reactivity#2. A value in component logic: `useSelector`|Observe a value as it changes]].
+
+## Migrate a draft and a publish path
+
+An editor can save a blank draft. The publish operation must refuse a blank headline. A shared wrapper that drops the submit intent could silently turn Publish into Save.[^statecase]
+
+> [!ai] Run the state changes without a screen
+> In a fresh folder run `npm install @tanstack/form-core@1.33.6`. Save this file as `case.mjs` and run `node case.mjs`. Mount connects an instance to its updates. Call the returned cleanup function when finished. An assertion stops the run if an expected result differs.
+
+```js
+import { FormApi, FieldApi } from '@tanstack/form-core'
+import assert from 'node:assert/strict'
+const writes = []
+const form = new FormApi({
+  defaultValues: { title: '' },
+  onSubmitMeta: { intent: 'draft' },
+  onSubmit: ({ value, meta }) => {
+    if (meta.intent === 'publish' && !value.title.trim()) return
+    writes.push([meta.intent, value.title])
+  }
+})
+const stop = form.mount()
+await form.handleSubmit()
+await form.handleSubmit({ intent: 'publish' })
+form.setFieldValue('title', 'Market opens')
+await form.handleSubmit({ intent: 'publish' })
+assert.deepEqual(writes, [['draft', ''], ['publish', 'Market opens']])
+stop()
+```
+
+The guard prevents an invalid write. Returning silently is deliberately incomplete as user feedback. Record the refused action, retain the typed title and show a reason. A callback returning normally cannot establish that a publication occurred.
+
+> [!question]- What regression would survive a test checking only the number of writes?
+> Swapping the two intent labels still produces two writes. Assert the sequence of operations and payloads, then include a keyboard submission with no supplied metadata. The default should be deliberate and safe.
+
+Try [[TanStack Form Reactivity#Count distinct prices instead of keystrokes|Count distinct prices instead of keystrokes]] to change the situation.
+
+[^statecase]: [[src 2026-12-29 form state cases]]
 
 ## Say it in 30 seconds
 

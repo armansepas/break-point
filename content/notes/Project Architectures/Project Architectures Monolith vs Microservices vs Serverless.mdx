@@ -4,7 +4,7 @@ title: "Project Architectures Monolith vs Microservices vs Serverless"
 description: "A small team runs one site. Would separating every feature into a service help?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
+sources: ["[[src 2026-12-29 architecture change labs]]", "[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -165,6 +165,26 @@ Checkout starts waiting for a remote thumbnail service before confirming payment
 > Keep the accepted order independent of optional thumbnails. Use a placeholder and process images separately. In a local outage test, an unavailable converter should leave order acceptance intact and pending conversions visible for recovery.
 >
 > Compare [[Project Architectures Monolith vs Microservices vs Serverless#4. The microservice premium and its prerequisites|new failure modes between services]] with [[System Design Reliability Patterns#1. Timeouts on every remote call|limits on remote waits]].
+
+## Separate scaling from release ownership
+
+Running extra copies of a program can increase capacity without dividing its code into services. A concert site selling tickets and preparing printable passes needs to measure which step actually makes buyers wait.[^trial]
+
+#level/senior
+
+> [!ai] Capacity trial
+> A single worker can reserve 50 tickets per second if it does nothing else, or produce ten printable passes per second. Each sale requires both. Assume a single shared worker, constant rates and no other bottleneck. At the door the site receives 20 sales per second for one minute.
+
+One reservation takes one fiftieth of a second, or 20 milliseconds. One pass takes 100 milliseconds. A worker doing both needs 120 milliseconds per sale. It can therefore finish about 8.33 sales per second, or 500 in a minute. The line receives 1,200 and ends with 700 waiting.
+
+Try one reservation worker and two printing workers from the same codebase. Reservations can now keep up, while printing handles exactly 20 per second once busy. Any printing backlog persists until demand falls. A third printing worker can clear ten old passes per second during the burst. The customer can see a saved reservation and a pending pass if the product permits that delay. See [[System Design Autoscaling and Recovery Drills#Distinguish keeping up from catching up|how to budget for recovery]].
+
+Now the printer vendor requires a separate release review and a failure in printing must leave sales running. Does that change the architecture?
+
+> [!success]- Separate the constraints
+> A separate worker already isolates execution if its failures and resource use are contained. An independently released service may also isolate the review schedule. A managed function is another execution option when its limits and start delay fit the workload. All choices need a durable handoff and duplicate-safe retries. If a guest must receive the pass before entering, measure end-to-end delivery. Counting only saved reservations would conceal the remaining delay.
+
+[^trial]: [[src 2026-12-29 architecture change labs#Dependency direction]]
 
 ## Check yourself
 

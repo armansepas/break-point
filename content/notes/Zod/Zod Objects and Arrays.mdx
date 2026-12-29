@@ -4,12 +4,12 @@ title: "Zod Objects and Arrays"
 description: "z.object and z.array combine single fields into real data shapes. pick, omit, extend and partial reshape an existing schema, so a form step or a draft never needs a second, drifting copy."
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 zod docs]]"]
+sources: ["[[src 2026-12-29 zod contract tests]]", "[[src 2026-11-29 zod docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [z.object, z.array, pick omit extend partial, discriminatedUnion]
 tags: [zod, validation, typescript]
@@ -180,6 +180,40 @@ An object with only a mode passes. What shape allowed an incomplete choice?
 > [!success]- Worked answer
 > Both branch-specific fields may have been made optional in a single object. Require the appropriate field in each distinct branch.
 
+## Separate replacing from editing
+
+A user clears a display name. A worker updates a timezone without touching that name. The first operation needs an explicit clearing value and the second needs absence.[^contract]
+
+> [!ai] Run the comparison
+> In an empty directory install `npm install zod@4.6.7`. Save this as `case.mjs` and run `node case.mjs`. Each assertion describes an expected result. A silent exit means they all held.
+
+```js
+import { z } from 'zod'
+import assert from 'node:assert/strict'
+const Profile = z.strictObject({
+  name: z.string().trim().min(1).nullable(),
+  zone: z.enum(['UTC', 'local'])
+})
+const Edit = Profile.partial().refine(
+  p => p.name !== undefined || p.zone !== undefined,
+  { error: 'Choose a field' }
+)
+const saved = { name: 'Mina', zone: 'UTC' }
+assert.equal(Profile.safeParse({ zone: 'local' }).success, false)
+assert.equal(Edit.safeParse({}).success, false)
+assert.equal(Edit.safeParse({ name: ' ' }).success, false)
+assert.equal(Edit.safeParse({ admin: true }).success, false)
+assert.equal(({ ...saved, ...Edit.parse({ zone: 'local' }) }).name, 'Mina')
+assert.equal(({ ...saved, ...Edit.parse({ name: null }) }).name, null)
+```
+
+The full object demands both fields. A patch makes each field optional, then checks for a meaningful operation. In JSON, absence leaves the saved name alone while null clears it. Code running inside JavaScript can also supply an explicit undefined property, which object spread will copy.
+
+> [!question]- A caller inside the process sends `{ name: undefined, zone: 'local' }`. Is the spread still safe?
+> No. The zone passes the refinement. Apply only fields whose parsed value differs from undefined. Preserve null. Tests that round-trip every fixture through JSON would silently remove the failing property. See [[Zod Basics#Route a rejected row without losing its neighbors|choose the unit of validation]].
+
+[^contract]: [[src 2026-12-29 zod contract tests]]
+
 ## Check yourself
 
 > [!question]- Why derive step schemas with `.pick` instead of writing new ones?
@@ -206,5 +240,5 @@ An object with only a mode passes. What shape allowed an incomplete choice?
 
 [^focus]: [[src 2026-11-29 zod docs]]
 
-> [!lesson-nav] Zod · 4 of 8
+> [!lesson-nav] Zod · 4 of 9
 > [[Zod Primitives and Strings|← Previous]] · [[_Zod|Topic map]] · [[Zod Refinements and Transforms|Next → Refinements and Transforms]]

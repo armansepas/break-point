@@ -4,14 +4,14 @@ title: "Zod Capstone - Saffron Shared Validators"
 description: "The browser accepts a title the server rejects. How do we make the rule consistent?"
 type: capstone
 status: draft
-sources: ["[[src 2026-11-29 zod docs]]"]
+sources: ["[[src 2026-12-29 zod contract tests]]", "[[src 2026-11-29 zod docs]]"]
 topics: ["[[_Zod|Zod]]"]
 uses: ["[[_TypeScript|TypeScript]]", "[[_Node Backend|Node Backend]]", "[[_TanStack Form|TanStack Form]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [mid, senior]
 aliases: [Zod delivery app capstone, Saffron shared validators, Shared Zod schemas, "Zod Capstone - Job Board Shared Validators"]
 tags: [capstone, zod, validation, saffron]
@@ -1484,6 +1484,35 @@ The browser rejects the 1,300 minimum but a direct API request stores it. Both p
 >
 > [[Zod Error Messages#4. Map issues to form field names|Place a cross-field error where the editor can act]].
 
+## Replace a validator without changing the wire
+
+One client sends a basket without a coupon. Another sends an empty text field. A new server gives a default to an optional field and accidentally changes what gets written during an edit.[^contract]
+
+> [!ai] Run the comparison
+> In an empty directory install `npm install zod@4.6.7`. Save this as `case.mjs` and run `node case.mjs`. Each assertion describes an expected result. A silent exit means they all held.
+
+```js
+import { z } from 'zod'
+import assert from 'node:assert/strict'
+const Old = z.object({ coupon: z.string().optional() })
+const New = z.object({ coupon: z.string().default('WELCOME').optional() })
+assert.deepEqual(Old.parse({}), {})
+assert.deepEqual(New.parse({}), { coupon: 'WELCOME' })
+assert.deepEqual(New.parse({ coupon: '' }), { coupon: '' })
+const saved = { coupon: 'LOYAL' }
+assert.equal(({ ...saved, ...New.parse({}) }).coupon, 'WELCOME')
+const Patch = z.strictObject({ coupon: z.string().trim().min(1).nullable().optional() })
+assert.equal(({ ...saved, ...Patch.parse({}) }).coupon, 'LOYAL')
+assert.equal(Patch.safeParse({ coupon: '' }).success, false)
+```
+
+Run old and candidate contracts on the same saved examples. Compare parsed objects as well as acceptance. Both versions accepted the missing field. Only the second overwrote a prior choice. Reserve defaults for creation and represent an intentional removal explicitly.
+
+> [!question]- Both teams declare the migration compatible because every old input parses. What should block rollout?
+> A changed write for a previously valid input. Add the existing record to each test, apply the parsed change and compare the final record. Replay old and new clients independently. [[Zod Objects and Arrays#Separate replacing from editing|Use distinct edit and create rules]].
+
+[^contract]: [[src 2026-12-29 zod contract tests]]
+
 ## Check yourself
 
 > [!question]- Why is `dishFields` not refined, when every dish schema we export is?
@@ -1518,5 +1547,5 @@ The browser rejects the 1,300 minimum but a direct API request stores it. Both p
 [^14]: Zod docs, codecs page ([https://zod.dev/codecs](https://zod.dev/codecs), raw `packages/docs/content/codecs.mdx` at `43f0ef43ff`, fetched 2026-11-29): "If any `.transform()` exists anywhere in your schema, attempting a `z.encode()` operation will throw a *runtime error*"; stringbool "has since been internally re-implemented as a codec". Not in the source note yet.
 [^15]: [[src 2026-11-29 zod docs]]: error-customization (Internationalization, Error precedence)
 
-> [!lesson-nav] Zod · 8 of 8
-> [[Zod Scenario - Validate Menu Updates from a POS Webhook|← Previous]] · [[_Zod|Topic map]] · [[_TanStack Form|Next → TanStack Form]]
+> [!lesson-nav] Zod · 9 of 9
+> [[Zod Scenario - Validate Menu Updates from a POS Webhook|← Previous]] · [[_Zod|Topic map]] · [[_Zod Interview|Next → Zod Interview]]

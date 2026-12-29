@@ -4,12 +4,12 @@ title: "TanStack Form Reactivity"
 description: "Typing in a field does not re-render your component. To show live form state, you subscribe to exactly the slice you need, with useSelector or <form.Subscribe>."
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 tanstack form docs]]"]
+sources: ["[[src 2026-12-29 form state cases]]", "[[src 2026-11-29 tanstack form docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [mid]
 aliases: [useSelector, form.Subscribe, useStore]
 tags: [react, forms, tanstack, performance]
@@ -200,6 +200,45 @@ The submitted value is 3 but the display stays at 500. What read may have been m
 
 > [!success]- Worked answer
 > Reading a snapshot once does not keep a consumer updated. Subscribe through the appropriate form API and repeat both edits.
+
+## Count distinct prices instead of keystrokes
+
+A quote panel needs quantity and unit price. A delivery note can change ten times without changing the quote. Capture only the totals that would justify a panel update.[^statecase]
+
+> [!ai] Run the state changes without a screen
+> In a fresh folder run `npm install @tanstack/form-core@1.33.6`. Save this file as `case.mjs` and run `node case.mjs`. Mount connects an instance to its updates. Call the returned cleanup function when finished. An assertion stops the run if an expected result differs.
+
+```js
+import { FormApi, FieldApi } from '@tanstack/form-core'
+import assert from 'node:assert/strict'
+const form = new FormApi({ defaultValues: { count: 1, cents: 300, note: '' } })
+const stop = form.mount()
+const total = () => form.state.values.count * form.state.values.cents
+const first = total()
+const seen = [first]
+const sub = form.store.subscribe(() => {
+  const next = total()
+  if (next !== seen.at(-1)) seen.push(next)
+})
+form.setFieldValue('note', 'ring twice')
+form.setFieldValue('count', 2)
+form.setFieldValue('cents', 350)
+sub.unsubscribe()
+form.setFieldValue('count', 4)
+assert.deepEqual(seen, [300, 600, 700])
+assert.equal(first, 300)
+assert.equal(total(), 1400)
+stop()
+```
+
+The local variable first is a snapshot. The subscription watches the store, then our comparison filters unchanged totals. After unsubscribe the data still changes. In React select the needed number with form.Subscribe. This trace counts distinct results, not React renders.
+
+> [!question]- The display also shows a currency code. A switch from USD to EUR keeps the same numeric total. What would the filter miss?
+> The unit changed. Subscribe to both inputs or use separate subscriptions. Test changing only currency. A fresh object constructed on every read can defeat reference comparison, so test whether equal inputs really avoid work.
+
+Try [[TanStack Form Listeners and Linked Fields#Reset an invalid selection or explain it|Reset an invalid selection or explain it]] to change the situation.
+
+[^statecase]: [[src 2026-12-29 form state cases]]
 
 ## Check yourself
 

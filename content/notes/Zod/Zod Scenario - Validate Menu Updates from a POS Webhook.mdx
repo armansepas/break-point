@@ -4,15 +4,15 @@ title: "Zod Scenario - Validate Menu Updates from a POS Webhook"
 description: "An ordering service sends one malformed listing. Should it replace yesterday’s valid listing?"
 type: scenario
 status: draft
-sources: ["[[src 2026-11-29 zod docs]]", "[[src 2026-11-29 web-platform docs]]", "[[src 2026-11-29 tanstack form docs]]"]
+sources: ["[[src 2026-12-29 zod contract tests]]", "[[src 2026-11-29 zod docs]]", "[[src 2026-11-29 web-platform docs]]", "[[src 2026-11-29 tanstack form docs]]"]
 topics: ["[[_Zod|Zod]]"]
-uses: ["hono (no topic yet)", "[[_Node Backend|Node Backend]]", "[[_TypeScript|TypeScript]]", "[[_Web Platform|Web Platform]]"]
+uses: ["[[_Hono|Hono]]", "[[_Node Backend|Node Backend]]", "[[_TypeScript|TypeScript]]", "[[_Web Platform|Web Platform]]"]
 level: mid
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [mid, senior]
 aliases: [POS webhook scenario, validate untrusted JSON, make the API boundary safe, "Zod Scenario - Validate Job Postings from an ATS Webhook"]
 tags: [scenario, zod, validation, api]
@@ -675,6 +675,38 @@ The sender omits the maximum. A new parser turns the absence into zero and compl
 >
 > [[Zod Error Messages#3. Format the issues for your UI|Inspect the field-level error response]].
 
+## Replay a partial delivery
+
+A point-of-sale terminal retries after a lost reply. The next delivery reuses an event identifier with a different price. Validation alone accepts both amounts.[^contract]
+
+> [!ai] Run the comparison
+> In an empty directory install `npm install zod@4.6.7`. Save this as `case.mjs` and run `node case.mjs`. Each assertion describes an expected result. A silent exit means they all held.
+
+```js
+import { z } from 'zod'
+import assert from 'node:assert/strict'
+const Event = z.strictObject({ id: z.string().min(1), cents: z.int().nonnegative() })
+const accepted = new Map()
+function receive(raw) {
+  const r = Event.safeParse(raw)
+  if (!r.success) return 'invalid'
+  const { id, cents } = r.data
+  if (accepted.has(id)) return accepted.get(id) === cents ? 'duplicate' : 'conflict'
+  accepted.set(id, cents)
+  return 'applied'
+}
+assert.deepEqual([-1, 0, 0, 50].map(cents => receive({ id: 'E7', cents })),
+  ['invalid', 'applied', 'duplicate', 'conflict'])
+assert.equal(accepted.get('E7'), 0)
+```
+
+Zero is a valid promotional price. Checking the truth of the stored amount would lose the evidence of a prior delivery. A malformed first attempt does not reserve the identifier. This in-memory model assumes a single authenticated terminal and one fixed item.
+
+> [!question]- A second shop sends its own E7 and the process later restarts. Where does the demonstration break?
+> Scope identity to the authenticated sender and event. Store the accepted meaning and effect together durably. Test two simultaneous attempts and a crash between acceptance and reply. Compare [[Next.js POST Requests and Live Receipts#Reproduce a lost receipt|lost receipt recovery]]. A valid shape cannot identify the sender.
+
+[^contract]: [[src 2026-12-29 zod contract tests]]
+
 ## Say it in 30 seconds
 
 > [!success] The answer, interview-ready
@@ -701,5 +733,5 @@ The sender omits the maximum. A new parser turns the absence into zero and compl
 [^10]: Hono docs, fetched 2026-11-29 for hono 4.13.23 (no source note yet): api/request (`c.req.json()`), api/context (`c.json()`), guides/testing (`app.request`), guides/validation ("With Zod", `@hono/zod-validator`, Standard Schema validator). https://hono.dev/docs
 [^11]: [[src 2026-11-29 zod docs]]: api (Codecs: "Introduced in `zod@4.1`"). The codecs and json-schema pages were fetched 2026-11-29 but aren't in that source note yet: codecs (`isoDatetimeToDate`), json-schema ("By default, the result of `z.toJSONSchema` represents the *output type*; use `"io": "input"`"). https://zod.dev/codecs · https://zod.dev/json-schema
 
-> [!lesson-nav] Zod · 7 of 8
-> [[Zod Error Messages|← Previous]] · [[_Zod|Topic map]] · [[Zod Capstone - Saffron Shared Validators|Next → Capstone - Saffron Shared Validators]]
+> [!lesson-nav] Zod · 8 of 9
+> [[Zod Publishing a Contract|← Previous]] · [[_Zod|Topic map]] · [[Zod Capstone - Saffron Shared Validators|Next → Capstone - Saffron Shared Validators]]

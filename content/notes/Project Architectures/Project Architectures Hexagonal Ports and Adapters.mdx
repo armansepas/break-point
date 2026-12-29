@@ -4,7 +4,7 @@ title: "Project Architectures Hexagonal Ports and Adapters"
 description: "The email provider changes. Should the application process change too?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
+sources: ["[[src 2026-12-29 architecture change labs]]", "[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -245,6 +245,44 @@ The memory test passes, but two database clients both receive confirmations for 
 > Run competing attempts through independent connections and require one stored booking and one conflict. Enforce the pair in shared storage with one protected operation. A sequential memory test cannot establish how concurrent writes behave.
 >
 > Compare [[Project Architectures Hexagonal Ports and Adapters#5. One contract test, every adapter|a shared adapter test]] with [[Project Architectures Clean Architecture#4. Only simple data crosses a boundary|the data crossing a boundary]].
+
+## Make an empty search different from a failed search
+
+A port describes the promise an application needs from another component. A lost-property desk needs to distinguish a completed search with no matches from a cabinet that could not be searched. A list alone can hide that difference.[^trial]
+
+#level/mid
+
+> [!ai] Contract lab
+> A clerk searches by item tag. A local list can return an item or a definite absence. An older cabinet program returns a record, a missing code or a busy code. Save as `cabinet.mjs` and run `node cabinet.mjs` with Node 24.22.3.
+
+```js
+const cabinet = { A: 'umbrella', B: 'MISSING', C: 'BUSY' }
+function lookup(tag) {
+  const reply = cabinet[tag]
+  if (reply === 'MISSING') return { kind: 'empty' }
+  if (reply === 'umbrella') return { kind: 'found', item: reply }
+  return { kind: 'unavailable' }
+}
+function display(search, tag) {
+  const result = search(tag)
+  if (result.kind === 'found') return result.item
+  return result.kind === 'empty' ? 'no match' : 'try later'
+}
+for (const tag of ['A', 'B', 'C', 'D']) console.log(display(lookup, tag))
+console.log(display(() => ({ kind: 'empty' }), 'A'))
+```
+
+The adapter understands the cabinet’s deliberately tiny vocabulary. An unknown code stays unavailable until the contract says what it means. The display accepts a search function. The last line supplies a substitute that always reports a completed empty search. It never reads the cabinet.
+
+> [!ai] Verified on Node 24.22.3
+> The five displays were umbrella, no match, try later, try later and no match.
+
+A replacement provider returns an empty list for both busy and missing. Can an adapter always honour the port?
+
+> [!success]- Demand enough evidence
+> Identical replies cannot distinguish the two outcomes. Ask for an independent completion indicator, change the provider or expose uncertainty. Always reporting no match could lead the desk to close an unresolved case. Keep a shared contract test that injects both outcomes and compare [[Programming Fundamentals Error Handling#Keep a failed lookup distinct from an empty menu|the empty-menu decision]].
+
+[^trial]: [[src 2026-12-29 architecture change labs#Dependency direction]]
 
 ## Check yourself
 

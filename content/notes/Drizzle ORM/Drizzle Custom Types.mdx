@@ -4,7 +4,7 @@ title: "Drizzle Custom Types"
 description: "An external billing table stores integer cents as numeric text on the wire. The domain wants bigint without losing a digit."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 drizzle schema types]]", "[[src 2026-12-20 drizzle releases and lab]]"]
+sources: ["[[src 2026-12-29 drizzle orm production workflows]]", "[[src 2026-12-20 drizzle schema types]]", "[[src 2026-12-20 drizzle releases and lab]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
@@ -102,6 +102,39 @@ The decimal strings 9007199254740992 and 9007199254740993 represent different am
 >
 > Revisit [[Drizzle Custom Types#One conversion|One conversion]], then [[Drizzle PostgreSQL Column Types#Keep an exact total|keep an exact total]].
 
+## Round trip two neighbors
+
+Use the disposable project from [[Drizzle PostgreSQL Setup#Start with an empty database]]. Execute the adapted version below with two adjacent amounts beyond ordinary safe integer arithmetic. Verify the returned values as a pair without relying on row order.
+
+Save as `src/check7.ts` and run `npx tsx src/check7.ts` from the disposable project.
+
+```ts
+import {sql} from 'drizzle-orm'
+import { db, pool } from './db.ts'
+import { pgTable, numeric, bigint, customType } from 'drizzle-orm/pg-core'
+try {
+  // Own the conversion boundary.
+  const price = customType<{ data: bigint, driverData: string }>({
+    dataType: () => 'numeric(20,0)',
+    toDriver: v => v.toString(),
+    fromDriver: s => BigInt(s),
+  })
+  const fees = pgTable('fees', { cents: price().notNull() })
+  await db.transaction(async tx=>{
+    await tx.execute(sql`create temp table fees(cents numeric(20,0)) on commit drop`)
+    console.log(await tx.insert(fees).values([{cents:9007199254740992n},{cents:9007199254740993n}]).returning())
+  })
+} finally { await pool.end() }
+```
+
+> [!tip]- Hint
+> Compare the observed result with [[Drizzle PostgreSQL Column Types#Pattern]]. Check what reached the database and what the caller actually saw.
+
+> [!success]- Worked answer
+> The driver returned both 9007199254740992n and 9007199254740993n. A formatter that first converts to number can still collapse them after the correct database round trip. Keep the exact representation through the last operation and test the serialized output too.
+>
+> These are [[src 2026-12-29 drizzle orm production workflows#Tests|local lab observations]]. Restore the original file before the next exercise.
+
 ## Check yourself
 
 > [!question]- What if toDriver uses Number first?
@@ -121,5 +154,5 @@ The decimal strings 9007199254740992 and 9007199254740993 represent different am
 
 [^transfercase]: [[src 2026-12-20 drizzle schema types]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Drizzle ORM · 7 of 37
+> [!lesson-nav] Drizzle ORM · 7 of 38
 > [[Drizzle Defaults and Generated Columns|← Previous]] · [[_Drizzle ORM|Topic map]] · [[Drizzle Constraints and Indexes|Next → Drizzle Constraints and Indexes]]

@@ -4,12 +4,12 @@ title: "Zod Basics"
 description: "Define a schema, then check data with .parse (throws), .safeParse (returns a result) or .validate (returns a boolean). Use z.infer to get the TypeScript type from the schema."
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 zod docs]]"]
+sources: ["[[src 2026-12-29 zod contract tests]]", "[[src 2026-11-29 zod docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior]
 aliases: [z.infer, safeParse, parse vs safeParse, ZodError]
 tags: [zod, validation, typescript]
@@ -144,6 +144,38 @@ The database stores padding even though validation succeeded. Which variable rea
 > [!success]- Worked answer
 > The caller likely persisted the raw input. Pass the validated output onward and assert the stored value as well as the success flag.
 
+## Route a rejected row without losing its neighbors
+
+A partner uploads three parcel counts. Operations wants the first and third rows accepted, plus an actionable report for the second. A different customer requires an all-or-nothing manifest.[^contract]
+
+> [!ai] Run the comparison
+> In an empty directory install `npm install zod@4.6.7`. Save this as `case.mjs` and run `node case.mjs`. Each assertion describes an expected result. A silent exit means they all held.
+
+```js
+import { z } from 'zod'
+import assert from 'node:assert/strict'
+const quantity = z.int().positive()
+const batch = [2, 0, 4]
+const rows = batch.map((value, i) => {
+  const r = quantity.safeParse(value)
+  return r.success ? { line: i + 1, value: r.data }
+    : { line: i + 1, code: r.error.issues[0].code }
+})
+assert.deepEqual(rows, [
+  { line: 1, value: 2 }, { line: 2, code: 'too_small' }, { line: 3, value: 4 }
+])
+const whole = z.array(quantity).safeParse(batch)
+assert.equal(whole.success, false)
+assert.deepEqual(whole.error.issues[0].path, [1])
+```
+
+The array index starts at zero. The import line numbers start at one. Preserve that mapping through retries. Whole-array validation detects the bad item before writing anything. It cannot roll back writes you already performed in a loop.
+
+> [!question]- The corrected file contains three valid rows. Can the operator safely replay it after a partial import?
+> Only with a way to recognize already applied records. A line number helps a human locate an error but changes when the file is sorted. Use a stable partner record key and test a replay after reordering. See [[Zod Error Messages#Keep the path when rows move|moving rows]].
+
+[^contract]: [[src 2026-12-29 zod contract tests]]
+
 ## Check yourself
 
 > [!question]- Form input from a user: `.parse` or `.safeParse`?
@@ -165,5 +197,5 @@ The database stores padding even though validation succeeded. Which variable rea
 
 [^focus]: [[src 2026-11-29 zod docs]]
 
-> [!lesson-nav] Zod · 2 of 8
+> [!lesson-nav] Zod · 2 of 9
 > [[Zod Overview|← Previous]] · [[_Zod|Topic map]] · [[Zod Primitives and Strings|Next → Primitives and Strings]]

@@ -51,3 +51,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Add two-origin browser exercises, caching diagnostics, foundational reasoning and six language and tooling workshops including a tested Rust reservation capstone.
 - [2026-12-29] enrich | Add tested Node, React, Next.js, quality and data decision labs, including cross-route state and a changed quote.
 - [2026-12-29] enrich | Extend JavaScript and TypeScript application exercises, Elasticsearch ingestion and recovery, and cross-origin session diagnosis.
+- [2026-12-29] enrich | Publish Zod input and output contracts, eight form state trials, Drizzle reservation recovery and architecture decision workshops.

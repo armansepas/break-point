@@ -4,7 +4,7 @@ title: "Project Architectures Clean Architecture"
 description: "Can we test a closing deadline without a framework or live database?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
+sources: ["[[src 2026-12-29 architecture change labs]]", "[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -172,6 +172,41 @@ The support command now fails its unit test unless a web request object exists. 
 > Let the application obtain time from a trusted clock and pass the instant to the rule. Feed a fixed instant to the test. The command should evaluate the same deadline without constructing an HTTP request or trusting a customer-supplied timestamp.
 >
 > Compare [[Project Architectures Clean Architecture#4. Only simple data crosses a boundary|data at the boundary]] with [[Project Architectures Hexagonal Ports and Adapters#5. One contract test, every adapter|testing an adapter contract]].
+
+## Test an eligibility rule across two calendars
+
+An application can turn a date into an ordinary day number before asking a policy whether a return is allowed. If day 20 was purchase day and the shop permits seven elapsed days, day 27 qualifies and day 28 does not.[^trial]
+
+#level/mid
+
+> [!ai] Local lab
+> The shop counts days according to its own calendar. Day zero is a fixed reference date. Both interfaces already have numbers from that same calendar. Save as `returns.mjs` and run `node returns.mjs` with Node 24.22.3.
+
+```js
+function eligible(purchased, today) {
+  const elapsed = today - purchased
+  return elapsed >= 0 && elapsed <= 7
+}
+function decide(receipt, today) {
+  if (receipt.refunded) return 'already returned'
+  return eligible(receipt.day, today) ? 'allow' : 'outside window'
+}
+const sale = { day: 20, refunded: false }
+for (const day of [19, 20, 27, 28]) console.log(decide(sale, day))
+console.log(decide({ ...sale, refunded: true }, 27))
+```
+
+The first function handles only the window. The operation around it also checks whether the return already happened. The double ampersand requires both comparisons to pass. The three dots copy the receipt fields before replacing the refunded flag.
+
+> [!ai] Verified on Node 24.22.3
+> The outcomes were outside window, allow, allow, outside window and already returned. A check of only the upper bound would accept the impossible day 19.
+
+A travelling customer sees allow in the shop and outside window on a phone. Both run the same rule. What evidence would distinguish a boundary bug from a different calendar?
+
+> [!success]- Compare policy inputs
+> Log only the derived day numbers for a test receipt. If the shop passes 27 and the phone passes 28, fix date conversion in the outer adapter and keep the server’s shop calendar authoritative. Replay both interfaces with 27 and 28. If identical inputs produce different text, inspect the mapping from the result to the screen. A single in-memory check cannot stop simultaneous refunds. Pair the final transition with [[Project Architectures Context Maps and Translation#Protect an aggregate during a change|a guarded save]].
+
+[^trial]: [[src 2026-12-29 architecture change labs#Dependency direction]]
 
 ## Check yourself
 

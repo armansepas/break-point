@@ -4,7 +4,7 @@ title: "Drizzle Defaults and Generated Columns"
 description: "A manager edits a title. A generated search key should follow every edit, while the creation time should stay fixed."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 drizzle schema types]]", "[[src 2026-12-20 drizzle releases and lab]]"]
+sources: ["[[src 2026-12-29 drizzle orm production workflows]]", "[[src 2026-12-20 drizzle schema types]]", "[[src 2026-12-20 drizzle releases and lab]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
@@ -108,6 +108,39 @@ A row created Monday stores title Rice and a generated lowercase key rice. On Tu
 >
 > Revisit [[Drizzle Defaults and Generated Columns#Three clocks|Three clocks]], then [[Drizzle Schema Declarations#Rename a property safely|rename a property safely]].
 
+## Read a generated value after a rename
+
+Use the disposable project from [[Drizzle PostgreSQL Setup#Start with an empty database]]. Execute the adapted version below. Compare title, slug and creation time before and after changing Soup to Fresh Soup. Which values follow a later edit?
+
+Save as `src/check6.ts` and run `npx tsx src/check6.ts` from the disposable project.
+
+```ts
+import { db, pool } from './db.ts'
+import { sql } from 'drizzle-orm'
+import { pgTable, timestamp, text } from 'drizzle-orm/pg-core'
+try {
+  // Decide who computes the value.
+  const search = pgTable('search', {
+    title: text().notNull(),
+    slug: text().generatedAlwaysAs(sql`lower(title)`),
+    created: timestamp().defaultNow(),
+  })
+  await db.transaction(async tx=>{
+    await tx.execute(sql`create temp table search(title text not null, slug text generated always as (lower(title)) stored, created timestamp default now()) on commit drop`)
+    console.log(await tx.insert(search).values({title:'Soup'}).returning())
+    console.log(await tx.update(search).set({title:'Fresh Soup'}).returning())
+  })
+} finally { await pool.end() }
+```
+
+> [!tip]- Hint
+> Compare the observed result with [[Drizzle Schema Declarations#Pattern]]. Check what reached the database and what the caller actually saw.
+
+> [!success]- Worked answer
+> The generated slug changed from soup to fresh soup. The creation time was identical. The original default supplied an initial value. The generated expression followed its input on update. This transaction uses a temporary table, so the unfiltered update has exactly one target.
+>
+> These are [[src 2026-12-29 drizzle orm production workflows#Tests|local lab observations]]. Restore the original file before the next exercise.
+
 ## Check yourself
 
 > [!question]- Does the sample turn spaces into hyphens?
@@ -127,5 +160,5 @@ A row created Monday stores title Rice and a generated lowercase key rice. On Tu
 
 [^transfercase]: [[src 2026-12-20 drizzle schema types]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Drizzle ORM · 6 of 37
+> [!lesson-nav] Drizzle ORM · 6 of 38
 > [[Drizzle PostgreSQL Column Types|← Previous]] · [[_Drizzle ORM|Topic map]] · [[Drizzle Custom Types|Next → Drizzle Custom Types]]

@@ -4,7 +4,7 @@ title: "Drizzle Bulk Writes"
 description: "Design wants two new roles. Sending one INSERT per title wastes round trips. A huge import, though, can exceed parameter or memory limits."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 drizzle writes]]", "[[src 2026-12-20 drizzle releases and lab]]"]
+sources: ["[[src 2026-12-29 drizzle orm production workflows]]", "[[src 2026-12-20 drizzle writes]]", "[[src 2026-12-20 drizzle releases and lab]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
@@ -43,7 +43,7 @@ import { db, pool } from './db.ts'
 import { dishes } from './schema.ts'
 try {
   // Import a batch without losing track.
-  const rows = ['Ops', 'DB'].map((title, i) => ({ id: 8 + i, title, teamId: 2 }))
+  const rows = ['Tea', 'Toast'].map((title, i) => ({ id: 8 + i, title, teamId: 2 }))
   console.log(await db.insert(dishes).values(rows).returning({ id: dishes.id }))
 } finally { await pool.end() }
 ```
@@ -115,6 +115,18 @@ A seven-row import commits groups of three. After the second group succeeds, six
 >
 > Revisit [[Drizzle Bulk Writes#Partial completion|Partial completion]], then [[Drizzle Inserts and Upserts#Interpret a skipped insert|interpret a skipped insert]].
 
+## Reject a duplicate within one statement
+
+Start with the three original dishes from [[Drizzle PostgreSQL Setup#Start with an empty database]]. In a copy of `src/23.ts`, make this change independently of the other exercises. Use two identical Tea titles for Design in place of Tea and Toast. Check the two new IDs afterward. Could the first row have remained if these were separately committed operations?
+
+> [!tip]- Hint
+> Compare the observed result with [[Drizzle Transactions#Pattern]]. Check what reached the database and what the caller actually saw.
+
+> [!success]- Worked answer
+> The statement violated one_title and neither 8 nor 9 remained. Two separate committed inserts could leave 8 durable before the second failed. Use one transaction for an indivisible import or record resumable progress when partial results are allowed.
+>
+> These are [[src 2026-12-29 drizzle orm production workflows#Tests|local lab observations]]. Restore the original file before the next exercise.
+
 ## Check yourself
 
 > [!question]- Will empty input produce a useful insert?
@@ -134,5 +146,5 @@ A seven-row import commits groups of three. After the second group succeeds, six
 
 [^transfercase]: [[src 2026-12-20 drizzle writes]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Drizzle ORM · 23 of 37
+> [!lesson-nav] Drizzle ORM · 23 of 38
 > [[Drizzle Transactions|← Previous]] · [[_Drizzle ORM|Topic map]] · [[Drizzle SQL Templates|Next → Drizzle SQL Templates]]

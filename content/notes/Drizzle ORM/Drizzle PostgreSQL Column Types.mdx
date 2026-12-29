@@ -4,7 +4,7 @@ title: "Drizzle PostgreSQL Column Types"
 description: "A price arrives as a decimal and a dish timestamp crosses time zones. PostgreSQL storage and JavaScript representation are two separate choices."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 drizzle schema types]]", "[[src 2026-12-20 drizzle releases and lab]]"]
+sources: ["[[src 2026-12-29 drizzle orm production workflows]]", "[[src 2026-12-20 drizzle schema types]]", "[[src 2026-12-20 drizzle releases and lab]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
@@ -102,6 +102,39 @@ Three portions cost 0.10 each. Their exact total is 0.30 in currency units.[^tra
 >
 > Revisit [[Drizzle PostgreSQL Column Types#Range and representation|Range and representation]], then [[SQL Types and Expressions#Preserve a fraction|preserve a fraction]].
 
+## Read precision through the driver
+
+Use the disposable project from [[Drizzle PostgreSQL Setup#Start with an empty database]]. Execute the adapted version below. Predict how PostgreSQL stores three fractional digits in a two-place field, and which representation preserves a large integer.
+
+Save as `src/check5.ts` and run `npx tsx src/check5.ts` from the disposable project.
+
+```ts
+import {sql} from 'drizzle-orm'
+import { db, pool } from './db.ts'
+import { pgTable, numeric, bigint, timestamp, text } from 'drizzle-orm/pg-core'
+try {
+  // Pay without rounding surprises.
+  const pay = pgTable('pay', {
+    amount: numeric({ precision: 12, scale: 2 }).notNull(),
+    cents: bigint({ mode: 'bigint' }),
+    posted: timestamp({ withTimezone: true, mode: 'date' }),
+    labels: text().array(),
+  })
+  await db.transaction(async tx=>{
+    await tx.execute(sql`create temp table pay(amount numeric(12,2), cents bigint, posted timestamptz, labels text[]) on commit drop`)
+    console.log(await tx.insert(pay).values({amount:'1.235', cents:9007199254740993n}).returning())
+  })
+} finally { await pool.end() }
+```
+
+> [!tip]- Hint
+> Compare the observed result with [[Drizzle Custom Types#Pattern]]. Check what reached the database and what the caller actually saw.
+
+> [!success]- Worked answer
+> The returned amount was the string 1.24. The adjacent large integer remained the bigint 9007199254740993n. A number conversion would lose precision. Decide separately when the business permits rounding and how large integer values cross a JSON boundary.
+>
+> These are [[src 2026-12-29 drizzle orm production workflows#Tests|local lab observations]]. Restore the original file before the next exercise.
+
 ## Check yourself
 
 > [!question]- Can a numeric column alone prevent JavaScript rounding?
@@ -121,5 +154,5 @@ Three portions cost 0.10 each. Their exact total is 0.30 in currency units.[^tra
 
 [^transfercase]: [[src 2026-12-20 drizzle schema types]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Drizzle ORM · 5 of 37
+> [!lesson-nav] Drizzle ORM · 5 of 38
 > [[Drizzle Schema Declarations|← Previous]] · [[_Drizzle ORM|Topic map]] · [[Drizzle Defaults and Generated Columns|Next → Drizzle Defaults and Generated Columns]]

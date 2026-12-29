@@ -4,12 +4,12 @@ title: "TanStack Form Project Structure"
 description: "A real folder layout plus a complete, tested signup form. Inputs are written once, each feature owns its own schema and sections, and the page only wires things together and says what happens on submit."
 type: howto
 status: draft
-sources: ["[[src 2026-11-29 tanstack form docs]]"]
+sources: ["[[src 2026-12-29 form state cases]]", "[[src 2026-11-29 tanstack form docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [mid, senior]
 aliases: [TanStack Form folder structure, TanStack Form example]
 tags: [react, forms, tanstack, architecture, example]
@@ -639,6 +639,44 @@ The search box now rejects a two-letter term. What regression test isolates the 
 
 > [!success]- Worked answer
 > Render both forms with the same short text. Require the signup rule to reject it and search to keep its own policy. Move checks out of the common control.
+
+## Move the wire format behind one function
+
+The editor shows money as text. The API expects whole cents. A second screen copies a conversion and accidentally sends a price a hundred times too large.[^statecase]
+
+> [!ai] Run the state changes without a screen
+> In a fresh folder run `npm install @tanstack/form-core@1.33.6`. Save this file as `case.mjs` and run `node case.mjs`. Mount connects an instance to its updates. Call the returned cleanup function when finished. An assertion stops the run if an expected result differs.
+
+```js
+import { FormApi, FieldApi } from '@tanstack/form-core'
+import assert from 'node:assert/strict'
+function command({ price }) {
+  const match = /^(0|[1-9][0-9]{0,5})[.]([0-9]{2})$/.exec(price)
+  if (!match) throw new Error('Use two decimal places')
+  return { cents: Number(match[1]) * 100 + Number(match[2]) }
+}
+const requests = []
+const form = new FormApi({
+  defaultValues: { price: '4.05' },
+  onSubmit: ({ value }) => requests.push(command(value))
+})
+const stop = form.mount()
+await form.handleSubmit()
+assert.deepEqual(requests, [{ cents: 405 }])
+assert.equal(form.state.values.price, '4.05')
+assert.throws(() => command({ price: '4.5' }))
+assert.throws(() => command({ price: '405' }))
+stop()
+```
+
+The helper accepts an explicitly bounded decimal format. It rejects alternative spellings instead of guessing the units. Put it beside the request contract and test it without rendering a form. In a product surface the failure before submit rather than letting the demonstration exception escape.
+
+> [!question]- A second market uses comma decimals. Should both screens strip punctuation first?
+> That would confuse a thousands separator with a decimal separator. Choose a locale-specific input adapter and keep the same cents contract for markets using hundredths. A currency using different minor units needs a different rule.
+
+Try [[TanStack Form Composition#Reuse rules without sharing edits|Reuse rules without sharing edits]] to change the situation.
+
+[^statecase]: [[src 2026-12-29 form state cases]]
 
 ## Check yourself
 

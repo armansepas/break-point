@@ -1,0 +1,156 @@
+---
+id: drizzle-orm/drizzle-capstone-recover-a-retried-reservation
+title: "Drizzle Capstone - Recover a Retried Reservation"
+description: "Protect two portions from duplicate requests, prove rollback and resolve a retry after the original reply was lost."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 drizzle orm production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [drizzle, enriched, capstone]
+topics: ["[[_Drizzle ORM]]"]
+---
+
+# Drizzle Capstone - Recover a Retried Reservation
+
+Mina taps reserve once. The connection disappears, so the app repeats her request. Two other customers then try for the remaining portion. A correct kitchen must issue one receipt to Mina and one to exactly one of the other two customers.
+
+## Specify the contract
+
+A request reference identifies one intent within one buyer account. Here buyer 1 uses reference a for one portion of dish 42. Another buyer may independently use a. A matching repeat must return the same receipt even when stock later reaches zero. The same reference with a changed quantity must fail. The [[SQL Tables and Keys#Keep supplier numbers separate|pair of values]] is the key.[^writes]
+
+> [!ai] Model
+> This private experiment sells only dish 42. The buyer number stands for a server-authorized identity. No authentication, payment or notification is performed. A general service must include every meaningful input in the comparison, including dish, options and mutually agreed price. A client must never select another buyer’s account.
+
+A stock guard without receipts could deduct two portions on a retry when two remain. A receipt check followed by an unguarded write also fails. Two transactions can both see no earlier receipt. Let PostgreSQL arbitrate the unique key and decrement stock only for a newly inserted receipt. The receipt and decrement share one transaction. A rejected decrement must remove its provisional receipt too.
+
+## Reserve inside one transaction
+
+Use the [[Drizzle PostgreSQL Setup#Start with an empty database|stable disposable project]], including its database connection and schema files. This example creates and drops its own reservation_lab namespace. Use only a fresh private database with no other writers. Save the following as `src/reserve.ts`. Run `npx tsc --noEmit` and `npx tsx src/reserve.ts`. The setup refuses to create an existing namespace. The cleanup runs only after successful schema creation in this invocation.[^writes]
+
+```ts
+import assert from 'node:assert/strict'
+import { and, eq, gte, sql } from 'drizzle-orm'
+import { integer, pgSchema, primaryKey, text } from 'drizzle-orm/pg-core'
+import { db, pool } from './db.ts'
+
+const space = pgSchema('reservation_lab')
+const stock = space.table('stock', {
+  dish: integer().primaryKey(), left: integer('remaining').notNull()
+})
+const receipt = space.table('receipt', {
+  buyer: integer().notNull(), ref: text().notNull(), qty: integer().notNull()
+}, t => [primaryKey({columns:[t.buyer,t.ref]})])
+
+async function reserve(buyer: number, ref: string, qty: number, fail = false) {
+  if (!Number.isSafeInteger(qty) || qty < 1 || qty > 10) throw Error('bad quantity')
+  return db.transaction(async tx => {
+    const created = await tx.insert(receipt).values({buyer,ref,qty})
+      .onConflictDoNothing({ target: [receipt.buyer,receipt.ref] })
+      .returning({ ref: receipt.ref })
+    if (!created.length) {
+      const [prior] = await tx.select().from(receipt)
+        .where(and(eq(receipt.buyer,buyer),eq(receipt.ref,ref)))
+      if (!prior) throw Error('missing receipt')
+      if (prior.qty !== qty) throw Error('reference conflict')
+      return prior
+    }
+    const result = await tx.update(stock).set({left:sql`${stock.left} - ${qty}`})
+      .where(and(eq(stock.dish,42),gte(stock.left,qty))).returning()
+    if (!result.length) throw Error('sold out')
+    if (fail) throw Error('interrupted')
+    return {buyer,ref,qty}
+  }, {isolationLevel:'read committed'})
+}
+
+let createdHere = false
+try {
+  await db.transaction(async tx => {
+    await tx.execute(sql`create schema reservation_lab`)
+    await tx.execute(sql`create table reservation_lab.stock(
+      dish int primary key, remaining int not null check(remaining>=0))`)
+    await tx.execute(sql`create table reservation_lab.receipt(
+      buyer int not null, ref text not null, qty int not null check(qty between 1 and 10),
+      primary key(buyer,ref))`)
+    await tx.insert(stock).values({dish:42,left:2})
+  })
+  createdHere = true
+  await assert.rejects(reserve(1,'a',1,true), /interrupted/)
+  assert.deepEqual(await db.select().from(receipt), [])
+  assert.equal((await db.select().from(stock))[0].left,2)
+
+  const twice = await Promise.all([reserve(1,'a',1),reserve(1,'a',1)])
+  assert.deepEqual(twice[0],twice[1])
+  assert.equal((await db.select().from(stock))[0].left,1)
+  await assert.rejects(reserve(1,'a',2), /reference conflict/)
+  await assert.rejects(reserve(1,'b',0), /bad quantity/)
+
+  const race = await Promise.allSettled([reserve(2,'a',1),reserve(3,'a',1)])
+  assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
+  const loser = race.find(r=>r.status==='rejected')
+  assert.equal(loser?.reason.message,'sold out')
+  assert.deepEqual(await reserve(1,'a',1),twice[0])
+  const rows = await db.select().from(receipt).orderBy(receipt.buyer)
+  assert.equal(rows.length,2)
+  assert.equal((await db.select().from(stock))[0].left,0)
+  console.log(rows)
+} finally {
+  try {
+    if (createdHere) await db.execute(sql`drop schema reservation_lab cascade`)
+  } finally { await pool.end() }
+}
+```
+
+The first declaration maps the property left to the physical remaining column. The setup creates the actual storage in the private database. The composite primary key forbids two receipts for one buyer and reference. The stock check protects nonnegative quantities independently of this application. The data types alone would not enforce both rules. Compare [[Drizzle Schema Declarations#The shared schema]].
+
+## Trace the competing requests
+
+#level/mid
+
+For the first attempt the receipt insert succeeds and stock falls from two to one inside the transaction. The injected error stops the callback before commit. PostgreSQL discards both changes. The first assertions verify the absence of receipts and the restoration of two portions. Moving either write to the outer database object could let it commit independently.[^writes]
+
+Two matching requests then race. The winner inserts its receipt and changes two to one. The contender can wait for that conflicting write to finish. If the first commits, the second insert returns no new row. Under Read Committed the following statement can read the committed receipt. The code checks the quantity and returns the same result without another debit. The receipt table in this experiment has no concurrent deletion path.
+
+| Input | Result | Remaining |
+| --- | --- | --- |
+| Buyer 1, a, one, injected error | Both writes rolled back | 2 |
+| Buyer 1 repeats a concurrently | Two matching responses, one receipt | 1 |
+| Buyer 1 changes a to two | Reference conflict | 1 |
+| Buyer 1 submits zero | Invalid quantity | 1 |
+| Buyers 2 and 3 compete | One new receipt and one sold-out rejection | 0 |
+| Buyer 1 asks for a again | Original receipt returned | 0 |
+
+Each competing buyer has a different key, so the second race reaches the stock row. The guarded update rechecks available stock. One attempt gets the last portion and the other throws, removing the losing receipt. The assertions depend on one winner, never a particular scheduling order. A successful retry at zero stock is essential. Checking stock before looking up the prior receipt could falsely reject a completed order.
+
+## Recover a lost acknowledgement
+
+#level/senior
+
+An exception **before** commit has a different outcome from losing a successful reply. The final call models a repeat after the caller no longer knows the outcome. Keep the same reference and payload. A newly generated reference would describe a new intent. If the system archives receipts after a day but permits retries for a week, the lookup can lose its evidence. Maintain a durable replay policy for the supported interval and investigate older requests.
+
+A failed stock claim in this implementation leaves no receipt. The same key can later succeed after restocking. If a business requires repeating the original rejection, record outcomes separately and design how future purchase attempts obtain new references. If payment or printing is added, an ordinary SQL rollback cannot undo a completed external action. Record the pending action at commit and deduplicate external delivery as in [[PostgreSQL Listen Notify and Outbox#Decide what can safely repeat]].
+
+## Check yourself
+
+1. Remove the buyer from the key on paper. What happens to buyers 2 and 3 when they submit a?
+2. A new basket supports dish 43. Extend the identity and payload checks. What should happen when buyer 1 repeats a with dish 43 instead?
+3. A database timeout hides the commit outcome. Which evidence distinguishes already accepted from not yet known?
+
+> [!tip]- Hint
+> Test the buyer boundary and the input comparison separately. Revisit [[Drizzle Transactions#Reproduce the last-slot race]] for the remaining stock guard.
+
+> [!success]- Worked answer
+> A globally unique a would collide across accounts. Keep buyer and reference together, store the selected dish alongside quantity and compare both on replay. A change to dish 43 conflicts with the earlier intent. For a timeout use an authoritative receipt lookup or a controlled retry of the same intent. An error while loading the receipt is not proof that it never existed. Check that only two durable receipts and zero portions remain after the original test.
+
+> [!ai] Verified
+> Three runs on PostgreSQL 19.0 with Drizzle ORM 0.45.4, node-postgres 8.23.1, TypeScript 7.1.2 and Node 24.22.3 passed all assertions. The interrupted operation throws inside a transaction. The final replay tests the persisted result without forcing a real network disconnect.
+
+[^writes]: [[src 2026-12-29 drizzle orm production workflows#Writes]]
+
+> [!lesson-nav] Drizzle ORM · 37 of 38
+> [[Drizzle Serverless Performance|← Previous]] · [[_Drizzle ORM|Topic map]] · [[Drizzle What Is New|Next → Drizzle What Is New]]

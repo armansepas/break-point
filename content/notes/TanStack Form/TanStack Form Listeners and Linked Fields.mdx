@@ -4,12 +4,12 @@ title: "TanStack Form Listeners and Linked Fields"
 description: "When field A affects field B, you have two tools. A listener does something when A changes, like resetting B. onChangeListenTo re-checks B's validation when A changes."
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 tanstack form docs]]"]
+sources: ["[[src 2026-12-29 form state cases]]", "[[src 2026-11-29 tanstack form docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [mid]
 aliases: [listeners, onChangeListenTo, confirm password, autosave]
 tags: [react, forms, tanstack]
@@ -204,6 +204,44 @@ A listener erases the confirmation instead. When is preserving the old text a be
 
 > [!success]- Worked answer
 > If users need to compare and repair the two entries, retain the confirmation and show the mismatch. Reset only when the old selection has no meaningful use.
+
+## Reset an invalid selection or explain it
+
+A courier changes delivery zone. One application should discard an unavailable pickup point immediately. A dispatcher comparing routes wants to keep the previous point visible with an explanation.[^statecase]
+
+> [!ai] Run the state changes without a screen
+> In a fresh folder run `npm install @tanstack/form-core@1.33.6`. Save this file as `case.mjs` and run `node case.mjs`. Mount connects an instance to its updates. Call the returned cleanup function when finished. An assertion stops the run if an expected result differs.
+
+```js
+import { FormApi, FieldApi } from '@tanstack/form-core'
+import assert from 'node:assert/strict'
+const form = new FormApi({ defaultValues: { zone: 'north', point: 'N1' } })
+const stop = form.mount()
+const zone = new FieldApi({ form, name: 'zone', listeners: {
+  onChange: ({ value }) => {
+    const point = form.getFieldValue('point')
+    if (point && !point.startsWith(value[0].toUpperCase())) {
+      form.setFieldValue('point', '')
+    }
+  }
+}})
+const off = zone.mount()
+zone.handleChange('north')
+assert.equal(form.state.values.point, 'N1')
+zone.handleChange('south')
+assert.equal(form.state.values.point, '')
+off()
+stop()
+```
+
+The listener writes only to the dependent field. The prefix stands in for a tiny two-zone directory. If two zones share a first letter use actual membership data. For the dispatcher attach a validator on point with onChangeListenTo containing zone and report the mismatch without replacing the value.
+
+> [!question]- Why might a screen lose data when two listeners update each other?
+> A programmatic correction can trigger another change. Give one field authority, compare before writing and test the already-valid case. When preserving a historical choice matters, prefer validation and an explicit replacement button.
+
+Try [[TanStack Form Validation#Prove what submission actually blocks|Prove what submission actually blocks]] to change the situation.
+
+[^statecase]: [[src 2026-12-29 form state cases]]
 
 ## Check yourself
 

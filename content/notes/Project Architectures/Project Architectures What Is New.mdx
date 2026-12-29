@@ -4,7 +4,7 @@ title: "Project Architectures What Is New"
 description: "Compare the original service lab with the new dispatch boundary and choose a reversible migration."
 type: howto
 status: draft
-sources: ["[[src 2026-12-27 saffron module boundaries]]"]
+sources: ["[[src 2026-12-29 architecture change labs]]", "[[src 2026-12-27 saffron module boundaries]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -66,6 +66,26 @@ The old and new systems disagree on assignment. The old snapshot is revision 15 
 > Measure copy delay, bring the replacement to 15 and compare again while only one writer remains active. A mismatch at equal revisions is evidence to investigate before switching. Redirecting writes to stale state could lose an assignment.
 >
 > Compare [[Project Architectures What Is New#Change without breaking callers|a compatible rollout]] with [[Project Architectures Extracting Dispatch#Rehearse a failure|reversing a migration]].
+
+## Roll back a public field while a new client stays open
+
+A compatible deployment lets an older program keep reading its existing fields. A compatible rollback also considers newer programs that may keep running after the server has returned to an older version.[^trial]
+
+#level/senior
+
+> [!ai] Release rehearsal
+> Keep two browser tabs open on paper. The earlier tab reads a kitchen status. The newer one reads that status plus a trip revision and rider when available. A trip at revision 6 names Rui. An earlier revision 5 has no rider. The older server omits the whole trip section.
+
+Build a timeline. At noon both tabs show kitchen accepted. The newer tab also sees Rui at revision 6. At 12:01 a server rollback returns the kitchen field alone. Omitting the trip provides no evidence that Rui lost the assignment. Keep the known assignment explicitly labelled as last seen, with its time, or hide it if stale information is unsafe. Disable actions requiring current ownership until an authoritative lookup succeeds.
+
+At 12:02 a delayed reply for revision 5 arrives. Reject it for this trip because revision 6 was already observed. At 12:03 a verified revision 7 arrives showing no assignment. Now remove Rui. An implementation that always keeps a nonempty rider would also be wrong.
+
+What if the newer tab opens for the first time during the rollback?
+
+> [!success]- Remove the accidental dependency on memory
+> With no prior revision it can show only kitchen accepted and assignment unknown. It must not invent a previous rider or enable a fresh assignment solely because the field is missing. Test a fresh tab and an existing tab separately. Include a different order at revision 1 to catch comparisons across unrelated trips. See [[Project Architectures Frontend Integration#Test a mixed release|the caller and server matrix]].
+
+[^trial]: [[src 2026-12-29 architecture change labs#User interface boundaries]]
 
 ## Check yourself
 

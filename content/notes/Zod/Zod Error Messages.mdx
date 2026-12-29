@@ -4,12 +4,12 @@ title: "Zod Error Messages"
 description: "The form says “Invalid input”. What can Mina change?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 zod docs]]"]
+sources: ["[[src 2026-12-29 zod contract tests]]", "[[src 2026-11-29 zod docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
-review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid]
 aliases: [error param, flattenError, treeifyError, prettifyError, ZodError]
 tags: [zod, validation, typescript]
@@ -167,6 +167,36 @@ Every price error appears on the first row. Which lost path component explains i
 > [!success]- Worked answer
 > Grouping only by the final field name discards the array position. Retain the full path and test two different rows with the same bad field.
 
+## Keep the path when rows move
+
+A dispatcher submits two stops and sorts the screen before validation returns. The server reports a problem at index one. Displaying that message beside the new second row would accuse the wrong customer.[^contract]
+
+> [!ai] Run the comparison
+> In an empty directory install `npm install zod@4.6.7`. Save this as `case.mjs` and run `node case.mjs`. Each assertion describes an expected result. A silent exit means they all held.
+
+```js
+import { z } from 'zod'
+import assert from 'node:assert/strict'
+const Stop = z.object({ id: z.string(), minutes: z.int().positive() })
+const before = [{ id: 'A', minutes: 8 }, { id: 'B', minutes: 0 }]
+const result = z.array(Stop).safeParse(before)
+assert.equal(result.success, false)
+const issue = result.error.issues[0]
+assert.deepEqual(issue.path, [1, 'minutes'])
+const id = before[issue.path[0]].id
+const after = [...before].reverse()
+assert.equal(after.findIndex(s => s.id === id), 0)
+const tree = z.treeifyError(result.error)
+assert.equal(tree.items[1].properties.minutes.errors.length, 1)
+```
+
+The tree follows the submitted array. Capture the submitted identifiers alongside the revision of the form. Translate index one to B using that snapshot, then look up B in the current view. A summary at the top can still count every issue.
+
+> [!question]- B has been removed, then a new B has been created with a valid duration. Is matching the identifier enough?
+> Check the submission revision too. Drop stale field feedback and validate the current edit. An empty path means the rule applies to the whole submission. Keep a form-level message for it. Compare [[Zod Objects and Arrays#Separate replacing from editing|the empty patch rule]].
+
+[^contract]: [[src 2026-12-29 zod contract tests]]
+
 ## Check yourself
 
 > [!question]- Which formatter for a form with a list of scheduled dishes?
@@ -189,5 +219,5 @@ Every price error appears on the first row. Which lost path component explains i
 
 [^focus]: [[src 2026-11-29 zod docs]]
 
-> [!lesson-nav] Zod · 6 of 8
-> [[Zod Refinements and Transforms|← Previous]] · [[_Zod|Topic map]] · [[Zod Scenario - Validate Menu Updates from a POS Webhook|Next → Scenario - Validate Menu Updates from a POS Webhook]]
+> [!lesson-nav] Zod · 6 of 9
+> [[Zod Refinements and Transforms|← Previous]] · [[_Zod|Topic map]] · [[Zod Publishing a Contract|Next → Publishing a Contract]]

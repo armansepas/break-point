@@ -1,0 +1,89 @@
+---
+id: zod/publishing-a-contract
+title: "Zod Publishing a Contract"
+description: "Publish an input contract, trace inherited labels and check a smaller client validator against its server counterpart."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 zod contract tests]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [zod, validation]
+---
+
+# Zod Publishing a Contract
+
+## 80/20
+
+The booking desk accepts just a name. The kitchen always receives a seat count too. Publish what the caller can send separately from what the kitchen will receive. Run both directions against one example before giving the schema to a partner.[^focus] [Check yourself](#check-yourself)
+
+## Which label belongs to this field
+
+A **registry** connects a schema to information about it. For example, the kiosk can display Guest for a plain text field. That label does not validate the text. When a second screen requires a nonempty name, check whether it inherited the label before assuming it was deliberately configured.
+
+> [!ai] One reproducible experiment
+> Install `npm install zod@4.6.7` in a fresh folder. Save the full block as `contract.mjs` and run `node contract.mjs`. Predict which assertion would fail if you changed the expected inherited text to undefined.
+
+```js
+import { z } from 'zod'
+import * as mini from 'zod/mini'
+import assert from 'node:assert/strict'
+
+const labels = z.registry()
+const Name = z.string().register(labels, { id: 'guest', text: 'Guest' })
+const Required = Name.min(1)
+assert.equal(labels.get(Name).text, 'Guest')
+assert.equal(labels.get(Required).text, 'Guest')
+assert.equal(labels.has(Required), false)
+assert.equal(labels.get(Required).id, undefined)
+Required.register(labels, { text: 'Name on ticket' })
+
+const Ticket = z.object({ name: Required, seats: z.int().positive().default(1) })
+const input = z.toJSONSchema(Ticket, { io: 'input' })
+const output = z.toJSONSchema(Ticket)
+assert.deepEqual(input.required, ['name'])
+assert.deepEqual(output.required, ['name', 'seats'])
+assert.equal(output.additionalProperties, false)
+assert.deepEqual(Ticket.parse({ name: 'Ali', extra: 1 }), { name: 'Ali', seats: 1 })
+assert.throws(() => z.toJSONSchema(z.date()))
+const Loose = z.toJSONSchema(z.date(), { unrepresentable: 'any' })
+assert.equal(Loose.type, undefined)
+const Small = mini.string().check(mini.minLength(1))
+for (const value of ['', 'Ali', ' ', 4, null]) {
+  assert.equal(Small.safeParse(value).success, Required.safeParse(value).success)
+}
+```
+
+The first version of this experiment expected no label on Required. It failed. In this version `has` checks direct registration, while `get` can walk to a parent. The label traveled but the unique identifier did not. Registering the derived field supplies a more specific label. Do not assume every schema operation creates that same parent relationship.[^focus]
+
+> [!question]- Two independently created string schemas accept the same values. Can a label on the first supply the second?
+> Matching accepted values alone establishes no shared object or ancestry. Register both explicitly or share an intentionally annotated field. Test a fresh `z.string()` against the local registry.
+
+## Publish what the caller can send #level/mid
+
+**JSON Schema** describes acceptable data using ordinary JSON. A partner reading the input contract sees one required name. A consumer of the parsed output sees name and seats. The default supplied a seat when none arrived. `additionalProperties: false` on the output means no extra fields should survive. That does not imply the original request was rejected. [[Zod Overview#Who owns the unknown fields|Compare the three unknown-key policies]].[^focus]
+
+An appointment service uses JavaScript Date objects internally. The default export rejects that representation. Changing the conversion policy to any removes the type constraint, so a schema-only consumer may accept a number or a list. Design a portable wire format such as an explicitly validated timestamp string and convert inside the service. Test an invalid date and a value with a missing offset against the chosen contract.
+
+> [!question]- A partner generated a client that demands seats even though the form never did. What evidence distinguishes a stale download from the wrong contract?
+> Inspect the published required array, the build revision and an actual name-only submission. If the current file lists both fields and the current parser accepts that submission, compare the export mode before invalidating caches.
+
+## Compare a smaller client #level/senior
+
+The Mini loop checks agreement on five inputs. Both versions accept a single space because length is one. For a printed ticket that may be an empty-looking name. Change the business rule to trim first, then test acceptance **and** the returned string for a padded name. [[Zod Basics#Route a rejected row without losing its neighbors|Compare results at the row boundary]].
+
+A native app can consume the published JSON contract. A JavaScript kiosk might instead use Mini. Keep the server authoritative in both cases. Measure the built client before selecting an implementation for size. A passing parity test measures behavior on its fixtures only.
+
+## Check yourself
+
+> [!question]- Would converting an unsupported field to any fix a broken integration?
+> It can make export succeed while widening the contract. Add a deliberately wrong value to a consumer test and compare it with the server. If the client accepts what the server rejects, represent the field explicitly or leave it out of the public contract.
+
+[^focus]: [[src 2026-12-29 zod contract tests]]
+
+> [!lesson-nav] Zod · 7 of 9
+> [[Zod Error Messages|← Previous]] · [[_Zod|Topic map]] · [[Zod Scenario - Validate Menu Updates from a POS Webhook|Next → Scenario - Validate Menu Updates from a POS Webhook]]

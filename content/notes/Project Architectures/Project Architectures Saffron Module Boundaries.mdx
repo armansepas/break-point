@@ -4,7 +4,7 @@ title: "Project Architectures Saffron Module Boundaries"
 description: "Decide which code owns an order, a menu, a payment and a trip before creating services."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron module boundaries]]"]
+sources: ["[[src 2026-12-29 architecture change labs]]", "[[src 2026-12-27 saffron module boundaries]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -115,6 +115,29 @@ A refund handler also marks a rider free, but the rider is already on another tr
 > Refunding trip 24 must leave the rider’s active trip 25 intact. Let dispatch release a specific matching assignment under its own rules. Updating the rider by person alone allows an old event to erase newer work.
 >
 > Compare [[Project Architectures Saffron Module Boundaries#Put a rule where it can be checked|the rule a module must protect]] with [[Saffron Order Journey#Follow the handoffs|the order handoffs]].
+
+## Follow a retry from stock to the outgoing message
+
+A checkout receipt and a request to start kitchen work need a shared identity. A repeated click on one purchase should recover that receipt. A deliberate second purchase can create a second receipt even when the basket is identical.[^trial]
+
+#level/mid
+
+> [!ai] Inspect the repository
+> Open `labs/saffron/kitchen.py` at `place` and follow the order of operations below. Use hypothetical starting stock of five, a price of 800 cents and a tofu topping of 200 cents. No running account is needed.
+
+Mina buys two bowls under request key K7. The function checks for a previous order under that key before decrementing stock. With no earlier receipt and enough stock, five becomes three. Each bowl costs 1,000 cents, so the subtotal is 2,000. The fee applies below 2,000. At the boundary the total stays 2,000. The code inserts the order and an outgoing event containing its identifier and total in the same database transaction.
+
+Simulate a lost reply. Repeating K7 with the same basket returns the existing row before touching stock. A different quantity under K7 conflicts. A new purchase under K8 for one bowl leaves two available. Its subtotal is 1,000, so the 300-cent fee makes 1,300. The buyer now has two intentional receipts.
+
+A kitchen dashboard counts three notifications. Can support conclude there were three orders?
+
+> [!tip]- Compare identifiers
+> Inspect `relay` in `labs/saffron/events.py`. Where can a process stop after publication but before recording it?
+
+> [!success]- Reconcile by ownership
+> Compare distinct order and event identifiers with the two saved receipts. A repeated event can describe one order twice. Trace the consumer’s job insertion before authorizing a correction. Counting deliveries alone cannot justify a third charge or another stock decrement. Work through [[Project Architectures Sagas and Compensation#Keep a committed message recoverable|a replay after publication]].
+
+[^trial]: [[src 2026-12-29 architecture change labs#Process recovery]]
 
 ## Check yourself
 

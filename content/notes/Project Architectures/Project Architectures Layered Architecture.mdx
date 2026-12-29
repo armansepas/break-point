@@ -4,13 +4,13 @@ title: "Project Architectures Layered Architecture"
 description: "Where should an application rule live if both the website and a nightly import use it?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
+sources: ["[[src 2026-12-29 architecture change labs]]", "[[src 2026-12-27 saffron module boundaries]]", "[[src 2026-11-29 project-architectures docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2028-11-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [layered architecture, n-tier, three-layer architecture, presentation domain data]
 tags: [enriched, architecture, layers]
 ---
@@ -156,6 +156,31 @@ A developer proposes putting the three layers on three servers to force separati
 > Verify the rule rejects 1,199 without importing a web handler and without writing to the recorder. Inspect module imports to enforce boundaries. Separate machines would introduce network failures without fixing a misplaced rule.
 >
 > Compare [[Project Architectures Layered Architecture#2. Layers are logical, not physical|logical layers inside one program]] with [[Project Architectures Clean Architecture#3. Entities vs use cases: which rule goes where?|business rules and application steps]].
+
+## Trace a refusal through an import
+
+Presentation code interprets an incoming representation. Application code decides whether the request is allowed. Storage records accepted changes. A warehouse can receive the same stock correction from a form and a spreadsheet without giving either input format the final say.[^trial]
+
+#level/mid
+
+> [!ai] Two-entry exercise
+> Shelf A has six boxes. Corrections must be signed whole numbers. The count may not become negative. A form submits the text “−4” using an ordinary minus key. A spreadsheet supplies the number negative four. Start each trial from six.
+
+The form reader converts the spelling into a quantity change. The spreadsheet reader checks the cell type. Both call the same adjustment operation with negative four. The operation computes two. The storage layer saves the change and its reason. The web page shows two remaining and the import marks the row accepted.
+
+Change the input to negative seven. Both should refuse before storing a negative count. If only the form refuses, move the stock check to the shared operation. If both reject a blank cell as malformed, check whether the readers agree that blank is missing. Automatically producing zero from blank would record a correction nobody entered. Review [[Programming Fundamentals Conversion and Coercion#Read a whole form field|full field validation]].
+
+#level/senior
+
+Two corrections of negative four arrive together. Both read six and both calculate two. Why does checking for a negative result still permit a bad outcome?
+
+> [!tip]- Write the sequence
+> Draw the two reads before either save. Compare the saved value with the sum of the accepted changes.
+
+> [!success]- Protect the final write
+> Two accepted corrections would require negative two. Saving two twice instead loses one change. Make the adjustment conditional on enough remaining stock at the instant of the write. Return a conflict for the loser and verify the final count is two with one audit entry. Repeat with two corrections of negative three. Both can succeed, leaving zero. Compare [[Project Architectures CQRS and Event Sourcing#Build two models in one store|a conditional stock change]].
+
+[^trial]: [[src 2026-12-29 architecture change labs#Dependency direction]]
 
 ## Check yourself
 
