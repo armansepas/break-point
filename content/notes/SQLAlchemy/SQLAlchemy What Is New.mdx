@@ -29,6 +29,14 @@ Test the actual database path during an upgrade. A successful import can miss a 
 
 > [!abstract] SQLAlchemy 2.1.10 is the first measured baseline on 2026-12-16. Recheck the release stream before upgrading.[^1]
 
+## Why a change to reads can expose a write error
+
+An ORM session may hold Python objects whose pending changes have yet to reach the database. Autoflush is the session’s decision to send such changes before executing a statement. That can help a query see work the caller already made in memory. It can also expose a constraint failure before the caller explicitly asks to save.
+
+A pending dish has no required title. The next instruction requests a simple constant through the session. If a flush runs first, the database rejects the insert and the query cannot produce its constant. Looking only at the select text sends the investigation in the wrong direction. The earlier object creation supplied the invalid input.
+
+A version comparison therefore needs the same pending state, statement type and session settings. Starting every check with an empty session removes the very condition that distinguishes these versions.[^explain]
+
 ## What changed
 
 [2.1 migration notes](https://docs.sqlalchemy.org/en/21/changelog/migration_21.html) raise the Python floor to 3.11. For async use install `sqlalchemy[asyncio]` so greenlet is present. The December 4 package baseline pairs with Psycopg 3.3.10 and Alembic 1.20.1.[^1]
@@ -126,6 +134,8 @@ With 2.1.10 expect `failed at SELECT` then `after rollback 1`. Repeat with `SQLA
 [^focus]: [[src 2026-12-16 sqlalchemy and alembic]]
 
 [^transfercase]: [[src 2026-12-16 sqlalchemy and alembic]] · The practice inputs and outcomes are worked examples.
+
+[^explain]: [[src 2026-12-29 sqlalchemy application trials#Upgrade comparison]] · [[src 2026-12-16 sqlalchemy and alembic]].
 
 > [!lesson-nav] SQLAlchemy · 9 of 9
 > [[SQLAlchemy Row Locks and Workers|← Previous]] · [[_SQLAlchemy|Topic map]] · [[_SQLAlchemy Interview|Next → SQLAlchemy Interview]]

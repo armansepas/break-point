@@ -39,6 +39,14 @@ flowchart LR
 ```
 *The competing request receives a conflict without a second event.*[^1]
 
+## Two transactions can both be right about the past
+
+Request A checks for an order and finds none. Before A inserts, request B makes the same check and also finds none. Both reads were accurate when performed. Neither reserved the right to be the only writer. Putting the two operations next to each other in the application does not close that interval.
+
+A unique constraint makes the database check a particular key at insertion. On PostgreSQL, when two inserts compete for that key, one may need to wait for the other transaction’s outcome. If the first commits, the targeted conflict action can skip the duplicate. If the first rolls back, the waiting insert may proceed.
+
+The choice of key defines the promise. A pair of dish and person permits only one order per person for that dish. A client request identifier instead distinguishes a repeated submission from a later intentional purchase. The database can enforce either rule only after the application has chosen the right one.[^explain]
+
 ## In Saffron
 
 In `app/service.py`
@@ -219,6 +227,8 @@ Expect `['new', 'repeat']`, `23505` and `[(7, 70)]`. The barrier makes both conn
 [^focus]: [[src 2026-12-16 sqlalchemy and alembic]] · [[src 2026-12-16 fastapi and pydantic]]
 
 [^transfercase]: [[src 2026-12-16 sqlalchemy and alembic]] · The practice inputs and outcomes are worked examples.
+
+[^explain]: [[src 2026-12-29 sqlalchemy application trials#PostgreSQL contention]] · [[src 2026-12-16 fastapi and pydantic]].
 
 > [!lesson-nav] SQLAlchemy · 7 of 9
 > [[SQLAlchemy Relationship Loading|← Previous]] · [[_SQLAlchemy|Topic map]] · [[SQLAlchemy Row Locks and Workers|Next → Row Locks and Workers]]

@@ -21,6 +21,14 @@ tags: [http, concurrency, etag]
 
 Two editors read 300 cents. Jo saves 250. Mina still sees 300 and submits 400. Sending the version Mina originally read lets the server refuse her stale edit before overwriting Jo’s change.[^focus]
 
+## The missing input is what the editor originally saw
+
+Mina submits 400 cents. The database currently says 250. There are two plausible stories. She saw 250 and intentionally raised the price, or she saw an older 300 and knows nothing about Jo's intervening discount. Looking only at the new and current values cannot distinguish them.
+
+A version identifier travels out with the original representation. Sending that identifier back with `If-Match` adds an explicit condition to the instruction. The server is allowed to apply the edit only while the starting version still matches. A check followed by an unrelated write leaves a window for another editor. The condition must hold at the write itself.
+
+After a refusal, retain the draft, the starting state and the newest state. If Jo changed only a description, a merge might preserve both intentions. If Jo changed the price too, silently resubmitting against the new version discards the very conflict the condition exposed.[^exposition]
+
 ## Keep the draft and its starting point
 
 A **lost update** happens when a later save erases intervening work because its author edited an older copy. The client needs the starting version as well as its draft. A version label sent in an HTTP header is an [[Caching HTTP Validation with ETag#1. The two validators|entity tag]]. Here the first label is `"1"`. The quote marks are part of the value. Treat the whole label as opaque. Never calculate the next label in the browser.[^focus]
@@ -209,6 +217,8 @@ A buyer's dashboard still shows 300. The editor remembers sending 350 and seeing
 
 > [!ai] Checked locally
 > The HTTP program passed ten response checks. The storage program passed the competing edits and the final row check. The publisher and warehouse cases are design exercises.
+
+[^exposition]: [[src 2026-12-29 concurrent edits]]
 
 [^focus]: [[src 2026-12-29 concurrent edits#Validators]]
 [^missing]: [[src 2026-12-29 concurrent edits#Missing condition]]

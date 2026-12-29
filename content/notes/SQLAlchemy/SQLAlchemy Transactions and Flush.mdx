@@ -8,7 +8,7 @@ created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
@@ -37,6 +37,14 @@ flowchart LR
   A["Pending dish"] --> B["Flush for ID"] --> C["Validate result"] --> D["Commit"] --> E["Send response"]
 ```
 *The generated ID is available before durability is established.*[^1]
+
+## The receipt number and the sale become real at different times
+
+An order begins as a Python object. Adding it to a session marks it for insertion. During a flush the session translates pending work into SQL and sends the insert on its current transaction. If the database returns a generated identifier, the object can now supply that identifier to a related event.
+
+At this point two observations can both be correct. The writer can read the new row in its transaction. A separate reader using ordinary committed reads cannot yet see it. Committing completes the transaction. Rolling back instead removes both the order and any related event written in that transaction.
+
+A printed receipt is outside this boundary. If the application tells the customer “confirmed” as soon as it sees a number, a later event insert can fail and leave the customer holding a reference to an order that never committed. Returning success belongs after the transaction outcome is known.[^explain]
 
 ## In Saffron
 
@@ -230,6 +238,8 @@ Append checks for `[2, 3, 3, 4]`. Require three saved tickets on acceptance and 
 [^focus]: [[src 2026-12-16 sqlalchemy and alembic]] · [[src 2026-12-16 fastapi and pydantic]]
 
 [^transfercase]: [[src 2026-12-16 sqlalchemy and alembic]] · The practice inputs and outcomes are worked examples.
+
+[^explain]: [[src 2026-12-29 sqlalchemy savepoint recovery]] · [[src 2026-12-16 fastapi and pydantic]].
 
 > [!lesson-nav] SQLAlchemy · 4 of 9
 > [[SQLAlchemy Engines and Sessions|← Previous]] · [[_SQLAlchemy|Topic map]] · [[SQLAlchemy Queries and Aggregation|Next → Queries and Aggregation]]

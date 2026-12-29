@@ -60,3 +60,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Add 48 recall questions across three subjects, exercise recoverable menu publication and validate data-layer failure cases.
 - [2026-12-29] enrich | Add Git merge and release practice, extend 63 front-end banks and complete map and interview cross-links across all 52 subjects.
 - [2026-12-29] enrich | Teach request execution, POST bodies, storage decisions, message delivery, language semantics and system behavior before labs.
+- [2026-12-29] enrich | Follow a browser request through Next.js and the Saffron services and explain the data, modeling, design and tooling decisions behind it.

@@ -33,6 +33,14 @@ A worker can lock one available job and skip rows another worker holds. An empty
 
 SELECT FOR UPDATE locks chosen rows until transaction end. SKIP LOCKED bypasses already locked event rows. Ordering by event ID makes the preference explicit. Limit one caps the claim.[^1]
 
+## A lock coordinates the present and a stored flag records the past
+
+When a worker selects event 10 for update, it holds a database lock until its transaction ends. A competing worker seeking a conflicting lock would normally wait. With skip-locked selection it can pass over event 10 and take the next eligible event. This improves progress when events are independent.
+
+Ordinary readers can still see a pending event while a worker holds the lock. That is why a dashboard count and the number a worker can claim right now can differ. Ordering by ID expresses a preference among available rows. It cannot guarantee completion order while an earlier row is busy.
+
+Committing after setting a delivered flag changes what later workers will select. Committing without changing any eligibility field simply releases the lock. If the work includes a separate system such as Redis, the database cannot roll back that system’s completed write. A retry needs a repeatable effect or a record of prior delivery.[^explain]
+
 ## In Saffron
 
 In `app/worker.py`
@@ -168,6 +176,8 @@ Read `A 10`, `B 11`, `pending [10]`, `available None`, `retry 10`. A’s first q
 [^focus]: [[src 2026-12-16 sqlalchemy and alembic]] · [[src 2026-12-16 fastapi and pydantic]]
 
 [^transfercase]: [[src 2026-12-16 sqlalchemy and alembic]] · The practice inputs and outcomes are worked examples.
+
+[^explain]: [[src 2026-12-29 sqlalchemy application trials#PostgreSQL contention]] · [[src 2026-12-16 fastapi and pydantic]].
 
 > [!lesson-nav] SQLAlchemy · 8 of 9
 > [[SQLAlchemy Conflict Handling|← Previous]] · [[_SQLAlchemy|Topic map]] · [[SQLAlchemy What Is New|Next → What Is New]]

@@ -8,7 +8,7 @@ created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, sqlalchemy]
@@ -37,6 +37,14 @@ flowchart LR
   A["Engine"] --> B["Session factory"] --> C["Request session"] --> D["Transaction"]
 ```
 *The engine and factory are shared within a worker. Each request gets its own mutable session.*[^1]
+
+## Follow a request from Python to the database and back
+
+Two staff members open the same dish. The application can reuse one engine because the engine describes how to reach the database and manages a supply of connections. Each request receives a separate session because it needs its own record of changes and its own decision about when to commit.
+
+On the first necessary database operation a session can borrow a connection. A query returns the fields for dish 7. The session associates that database identity with a Python object. A subsequent primary-key lookup in the same session may reuse the object if it is present and unexpired. The other request can hold a different Python object representing the very same row.
+
+Editing the first object changes what its holder sees immediately. It cannot directly rewrite the second object in memory. After a commit, the second session may need to refresh its state and its transaction must be able to see the committed version. Sharing a session across unrelated requests would mix these responsibilities.[^explain]
 
 ## In Saffron
 
@@ -179,6 +187,8 @@ A display still shows platform A after a coordinator changes it to B. Change the
 [^focus]: [[src 2026-12-16 sqlalchemy and alembic]] · [[src 2026-12-16 fastapi and pydantic]]
 
 [^transfercase]: [[src 2026-12-16 sqlalchemy and alembic]] · The practice inputs and outcomes are worked examples.
+
+[^explain]: [[src 2026-12-29 sqlalchemy savepoint recovery]] · [[src 2026-12-16 fastapi and pydantic]].
 
 > [!lesson-nav] SQLAlchemy · 3 of 9
 > [[SQLAlchemy Alembic Migrations|← Previous]] · [[_SQLAlchemy|Topic map]] · [[SQLAlchemy Transactions and Flush|Next → Transactions and Flush]]

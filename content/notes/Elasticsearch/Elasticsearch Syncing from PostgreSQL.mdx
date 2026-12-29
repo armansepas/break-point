@@ -9,7 +9,7 @@ created: 2026-12-01
 updated: 2026-12-29
 verified:
 review_after: 2027-06-01
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [mid, senior]
 aliases: [Elasticsearch sync, Postgres to Elasticsearch, search index sync, outbox to Elasticsearch, external versioning, version_type external, dual write, search read model, Elasticsearch repair reindex, sync-worker]
 tags: [elasticsearch, search, postgresql, sync, outbox, consistency, operations]
@@ -20,6 +20,12 @@ tags: [elasticsearch, search, postgresql, sync, outbox, consistency, operations]
 ## 80/20
 
 Save a pending search update alongside the database change so a crash cannot lose the work. Track revisions per dish so a late copy of revision seven cannot overwrite revision eight.[^focus] [Check yourself](#check-yourself)
+
+## Why two successful writes can still leave the wrong price
+
+The shop commits a price change from 600 to 650 in PostgreSQL. A second edit changes it to 700. If the search update carrying 650 is delayed, Elasticsearch can receive both writes successfully and end at 650. The last arrival was the older business decision.
+
+An outbox records the obligation to publish alongside each committed database change. A stable product identity tells the search index which document to update. An increasing source revision tells it which change is newer. These mechanisms address loss, duplication and reordering separately. Even with all three, the interval between source commit and search visibility remains a reason to check the authoritative price at checkout.[^mechanism]
 
 > [!ai] Saffron · Try it
 > PostgreSQL says closed while search says open. Which copy should accept an order?
@@ -438,6 +444,8 @@ search_lab GET revisions/_doc/1 </dev/null
 
 > [!success]- Worked answer
 > Define a durable version order across migrations or build a separate generation and verify it before switching readers. Record source identity and compare same-version payloads. This example sends synthetic revisions without a database stream.
+
+[^mechanism]: [[src 2026-12-29 elasticsearch production workflows#Ingestion]]
 
 [^trial]: [[src 2026-12-29 elasticsearch production workflows#Recovery]]
 

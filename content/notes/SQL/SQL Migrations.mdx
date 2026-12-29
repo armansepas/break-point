@@ -9,7 +9,7 @@ created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "unknown · unknown · Codex"
 levels: [mid, senior]
 aliases: [schema migration, up down migration, expand and contract, expand-contract, zero-downtime migration, lock_timeout, NOT VALID, CREATE INDEX CONCURRENTLY]
 tags: [enriched, sql, migrations, postgresql, drizzle, deployment]
@@ -20,6 +20,12 @@ tags: [enriched, sql, migrations, postgresql, drizzle, deployment]
 ## 80/20
 
 Add a replacement column while old code still works, populate it and switch readers before retiring the original. An unchecked vegan flag alone cannot tell you whether the dish is vegetarian.[^focus] [Check yourself](#check-yourself)
+
+## Why changing one column can require several releases
+
+At midday an old server still reads price while a new server expects price_cents. Renaming the column instantly changes the shared database for both callers. One successful migration can therefore interrupt a still-running version even when the new application works perfectly.
+
+A staged transition creates the new representation first, keeps writes compatible while existing values are copied and checks that old and new readers agree. Only after older writers stop and the rollback window closes can the old representation safely disappear. Copying historical values takes time. Starting that copy before deciding how concurrent edits reach both representations can leave the new column stale on its first day.[^mechanism]
 
 > [!ai] Saffron · Try it
 > Older dish records lack a new required field. Can we enforce it immediately?
@@ -244,6 +250,8 @@ ROLLBACK;
 
 > [!success]- Worked answer
 > Once the old field loses information it can no longer be authoritative. Freeze incompatible edits, preserve both values and investigate conflicting rows before switching. Track active client versions and enforce a compatible write path before the final comparison.
+
+[^mechanism]: [[src 2026-12-29 sql production workflows#Changes]]
 
 [^application]: [[src 2026-12-29 sql production workflows#Projection]]
 

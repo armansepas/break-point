@@ -33,6 +33,14 @@ Reading a relationship can trigger another query for each dish. If a page needs 
 
 A lazy load can emit SQL on attribute access. The sample relationship uses lazy="raise" so missing load plans fail visibly. selectinload fetches collections using parent keys in a separate batched query.[^1]
 
+## How ordinary attribute access can issue SQL
+
+Loading a dish retrieves enough information to construct that dish. Its orders live in other rows. SQLAlchemy can represent the collection as unloaded until a caller asks for it. Under lazy loading, even `len(dish.orders)` may first have to retrieve the collection. The cost appears on a line that looks like ordinary Python.
+
+With three initially unloaded dishes, the first select obtains three parent rows. Accessing each collection separately can issue three more selects. A select-in loader first collects the three dish IDs and requests matching orders as a group. It assigns each returned order to the corresponding dish using its foreign key. A dish with no matches receives an empty collection.
+
+The guarded relationship in Saffron refuses an implicit load. This makes missing query planning visible at the point of access. When the screen needs only totals, a grouped count can avoid constructing the individual order objects entirely.[^explain]
+
 ## In Saffron
 
 In `app/routes.py`
@@ -167,6 +175,8 @@ Expect `[2, 0, 1] 1 4 4` and `[2, 0, 1] 2 2 2`. The event hook records SQL just 
 [^focus]: [[src 2026-12-16 sqlalchemy and alembic]] · [[src 2026-12-16 fastapi and pydantic]]
 
 [^transfercase]: [[src 2026-12-16 sqlalchemy and alembic]] · The practice inputs and outcomes are worked examples.
+
+[^explain]: [[src 2026-12-29 sqlalchemy application trials#Reading related data]] · [[src 2026-12-16 fastapi and pydantic]].
 
 > [!lesson-nav] SQLAlchemy · 6 of 9
 > [[SQLAlchemy Queries and Aggregation|← Previous]] · [[_SQLAlchemy|Topic map]] · [[SQLAlchemy Conflict Handling|Next → Conflict Handling]]
