@@ -3,12 +3,12 @@ id: langgraph/persistence-and-recovery
 title: "LangGraph Persistence and Recovery"
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 passage selection and replay]]", "[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, langgraph]
@@ -31,6 +31,14 @@ A checkpoint records where the workflow can resume. If a printer finishes just b
 ## The pattern
 
 A compiled graph can use a checkpointer to persist state across steps under a thread identifier. A store supports information outside one thread. The lab deliberately uses neither. Its PostgreSQL rows hold indexed evidence and Redis holds short-lived quotas.[^1]
+
+## The gap between a successful action and a saved step
+
+A checkpoint records state and execution progress so a later invocation can continue a thread. Suppose the last saved state says a receipt is ready to print. The printer accepts the job. Before the workflow records completion, its process stops. The printer and the checkpoint now describe different moments.
+
+Recovery sees the saved instruction to print. Running it again could produce a duplicate. Assuming it already succeeded could lose a receipt if the crash actually happened just before the printer accepted the job. The checkpoint alone cannot distinguish these histories.
+
+A stable print-job identifier gives the receiving service a way to recognize a retry or report what happened to the first submission. Persisting that identifier before the external operation lets recovery refer to the same job. An in-memory checkpoint can demonstrate the control flow locally, but surviving process loss requires storage that outlives that process.[^explain]
 
 ## Follow one request
 
@@ -143,6 +151,8 @@ Continue with [[LangGraph What Is New#Test a saved state after a field is added|
 [^focus]: [[src 2026-12-16 langchain and langgraph]] · [[src 2026-12-16 pgvector and rag services]] · [[src 2026-12-16 fastapi and pydantic]] · [[src 2026-12-16 sqlalchemy and alembic]] · [[src 2026-12-16 python libraries]]
 
 [^transfercase]: [[src 2026-12-16 langchain and langgraph]] · The practice inputs and outcomes are worked examples.
+
+[^explain]: [[src 2026-12-29 passage selection and replay#Replay and observability]] · [[src 2026-12-29 conversation and graph cases]].
 
 > [!lesson-nav] LangGraph · 4 of 6
 > [[LangGraph Answer Assembly|← Previous]] · [[_LangGraph|Topic map]] · [[LangGraph Review Interrupts|Next → Review Interrupts]]

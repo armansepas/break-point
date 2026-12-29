@@ -45,6 +45,32 @@ Hono creates a context called `c` for this trip. Read a header with `c.req.heade
 
 The second argument `next` is a [[Programming Fundamentals First Words#Callback|function Hono hands you]]. Calling it starts the rest of the matching chain. Its [[Programming Fundamentals Requests and Waiting#Promise|promise]] represents work that may finish later. `await next()` waits for that work, then the outer function resumes. Returning a response before calling it ends the trip inward. Middleware already waiting outside still resumes.[^focus]
 
+## Designing three routes for the same museum
+
+The public exhibit description, a member's ticket and a bulk label-printing request all concern exhibit 7. They share a path prefix and very little else about who may see a result or how expensive it is to produce. Start by following what information becomes available along each path.[^exposition]
+
+### A public description in two languages
+
+A visitor asks for the exhibit in French. The museum has an English page in its cache. If cache lookup runs first using only the exhibit number, it can return English without ever asking the language detector. The stored HTML may be entirely correct for someone else. The error happened when choosing **whose earlier answer** to reuse.
+
+One solution gives each translation an explicit address. Another runs [[Hono Rendering and Language#Why a language choice outlives the greeting|language selection]] before looking up a representation identified by exhibit and language. With that order, the renderer can be skipped on a hit. A request counter placed around the cache still counts the visitor. A counter inside the renderer now measures pages built. Both numbers have useful meanings.
+
+The next choice is whether to store compressed output. A stored response already encoded for one browser might be unusable by another. Keeping a common uncompressed representation and applying compression on the way out leaves more work per visit. The [[Hono Caching and Compression#What work disappears when a timetable is reused?|point where the response is stored]] decides which work can be shared.
+
+### A private ticket requested from another website
+
+A partner portal wants to display a member's ticket. For a cross-origin request with a bearer authorization header, the browser may first ask whether the portal can send that header. That preliminary OPTIONS request describes the intended exchange. Requiring the actual member credential on the preliminary check can stop the browser before the ticket request even starts.
+
+Let the [[Hono Browser Boundaries#A browser can send something it refuses to show|browser policy]] deal with that question on the intended routes. The actual ticket request still needs a verified caller and an [[Hono Identity and Access#How a verified caller can still get the wrong receipt|ownership check]]. An approved portal can serve many different members. Its origin cannot identify which member owns ticket 83.
+
+Think through the refusal as carefully as the successful reply. A permitted portal needs to distinguish a signed-out visitor from a missing ticket. If a guard returns a refusal before the response acquires the required sharing headers, the server may record a precise status while the portal sees only an unreadable response. Check the headers of the early reply as well as the handler's reply.
+
+### A print job that outlives the visitor
+
+An employee submits a small document asking for 600 labels. The body easily passes a byte limit. A separate rule decides whether the employee may print 600 copies. A third decision determines whether the request should wait for the printer. These rules require different evidence, so one generous [[Hono Payloads and Deadlines#Small requests can authorize enormous work|timeout or size limit]] cannot stand in for the others.
+
+Suppose the service saves a job and responds with its identifier. The request's timer can stop almost immediately while the printer remains busy. Persist the job identity and carry a correlation value into the worker if the museum needs to connect a later failure to this submission. A [[Hono Observability and Context#A measurement includes only the code it surrounds|request duration]] can now be healthy during a severe printing backlog. Measure the age of waiting jobs separately.
+
 ## Watch the chain unwind
 
 If a guard stops a visit, the outer counter still sees the denial. Change just the ticket and compare the exact sequence before worrying about a database, server or browser.

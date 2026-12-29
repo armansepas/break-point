@@ -3,12 +3,12 @@ id: langgraph/state-and-nodes
 title: "LangGraph State and Nodes"
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
+sources: ["[[src 2026-12-29 passage selection and replay]]", "[[src 2026-12-29 conversation and graph cases]]", "[[src 2026-12-16 langchain and langgraph]]", "[[src 2026-12-16 pgvector and rag services]]", "[[src 2026-12-16 fastapi and pydantic]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 python libraries]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
 review_after: 2027-06-16
-generated_by: "gpt-6.3-astra · medium · Codex"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [enriched, langgraph]
@@ -32,6 +32,14 @@ State holds what the workflow knows, a node reads it and returns changes, and an
 
 StateGraph describes a workflow. State names the information available between steps. A node is a function that consumes state and returns updates. Edges determine where work goes next. Compile the builder before invoking it.[^1]
 
+## What travels from one step to the next
+
+A support request begins with a question and an account identity. It has no selected documents, current status or composed answer yet. The workflow needs a way to represent what it knows at this moment and what each later operation contributes. That evolving record is the state.
+
+A node is a named operation that reads the information available to it and returns an update. A research node can add a list of policy passages without resending the question. An edge describes where execution can continue. When the next operation begins, it needs the earlier request as well as the newly collected evidence.
+
+An omitted key can mean the responsible operation has not yet run. An explicit empty list can mean the operation ran and found nothing. If a later step treats both as the same outcome, a missing execution path can masquerade as a completed search. The state design should preserve whichever distinctions the next decision needs.[^explain]
+
 ## Follow one request
 
 From `app/workflow.py` in the local lab[^1]
@@ -45,7 +53,7 @@ class State(TypedDict, total=False):
     answer: Answer
 ```
 
-The [[Programming Fundamentals First Words#API|API]] supplies tenant and request. Research produces docs. Operations produces live. Combine creates answer. TypedDict with total=False allows intermediate states to omit keys. It does not validate incoming [[Programming Fundamentals First Words#HTTP|HTTP]] traffic. The Pydantic Ask [[Programming Fundamentals First Words#Model|model]] performs that dish.
+The [[Programming Fundamentals First Words#API|API]] supplies tenant and request. Research produces docs. Operations produces live. Combine creates answer. TypedDict with total=False allows intermediate states to omit keys. It does not validate incoming [[Programming Fundamentals First Words#HTTP|HTTP]] traffic. The Pydantic Ask [[Programming Fundamentals First Words#Model|model]] validates the request before the graph starts.
 
 ## Try it #level/mid
 
@@ -231,6 +239,8 @@ Continue with [[LangGraph Parallel Specialists#Two opinions and one decision|Two
 [^focus]: [[src 2026-12-16 langchain and langgraph]] · [[src 2026-12-16 pgvector and rag services]] · [[src 2026-12-16 fastapi and pydantic]] · [[src 2026-12-16 sqlalchemy and alembic]] · [[src 2026-12-16 python libraries]]
 
 [^transfercase]: [[src 2026-12-16 langchain and langgraph]] · The practice inputs and outcomes are worked examples.
+
+[^explain]: [[src 2026-12-29 passage selection and replay#Replay and observability]] · [[src 2026-12-29 conversation and graph cases]].
 
 > [!lesson-nav] LangGraph · 1 of 6
 > [[_LangGraph|← Previous]] · [[_LangGraph|Topic map]] · [[LangGraph Parallel Specialists|Next → Parallel Specialists]]
