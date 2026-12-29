@@ -64,7 +64,7 @@ export default function Incident() {
   return (
     <main className="incident wrap">
       <div className="flex flex-wrap justify-between gap-3 font-mono text-xs">
-        <span>SAFFRON CITY / ON-CALL SIMULATOR</span>
+        <span>ON-CALL SIMULATOR</span>
         <span className={resolved ? "healthy" : "alert"}>
           ● INC-042 · {resolved ? "RESOLVED" : "P1 / CHECKOUT"}
         </span>
@@ -131,7 +131,7 @@ export default function Incident() {
             <button onClick={() => { advance(0); setSource("Gateway"); setPolicy("request"); setRun(undefined); setNote(""); }}><RotateCcw size={15}/> Replay</button>
           </>}
           <div role="status">{feedback}</div>
-          <p><a href="/world">Back to Saffron City →</a></p>
+          <p><a href="/world">Explore Driftline →</a></p>
         </section>
       </div>
     </main>

@@ -14,9 +14,9 @@ import {
 export const modes = [
   {
     path: "/world",
-    name: "Saffron City",
+    name: "Driftline",
     icon: Compass,
-    action: "Follow two rice bowls from checkout to the door.",
+    action: "Sail the codebase and program a mechanical moth.",
     tag: "Guided story",
   },
   {

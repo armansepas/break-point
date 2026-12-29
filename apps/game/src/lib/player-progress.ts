@@ -5,6 +5,7 @@ export type ProgressCatalog = {
   lessons: Group[];
   regions: string[][][];
   arenas: (Group & { patrol: string[] })[];
+  drift?: string[];
   receipt: string[];
   city: string[];
   workshops: string[];
@@ -64,6 +65,7 @@ export function summarizeProgress(
     trials,
     relics: trials.filter((region) => region.every(Boolean)).length,
     arenas,
+    drift: tally(catalog.drift ?? []),
     receipt: tally(catalog.receipt),
     city: tally(catalog.city),
     workshops: tally(catalog.workshops),

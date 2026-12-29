@@ -36,6 +36,15 @@ function region(f) {
   if (p.startsWith("app/arcade/")) return "arc";
   return "port";
 }
+const exportsByName = new Map();
+for (const pkg of roots.filter((path) => path.startsWith("packages/"))) {
+  const manifest = JSON.parse(
+    readFileSync(join(root, pkg, "package.json"), "utf8"),
+  );
+  for (const [name, value] of Object.entries(manifest.exports)) {
+    exportsByName.set(manifest.name + name.slice(1), join(pkg, value));
+  }
+}
 const paths = new Set(files);
 const chart = files.map((file) => {
   const modules = ts.preProcessFile(
@@ -51,8 +60,8 @@ const chart = files.map((file) => {
     else if (name.startsWith("@/"))
       base = file.split("/src/")[0] + "/src/" + name.slice(2);
     else if (name.startsWith("@break-point/")) {
-      const [, pkg, ...rest] = name.split("/");
-      base = "packages/" + pkg + "/src/" + (rest.join("/") || "index");
+      base = exportsByName.get(name);
+      if (!base) continue;
     } else continue;
     base = base.replace(/\.[jt]sx?$/, "");
     const hit = [

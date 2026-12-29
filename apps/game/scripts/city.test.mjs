@@ -14,7 +14,7 @@ import {
   span,
   width,
   height,
-} from "../src/city/engine.ts";
+} from "./legacy-city.ts";
 import { cityMarks, districts } from "../src/city/districts.ts";
 import { marks, quests, extra, roadTrials } from "../src/wild/campaigns.ts";
 import { merge } from "../src/wild/checkpoints.ts";

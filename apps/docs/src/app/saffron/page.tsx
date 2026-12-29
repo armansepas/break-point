@@ -18,7 +18,7 @@ export default function Saffron() {
         <h1>Dinner for two</h1>
         <p>Add two bowls with tofu. What happens to the delivery fee when you remove one?</p>
         <p>Practice only. No payment, address or account needed. Refresh to start over.</p>
-      <p><a href={(process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001")+"/world"}>Walk through Saffron City ↗</a> · <a href="/docs/Saffron/Saffron%20Order%20Journey">Follow order 42</a> · <a href="/docs/Saffron/Saffron%20Capstone%20-%20Run%20the%20City">Run the seven services</a></p>
+      <p><a href={(process.env.NEXT_PUBLIC_GAME_URL || "http://localhost:3001")+"/world?track=order"}>Open the order workshops ↗</a> · <a href="/docs/Saffron/Saffron%20Order%20Journey">Follow order 42</a> · <a href="/docs/Saffron/Saffron%20Capstone%20-%20Run%20the%20City">Run the seven services</a></p>
       </header>
       <div className={styles.grid}>
         <section>

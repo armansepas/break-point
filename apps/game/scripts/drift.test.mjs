@@ -43,3 +43,38 @@ test("controller bounds, alternative solutions and siege", () => {
     { iona: false, rook: true },
   );
 });
+import {
+  cache,
+  files,
+  height,
+  rails,
+  destination,
+  track,
+  speed,
+} from "../src/drift/navigation.ts";
+import { readProfile, profileKey } from "../src/drift/profile.ts";
+test("every import has a navigable destination and every cache is on land", () => {
+  for (const f of files)
+    for (const to of f.imports)
+      assert.equal(destination({ from: f.file, to }).file, to);
+  for (const a of atlas) {
+    assert.ok(rails.some((r) => r.a === a || r.b === a));
+    const c = cache(a);
+    assert.ok(height(a, c.x, c.z) > 0);
+  }
+  for (const { a, b } of rails) {
+    assert.equal(track(a, b, 0).x, a.x);
+    assert.equal(track(a, b, 1).z, b.z);
+  }
+  assert.equal(speed(true, false, 20), 43.5);
+});
+test("guest reloads, account separation and unreadable saves", () => {
+  const p = readProfile(null);
+  p.votes.port = "rook";
+  p.delivered.push("route");
+  assert.deepEqual(readProfile(JSON.stringify(p)), p);
+  assert.notEqual(profileKey(null), profileKey("guest"));
+  assert.notEqual(profileKey("1"), profileKey("2"));
+  for (const raw of ["{}", "null", "[", '{"x":1}'])
+    assert.throws(() => readProfile(raw));
+});

@@ -134,7 +134,7 @@ export default function HomePage() {
               "/world"
             }
           >
-            explore Saffron City
+            explore Driftline
           </a>
           , or <a href="/interviews">browse interviews by subject</a>.
         </p>

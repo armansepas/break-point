@@ -107,12 +107,12 @@ export function DashboardClient({
         <div className="quick-links"><ReturnLink/><a href="#journeys">Browse journeys ↓</a></div>
         <a className="line" href="/progress"><span><small>Your progress</small>{clears} trials cleared · {relics} relics earned</span><ArrowRight size={18}/></a>
         <Link prefetch={false} href="/world" className="line">
-          <span><small>Start here · Guided story</small>Saffron City / Follow order 42</span>
+          <span><small>Open world · 3D</small>Driftline / Deliver tomorrow</span>
           <ArrowRight size={18} />
         </Link>
         <Link prefetch={false} href="/incidents" className="line">
           <span><small>Production is down · On-call simulation</small>
-            Saffron City / One dinner, two charges</span>
+            One dinner, two charges</span>
           <ArrowRight size={18} />
         </Link>
         <section className="regions" aria-label="Travel to a region">

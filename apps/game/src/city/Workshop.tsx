@@ -210,7 +210,7 @@ export function RouteMap({
         </summary>
         <h3>{districts[zone].place} · local workshops</h3>
         <p>
-          Choose a workshop to travel there and open its question. On foot, press E or tap the guide button.
+          Choose a workshop to open its question.
         </p>
         <div className="work-stops">
           {workshops[zone].map((s, k) => (

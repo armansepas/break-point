@@ -200,7 +200,7 @@ export function Adventure({
           >
             Heroic · {heroic ? "On" : "Off"}
           </button>
-          <a href="/world">Explore Saffron ↗</a>
+          <a href="/world">Explore Driftline ↗</a>
         </div>
       </details>
       {heroic && (

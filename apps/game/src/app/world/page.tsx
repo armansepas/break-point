@@ -4,10 +4,29 @@ import { workshops } from "@/city/workshops";
 import { roadTrials } from "@/wild/campaigns";
 import { manifest } from "@/lib/manifest";
 import { districts } from "@/city/districts";
-import { World } from "@/city/World";
+import { Archive } from "@/city/Archive";
+import { Drift } from "@/drift/Drift";
+import "./drift.css";
 import "../adventure/wild.css";
 import "./city.css";
-export default function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ track?: string }>;
+}) {
+  const { track } = await searchParams;
+  if (!track || !["map", "order", "hunt"].includes(track)) {
+    const links = [
+      "how-programs-run",
+      "testing-basics",
+      "graphs-bfs-and-dfs",
+    ].map(
+      (id) =>
+        manifest.lessons.find((l) => l.id === "programming-fundamentals/" + id)!
+          .docsUrl + "#how-it-works",
+    );
+    return <Drift links={links} />;
+  }
   const lessons = Object.fromEntries(
     districts
       .flatMap((d) => [d.tasks[0], ...roadTrials(d.id).map((t) => t.task)])
@@ -32,5 +51,5 @@ export default function Page() {
       ];
     }),
   );
-  return <World lessons={lessons} files={files} />;
+  return <Archive track={track} lessons={lessons} files={files} />;
 }

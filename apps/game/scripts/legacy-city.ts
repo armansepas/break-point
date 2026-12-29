@@ -1,6 +1,6 @@
-import { roadTrials } from "../wild/campaigns.ts";
-import { districts } from "./districts.ts";
-import { clamp, distance, type Point } from "../wild/field.ts";
+import { roadTrials } from "../src/wild/campaigns.ts";
+import { districts } from "../src/city/districts.ts";
+import { clamp, distance, type Point } from "../src/wild/field.ts";
 export const tile = 384,
   span = tile * 32,
   width = span * 4,

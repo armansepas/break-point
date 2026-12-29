@@ -156,11 +156,8 @@ export function Progress({ catalog }: { catalog: ProgressCatalog }) {
       ? ["Retry missed questions", "/mistakes"]
       : ready
         ? ["Claim quest rewards", "/quests"]
-        : s.receipt.count < s.receipt.total
-          ? [
-              s.receipt.count ? "Continue order 42" : "Start order 42",
-              "/world?track=order",
-            ]
+        : s.drift.count < s.drift.total
+          ? [s.drift.count ? "Continue Driftline" : "Start Driftline", "/world"]
           : ["Choose a game", "/play"];
   const region = s.trials.findIndex((r) => r.some((v) => !v));
   return (
@@ -213,7 +210,11 @@ export function Progress({ catalog }: { catalog: ProgressCatalog }) {
             ))}
           </section>
           <section>
-            <h2>Saffron City</h2>
+            <h2>Driftline</h2>
+            <Line href="/world" label="Circuits and amber" value={fraction(s.drift)} />
+          </section>
+          <section>
+            <h2>Exercise archive</h2>
             <Line
               href="/world?track=order"
               label="Order 42 · Guided workshops"
