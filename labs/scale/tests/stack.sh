@@ -4,8 +4,10 @@ cd "$(dirname "$0")/.."
 mode=${1:-all}
 case "$mode" in all|integration|e2e) ;; *) exit 2 ;; esac
 project="olive-test-$(cat /proc/sys/kernel/random/uuid)"
+engine=(docker)
+if [[ ${OLIVE_SUDO_DOCKER:-0} == 1 ]]; then engine=(sudo docker); fi
 stack() {
-  docker compose -p "$project" -f compose.yaml -f tests/compose.yaml --profile cache "$@"
+  "${engine[@]}" compose -p "$project" -f compose.yaml -f tests/compose.yaml --profile cache "$@"
 }
 cleanup() {
   if (( $? != 0 )); then stack logs --tail 40 api web migrate || true; fi
