@@ -186,3 +186,52 @@ test("hunt guidance follows arena locks without requiring a custom weapon", () =
     assert.equal(next(), "won");
   }
 });
+
+import { nearest, patrolSites, shrine } from "../src/drift/navigation.ts";
+import { scan, expected } from "../src/drift/hunts.ts";
+test("every island has its own reachable guardian, patrol, lesson and rewards", () => {
+  assert.equal(hunts.length, atlas.length);
+  for (const key of ["id", "island", "weapon", "relic"])
+    assert.equal(new Set(hunts.map((h) => h[key])).size, atlas.length);
+  assert.equal(new Set(huntMarks).size, atlas.length * 6);
+  const questions = new Set();
+  for (const [slot, h] of hunts.entries()) {
+    const a = atlas.find((i) => i.id === h.island);
+    assert.ok(a);
+    assert.equal(h.scouts.length, 3);
+    for (const [prompt, choices, answer, why] of [...h.scouts, h.finale]) {
+      assert.ok(choices[answer] && why);
+      assert.equal(new Set(choices).size, choices.length);
+      questions.add(prompt);
+    }
+    const sites = patrolSites(a);
+    assert.equal(sites.length, h.scouts.length);
+    for (const pt of [shrine(a), ...sites]) {
+      assert.equal(nearest(pt), a);
+      assert.ok(height(a, pt.x, pt.z) > 0);
+    }
+    if (!h.region) continue;
+    assert.equal(h.region.patrol.length, 3);
+    assert.ok(h.region.reading.includes("#"));
+    const b = start(h, []);
+    assert.equal(defense(core, h, b), h.region.counter + 2);
+    const hits = expected(slot, scan(b, slot));
+    const first = strike(core, h, b, { slot, hits, style: "burst" });
+    assert.ok(first.life < b.life, h.id);
+    if (h.region.counter === 3) assert.equal(first.hp, b.hp);
+  }
+  assert.equal(questions.size, 64);
+});
+test("an original completed journal still opens Meridian without island relics", () => {
+  const old = huntMarks.filter((m) =>
+    /^hunt\/(nautilus|briar|vesper|meridian)\//.test(m),
+  );
+  assert.equal(old.length, 24);
+  const loaded = merge({ owner: "traveler", marks: old }, [
+    seal(hunts[4], "scroll"),
+  ]);
+  assert.deepEqual(locks(hunts[3], loaded.marks), []);
+  assert.equal(route(3, loaded.marks, true).next, "won");
+  assert.equal(route(4, loaded.marks, true).next, "scout");
+  assert.equal(route(5, loaded.marks, true).next, "scroll");
+});

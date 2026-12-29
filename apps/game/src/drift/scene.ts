@@ -1,9 +1,11 @@
 import * as T from "three";
 import { coast, fir } from "./materials";
-import { hunts, type Weapon } from "./hunts";
+import { hunts, seal, parts, type Weapon } from "./hunts";
 import { atlas, crew } from "./atlas";
 import {
   cache,
+  shrine,
+  patrolSites,
   clamp,
   distance,
   files,
@@ -189,6 +191,9 @@ export function explore(
     loot: T.Mesh[] = [],
     flood: T.Mesh[] = [],
     flags: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>[] = [];
+  const guardians: T.Mesh[] = [],
+    patrols: T.Mesh[][] = [];
+  const localHunts = atlas.map((a) => hunts.find((h) => h.island === a.id)!);
   const obstacles: Point[] = [];
   for (const [i, a] of atlas.entries()) {
     const group = new T.Group();
@@ -270,6 +275,23 @@ export function explore(
     pond.scale.set(12, 0.08, 12);
     flood.push(pond);
     group.add(pond);
+    const site = shrine(a);
+    const sentinel = new T.Mesh(models[localHunts[i].id], painted);
+    sentinel.position.set(site.x, 6.95, site.z);
+    sentinel.rotation.y = Math.PI - 0.55;
+    sentinel.scale.setScalar(1.05);
+    group.add(sentinel);
+    guardians.push(sentinel);
+    add(pole, "696158", site.x, 6.24, site.z, 4.6, 0.49, 4.6);
+    patrols.push(
+      patrolSites(a).map((point) => {
+        const scout = new T.Mesh(models.moth, painted);
+        scout.position.set(point.x, 8, point.z);
+        scout.scale.setScalar(1.45);
+        group.add(scout);
+        return scout;
+      }),
+    );
     const c = cache(a);
     const chest = new T.Mesh(
       new T.OctahedronGeometry(1.6),
@@ -756,6 +778,16 @@ export function explore(
     districts.forEach((group, i) => {
       const island = atlas[i];
       group.visible = distance(p, island) < 430;
+      if (!group.visible) return;
+      const hunt = localHunts[i];
+      guardians[i].visible = !state.earned.includes(seal(hunt, "relic"));
+      guardians[i].rotation.y = Math.PI - 0.55 + 0.17 * Math.sin(clock);
+      patrols[i].forEach((m, j) => {
+        m.visible = !state.earned.includes(seal(hunt, parts[j]));
+        m.position.y = 8 + Math.sin(clock * 2 + j) * 0.36;
+        m.rotation.y =
+          Math.atan2(p.x - m.position.x, p.z - m.position.z) + Math.PI;
+      });
       const count = island.jobs.filter((job) =>
         state.earned.includes(job.mark),
       ).length;

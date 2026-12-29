@@ -68,3 +68,11 @@ export function destination(f: Freight | undefined) {
 export function speed(atSea: boolean, sprint: boolean, deliveries: number) {
   return (atSea ? 29 : sprint ? 18 : 9) * (1 + Math.min(10, deliveries) * 0.05);
 }
+
+// Place field encounters along the open approaches between the village houses.
+export const shrine = (a: Island) => ({ x: a.x + 7, z: a.z - 3 });
+export const patrolSites = (a: Island) => [
+  { x: a.x, z: a.z + 22 },
+  { x: a.x - 22, z: a.z },
+  { x: a.x, z: a.z - 22 },
+];

@@ -13,7 +13,13 @@ import { Scroll } from "./Scroll";
 import { route, scrolls } from "./guide";
 import { docs } from "../lib/world";
 import { atlas } from "./atlas";
-import { cache, distance, nearest, type Point } from "./navigation";
+import {
+  cache,
+  patrolSites,
+  distance,
+  nearest,
+  type Point,
+} from "./navigation";
 import type { State } from "./scene";
 import type { Core } from "./drone";
 import {
@@ -33,9 +39,11 @@ import {
 import { execute, template } from "./forge";
 
 type Screen = "journal" | "scroll" | "forge" | "scout" | "battle" | "victory";
-const names = ["Tin skipper", "Lantern wasp", "Cable mite"];
+const defaultNames = ["Tin skipper", "Lantern wasp", "Cable mite"];
 export function HuntPanel({
   state: s,
+  initialIsland,
+  initialScout,
   core,
   lessons,
   close,
@@ -44,6 +52,8 @@ export function HuntPanel({
   track,
 }: {
   state: State;
+  initialIsland: string;
+  initialScout?: number;
   core: Core;
   lessons: string[];
   close: () => void;
@@ -56,14 +66,16 @@ export function HuntPanel({
   const [slot, select] = useState(() =>
     Math.max(
       0,
-      hunts.findIndex((h) => h.island === local.id),
+      hunts.findIndex((h) => h.island === initialIsland),
     ),
   );
   const h = hunts[slot],
     island = atlas.find((i) => i.id === h.island)!,
     near = !s.ride && distance(island, p) < 13;
-  const [screen, show] = useState<Screen>("journal"),
-    [scout, pick] = useState(0),
+  const [screen, show] = useState<Screen>(
+      initialScout === undefined ? "journal" : "scout",
+    ),
+    [scout, pick] = useState(initialScout ?? 0),
     [draft, edit] = useState(""),
     [note, tell] = useState(""),
     [busy, wait] = useState(false),
@@ -75,6 +87,13 @@ export function HuntPanel({
   const panel = useRef<HTMLElement>(null);
   const has = (key: string) => s.earned.includes(seal(h, key));
   const missing = locks(h, s.earned);
+  const names = h.region?.patrol ?? defaultNames;
+  const completed = hunts.filter((item) =>
+    s.earned.includes(seal(item, "relic")),
+  ).length;
+  const nextHunt = hunts.findIndex(
+    (item, i) => i !== slot && !s.earned.includes(seal(item, "relic")),
+  );
   const plan = route(slot, s.earned, near);
   const boss = h.name.split(",")[0];
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -277,9 +296,43 @@ export function HuntPanel({
       tell(question[3]);
     }
   }
+  const equippedSlots = [
+    slot,
+    ...hunts.map((_, i) => i).filter((i) => i !== slot),
+  ].filter((i) => !!weapon(i));
+  const counters = equippedSlots.filter((i) => i !== battle.resisted);
+  const counter = counters.find(
+    (i) => (hunts[i].region?.counter ?? i) === defenseId - 2,
+  );
+  function fireButton(i: number) {
+    const equipped = weapon(i)!;
+    return (
+      <button
+        key={hunts[i].id}
+        className="weapon"
+        disabled={busy}
+        onClick={() => program(i, false)}
+      >
+        <Zap />
+        {equipped.label} · {JSON.stringify(scan(battle, i))}
+      </button>
+    );
+  }
+  const preferred = counter ?? counters[0] ?? equippedSlots[0];
   const lesson = (
     <details className="dl-lessons">
       <summary>Related lessons</summary>
+      {h.region && (
+        <a
+          className="hunt-lesson"
+          target="_blank"
+          rel="noreferrer"
+          href={docs + lessons[hunts.length + 1 + slot]}
+        >
+          <BookOpen />
+          {h.region.title} ↗
+        </a>
+      )}
       <a
         className="hunt-lesson"
         href={docs + lessons[slot]}
@@ -287,14 +340,17 @@ export function HuntPanel({
         rel="noreferrer"
       >
         <BookOpen size={16} />
-        {
-          [
-            "Filtering a list",
-            "Choosing array methods",
-            "Remembering values with a Set",
-            "Keeping zero with ??",
-          ][slot]
-        }{" "}
+        {[
+          "Filtering a list",
+          "Choosing array methods",
+          "Remembering values with a Set",
+          "Keeping zero with ??",
+        ][slot] ??
+          (h.lesson === "array-method-selection"
+            ? "Choosing array methods"
+            : h.lesson === "collections-and-immutability"
+              ? "Working with collections"
+              : "JavaScript operators")}{" "}
         ↗
       </a>
       <div className="hunt-basics">
@@ -304,7 +360,10 @@ export function HuntPanel({
             target="_blank"
             rel="noreferrer"
             href={
-              docs + lessons[4] + "#" + word.toLowerCase().replace(" ", "-")
+              docs +
+              lessons[hunts.length] +
+              "#" +
+              word.toLowerCase().replace(" ", "-")
             }
           >
             {word} ↗
@@ -340,20 +399,35 @@ export function HuntPanel({
         </div>
         {screen === "journal" && (
           <>
-            <nav aria-label="Choose a boss">
-              {hunts.map((item, i) => (
-                <button
-                  key={item.id}
-                  aria-pressed={i === slot}
-                  onClick={() => change(i)}
-                >
-                  {s.earned.includes(seal(item, "relic")) && <Check />}
-                  {item.name.split(",")[0]}
-                </button>
-              ))}
-            </nav>
+            <label className="hunt-picker">
+              Choose a hunt · {completed} of {hunts.length} relics
+              <select
+                aria-label="Choose a hunt"
+                value={slot}
+                onChange={(e) => change(Number(e.target.value))}
+              >
+                {atlas.map((region) => {
+                  const i = hunts.findIndex(
+                      (item) => item.island === region.id,
+                    ),
+                    item = hunts[i];
+                  return (
+                    <option key={item.id} value={i}>
+                      {region.name} · {item.name.split(",")[0]}
+                      {region === local ? " (here)" : ""}
+                      {s.earned.includes(seal(item, "relic")) ? " ✓" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
             <h2>{h.name}</h2>
             <p>{scrolls[slot].intro}</p>
+            {h.region && (
+              <small>
+                {h.region.title} · {h.weapon} gains 4 damage here
+              </small>
+            )}
             {note && (
               <p className="dl-good" role="status">
                 {note}
@@ -409,14 +483,29 @@ export function HuntPanel({
                       island.name +
                       " station to meet these scouts."}
                 </p>
+                <p>
+                  Or follow a scout in the field and approach it to answer its
+                  question.
+                </p>
                 {parts.map((part, i) => (
-                  <button key={part} disabled={!near} onClick={() => patrol(i)}>
-                    {names[i]}
-                    <span>
-                      {has(part) && <Check />}
-                      {part}
-                    </span>
-                  </button>
+                  <div key={part} className="patrol-row">
+                    <button disabled={!near} onClick={() => patrol(i)}>
+                      {names[i]}
+                      <span>
+                        {has(part) && <Check />}
+                        {part}
+                      </span>
+                    </button>
+                    {!has(part) && (
+                      <button
+                        disabled={!!s.ride}
+                        aria-label={"Track " + names[i]}
+                        onClick={() => track(patrolSites(island)[i])}
+                      >
+                        Track
+                      </button>
+                    )}
+                  </div>
                 ))}
               </details>
               <details>
@@ -578,14 +667,18 @@ export function HuntPanel({
                   {defenseId === 0
                     ? "Attack now for double damage."
                     : defenseId === 5
-                      ? "Guard against the charged blow or fire Rewind."
+                      ? counter === undefined
+                        ? "Guard against the charged blow."
+                        : "Guard or fire " +
+                          weapon(counter)?.label +
+                          " to interrupt."
                       : defenseId === 1
                         ? readsFeint(battle)
                           ? "Guard until you can feint again."
                           : "Feint to avoid a parry. Then attack."
-                        : weapon(defenseId - 2)
+                        : counter !== undefined
                           ? "Fire " +
-                            weapon(defenseId - 2)?.label +
+                            weapon(counter)?.label +
                             " to counter this defense."
                           : readsFeint(battle)
                             ? "Guard until the boss forgets your feint."
@@ -619,24 +712,25 @@ export function HuntPanel({
                     Guard
                   </button>
                 </div>
-                {hunts.map((w, i) => {
-                  const equipped = weapon(i);
-                  return (
-                    equipped && (
-                      <button
-                        key={w.id}
-                        className="weapon"
-                        disabled={busy}
-                        onClick={() => program(i, false)}
-                      >
-                        <Zap size={16} />
-                        {equipped.label} · {JSON.stringify(scan(battle, i))}
-                      </button>
-                    )
-                  );
-                })}
+                {preferred !== undefined && fireButton(preferred)}
+                {equippedSlots.length > 1 && (
+                  <details>
+                    <summary>
+                      Other weapons ({equippedSlots.length - 1})
+                    </summary>
+                    {equippedSlots
+                      .filter((i) => i !== preferred)
+                      .map(fireButton)}
+                  </details>
+                )}
                 <details>
                   <summary>How to counter</summary>
+                  {h.region && (
+                    <p>
+                      {h.region.tactic} A successful feint still exposes the
+                      boss.
+                    </p>
+                  )}
                   <p>
                     Feint costs 1 health and exposes the boss for double damage
                     next turn. Guard blocks the blow and stores a spark.
@@ -699,12 +793,26 @@ export function HuntPanel({
             <h2>{h.relic} recovered</h2>
             <p>{h.finale[3]}</p>
             <p>
-              {slot === 3
-                ? "The clock releases the missing minute. Four shrines are quiet."
-                : "This relic opens one of the three locks at Tomorrow Station."}
+              {h.region?.ending ??
+                (slot === 3
+                  ? "The clock releases the missing minute. Four shrines are quiet."
+                  : "This relic opens one of the three locks at Tomorrow Station.")}
             </p>
-            {slot < 3 && (
-              <button className="sun" onClick={() => change(slot + 1)}>
+            <p>
+              {completed} of {hunts.length} relics recovered
+            </p>
+            {nextHunt >= 0 && (
+              <button
+                className="sun"
+                onClick={() =>
+                  change(
+                    slot < 3 &&
+                      !s.earned.includes(seal(hunts[slot + 1], "relic"))
+                      ? slot + 1
+                      : nextHunt,
+                  )
+                }
+              >
                 Next hunt
               </button>
             )}

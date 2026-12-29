@@ -16,6 +16,8 @@ import { docs } from "../lib/world";
 import { atlas, crew } from "./atlas";
 import {
   cache,
+  shrine,
+  patrolSites,
   distance,
   destination,
   parcelId,
@@ -29,6 +31,8 @@ import {
 } from "./navigation";
 import { profileKey, readProfile } from "./profile";
 import { check, compile, fly, loadCore, samples, type Core } from "./drone";
+import { hunts, parts, seal } from "./hunts";
+import { scrolls } from "./guide";
 import { HuntPanel } from "./HuntPanel";
 import type { State } from "./scene";
 
@@ -181,7 +185,53 @@ function Game({
     atTower = distance(p, a) < 13;
   const goal = s.goal,
     bearing = Math.atan2(goal.x - p.x, p.z - goal.z) - s.yaw;
-  const ready = !s.ride && (nearCache || file || atTower);
+  const localHunt = hunts.find((h) => h.island === a.id)!;
+  const selectedSlot = hunts.findIndex((h) => h.island === selected.id),
+    mapped = hunts[selectedSlot];
+  const [huntStart, setHuntStart] = useState<{
+    island: string;
+    scout?: number;
+  }>({ island: a.id });
+  const patrol = patrolSites(a).findIndex(
+    (pt, i) =>
+      distance(p, pt) < 5 && !earned.includes(seal(localHunt, parts[i])),
+  );
+  const atGuardian =
+    distance(p, shrine(a)) < 4 && !earned.includes(seal(localHunt, "relic"));
+  const ready = !s.ride && (nearCache || file || atTower || patrol >= 0);
+  const destinationIsland = nearest(goal);
+  const trackingScout = patrolSites(destinationIsland).findIndex(
+    (pt) => distance(pt, goal) < 0.1,
+  );
+  const trackingStation = distance(goal, destinationIsland) < 0.1;
+  const trackingAmber = distance(goal, cache(destinationIsland)) < 0.1;
+  const followGoal =
+    trackingScout >= 0 ||
+    trackingAmber ||
+    (trackingStation && a !== destinationIsland);
+  const guidance =
+    patrol >= 0
+      ? "Challenge the scout to earn a weapon part and a spark for your next fight."
+      : atGuardian
+        ? "Open the hunt here to read the scroll and prepare for battle."
+        : trackingScout >= 0
+          ? "Follow the compass to scout " +
+            (trackingScout + 1) +
+            " at " +
+            destinationIsland.name +
+            "."
+          : trackingAmber
+            ? "Follow the compass to the amber at " +
+              destinationIsland.name +
+              "."
+            : trackingStation && !atTower
+              ? "Travel to " +
+                destinationIsland.name +
+                ". Tap the compass to face it. Walk into the sea to sail."
+              : trackingStation && a !== destinationIsland
+                ? "Follow the compass to " + destinationIsland.name + "."
+                : "";
+
   const drag = useRef<Point | null>(null);
   function store() {
     try {
@@ -209,7 +259,8 @@ function Game({
       save();
     };
   }, [s, storage]);
-  function open(next: Panel) {
+  function open(next: Panel, region = a.id, scout?: number) {
+    if (next === "hunts") setHuntStart({ island: region, scout });
     s.keys.clear();
     s.paused = next !== "field" && next !== "code";
     s.threat = null;
@@ -219,6 +270,11 @@ function Game({
   }
   function interact() {
     if (s.ride) return;
+    if (patrol >= 0 || atGuardian) {
+      s.goal = a;
+      open("hunts", a.id, patrol >= 0 ? patrol : undefined);
+      return;
+    }
     if (nearCache) {
       earn("drift/" + a.id + "/cache");
       s.goal = a;
@@ -240,6 +296,7 @@ function Game({
       return;
     }
     if (atTower) open("station");
+    else if (followGoal) s.yaw += bearing;
     else {
       s.goal = a;
       s.yaw = Math.atan2(a.x - p.x, p.z - a.z);
@@ -402,7 +459,8 @@ function Game({
                     ? cargo === file
                       ? "Deliver the parcel here."
                       : file.file
-                    : message ||
+                    : guidance ||
+                      message ||
                       (cargo
                         ? "Deliver to " + cargo.file
                         : !atTower
@@ -458,15 +516,21 @@ function Game({
               }}
             >
               <kbd>E</kbd>
-              {nearCache
-                ? "Take amber"
-                : file
-                  ? cargo === file
-                    ? "Deliver"
-                    : "Inspect file"
-                  : atTower
-                    ? "Open station"
-                    : "Find station"}
+              {patrol >= 0
+                ? "Face scout"
+                : atGuardian
+                  ? "Hunt " + localHunt.name.split(",")[0]
+                  : nearCache
+                    ? "Take amber"
+                    : file
+                      ? cargo === file
+                        ? "Deliver"
+                        : "Inspect file"
+                      : atTower
+                        ? "Open station"
+                        : followGoal
+                          ? "Face waypoint"
+                          : "Find station"}
               <ChevronRight size={16} />
             </button>
           )}
@@ -477,6 +541,8 @@ function Game({
       ) : panel === "hunts" ? (
         <HuntPanel
           state={s}
+          initialIsland={huntStart.island}
+          initialScout={huntStart.scout}
           core={core}
           lessons={links.slice(3)}
           close={() => open("field")}
@@ -486,7 +552,7 @@ function Game({
             s.goal = target;
             s.yaw = Math.atan2(target.x - p.x, p.z - target.z);
             open("field");
-            tell("Follow the compass. Open Hunts at the station to continue.");
+            tell("Open Hunts at the station to continue.");
           }}
         />
       ) : (
@@ -578,7 +644,8 @@ function Game({
                   ))}
                 </details>
                 <button onClick={() => open("hunts")}>
-                  <Swords /> Boss hunts
+                  <Swords /> Hunt {localHunt.name.split(",")[0]}
+                  {earned.includes(seal(localHunt, "relic")) ? " ✓" : ""}
                 </button>
                 <h3>Freight lines</h3>
                 {earned.includes(a.jobs[0].mark) ? (
@@ -832,9 +899,10 @@ function Game({
                 </p>
                 <h3>Hunt a boss</h3>
                 <p>
-                  Open Hunts and read a scroll. Build a weapon if you like, then
-                  answer scout questions at the boss’s station to unlock the
-                  fight.
+                  Every island has a guardian and three scouts. Open Hunts to
+                  read the local scroll. Build a weapon if you like, then
+                  challenge scouts in the field or at the station. Open the map
+                  and choose an island to see its lesson and relic.
                 </p>
                 <h3>Explore the codebase</h3>
                 <p>
@@ -921,29 +989,66 @@ function Game({
                     </button>
                   ))}
                 </div>
-                <h3>{selected.name}</h3>
-                <p>{selected.story}</p>
-                <button
-                  className="sun"
-                  onClick={() => {
-                    s.goal = selected;
-                    s.yaw = Math.atan2(selected.x - p.x, p.z - selected.z);
-                    open("field");
+                <select
+                  aria-label="Choose an island"
+                  value={selected.id}
+                  onChange={(e) => {
+                    select(atlas.find((i) => i.id === e.target.value)!);
+                    inspect("");
                   }}
                 >
-                  Track station
-                </button>
-                {!earned.includes("drift/" + selected.id + "/cache") && (
+                  {atlas.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                      {i === a ? " (here)" : ""}
+                    </option>
+                  ))}
+                </select>
+                <h3>{mapped.name}</h3>
+                <p>
+                  {scrolls[selectedSlot].title} · {mapped.weapon} scroll
+                </p>
+                <small>
+                  {
+                    parts.filter((part) => earned.includes(seal(mapped, part)))
+                      .length
+                  }{" "}
+                  of 3 scouts defeated · {mapped.relic}{" "}
+                  {earned.includes(seal(mapped, "relic"))
+                    ? "recovered"
+                    : "unclaimed"}
+                </small>
+                <div className="dl-actions">
+                  <button onClick={() => open("hunts", selected.id)}>
+                    <Swords />
+                    View hunt
+                  </button>
                   <button
+                    className="sun"
                     onClick={() => {
-                      s.goal = cache(selected);
-                      s.yaw = Math.atan2(s.goal.x - p.x, p.z - s.goal.z);
+                      s.goal = selected;
+                      s.yaw = Math.atan2(selected.x - p.x, p.z - selected.z);
                       open("field");
                     }}
                   >
-                    Track amber
+                    Track station
                   </button>
-                )}
+                  {!earned.includes("drift/" + selected.id + "/cache") && (
+                    <button
+                      onClick={() => {
+                        s.goal = cache(selected);
+                        s.yaw = Math.atan2(s.goal.x - p.x, p.z - s.goal.z);
+                        open("field");
+                      }}
+                    >
+                      Track amber
+                    </button>
+                  )}
+                </div>
+                <details>
+                  <summary>About {selected.name}</summary>
+                  <p>{selected.story}</p>
+                </details>
                 {current && (
                   <>
                     <h3>File towers · {p.delivered.length} routes delivered</h3>

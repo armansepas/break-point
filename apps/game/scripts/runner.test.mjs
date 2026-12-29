@@ -163,19 +163,20 @@ test("weapon programs run against fixtures and changing live targets in QuickJS"
       decode(slot, input, js(source, input));
     }
     assert.throws(() => js(guest("function solve("), []));
+    const [nonEmpty] = h.cases.find(([, output]) => output.length > 0);
     assert.throws(() =>
       decode(
         slot,
-        [3],
+        nonEmpty,
         js(
           guest(
             'function solve(){return []} function button(){return ["a","burst"]}',
           ),
-          [3],
+          nonEmpty,
         ),
       ),
     );
     assert.throws(() => decode(slot, [], [[], ["bad", "admin"]]));
-    assert.throws(() => js(guest(template(slot)), [1, 2]));
+    assert.throws(() => js(guest(template(slot)), h.cases[2][0]));
   }
 });

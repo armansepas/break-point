@@ -145,4 +145,66 @@ export const weaponSolutions: Record<string, string> = {
   for (const n of values) shots.push(n ?? 3);
   return shots.reverse();
 }`,
+  silk: `function solve(values) {
+  let count = 0;
+  const shots = [];
+  for (const n of values) {
+    count = Math.max(0, count + n);
+    shots.push(count);
+  }
+  return shots;
+}`,
+  mneme: `function solve(values) {
+  return values.filter(age => age < 3);
+}`,
+  warden: `function solve(values) {
+  return values.filter(badge => badge === 1 || badge === 3);
+}`,
+  sluice: `function solve(values) {
+  const seen = new Set(), shots = [];
+  for (const n of values) {
+    if (seen.has(n)) shots.push(n);
+    seen.add(n);
+  }
+  return shots;
+}`,
+  fossil: `function solve(values) {
+  if (!values.length) return [];
+  let total = 0;
+  for (const n of values) {
+    if (n < 0) return [];
+    total += n;
+  }
+  return [total];
+}`,
+  winch: `function solve(values) {
+  const top = values.slice(-2);
+  return top.reverse();
+}`,
+  surge: `function solve(values) {
+  return values.slice(0, 2);
+}`,
+  folio: `function solve(values) {
+  return values.filter(n => n !== 0).map(n => n + 1);
+}`,
+  glyph: `function solve(values) {
+  let depth = 0;
+  for (const n of values) {
+    depth += n;
+    if (depth < 0) return [];
+  }
+  return depth === 0 ? [1] : [];
+}`,
+  indexer: `function solve(values) {
+  return values.filter(n => n > 2).slice(0, 2);
+}`,
+  carbon: `function solve(values) {
+  if (!values.length) return [];
+  let best = values[0];
+  for (const n of values) if (n > best) best = n;
+  return [best];
+}`,
+  halo: `function solve(values) {
+  return values.map(n => n ?? 2);
+}`,
 };
