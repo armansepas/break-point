@@ -1,7 +1,9 @@
+import { islands, type Lesson } from "./islands.ts";
 import type { Core } from "./drone";
 type Reading = (number | null)[];
 type Riddle = [string, string[], number, string];
-type Hunt = {
+export type Hunt = {
+  region?: Lesson;
   id: string;
   island: string;
   name: string;
@@ -224,6 +226,22 @@ export const hunts: Hunt[] = [
       "The reversed sequence becomes [3, 2, 0, 3]. Deal 3 + 2, then stop before the final 3.",
     ],
   },
+  ...islands.map((region) => ({
+    id: region.id,
+    island: region.island,
+    name: region.name,
+    weapon: region.weapon,
+    relic: region.relic,
+    scroll: region.rule,
+    contract: region.task,
+    example: region.example,
+    starter: region.starter,
+    lesson: region.lesson,
+    cases: region.cases,
+    scouts: region.scouts,
+    finale: region.finale,
+    region,
+  })),
 ];
 export const seal = (h: Hunt, key: string) => "hunt/" + h.id + "/" + key;
 export const parts = ["spring", "lens", "coil"];
@@ -268,7 +286,7 @@ export type Arena = {
   log: string;
 };
 export function start(h: Hunt, earned: string[]): Arena {
-  const max = 30 + hunts.indexOf(h) * 9;
+  const max = h.region?.life ?? 30 + hunts.indexOf(h) * 9;
   return {
     resisted: -1,
     hp: 24,
@@ -290,10 +308,43 @@ export const defenses = [
   "Charged blow · guard or use Rewind.",
 ];
 export function defense(core: Core, h: Hunt, b: Arena) {
-  return core.stance(hunts.indexOf(h), b.turn, b.last, b.before, b.life, b.hp);
+  return core.stance(
+    h.region?.stance ?? hunts.indexOf(h),
+    b.turn,
+    b.last,
+    b.before,
+    b.life,
+    b.hp,
+  );
 }
 export function scan(b: Arena, slot: number): Reading {
   const n = (b.turn % 4) + 1;
+  switch (hunts[slot].id) {
+    case "silk":
+      return [n, -2, 2];
+    case "mneme":
+      return [1, 3, 2, n];
+    case "warden":
+      return [3, n, 2, 1];
+    case "sluice":
+      return [n, 2, n, 2];
+    case "fossil":
+      return [n, 1, 3];
+    case "winch":
+      return [3, n, 2];
+    case "surge":
+      return [n, 3, 1];
+    case "folio":
+      return [0, n, 1];
+    case "glyph":
+      return n % 2 ? [1, -1] : [1, 1, -1, -1];
+    case "indexer":
+      return [1, 2, 3, 3 + n];
+    case "carbon":
+      return [-1, n, 0];
+    case "halo":
+      return [null, 0, n];
+  }
   return [
     [2, n, 0, -1, 2],
     [n + 3, -1, n, 6],
@@ -303,6 +354,43 @@ export function scan(b: Arena, slot: number): Reading {
 }
 export function expected(slot: number, values: Reading) {
   const v = values.filter((n): n is number => n !== null && n >= 0);
+  const numbers = values.filter((x): x is number => x !== null);
+  switch (hunts[slot].id) {
+    case "silk": {
+      let count = 0;
+      return numbers.map((n) => (count = Math.max(0, count + n)));
+    }
+    case "mneme":
+      return numbers.filter((n) => n < 3);
+    case "warden":
+      return numbers.filter((n) => n === 1 || n === 3);
+    case "sluice":
+      return numbers.filter((n, i) => numbers.indexOf(n) !== i);
+    case "fossil":
+      return numbers.length && numbers.every((n) => n >= 0)
+        ? [numbers.reduce((a, b) => a + b, 0)]
+        : [];
+    case "winch":
+      return numbers.reverse().slice(0, 2);
+    case "surge":
+      return numbers.slice(0, 2);
+    case "folio":
+      return numbers.filter((n) => n !== 0).map((n) => n + 1);
+    case "glyph": {
+      let depth = 0;
+      for (const n of numbers) {
+        depth += n;
+        if (depth < 0) return [];
+      }
+      return depth === 0 ? [1] : [];
+    }
+    case "indexer":
+      return numbers.filter((n) => n > 2).slice(0, 2);
+    case "carbon":
+      return numbers.length ? [Math.max(...numbers)] : [];
+    case "halo":
+      return values.map((n) => n ?? 2);
+  }
   switch (slot) {
     case 0:
       return v.filter((x) => x > 0).map((x) => x * 2);
@@ -371,16 +459,21 @@ export function strike(
       retaliation += 3;
       detail = "Parried!";
     }
-    if (mode === 2 && weapon?.slot !== 0) damage = Math.floor(damage / 2);
-    if (mode === 3 && weapon?.slot !== 1) {
+    const counter = weapon
+      ? (hunts[weapon.slot].region?.counter ?? weapon.slot)
+      : -1;
+    if (weapon && weapon.slot === hunts.indexOf(h) && h.region && mode !== 1)
+      damage += 4;
+    if (mode === 2 && counter !== 0) damage = Math.floor(damage / 2);
+    if (mode === 3 && counter !== 1) {
       damage = 0;
       detail = "Dodged!";
     }
-    if (mode === 4 && weapon?.slot !== 2) {
+    if (mode === 4 && counter !== 2) {
       damage = -4;
       detail = "Siphoned!";
     }
-    if (mode === 5 && weapon?.slot === 3) retaliation = 0;
+    if (mode === 5 && counter === 3) retaliation = 0;
     if (damage > 0 && weapon?.slot === resisted) {
       damage = Math.floor(damage / 3);
       detail = "The boss recognizes your weapon. Only a third gets through.";

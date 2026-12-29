@@ -4,7 +4,7 @@ title: "Scaling Saffron Payments and Kitchen Jobs"
 description: "Verify a signed payment event and create one kitchen job even when it arrives twice."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale stripe]]", "[[src 2026-12-29 scale stripekey]]", "[[src 2026-12-29 scale stripepay]]", "[[src 2026-12-29 scale stripejs]]"]
+sources: ["[[src 2026-12-29 scale stripe]]", "[[src 2026-12-29 scale stripekey]]", "[[src 2026-12-29 scale stripepay]]", "[[src 2026-12-29 scale stripejs]]", "[[src 2026-12-29 testing vitest]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -59,51 +59,66 @@ A database transaction cannot roll back a network call. Keep a stable provider k
 
 ## Read the two payment functions
 
-`api/extensions.ts` contains the isolated integrations. The first function builds a Checkout Session from server-read cents. Its quantity is one because it sells a complete receipt including delivery. Multiplying by the bowl count again would charge $40. The last function belongs to the photo chapter.
+`api/extensions.ts` contains the isolated integrations. The first function builds a Checkout Session from server-read cents. Its quantity is one because it sells a complete receipt including delivery. Multiplying by the bowl count again would charge $40. Start with a test-only integration. This chapter will never ask you to enter a card number, register a public webhook or put a secret in the client.
 
-> [!example]- api/extensions.ts
-> ```ts
-> import Stripe from 'stripe'
-> import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
-> import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-> import type { Pool } from 'pg'
->
-> // Call only with a receipt read from the database after checking its owner.
-> export function checkout(stripe: Stripe, receipt: { id: number, cents: number }, returnUrl: string) {
->   return stripe.checkout.sessions.create({
->     mode: 'payment', success_url: returnUrl,
->     line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: receipt.cents,
->       product_data: { name: 'Olive Kitchen order ' + receipt.id } } }]
->   }, { idempotencyKey: 'olive:checkout:' + receipt.id })
-> }
->
-> export async function paid(pool: Pool, stripe: Stripe, raw: string, signature: string, secret: string) {
->   const event = stripe.webhooks.constructEvent(raw, signature, secret)
->   if (event.livemode || event.type !== 'checkout.session.completed') return false
->   const session = event.data.object
->   if (session.payment_status !== 'paid' || session.currency !== 'usd') return false
->   // One SQL statement makes the payment transition and its job atomic.
->   const result = await pool.query(`
->     WITH confirmed AS (
->       UPDATE payments p SET paid_at=now() FROM orders o
->       WHERE p.order_id=o.id AND p.session_id=$1 AND o.cents=$2 AND p.paid_at IS NULL
->       RETURNING p.order_id
->     )
->     INSERT INTO kitchen_jobs(order_id) SELECT order_id FROM confirmed RETURNING order_id
->   `, [session.id, session.amount_total])
->   return result.rowCount === 1
-> }
->
-> export async function upload(client: S3Client, bucket: string) {
->   const key = 'quarantine/' + crypto.randomUUID()
->   const url = await getSignedUrl(client, new PutObjectCommand({
->     Bucket: bucket, Key: key, ContentType: 'image/jpeg'
->   }), { expiresIn: 120 })
->   return { key, url }
-> }
-> ```
+```bash
+cd ~/olive
+npm i -E stripe@23.4.0
+```
 
-After authenticating the buyer, fetch only that buyer's receipt. Choose the return address from server configuration. Save the returned session ID before giving its URL to the browser. The parameter placeholders below represent the authorized receipt and the actual returned identifier.
+### Write the request and the independent confirmation
+
+An SDK is a library the provider supplies for calling its service. Here the Stripe client is an input to our functions. We can use a controlled client in a test without switching the rest of the application into a special mode.
+
+Write the function that describes the complete receipt. Keep the idempotency key outside the product data. Read `olive:checkout:42` as one operation for receipt 42.
+
+**Create `api/extensions.ts`**
+
+```ts
+import Stripe from 'stripe'
+import type { Pool } from 'pg'
+
+// Call only with a receipt read from the database after checking its owner.
+export function checkout(stripe: Stripe, receipt: { id: number, cents: number }, returnUrl: string) {
+  return stripe.checkout.sessions.create({
+    mode: 'payment', success_url: returnUrl,
+    line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: receipt.cents,
+      product_data: { name: 'Olive Kitchen order ' + receipt.id } } }]
+  }, { idempotencyKey: 'olive:checkout:' + receipt.id })
+}
+```
+
+Begin the second function. Use the exact incoming text for signature verification. A message can be genuine and still describe a different currency or an incomplete payment.
+
+**Continue `api/extensions.ts`**
+
+```ts
+export async function paid(pool: Pool, stripe: Stripe, raw: string, signature: string, secret: string) {
+  const event = stripe.webhooks.constructEvent(raw, signature, secret)
+  if (event.livemode || event.type !== 'checkout.session.completed') return false
+  const session = event.data.object
+  if (session.payment_status !== 'paid' || session.currency !== 'usd') return false
+```
+
+Finish by binding `$1` to the provider session and `$2` to its reported cents. A successful update returns a row, which becomes a kitchen job. A duplicate updates nothing and produces no second job.
+
+**Continue `api/extensions.ts`**
+
+```ts
+  // One SQL statement makes the payment transition and its job atomic.
+  const result = await pool.query(`
+    WITH confirmed AS (
+      UPDATE payments p SET paid_at=now() FROM orders o
+      WHERE p.order_id=o.id AND p.session_id=$1 AND o.cents=$2 AND p.paid_at IS NULL
+      RETURNING p.order_id
+    )
+    INSERT INTO kitchen_jobs(order_id) SELECT order_id FROM confirmed RETURNING order_id
+  `, [session.id, session.amount_total])
+  return result.rowCount === 1
+}
+```
+
+The following SQL is a design example for a future authenticated route. Do not run it directly in psql. After authenticating the buyer, fetch only that buyer's receipt. Choose the return address from server configuration. Save the returned session ID before giving its URL to the browser. The parameter placeholders below represent the authorized receipt and the actual returned identifier.
 
 ```sql
 INSERT INTO payments(order_id, session_id)
@@ -120,18 +135,119 @@ A webhook is an HTTP request sent by the provider. Its signature lets the receiv
 
 `paid` checks the signature, rejects live events, requires a completed paid session and compares USD and amount against the mapped receipt. The SQL inside `WITH confirmed` updates only an unpaid row. Its returned order number feeds the insert in the same statement. If the insert fails, payment status does not advance alone.
 
-```bash
-cd ~/olive
-sudo docker compose exec -e TEST_DATABASE_URL=postgres://postgres:practice@db/lunch api npm test
-```
-
-Open `api/test.ts` at `notify`. Stripe's test helper signs a local payload.[^stripejs] The tampered payload must throw. A 13-cent payment must create nothing. The valid 2,000-cent event must produce one job. Delivering it again must leave one. Try swapping the order of the two valid events. The first delivery to commit wins.
+Run `npm run check`. This confirms the library accepts the argument shapes. A successful check alone cannot show that a modified event will be rejected. We will exercise the verifier with the SDK's local signing helper below.[^stripejs]
 
 ## When a test passes but the order is unsafe #level/senior
 
 `false` in this small function can mean duplicate, missing mapping, unsupported event or mismatched amount. In a real receiver distinguish them. Acknowledge a known duplicate, durably record unmatched events for investigation, retry temporary failures and alert on amount mismatches. Store event IDs and processing results. Handle delayed success and failure separately before enabling delayed methods.
 
 A reservation needs an expiry time. A cleanup worker and a payment event must compete through one conditional state transition. If expiry wins and the bowl sells to Ali, a late payment needs reconciliation or refund. Never silently promise the same bowl twice. Work through [[Saffron Payment and Refund Lifecycle#Give each operation a name|refunds and reversals]].
+
+## Test payments without moving money
+
+A payment crosses two boundaries. When we ask Stripe to create a session, capture what we would send. When Stripe calls us back, verify a signed message and inspect the actual database transition. Both examples run without a provider account.
+
+Start with an outgoing call that times out. The test will deliberately reject it before a network connection is made.
+
+### Test the outgoing contract
+
+In `tests/unit/providers.test.ts` a spy replaces the external SDK method. It records the arguments and returns a timeout. The real `checkout` function runs twice with receipt 42. Assert both requests contain one 2,000-cent line in USD and the same `olive:checkout:42` key. An incorrect second quantity would double the charge.[^testvitest]
+
+**Create `tests/unit/providers.test.ts`**
+
+```ts
+import { expect, test, vi } from 'vitest'
+import Stripe from 'stripe'
+import { checkout } from '../../api/extensions.ts'
+
+test('the provider sees one complete receipt and a stable retry key', async () => {
+  const stripe = new Stripe('sk_test_local')
+  const create = vi.spyOn(stripe.checkout.sessions, 'create')
+    .mockRejectedValue(new Error('simulated timeout'))
+  const send = () => checkout(stripe, { id: 42, cents: 2000 }, 'https://example.org/return')
+  await expect(send()).rejects.toThrow('simulated timeout')
+  await expect(send()).rejects.toThrow('simulated timeout')
+  expect(create).toHaveBeenCalledTimes(2)
+  for (const [request, options] of create.mock.calls) {
+    expect(request).toMatchObject({ mode: 'payment', line_items: [
+      { quantity: 1, price_data: { currency: 'usd', unit_amount: 2000 } }
+    ] })
+    expect(options).toEqual({ idempotencyKey: 'olive:checkout:42' })
+  }
+})
+```
+
+Run `npm test -- -t "provider sees"`. A passing test here means the simulated timeout happened twice with the same request parameters. It does not mean a payment happened.
+
+A **contract** is the agreed message at a boundary. This test checks our outgoing arguments. It does not ask Stripe to accept them. Keep the spy at the SDK edge so changing internal helper names does not require rewriting the test.
+
+### Test the incoming decision
+
+Apply the payment migration in a fresh schema. Buy two bowls through the transaction from chapter five and associate the resulting ID with one fictional provider session.
+
+**Create `tests/integration/payment.test.ts`**
+
+```ts
+import Stripe from 'stripe'
+import { expect } from 'vitest'
+import { paid } from '../../api/extensions.ts'
+import { reserve } from '../../api/orders.ts'
+import { test, sqlFile } from './shop.ts'
+
+test('only a matching signed payment can enqueue a ticket, exactly once', async ({ shop }) => {
+  await shop.query(await sqlFile('002'))
+  const order = await reserve(shop, crypto.randomUUID(), 2)
+  if (order.status !== 201) throw Error('Fixture order failed')
+  await shop.query("INSERT INTO payments VALUES ($1,'cs_test_example',NULL)", [order.body.id])
+  const stripe = new Stripe('sk_test_local')
+  const secret = 'local-only'
+```
+
+Build a signed message in memory. Spreading `overrides` at the end lets a single test change just one field. Signing first and appending a space afterwards simulates corruption during delivery.
+
+**Continue `tests/integration/payment.test.ts`**
+
+```ts
+  function notify(overrides = {}, tamper = false) {
+    const payload = JSON.stringify({ type: 'checkout.session.completed', livemode: false,
+      data: { object: { id: 'cs_test_example', payment_status: 'paid', currency: 'usd',
+        amount_total: 2000, ...overrides } } })
+    const header = stripe.webhooks.generateTestHeaderString({ payload, secret })
+    return paid(shop, stripe, tamper ? payload + ' ' : payload, header, secret)
+  }
+```
+
+First rule out bad deliveries. Then race two valid deliveries and read the job table. The only row should point to the receipt the fixture created.
+
+**Continue `tests/integration/payment.test.ts`**
+
+```ts
+  await expect(notify({}, true)).rejects.toThrow()
+  for (const change of [{ amount_total: 13 }, { currency: 'eur' },
+    { payment_status: 'unpaid' }, { id: 'cs_wrong' }]) {
+    expect(await notify(change)).toBe(false)
+  }
+  expect((await shop.query('TABLE kitchen_jobs')).rowCount).toBe(0)
+  expect((await Promise.all([notify(), notify()])).sort()).toEqual([false, true])
+  expect((await shop.query('SELECT order_id FROM kitchen_jobs')).rows)
+    .toEqual([{ order_id: order.body.id }])
+})
+```
+
+```bash
+npm run check
+npm test
+npm run test:integration
+```
+
+Expect fifteen fast examples and four integration examples. If the message is valid but no job appears, compare the session ID, currency and amount with the saved row. Check that migration 002 ran inside this test's schema.
+
+Sign the exact bytes using the local fixture secret. Append a space after signing. The signature check must fail even though a JSON parser would read the same fields. Next send correctly signed events with a wrong amount, currency, status and session. Inspect the job table before sending anything valid.
+
+Finally deliver the correct event twice concurrently. One handler should report a new transition and the other no change. One job must reference the same receipt. A duplicate detector that simply ignored every event would also produce no duplicates, so the positive case is essential.
+
+> [!question]- Can you replace the signature check with a stub returning “valid”?
+> You would lose the tampered-body test. The SDK can sign a local example, so exercise its real verifier while keeping the external network out of the test.
 
 ## Check yourself
 
@@ -150,6 +266,8 @@ A reservation needs an expiry time. A cleanup worker and a payment event must co
 [^stripepay]: [[src 2026-12-29 scale stripepay]] · Stripe Checkout v1.
 
 [^stripejs]: [[src 2026-12-29 scale stripejs]] · Stripe Node 23.4.0.
+
+[^testvitest]: [[src 2026-12-29 testing vitest]] · Vitest 5.1.2.
 
 > [!lesson-nav] Scaling Saffron · 9 of 13
 > [[Scaling Saffron Logs Metrics and Grafana|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Private Photo Uploads|Next → Private Photo Uploads]]

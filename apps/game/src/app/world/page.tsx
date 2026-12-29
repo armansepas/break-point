@@ -38,7 +38,14 @@ export default async function Page({
         (l) => l.id === "programming-fundamentals/first-words",
       )!.docsUrl,
     );
-    return <Drift links={links} />;
+    const readings = hunts.map((h) => {
+      if (!h.region) return "";
+      const [id, anchor] = h.region.reading.split("#");
+      const note = manifest.lessons.find((l) => l.id === id);
+      if (!note) throw Error("Missing regional reading " + id);
+      return note.docsUrl + "#" + anchor;
+    });
+    return <Drift links={[...links, ...readings]} />;
   }
   const lessons = Object.fromEntries(
     districts

@@ -1,3 +1,4 @@
+import { LessonNavigation } from "@/components/LessonNavigation";
 import { LinkPreview } from "@/components/LinkPreview";
 import { source, references } from "@/lib/source";
 import { headingToSlug, loadContentRegistry } from "@break-point/content-sdk";
@@ -138,6 +139,11 @@ export default async function Page(props: {
           components={{
             ...defaultMdxComponents,
             a: LessonLink,
+            // Render the vault footer after citations and practice links.
+            blockquote: (props) =>
+              "data-callout" in props && props["data-callout"] === "lesson-nav"
+                ? null
+                : <blockquote {...props} />,
             h2: withVaultAnchor(defaultMdxComponents.h2),
             h3: withVaultAnchor(defaultMdxComponents.h3),
             h4: withVaultAnchor(defaultMdxComponents.h4),
@@ -175,6 +181,7 @@ export default async function Page(props: {
           ))}
         </details>
       )}
+      {lessonId && <LessonNavigation note={registry.byId.get(lessonId)} registry={registry} />}
     </article>
   );
 }

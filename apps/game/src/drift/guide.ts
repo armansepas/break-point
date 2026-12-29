@@ -1,3 +1,4 @@
+import { islands } from "./islands.ts";
 import { hunts, parts, seal } from "./hunts.ts";
 export const scrolls = [
   {
@@ -62,6 +63,16 @@ export const scrolls = [
     task: "Use 3 as the backup this time, then reverse the list. [0, null, 2] should become [2, 3, 0].",
     hint: "Fill the first blank with 3. Use reverse as the method name after shots.",
   },
+  ...islands.map(({ title, intro, rule, task, hint, steps }) => ({
+    title,
+    intro,
+    rule,
+    task,
+    hint,
+    readings: steps.map(([n]) => String(n)),
+    output: steps.map(([, out]) => out),
+    trace: steps.map(([, , text]) => text),
+  })),
 ];
 export function route(slot: number, earned: string[], near: boolean) {
   const h = hunts[slot],

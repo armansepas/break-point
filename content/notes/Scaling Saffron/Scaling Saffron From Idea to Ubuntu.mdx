@@ -4,7 +4,7 @@ title: "Scaling Saffron From Idea to Ubuntu"
 description: "Turn a kitchen promise into acceptance tests and install Node on Ubuntu."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale nvm]]", "[[src 2026-12-29 scale nodets24]]", "[[src 2026-12-29 scale npm]]"]
+sources: ["[[src 2026-12-29 scale nvm]]", "[[src 2026-12-29 scale nodets24]]", "[[src 2026-12-29 scale npm]]", "[[src 2026-12-29 testing vitest]]", "[[src 2026-12-29 olive nano]]", "[[src 2026-12-29 olive npm]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -54,7 +54,7 @@ Open Terminal on a fresh Ubuntu 24.04 LTS machine. LTS means long-term support. 
 ```bash
 cat /etc/os-release
 sudo apt update
-sudo apt install -y git curl ca-certificates build-essential
+sudo apt install -y git curl ca-certificates build-essential nano
 git clone --depth 1 --branch v0.42.0 https://github.com/nvm-sh/nvm.git "$HOME/.nvm"
 export NVM_DIR="$HOME/.nvm"
 . "$NVM_DIR/nvm.sh"
@@ -68,27 +68,44 @@ npm --version
 Node is a [[Programming Fundamentals First Words#Runtime|runtime]], the program that actually executes JavaScript. Here Node can remove simple TypeScript annotations as it runs. It will happily run some wrongly typed calls. We add a separate checker later.[^nodets24]
 
 ```bash
-mkdir -p ~/olive/api ~/olive/app/api/orders ~/olive/db
+mkdir ~/olive
 cd ~/olive
 printf '24.22.3\n' > .nvmrc
 npm init -y
-npm pkg set type=module
-printf 'node_modules/\n.next/\n.env*\n*.dump\n*.tsbuildinfo\nnext-env.d.ts\n' > .gitignore
+npm pkg set type=module name=saffron-scale
+npm pkg set private=true --json
+printf 'node_modules/\ncoverage/\ntest-results/\nplaywright-report/\n.next/\n.env*\n*.dump\n*.tsbuildinfo\nnext-env.d.ts\n' > .gitignore
 git init
 node -e 'console.log(2 * 1000)'
 ```
 
-`~` is your home. `mkdir -p` creates missing parents. `>` replaces a file, so use these steps in a fresh folder. Expect `2000`. If Node is missing in a second terminal, load nvm and run `nvm use` from `~/olive`.
+`~` is your home. `mkdir` creates a directory. If it already exists, pause and check its contents before choosing a fresh directory. `>` replaces a file, so use these steps in a fresh folder. Expect `2000`. If Node is missing in a second terminal, load nvm and run `nvm use` from `~/olive`.
 
 ## Keep the answer key separate
 
+Open a terminal, type `cd ~/olive` and press Enter. Run `pwd` to print the current directory. Expect a path ending in `/olive`. A command such as `nano price.ts` edits a file relative to **this** directory. Running it one folder too high creates a perfectly valid file that the application will never see.
+
+### Learn the editor on one line
+
+Run `nano practice.txt`. Type `one bowl`. With the default GNU nano keys press Ctrl+O, Enter to accept the filename, then Ctrl+X to exit.[^nano] Run `cat practice.txt`. Seeing `one bowl` proves the file exists on disk. Reopen it, change the first word to `two`, save and check again. Leave this scratch file out of your commits.
+
+Use the same routine for every **Create** instruction. For `tests/unit/price.test.ts` the folder must exist first. A slash separates directories. A dot is part of the name. Uppercase and lowercase spellings matter. YAML uses spaces for indentation. Use straight quotes in code.
+
+### Read the project record
+
 ```bash
-git clone --depth 1 https://github.com/armansepas/break-point.git ~/olive-reference
-export REF="$HOME/olive-reference/labs/scale"
-ls "$REF"
+pwd
+ls -a
+cat package.json
+npm pkg get name type private
+git status --short
 ```
 
-Run the export again in each shell. Stay in `~/olive` for every build step. Type each file or copy it at its checkpoint. Use `diff -u price.ts "$REF/price.ts"` after the next chapter. No output means identical content.
+`npm init -y` wrote the initial JSON using defaults. A JSON object is a set of named values. In `"name": "saffron-scale"` the first quoted string is the key, the second is its value. Commas separate entries. JSON has no trailing comma after the last entry.
+
+`npm pkg set` changes that file. `--json` makes `true` a Boolean, a yes-or-no value. Without it the text `"true"` would be a string. Setting `type` to `module` lets us organize code with imports and exports. Later `scripts.api` means “inside scripts, set the entry called api.”[^pkgfields]
+
+`ls -a` includes dotfiles. `.nvmrc` records the version to select, `.gitignore` lists generated or private paths to skip and `.git/` belongs to Git. Leave it alone. The folders below appear when you reach the feature that needs them.
 
 | Path | Why it exists | What to keep out |
 | --- | --- | --- |
@@ -100,6 +117,113 @@ Run the export again in each shell. Stay in `~/olive` for every build step. Type
 | `db/` | Table declarations and ordered changes | Real backups |
 
 A [[Programming Fundamentals First Words#Dependency|dependency]] is code you rely on. Installing one can bring in others. Review changes to both package files together. A clean install with `npm ci` requires a matching lock and replaces installed dependencies.[^npm]
+
+## Turn a promise into a failing test
+
+A test is a small program that tries an example and checks the answer. For two bowls, the expected answer is 2,000 cents. Write that number down before the pricing code exists. This gives you an independent way to detect a mistake.
+
+### Choose the cheapest convincing check
+
+| Question | Smallest useful test | What a pass still leaves open |
+| --- | --- | --- |
+| Did we apply free delivery at exactly $20? | Unit test of one calculation | Whether a stranger can submit a forged price |
+| Does selecting two update the total? | Component test of the basket | Whether the website can reach the API |
+| Can two buyers spend one bowl? | Integration test connecting real code and PostgreSQL | Whether a browser retry preserves its identifier |
+| Can Mina recover after a reload? | End-to-end test through the deployed website | Whether a real bank settles or a courier arrives |
+
+A **unit** is one small behavior you can exercise alone. An **integration** joins real pieces. **End to end**, often shortened to E2E, starts at the user's entry point and checks a result at the far end of the journey. Choose the scope from the failure you are trying to catch.
+
+### Install Vitest and read a failure
+
+Vitest finds examples and reports which [[Programming Fundamentals First Words#Assertion|assertion]] failed. An assertion compares what happened to what should have happened. A green check for `2 + 2` says nothing about delivery. Use an example from the cook.[^testvitest]
+
+```bash
+cd ~/olive
+npm i -DE vitest@5.1.2 @vitest/coverage-v8@5.1.2
+mkdir -p tests/unit
+npm pkg set scripts.test="vitest run tests/unit" scripts.test:watch="vitest tests/unit" scripts.test:coverage="vitest run tests/unit --coverage"
+```
+
+`-D` records tools used during development. `-E` records exact versions. `@vitest/coverage-v8` is a scoped package name, so the first at sign is part of the name. The last one introduces the version. Open `package.json` again. Find `scripts.test` and read the command that `npm test` will run.
+
+Run `nano price.ts`. Write this deliberately incomplete rule. It is the first version of your app.
+
+**Create `price.ts`**
+
+```ts
+export function quote(quantity: number) {
+  return quantity * 1000 + 300
+}
+```
+
+Read it aloud. `function` names a piece of work. `quote` is the name we chose. The parentheses name the input, `quantity`, and `: number` tells TypeScript which kind of value to expect. Braces enclose the work. `*` means multiply. `return` sends the answer back. `export` lets the test ask for this function from another file.
+
+```bash
+node --input-type=module -e "import {quote} from './price.ts'; console.log(quote(1), quote(2))"
+```
+
+Expect `1300 2300`. The second number is wrong. Leave it wrong for a moment. Now you can check whether your first test actually catches the mistake.
+
+Create `tests/unit/price.test.ts` from the table below. Each inner pair supplies the input and the independently agreed answer. `%i` prints each integer in the test name. `toBe` compares the computed number to the expected one.
+
+**Create `tests/unit/price.test.ts`**
+
+```ts
+import { expect, test } from 'vitest'
+import { quote } from '../../price.ts'
+
+test.each([[1, 1300], [2, 2000], [3, 3000], [6, 6000]])(
+  '%i bowls cost %i cents including delivery', (quantity, total) => {
+    expect(quote(quantity)).toBe(total)
+  })
+```
+
+Trace the second import from the file you just saved. Starting in `tests/unit/`, the first `../` goes up to `tests/` and the second reaches `olive/`. That is where `price.ts` lives. If the error says it cannot find a module, fix this path before debugging arithmetic.
+
+The outer square brackets hold a list. Each inner pair becomes one call of `(quantity, total) => ...`. Read the arrow as “given these values, do the following.” In the second run `expect(quote(2)).toBe(2000)` checks your output against the cook's rule.
+
+```bash
+npm test
+npm run test:watch
+```
+
+One bowl passes and three examples fail. The first failure should say expected 2,000 and received 2,300. A failing test returns a nonzero exit code. You can still run the second command. Leave watch mode running in one terminal. Open another in `~/olive` for editing.
+
+### Fix the smallest rule that explains the failures
+
+**Replace `price.ts`**
+
+```ts
+export function quote(quantity: number) {
+  const food = quantity * 1000
+  return food + (food < 2000 ? 300 : 0)
+}
+```
+
+`const food` names the intermediate result. For two bowls it is 2,000. `food < 2000` asks whether the subtotal is strictly smaller than 2,000. The question mark chooses 300 when true. The colon chooses zero otherwise. The parentheses make that choice before addition.
+
+Save. Expect four passes. Press `q` in the watcher. Check your independent work with `npm test`. If it says no test files, check `ls tests/unit` and the exact ending `.test.ts`. If npm reports a missing script, compare `npm pkg get scripts.test` with the command above.
+
+### Save a working checkpoint
+
+```bash
+git add .gitignore .nvmrc package.json package-lock.json price.ts tests/unit/price.test.ts
+git diff --cached --stat
+git commit -m "feat: calculate lunch totals"
+```
+
+Review the names before committing. `practice.txt` stays outside the checkpoint. If Git asks for your identity, replace both examples below with the public name and commit email you want attached to this project. These settings apply to this repository. Then repeat the commit.
+
+```bash
+git config user.name "Your public name"
+git config user.email "your-commit-address@example.com"
+git commit -m "feat: calculate lunch totals"
+```
+
+See [[Git Overview#How it works|how Git records your checkpoint]]. At the end of later chapters, stage only the files you wrote and the updated package manifests. Never add a password, backup or browser trace.
+
+> [!question]- Change “below” to “at or below”. Which row detects it?
+> Exactly two bowls. The one-bowl and three-bowl results stay correct. This is why testing only a cheap and an expensive order misses the boundary.
 
 ## Check yourself
 
@@ -116,6 +240,12 @@ A [[Programming Fundamentals First Words#Dependency|dependency]] is code you rel
 [^nodets24]: [[src 2026-12-29 scale nodets24]] · Node.js 24.22.3.
 
 [^npm]: [[src 2026-12-29 scale npm]] · npm 11.19.1.
+
+[^testvitest]: [[src 2026-12-29 testing vitest]] · Vitest 5.1.2.
+
+[^nano]: [[src 2026-12-29 olive nano]].
+
+[^pkgfields]: [[src 2026-12-29 olive npm]].
 
 > [!lesson-nav] Scaling Saffron · 1 of 13
 > [[_Scaling Saffron|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron First Hono API|Next → First Hono API]]

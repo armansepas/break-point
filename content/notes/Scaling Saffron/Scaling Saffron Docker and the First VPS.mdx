@@ -4,7 +4,7 @@ title: "Scaling Saffron Docker and the First VPS"
 description: "Package the system with Docker and deploy a private rehearsal to one Ubuntu VPS."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale docker]]", "[[src 2026-12-29 scale compose]]", "[[src 2026-12-29 scale ubuntussh]]", "[[src 2026-12-29 scale npm]]"]
+sources: ["[[src 2026-12-29 scale docker]]", "[[src 2026-12-29 scale compose]]", "[[src 2026-12-29 scale ubuntussh]]", "[[src 2026-12-29 scale npm]]", "[[src 2026-12-29 testing playwright]]", "[[src 2026-12-29 testing playwrightci]]", "[[src 2026-12-29 testing compose]]", "[[src 2026-12-29 olive scp]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -52,106 +52,156 @@ sudo docker compose version
 
 ## Build only what belongs in the image
 
-Return to `~/olive`. Compare the hand-built package file with the reference. Replace the practice manifests with the tested pair to reproduce the exact dependency graph. Keep your own edits separately. `npm ci` reinstalls from the lock.[^npm]
+Stay in `~/olive` on your laptop. Stop development servers before a clean install. Use the manifests npm generated while you built the app. `npm ci` installs from your lock and removes the old dependency directory. If it complains that the files disagree, compare the last install step with `npm pkg get dependencies devDependencies`.[^npm]
 
 ```bash
 cd ~/olive
-diff -u package.json "$REF/package.json"
-cp "$REF"/{package.json,package-lock.json,Dockerfile,.dockerignore,compose.yaml,prometheus.yml} .
 npm ci
-npm run check && npm run build
+npm run check
+npm test
+npm run build
+```
+
+Expect the build to list `/` and `/api/orders`. If the second route is missing, check the singular filename `app/api/orders/route.ts`. A successful home page alone cannot sell anything.
+
+### Describe a clean machine
+
+Open `nano Dockerfile`. This name starts with a capital D and has no extension. The build starts without your existing `node_modules`. The container must be able to install its own dependencies from the two manifests.
+
+**Create `Dockerfile`**
+
+```dockerfile
+FROM node:24-bookworm-slim
+WORKDIR /srv
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build && chown -R node:node .next
+USER node
+CMD ["npm", "start"]
+```
+Now create the hidden file beside it. The first line excludes everything from the build context. Each exclamation mark brings back one needed path. Check the leading dot on `.dockerignore` with `ls -a`.
+
+**Create `.dockerignore`**
+
+```dockerignore
+*
+!package*.json
+!app/
+!api/
+!price.ts
+!tsconfig.json
+!db/
+```
+
+`FROM` chooses a Node runtime. `WORKDIR` makes `/srv` the working directory. Copy manifests first so edits to a page can reuse the dependency layer. `.dockerignore` excludes everything except required files. The build generates Next output. `USER node` runs the final command without root. Compose overrides that command for the API.
+
+The teaching image keeps development dependencies for compilation. The tests run on the host against this image. For a smaller release, build in one stage and copy only runtime dependencies and outputs into a second. Pin reviewed images by digest for reproducible releases. A moving major tag alone does not freeze its contents.
+
+## Follow the startup order
+
+Open `nano compose.yaml`. Use two spaces for each level. Under `services`, create `db`. The named volume on the left of the colon is persistent storage. The path on the right is where PostgreSQL expects it. This public password is only for this private lab.
+
+**Create `compose.yaml`**
+
+```yaml
+name: olive-practice
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: practice
+      POSTGRES_DB: lunch
+    volumes:
+      - meals:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lunch"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+```
+
+Add `migrate` as a sibling of `db`. The `:ro` suffix mounts your local `db` folder read-only at `/changes`. A migration process should finish and exit. Start the listener only after it succeeds.
+
+**Continue `compose.yaml`**
+
+```yaml
+  migrate:
+    image: postgres:17-alpine
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGPASSWORD: practice
+    volumes:
+      - ./db:/changes:ro
+    command: psql -h db -U postgres -d lunch -v ON_ERROR_STOP=1 -f /changes/001.sql -f /changes/002.sql
+```
+
+Now add the two application processes. Both build from `.`, your current directory. One runs the API command. The other inherits the web command. Only the web service publishes a host port. The Redis variable stays empty until chapter eleven.
+
+**Continue `compose.yaml`**
+
+```yaml
+  api:
+    build: .
+    command: node api/server.ts
+    environment:
+      HOST_BIND: 0.0.0.0
+      DATABASE_URL: postgres://postgres:practice@db/lunch
+      REDIS_URL: ${CACHE_URL:-}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  web:
+    build: .
+    environment:
+      API_ORIGIN: http://api:4000
+    ports: ["127.0.0.1:3080:3000"]
+    depends_on: [api]
+```
+
+Give optional tools their own profiles. This describes where they will run without starting them for ordinary checkout. Leave the observe profile off until you write `prometheus.yml` in chapter eight. The cache service will also be used by the disposable test environment.
+
+**Continue `compose.yaml`**
+
+```yaml
+  cache:
+    image: redis:8.12.0
+    profiles: [cache]
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [observe]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [observe]
+    ports: ["127.0.0.1:3081:3000"]
+    volumes:
+      - dashboards:/var/lib/grafana
+```
+
+Return to the left edge for the last three lines. Declare the volume names used above. Indenting this `volumes` key underneath Grafana would put it in the wrong place.
+
+**Continue `compose.yaml`**
+
+```yaml
+volumes:
+  meals:
+  dashboards:
+```
+
+### Boot it in dependency order
+
+```bash
 sudo docker compose config -q
+sudo docker compose up -d db
+sudo docker compose ps
 sudo docker compose up --build -d
 sudo docker compose ps -a
 ```
 
-> [!example]- Dockerfile
-> ```dockerfile
-> FROM node:24-bookworm-slim
-> WORKDIR /srv
-> COPY package*.json ./
-> RUN npm ci
-> COPY . .
-> RUN npm run build && chown -R node:node .next
-> USER node
-> CMD ["npm", "start"]
-> ```
-> [!example]- .dockerignore
-> ```text
-> *
-> !package*.json
-> !app/
-> !api/
-> !price.ts
-> !tsconfig.json
-> !db/
-> ```
-
-`FROM` chooses a Node runtime. `WORKDIR` makes `/srv` the working directory. Copy manifests first so edits to a page can reuse the dependency layer. `.dockerignore` excludes everything except required files. The build generates Next output. `USER node` runs the final command without root. Compose overrides that command for the API.
-
-The teaching image keeps development dependencies for the tests. For a smaller release, build in one stage and copy only runtime dependencies and outputs into a second. Pin reviewed images by digest for reproducible releases. A moving major tag alone does not freeze its contents.
-
-## Follow the startup order
-
-> [!example]- compose.yaml
-> ```yaml
-> name: olive-practice
-> services:
->   db:
->     image: postgres:17-alpine
->     environment:
->       POSTGRES_PASSWORD: practice
->       POSTGRES_DB: lunch
->     volumes:
->       - meals:/var/lib/postgresql/data
->     healthcheck:
->       test: ["CMD-SHELL", "pg_isready -U postgres -d lunch"]
->       interval: 3s
->       timeout: 2s
->       retries: 15
->   migrate:
->     image: postgres:17-alpine
->     depends_on:
->       db: {condition: service_healthy}
->     environment:
->       PGPASSWORD: practice
->     volumes:
->       - ./db:/changes:ro
->     command: psql -h db -U postgres -d lunch -v ON_ERROR_STOP=1 -f /changes/001.sql -f /changes/002.sql
->   api:
->     build: .
->     command: node api/server.ts
->     environment:
->       HOST_BIND: 0.0.0.0
->       DATABASE_URL: postgres://postgres:practice@db/lunch
->       REDIS_URL: ${CACHE_URL:-}
->     depends_on:
->       migrate: {condition: service_completed_successfully}
->   web:
->     build: .
->     environment:
->       API_ORIGIN: http://api:4000
->     ports: ["127.0.0.1:3080:3000"]
->     depends_on: [api]
->   cache:
->     image: redis:8.12.0
->     profiles: [cache]
->   prometheus:
->     image: prom/prometheus:v3.17.0
->     profiles: [observe]
->     volumes:
->       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
->     ports: ["127.0.0.1:9090:9090"]
->   grafana:
->     image: grafana/grafana:13.4.1
->     profiles: [observe]
->     ports: ["127.0.0.1:3081:3000"]
->     volumes:
->       - dashboards:/var/lib/grafana
-> volumes:
->   meals:
->   dashboards:
-> ```
+The first command should print no errors. If it reports an unexpected key, compare the number of spaces with the sibling above it. Allow time for the database to become healthy. After the full start, find `migrate` in the output with exit code zero. On failure, read `sudo docker compose logs migrate` before retrying.
 
 | Service | What it waits for | How to tell it worked |
 | --- | --- | --- |
@@ -176,14 +226,36 @@ Open `http://127.0.0.1:3080`. This is a separate practice database. `api:4000` n
 
 Choose a fresh host with an SSH key for a non-root administrator. Restrict inbound SSH to your network in the provider firewall. Keep every application port private. Verify the host fingerprint in the provider console before accepting it. SSH gives you an encrypted terminal on the remote machine.[^ubuntussh]
 
+### Send the project you actually built
+
+A rented machine is optional. Finish the local exercises without buying one. If using a private VPS, replace `YOUR_SERVER` with its address and `ubuntu` with the login your host provided. In a separate terminal connect with `ssh ubuntu@YOUR_SERVER`. Run the Ubuntu Docker installation from this chapter there. Then create an empty destination on the remote host.
+
 ```bash
+mkdir ~/olive
+cd ~/olive
+pwd
+exit
+```
+
+Back on your laptop, `scp` transfers files over SSH.[^scp] The colon in `ubuntu@YOUR_SERVER:olive/` introduces a remote path relative to the login's home. Review the local source folders first. Send only sample application files. Keep your local environment, credentials, dependencies, tests and backups on your own machine.
+
+```bash
+cd ~/olive
+find api app db -type f
+scp package.json package-lock.json tsconfig.json price.ts Dockerfile .dockerignore compose.yaml ubuntu@YOUR_SERVER:olive/
+scp -r api app db ubuntu@YOUR_SERVER:olive/
 ssh ubuntu@YOUR_SERVER
-# Repeat the Docker installation above on this server.
-git clone --depth 1 https://github.com/armansepas/break-point.git
-cd break-point/labs/scale
-git rev-parse HEAD
+```
+
+The prompt now belongs to the rented machine. Confirm `pwd` and `ls -a` show the expected folder and hidden file. This database starts with twelve bowls because you transferred the schema, not any saved orders. The server builds its own image.
+
+```bash
+cd ~/olive
+ls -a
+sudo docker compose config -q
 sudo docker compose up --build -d
 sudo docker compose ps -a
+sudo docker compose exec db psql -U postgres lunch -c 'TABLE stock;'
 ```
 
 From your **laptop** open a second terminal. Replace `YOUR_SERVER` with your host. Keep the tunnel open and visit `http://127.0.0.1:4080`. It forwards your local port 4080 to the server's loopback port 3080 without advertising the store to the internet.
@@ -203,6 +275,186 @@ Use [[Auth Concepts Sessions and Cookies#How it works|a server-validated session
 
 Record a known good release and back up before changing it. Build the candidate, run migrations once, check readiness, submit a synthetic order on staging and inspect logs. If readiness fails, restore the previous application image against the compatible schema. Test host reboot recovery before taking orders. This practice file has no automatic restart policy.
 
+## Test the deployed shop in Chromium
+
+A smoke test is a short check that the deployed pieces can do one essential job. A healthy process is useful. One visible $13 receipt also proves the page, browser code, server route, Hono and PostgreSQL can work together.
+
+### Prepare the test machine
+
+Use the local Ubuntu workstation or a disposable CI runner. Run `docker info` without `sudo` to check access. If it succeeds, skip the next block. If Ubuntu reports permission denied on your own practice machine and `sudo docker info` works, run these two lines in each new terminal where you run the stack tests.
+
+```bash
+sudo -v
+export OLIVE_SUDO_DOCKER=1
+```
+
+The script below starts with `engine=(docker)`, a Bash list containing one command name. The switch changes that list to two words, `sudo docker`. Only Compose commands use the list. Keep npm, the test runner and your editor under your normal account. Review the Compose files before giving Docker administrator access. On a shared machine without permission, use the disposable CI runner in the last chapter. Do not give a public application access to the Docker socket.
+
+Return to the **local** project. Install the test runner and create the folder for browser journeys. These commands define scripts. Run them only once the files below exist.
+
+```bash
+cd ~/olive
+docker compose version
+mkdir -p tests/e2e
+npm i -DE @playwright/test@1.66.1
+npm pkg set scripts.test:stack="bash tests/stack.sh" scripts.test:integration="bash tests/stack.sh integration" scripts.test:e2e="bash tests/stack.sh e2e"
+```
+
+The integration command uses PostgreSQL and Redis. The browser command builds the production image and opens Chromium without a visible window. The browser installer may request privileges for system libraries.[^testplaywrightci]
+
+### Isolate the deployment
+
+`tests/stack.sh` picks a fresh project name. `tests/compose.yaml` adds random loopback ports and replaces the normal fixed web binding with `!override`. Use a recent Compose release supporting that tag. The resulting web URL is discovered at runtime. An unrelated shop on port 3080 can keep running.[^testcompose]
+
+**Create `tests/compose.yaml`**
+
+```yaml
+# Merge with the actual deployment. Publish only random loopback ports.
+services:
+  db:
+    ports: ["127.0.0.1::5432"]
+  cache:
+    ports: ["127.0.0.1::6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 2s
+      retries: 20
+  api:
+    environment:
+      REDIS_URL: redis://cache:6379
+    depends_on:
+      cache: {condition: service_healthy}
+    ports: ["127.0.0.1::4000"]
+  web:
+    ports: !override ["127.0.0.1::3000"]
+```
+Open `nano tests/stack.sh`. The function named `stack` remembers the test project and both Compose files. `"$@"` passes through the rest of a command such as `config -q`.
+
+**Create `tests/stack.sh`**
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mode=${1:-all}
+case "$mode" in all|integration|e2e) ;; *) exit 2 ;; esac
+project="olive-test-$(cat /proc/sys/kernel/random/uuid)"
+engine=(docker)
+if [[ ${OLIVE_SUDO_DOCKER:-0} == 1 ]]; then engine=(sudo docker); fi
+stack() {
+  "${engine[@]}" compose -p "$project" -f compose.yaml -f tests/compose.yaml --profile cache "$@"
+}
+```
+
+Register cleanup before starting containers. Read the assigned ports only after startup succeeds. These addresses exist only for this test run.
+
+**Continue `tests/stack.sh`**
+
+```bash
+cleanup() {
+  if (( $? != 0 )); then stack logs --tail 40 api web migrate || true; fi
+  stack down -v --rmi local --timeout 2
+}
+trap cleanup EXIT
+stack config -q
+stack up --wait --wait-timeout 90 db cache
+export TEST_DATABASE_URL="postgres://postgres:practice@$(stack port db 5432)/lunch"
+export TEST_REDIS_URL="redis://$(stack port cache 6379)"
+```
+
+In integration mode run the fixture tests and skip the browser. In browser mode build the services and wait for real replies. Keep the final `if` open.
+
+**Continue `tests/stack.sh`**
+
+```bash
+if [[ $mode != e2e ]]; then
+  vitest run tests/integration
+fi
+if [[ $mode != integration ]]; then
+  stack up -d --build web
+  export TEST_API="http://$(stack port api 4000)"
+  export TEST_WEB="http://$(stack port web 3000)"
+  curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 "$TEST_API/ready"
+  curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 "$TEST_WEB/" > /dev/null
+  playwright test
+```
+
+After a successful checkout, make the backup prove itself. Stream it into a separate database and compare the results. The final `fi` closes the earlier condition.
+
+**Continue `tests/stack.sh`**
+
+```bash
+  # Restore only inside the disposable PostgreSQL container.
+  database() { stack exec -T db "$@"; }
+  database createdb -U postgres rehearsal
+  database pg_dump -U postgres -Fc lunch |
+    database pg_restore -U postgres --exit-on-error -d rehearsal
+  receipts() {
+    database psql -U postgres -d "$1" -At -v ON_ERROR_STOP=1 -c '
+      SELECT id,attempt,dish,quantity,cents FROM orders ORDER BY id;
+      SELECT dish,remaining FROM stock ORDER BY dish;'
+  }
+  before=$(receipts lunch)
+  after=$(receipts rehearsal)
+  [[ -n "$before" && "$before" == "$after" ]] || { echo 'Restore mismatch'; exit 1; }
+  echo 'Restored receipts and stock match'
+fi
+```
+
+The exit trap removes volumes and local images belonging to that randomly named test project. Never transplant that cleanup line into a production deployment. When a step fails, read the first failure above the cleanup messages. A build error, readiness timeout and failed receipt assertion point at different boundaries.
+
+### Write the shortest complete journey
+
+In `tests/e2e/checkout.spec.ts` the browser starts at `/`. Playwright waits for the visible receipt to match. A regular expression accepts any generated receipt number while requiring the actual $13 total. Avoid guessing how long a machine needs to respond.[^testplaywright]
+
+Start by telling Playwright where tests live. The runner refuses an arbitrary remote address. Let `tests/stack.sh` supply the loopback URL.
+
+**Create `playwright.config.ts`**
+
+```ts
+import { defineConfig } from '@playwright/test'
+
+const baseURL = process.env.TEST_WEB
+if (!baseURL || !/^http:\/\/127\.0\.0\.1:\d+$/.test(baseURL)) {
+  throw new Error('Use npm run test:e2e to start a private test deployment')
+}
+export default defineConfig({
+  testDir: './tests/e2e',
+  workers: 1,
+  forbidOnly: true,
+  use: {
+    baseURL, trace: 'retain-on-failure',
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH }
+  }
+})
+```
+
+**Create `tests/e2e/checkout.spec.ts`**
+
+```ts
+import { expect, test } from '@playwright/test'
+
+test('the deployed shop can sell a single bowl', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByText('Total $13')).toBeVisible()
+  await page.getByRole('button', { name: 'Place new order' }).click()
+  await expect(page.getByRole('status')).toHaveText(/^Receipt \d+ · \$13$/)
+})
+```
+
+Run the tests from the root. Invoke the shell script through npm so the project's installed executables are available.
+
+```bash
+bash -n tests/stack.sh
+npm run check
+npm run test:integration
+npx playwright install --with-deps chromium --only-shell
+npm run test:e2e
+```
+
+Expect three database examples, one browser purchase and `Restored receipts and stock match`. The temporary shop disappears after the run. Check `sudo docker compose ps` to see that your normal practice shop is separate. If the browser download is unavailable, the database suite still works. For an existing trusted Chromium executable, set `CHROMIUM_PATH` to its absolute path in this terminal.
+
 ## Check yourself
 
 > [!question]- The database is healthy but the migration exited with code one. Should traffic start?
@@ -220,6 +472,14 @@ Record a known good release and back up before changing it. Build the candidate,
 [^ubuntussh]: [[src 2026-12-29 scale ubuntussh]] · Ubuntu 24.04 OpenSSH.
 
 [^npm]: [[src 2026-12-29 scale npm]] · npm 11.19.1.
+
+[^testplaywright]: [[src 2026-12-29 testing playwright]] · Playwright 1.66.1 browser tests.
+
+[^testplaywrightci]: [[src 2026-12-29 testing playwrightci]] · Playwright 1.66.1 CI.
+
+[^testcompose]: [[src 2026-12-29 testing compose]] · Docker Compose 5.8.1 merging.
+
+[^scp]: [[src 2026-12-29 olive scp]].
 
 > [!lesson-nav] Scaling Saffron · 7 of 13
 > [[Scaling Saffron Migrations and Recovery|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Logs Metrics and Grafana|Next → Logs Metrics and Grafana]]

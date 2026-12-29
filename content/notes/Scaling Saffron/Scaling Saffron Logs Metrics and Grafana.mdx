@@ -4,7 +4,7 @@ title: "Scaling Saffron Logs Metrics and Grafana"
 description: "Trace a lost answer with structured logs, Prometheus and a Grafana dashboard."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale prom]]", "[[src 2026-12-29 scale promquery]]", "[[src 2026-12-29 scale grafanamd]]"]
+sources: ["[[src 2026-12-29 scale prom]]", "[[src 2026-12-29 scale promquery]]", "[[src 2026-12-29 scale grafanamd]]", "[[src 2026-12-29 testing hono]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
@@ -24,9 +24,49 @@ Count responses by status and compare them with receipts. One creation and one r
 > [!abstract] “The checkout was slow” is three different questions
 > Did the browser reach us? How often did we refuse an order? Were all customers waiting or only one? Collect a different kind of evidence for each.
 
+## Add one observation around the existing route
+
+Keep the practice shop local. In `api/app.ts` find `const api = new Hono()` inside `createApi`. Insert these lines immediately below it, before the body size limit. The indentation places the counter inside this application's lifetime. Creating it inside the callback would start at zero on every request.
+
+**Insert `api/app.ts`**
+
+```ts
+  const counts = new Map<number, number>()
+  api.use('/orders', async (c, next) => {
+    const start = performance.now()
+    await next()
+    const status = c.res.status
+    counts.set(status, (counts.get(status) ?? 0) + 1)
+    console.log(JSON.stringify({ event: 'checkout', requestId: crypto.randomUUID(),
+      status, ms: Math.round(performance.now() - start) }))
+  })
+```
+
+`await next()` lets the rest of the route run. A clock reading before it and a second after it give the elapsed time. For the first 201 result the map has no count, so `?? 0` supplies zero. Then the addition stores one. A replay increments the separate 200 count.
+
+In the same file find `api.get('/menu'`. Insert this block immediately **above** that line, after the readiness handler closes.
+
+**Insert `api/app.ts`**
+
+```ts
+  api.get('/metrics', c => c.text('# TYPE checkout_requests_total counter\n' +
+    Array.from(counts, ([code, n]) => `checkout_requests_total{code="${code}"} ${n}\n`).join(''),
+    200, { 'Content-Type': 'text/plain; version=0.0.4' }))
+```
+
+The first line names the counter type. The remaining lines print one series per status. Save the file. Rebuild the image so the running API uses your new code.
+
+```bash
+cd ~/olive
+npm run check
+sudo docker compose up --build -d
+```
+
+Open `http://127.0.0.1:3080`, choose one bowl and place one sample order. The checkout behavior should be unchanged. Now you have evidence for the next step.
+
 ## Inspect one call
 
-A log is a record of one event. Make an order at port 3080 and run `sudo docker compose logs --tail=20 api`. Read the fields written by the Hono middleware. The following is an illustrative line.
+A log is a record of one event. After that order, run `sudo docker compose logs --tail=20 api`. Read the fields written by the Hono middleware. The following is an illustrative line.
 
 ```json
 {"event":"checkout","requestId":"example","status":201,"ms":32}
@@ -40,14 +80,15 @@ Do not log raw request bodies, payment signatures, full upload URLs, cookies or 
 
 A metric summarizes many calls. The API increments a counter grouped by a bounded set of response codes. Each scrape is a visit from Prometheus to read these numbers. Our `prometheus.yml` overrides the interval to five seconds. Give the collector time for two samples.[^prom]
 
-> [!example]- prometheus.yml
-> ```yaml
-> scrape_configs:
->   - job_name: olive
->     scrape_interval: 5s
->     static_configs:
->       - targets: ['api:4000']
-> ```
+**Create `prometheus.yml`**
+
+```yml
+scrape_configs:
+  - job_name: olive
+    scrape_interval: 5s
+    static_configs:
+      - targets: ['api:4000']
+```
 
 ```bash
 cd ~/olive
@@ -90,6 +131,59 @@ To measure the slowest customers add a histogram, counters for requests completi
 
 When searching files on multiple hosts becomes painful, ship redacted logs to Loki and correlate traces in Tempo using a shared trace ID. Keep high-cardinality identifiers such as receipts out of metric labels. Start with the signal that answers a current incident.
 
+## Test the signals during a failure
+
+Start a fresh Hono application without a database. The process can answer `/live` but must return 503 for `/ready`. Correlate a malformed order with a 400 counter and a valid request during the outage with a 503 counter.
+
+Open `tests/unit/api.test.ts`. Keep the imports and validation examples you wrote in chapter two. Append this third test below them.
+
+**Append `tests/unit/api.test.ts`**
+
+```ts
+test('a running API can be unready for orders', async () => {
+  const app = createApi()
+  expect((await app.request('/live')).status).toBe(200)
+  expect((await app.request('/ready')).status).toBe(503)
+  const order = (attempt: string) => app.request('/orders', {
+    method: 'POST', body: JSON.stringify({ quantity: 1, attempt })
+  })
+  expect((await order('wrong')).status).toBe(400)
+  expect((await order(crypto.randomUUID())).status).toBe(503)
+  const metrics = await (await app.request('/metrics')).text()
+  expect(metrics).toContain('checkout_requests_total{code="400"} 1')
+  expect(metrics).toContain('checkout_requests_total{code="503"} 1')
+})
+```
+
+Now make the deployed smoke check look for the new counter. In `tests/stack.sh` insert this line directly after the indented `playwright test` command. Keep it inside the browser branch.
+
+**Insert `tests/stack.sh`**
+
+```bash
+  curl -fsS "$TEST_API/metrics" | grep -F 'checkout_requests_total{code="201"}'
+```
+
+```bash
+cd ~/olive
+npm test -- -t "running API"
+npm run test:e2e
+```
+
+Expect a passing example and, in the second run, a line containing `code="201"` before the restore comparison.
+
+The last example asks the actual metrics endpoint for text. This exercises the handler wrapping the route as well as the route itself.[^testhono] Fresh applications start with empty counters. Checking for the exact status label avoids accepting an error that was counted as a sale.
+
+### Trace one observation across the network
+
+The deployed smoke script requests `/metrics` after the browser creates a receipt. The unit test establishes the expected increments. The deployment check verifies that a real collector could see the series. The next manual step tests the collector itself.
+
+1. Start the observation profile from this chapter and wait for a successful scrape. Record `up{job="olive"}`.
+2. Stop only the practice API. Check that the series falls to zero after a failed scrape and that a new checkout stays unconfirmed.
+3. Restart it, verify readiness, then replay the pending attempt. Compare the customer receipt with the checkout log. Inspect one log line for accidental personal data.
+
+> [!question]- Can a counter returning to zero after restart prove that no order was accepted?
+> Process memory can reset. Read the durable receipt and inspect any external payment record. The automated checks cover exported metrics. Grafana dashboards, alerts and on-call delivery still require their own exercise.
+
 ## Check yourself
 
 > [!question]- Grafana shows two successes for one buyer. Did revenue double?
@@ -105,6 +199,8 @@ When searching files on multiple hosts becomes painful, ship redacted logs to Lo
 [^promquery]: [[src 2026-12-29 scale promquery]] · Prometheus 3.17.0 rate.
 
 [^grafanamd]: [[src 2026-12-29 scale grafanamd]] · Grafana 13.4.1 Prometheus.
+
+[^testhono]: [[src 2026-12-29 testing hono]] · Hono 5.0.6 testing.
 
 > [!lesson-nav] Scaling Saffron · 8 of 13
 > [[Scaling Saffron Docker and the First VPS|← Previous]] · [[_Scaling Saffron|Topic map]] · [[Scaling Saffron Payments and Kitchen Jobs|Next → Payments and Kitchen Jobs]]

@@ -306,4 +306,189 @@ for (const [index, metal] of [brass, "879964", "89809d", "b94d34"].entries()) {
       );
   }
 }
+// Regional guardians use local machinery around a shared diving bell.
+for (const [id, metal, rig] of [
+  ["silk", "bc7859", "shuttle"],
+  ["mneme", "748b56", "pine"],
+  ["warden", "7e869d", "keys"],
+  ["sluice", "527e86", "gates"],
+  ["fossil", "cfb98d", "ribs"],
+  ["winch", "a85c3a", "crane"],
+  ["surge", "6d689c", "coils"],
+  ["folio", "8e5947", "wings"],
+  ["glyph", "73978c", "brackets"],
+  ["indexer", "447279", "books"],
+  ["carbon", "514878", "quill"],
+  ["halo", "558d9b", "mirrors"],
+]) {
+  model(id);
+  part(iron, 0, 0, 1.42, 2.24, 1.62, 2.15, 12, 0.64);
+  part(metal, 0, 0, 2.62, 1.83, 1.64, 1.54, -1);
+  for (let i = 0; i < 7; i++)
+    part(
+      i % 2 ? metal : brass,
+      0,
+      0,
+      0.61 + i * 0.26,
+      2.25 - i * 0.1,
+      1.7 - i * 0.07,
+      0.14,
+      12,
+    );
+  part(iron, 0, 0.72, 2.65, 1.55, 0.36, 0.42, 10);
+  part(light, 0, 0.94, 2.66, 0.56, 0.13, 0.31, -1);
+  for (const side of [-1, 1]) {
+    const beam = (
+      x,
+      z,
+      w,
+      h,
+      a = 0,
+      c = metal,
+      y = 0,
+      d = 0.45,
+      n = 8,
+      t = 1,
+    ) => part(c, x * side, y, z, w, d, h, n, t, a * side);
+    beam(0.55, 0.12, 0.64, 1.01, 0, iron, 0, 0.87);
+    beam(0.58, -0.31, 0.85, 0.31, 0, metal, 0.18, 1.17);
+    beam(1.24, 1.74, 0.53, 1.36, -0.48, iron);
+    beam(1.51, 1.1, 0.72, 0.75, 0, brass, 0, 0.76, -1);
+    beam(1.52, 1.79, 0.23, 1.62, 0, brass);
+    if (rig === "shuttle")
+      for (let j = 0; j < 5; j++)
+        beam(
+          1.63,
+          1.12 + j * 0.42,
+          0.32,
+          1.85,
+          1.25,
+          j % 2 ? brass : metal,
+          0.06,
+          0.48,
+          6,
+          0.05,
+        );
+    if (rig === "pine")
+      for (let j = 0; j < 5; j++)
+        beam(
+          1.62,
+          1.48 + j * 0.51,
+          1.62 - j * 0.18,
+          1.51,
+          0.18,
+          metal,
+          0,
+          0.92,
+          9,
+          0.04,
+        );
+    if (rig === "keys") {
+      beam(1.54, 2.01, 0.24, 3.4, 0, brass);
+      beam(1.54, 3.61, 1.17, 1.1, 0, metal, 0, 0.5, -1);
+      for (let j = 0; j < 3; j++)
+        beam(1.93, 0.42 + j * 0.38, 0.8, 0.18, 0, brass, 0, 0.36, 0);
+    }
+    if (rig === "gates")
+      for (let j = 0; j < 4; j++)
+        beam(
+          1.08 + j * 0.36,
+          1.66,
+          0.36,
+          3.35 - j * 0.28,
+          0,
+          j % 2 ? iron : metal,
+          0.4,
+          0.5,
+          6,
+          0.7,
+        );
+    if (rig === "ribs")
+      for (let j = 0; j < 6; j++)
+        beam(
+          1.54,
+          0.55 + j * 0.51,
+          0.48,
+          2.12,
+          -1.1 + j * 0.41,
+          metal,
+          0,
+          0.46,
+          7,
+          0.04,
+        );
+    if (rig === "crane") {
+      beam(1.28, 2.86, 0.36, 3.78, 0.88);
+      beam(2.66, 2.42, 0.08, 3.31, 0, iron);
+      beam(2.66, 0.78, 0.71, 0.86, 0, brass, 0, 0.64, 6, 0.26);
+    }
+    if (rig === "coils") {
+      beam(1.6, 2.17, 0.28, 3.9, 0, iron);
+      for (let j = 0; j < 8; j++)
+        beam(1.6, 1.33 + j * 0.34, 1.15, 0.16, 0, j % 2 ? brass : metal);
+      beam(1.6, 4.06, 0.71, 0.71, 0, light, 0, 0.71, -1);
+    }
+    if (rig === "wings" || rig === "quill")
+      for (let j = 0; j < 7; j++)
+        beam(
+          1.16 + j * 0.21,
+          2.86 - j * 0.29,
+          0.49,
+          2.62 - j * 0.19,
+          (rig === "wings" ? 0.61 : 0.16) + j * 0.14,
+          j % 2 ? metal : linen,
+          -0.55,
+          0.27,
+          5,
+          0.04,
+        );
+    if (rig === "brackets") {
+      beam(2, 1.92, 0.36, 3.26);
+      for (const t of [-1, 1])
+        beam(1.57, 1.92 + t * 1.52, 1.21, 0.34, 0, metal, 0, 0.51, 0);
+    }
+    if (rig === "books")
+      for (let j = 0; j < 7; j++) {
+        beam(
+          1.52,
+          1.09 + j * 0.41,
+          1.33,
+          0.37,
+          0,
+          j % 2 ? metal : iron,
+          0,
+          0.86,
+          0,
+        );
+        beam(1.52, 1.09 + j * 0.41, 1.04, 0.21, 0, linen, 0.43, 0.08, 0);
+      }
+    if (rig === "mirrors")
+      for (let j = 0; j < 6; j++) {
+        const a = j * 0.51;
+        beam(
+          2.18 * Math.sin(a),
+          1.79 + 2.18 * Math.cos(a),
+          0.92,
+          0.92,
+          a,
+          metal,
+          -0.5,
+          0.44,
+          6,
+          0.44,
+        );
+        beam(
+          2.18 * Math.sin(a),
+          1.79 + 2.18 * Math.cos(a),
+          0.51,
+          0.54,
+          a,
+          light,
+          -0.22,
+          0.12,
+          -1,
+        );
+      }
+  }
+}
 fs.write("public/drift/foundry.json", JSON.stringify(library));

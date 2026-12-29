@@ -27,8 +27,22 @@ for (const card of challenges) {
   page(card.docsUrl);
 }
 const directory = page("/interviews");
-for (const lesson of lessons) {
+const byStem = new Map(lessons.map(lesson => [
+  lesson.relPath.split("/").pop().replace(/\.mdx$/, ""), lesson,
+]));
+const route = read("../../../.agents/tools/reading-order.txt").trim().split(/\r?\n+/)
+  .map(stem => byStem.get(stem));
+assert.equal(route.length, lessons.length);
+
+for (const [index, lesson] of route.entries()) {
   const article = page(lesson.docsUrl);
+  const nav = article.match(/<nav class="lesson-nav"[^>]*>(.*?)<\/nav>/s)?.[1];
+  assert.ok(nav, "Missing lesson navigation for " + lesson.id);
+  assert.ok(!article.includes('data-callout="lesson-nav"'), lesson.id);
+  for (const [rel, target] of [["prev", route[index - 1]], ["next", route[index + 1]]]) {
+    const href = nav.match(new RegExp(`rel="${rel}" href="([^"]+)"`))?.[1];
+    assert.equal(href, target?.docsUrl, lesson.id + " " + rel);
+  }
   if (lesson.type === "interview") {
     const subject = "/interviews/" + lesson.topicId;
     assert.ok(directory.includes('href="' + subject + '"'), subject);

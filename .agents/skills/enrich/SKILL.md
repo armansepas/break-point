@@ -1,6 +1,6 @@
 ---
 name: enrich
-description: Deepen Break Point lessons from first principles through advanced decisions. Use for enrichment, shallow explanations, missing prerequisites, linked definitions and hover previews, worked mistakes, new learning tracks or a whole-vault tutoring pass. Includes source checks, Saffron exercises, interview practice and game catalog verification.
+description: Audit Break Point against complete official documentation and fill missing subjects, examples, linked prerequisites and hands-on practice. Use for enrichment, shallow explanations, missing prerequisites, linked definitions and hover previews, worked mistakes, new learning tracks or a whole-vault tutoring pass. Includes source checks, Saffron exercises, interview practice and game catalog verification.
 ---
 
 # Enrich
@@ -9,7 +9,7 @@ Read and apply [the teaching guide](../TEACHING.md) before drafting or reviewing
 
 Assume this is the learner’s only textbook. Cover the agreed scope from first principles through independent decisions. A learner should be able to explain the example, predict a changed result, diagnose a plausible mistake and choose where to fix it. More pages, longer prose and extra links alone do not meet this standard.
 
-Follow `AGENTS.md` (trust, freshness, MDX safety, stable IDs, git) and load both `lesson` and `interview`. Include interview questions automatically unless the human explicitly opts out. **Latest official docs into `content/raw/`** is mandatory.
+Follow `AGENTS.md` (trust, freshness, MDX safety, stable IDs, git) and load `lesson`, `practice` and `interview`. Include interview questions automatically unless the human explicitly opts out. **Latest official docs into `content/raw/`** is mandatory.
 
 ## Coverage vs Level
 
@@ -20,26 +20,34 @@ Follow `AGENTS.md` (trust, freshness, MDX safety, stable IDs, git) and load both
 
 Scope can be a whole topic (`TypeScript`), a subtopic ("generics in TypeScript"), or a cross-topic theme ("middleware in Node and Hono"). If scope or level mix is unclear, run `grill-me` first.
 
-## 1. Audit existing content
+A topic name means the full subject by default. A starter, a workshop, the existing sidebar and the features used by Saffron are possible routes through it. None sets its boundary. Keep a short first route and build the full reference alongside it. For an explicitly narrow request, record the boundary and report completion only for that slice.
 
-Read `content/notes/<Topic>/_<Topic>.mdx`, every lesson in scope, linked `content/sources/`, practice notes, and `content/notes/<Topic>/Interview/`. Record current `id:` values (never change them!) and note versions.
+## 1. Derive the syllabus independently
 
-For a whole-vault request, inventory every subject from the vault and reading order, including older lessons, scenarios, capstones and independently opened interview sets. Track each page’s starting knowledge, first unexplained term, missing decision or example, destination links and review status. Distinguish pages read and already sufficient, substantively rewritten, linked only and still needing review. Revisit shared prerequisites before dependent lessons. Preserve existing heading anchors, aliases, question numbers, challenge IDs, accepted answers and unlock conditions.
+Before using the vault as a checklist, build two inventories from scratch.
 
-## 2. Build the full syllabus from primary sources
+1. **Official material.** Find the current stable documentation roots for each owner. Fetch the navigation trees, indexes, guides, concepts, tutorials, API and configuration references, relevant standards, operations, troubleshooting, migrations and release notes into a fresh `content/raw/<date>-<slug>-enrich/` directory. Follow nested navigation, pagination, separate reference sites and linked specifications. Inspect the saved bodies for empty shells, redirects and truncation. Record versions, dates, section URLs and supporting quotes in source notes. Keep inaccessible branches open and name them.
+2. **Learner tasks.** Starting with no project, list what a person must understand, build, test, change, diagnose, recover and maintain. Include boundaries between tools, decisions the API index assumes, and cases beyond the running project. For theory, derive the questions a reader should calculate, explain, disprove or use to choose a method. Find primary sources for gaps this second pass reveals.
 
-Fetch into `content/raw/<date>-<slug>-enrich/`:
-1. Full official documentation pages in scope.
-2. API reference, spec/RFC, and recent release notes / changelogs.
-3. Official migration and pitfall guides.
+Expand every branch into teachable decisions. For references account for each public operation, form, option, default, interaction, limit, error and version difference in scope. Group equivalent entries in a worked comparison with an explicit member list. Give different behavior its own explanation and test. Reconcile each parent with its children, including pages reachable only from an index. Repeat discovery when a new dependency or missing branch surfaces. Preserve the source hierarchy so an entire omitted family is visible.
 
-Check every concept in scope for: what problem it solves, every form and option, real-code usage + alternatives, runtime behavior, edge cases/gotchas/version differences, and links to related lessons.
+## 2. Audit the vault against both inventories
 
-## 3. Show the coverage map
+Read `content/index.mdx`, the curriculum, topic maps including deferred sections, reading order, every in-scope lesson, source note, scenario, capstone and interview set. Inspect related subjects for existing teaching destinations. Record immutable IDs, aliases, anchors, question numbers, accepted answers, challenge membership and unlock conditions before editing. Preserve them throughout.
 
-Present a compact table: **concept** | **now (✓ / thin / ✗)** | **missing** | **action** (`extend [[Note]]` / `rewrite` / `new <Title>`), plus planned `<Topic> What Is New` updates and `Interview/` sets. Include prerequisite repairs, new subjects and where the learner will practise each decision. For a large scope, group the user-facing plan by subject and retain the page-level audit for verification.
-- Small scope (≤ 3 notes): state plan in 2–3 lines and execute.
-- Larger scope: present the map and wait for approval before writing.
+Maintain a **resumable coverage table** per topic in the topic map’s `## Coverage` section or a linked MDX reference map for large subjects. Use the usual map, source and navigation rules. Keep exact source links via source notes, meaningful labels and real section links. During planning use plain text for missing destinations. Never publish speculative wikilinks.
+
+| Source section or task | Reader can… | Teaching section and prerequisites | Worked case and failure | Independent practice and solution | Status and remaining work |
+| --- | --- | --- | --- | --- | --- |
+| Specific source heading or task with evidence | Observable decision | Exact anchors | Inputs and outcomes | Exact anchors | State and next action |
+
+- Start every row **unread**. Record **missing**, **thin** (say why) or **blocked** (say what is needed). Mark **covered** only after the teaching review and verification gates pass. For duplicates or material outside the agreed scope record the owner or exclusion reason. Time, difficulty and lack of a Saffron use case leave work open. Keep opt-in nerd subjects separate.
+- Read the actual linked section and try its exercise. A title, passing mention, glossary, diagram, source link, release page, interview answer or existing enriched tag cannot establish coverage. Track link-only edits separately from teaching changes.
+- For a vault pass, keep a topic-by-topic queue including older material and independent entry points. Work through shared foundations first. At each batch save the remaining rows and next task, then continue through authorized scope. On resume reconcile the table with current sources and files. Reopen affected rows after a source or prerequisite changes.
+
+## 3. Show the gaps and plan the work
+
+Summarize by branch with missing decisions, evidence of shallow teaching, prerequisite repairs, planned lessons, practice and interview sets. Include the version checkpoint and any unresolved source gaps. For up to three notes state the plan briefly and execute. For larger work present the grouped map for approval before writing unless the human has already authorized the scope. Work in dependency order. Resolve genuine scope ambiguity with `grill-me`.
 
 ## 4. Teach one decision at a time
 
@@ -48,6 +56,13 @@ Present a compact table: **concept** | **now (✓ / thin / ✗)** | **missing** 
 3. Ask the reader to predict what changes if one input changes. Show a believable wrong approach, the input that exposes it, the wrong output and exactly why it happens. Locate the fix in the right place, such as the form, service, database or report. Explain when the alternative would be appropriate.
 4. Apply the fix and rerun both cases. Add an independent variation with a collapsible worked answer. For advanced readers, examine failure recovery, trade-offs, limits and how to test the decision. Avoid repeating a generic introduction or quiz across pages.
 5. Connect the decision to its next real use. For example, follow one order through React and Next.js, a server check, a database write, a Kafka event or RabbitMQ task, a report and an assistant response. Pick the relevant steps. Explain how a failure crosses the boundary.
+
+### Require hands-on work for every substantive decision
+
+- Supply a reproducible starting point. Include setup, complete definitions or an exact link to the working fixture, commands, sample data, expected observations and a reset path. Try it from a clean disposable environment using only what the reader gets. For non-code lessons give the full inputs and work the intermediate steps by hand.
+- Work through a successful case and a failure or boundary case. Show the symptom before the diagnosis, isolate the cause, repair it and check both inputs again. Compare a credible alternative and change a constraint so the choice changes. Distinguish a project's assumptions from the documented contract of each tool.
+- Give the learner **two distinct unsolved tasks** before revealing solutions. Have them build or modify something, then diagnose a different failure from evidence. Change the setting or constraints enough to require a new decision. Include acceptance checks, progressive hints and collapsed worked solutions with reasoning, intermediate results and a near miss. Renamed variables, recall questions and copying the walkthrough do not qualify.
+- For each major branch create or deepen a linked scenario combining its decisions. For whole topics include a capstone that joins branches, introduces a failure midway and tests recovery. Reuse a scenario across rows only when each decision has an identifiable step and check. Provide a path from each lesson to practice and from each solution back to the precise explanation. Keep interview recall additional to this work.
 
 ### Link and teach prerequisites
 
@@ -66,15 +81,21 @@ Present a compact table: **concept** | **now (✓ / thin / ✗)** | **missing** 
 
 ### Publish lessons and practice
 
-- **Extend before creating.** Keep every existing `id:` intact. Split notes past ~150 lines (`organize`).
+- **Choose boundaries by learning task.** Extend a coherent explanation. Create a focused lesson when a decision needs its own setup, examples or practice. Keep the full worked path together regardless of line count. Use `organize` for structural changes and preserve existing routes and anchors.
 - **Running example:** keep one cohesive running example across the topic, progressing junior → mid → senior.
 - **MDX & citations:** valid MDX v3, fresh citations in `content/sources/`, `[!conflict]` for disagreements, `## History` for superseded facts, tag `enriched`.
 - **Living `<Topic> What Is New.mdx`:** track latest stable release vs previous checkpoint, concrete before/after examples, compatibility limits, `review_after: +1 month`.
-- **Interview bank (`content/notes/<Topic>/Interview/`):** follow `interview` skill (~12 questions per new set across easy/medium/hard/expert). Preserve all existing `Q<n>` numbers so Postgres SRS progress never breaks. Every **Learn it** link must resolve to an exact `#Heading` in the enriched `.mdx` lessons.
+- **Interview bank (`content/notes/<Topic>/Interview/`):** follow `interview` skill (cover each subtopic across easy/medium/hard/expert, expanding until every major decision is tested). Preserve all existing `Q<n>` numbers so existing SRS progress never breaks. Every **Learn it** link must resolve to an exact `#Heading` in the enriched `.mdx` lessons.
 
 Each practice question must stand alone. Give the starting facts, goal, answer format and constraints. Start the hint with an observation, then teach the next reasoning step. Hide the worked solution, explain a tempting mistake and link to the exact teaching section. Check that prompts and previews do not leak answers. Vary scenarios and inputs across difficulty levels. When preparing future battles, keep recall cards separate from published battle membership.
 
-## 5. Verify & wire up
+## 5. Challenge the coverage claim
+
+Apply [the review cases](review.md) before closing a batch. Reopen the official indexes and match every branch and leaf to the table. Then work backwards from each learner task and each assessment to its explanation, prerequisites and source. Walk from the topic map to every teaching page and exercise. Repair orphan pages, broad links, circular prerequisites and missing steps. Repeat until both passes find no new gaps.
+
+Report covered, thin, missing, unread and blocked rows by branch, with exclusions separately justified. Show a real source → section → exercise → solution path and the next unfinished task. A batch can ship as partial. Claim full coverage only for a named scope and version with all in-scope rows taught, practised and verified. Keep open gaps visible in the map. Never infer completion from page counts, passing builds or elapsed effort.
+
+## 6. Verify & wire up
 
 1. Run code verification in a scratch project and record versions in `[!ai] Verified`.
 2. Run `node .agents/tools/mermaid-check/check.mjs "content/notes/<Topic>/"*.mdx`.
