@@ -1,0 +1,257 @@
+---
+id: caching/interview/production-workflows
+title: "Caching Interview - Production Workflows"
+description: "Trace production symptoms through application and storage boundaries, then defend the recovery decision."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 caching production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [caching, enriched, interview]
+topics: ["[[_Caching]]"]
+questions: 16
+---
+
+# Caching Interview - Production Workflows
+
+These incidents use synthetic records. State what you know, what remains uncertain and the smallest test that would change your answer.
+
+## Easy
+
+### Q1 · easy · Why can a cache hit still deliver yesterday’s price?
+
+> [!tip]- Hint
+> Separate location from age.
+
+> [!success]- Answer
+> **Short answer:** A hit means a matching stored copy was used. Its underlying data can already be older than the current catalogue.
+>
+> **Why:** A browser reuses menu 1 within its lifetime after another URL changes the origin to menu 2.
+>
+> **Common wrong answer:** Fresh by policy does not prove identical to current state.
+>
+> **Learn it:** [[Caching Fetch Modes and Offline Menus#Observe a stale hit]]
+
+### Q2 · easy · Does one client cache miss imply one database query?
+
+> [!tip]- Hint
+> Name the next layer.
+
+> [!success]- Answer
+> **Short answer:** A local miss can hit the shared cache. The database may see no traffic.
+>
+> **Why:** After a local clear the server still returns 950 for the same key.
+>
+> **Common wrong answer:** A miss at one layer does not imply every layer missed.
+>
+> **Learn it:** [[Caching Client Tracking and Diagnostics#Compare two readers]]
+
+### Q3 · easy · A timer lookup returns minus one. Is the key missing?
+
+> [!tip]- Hint
+> Compare an ordinary overwrite with deletion.
+
+> [!success]- Answer
+> **Short answer:** It exists without expiration. Minus two indicates absence on the tested servers.
+>
+> **Why:** A plain replacement removed the earlier deadline. Deleting the key then returned minus two.
+>
+> **Common wrong answer:** Treating both negative values as misses hides entries without deadlines.
+>
+> **Learn it:** [[Caching TTL and Invalidation#Watch a replacement lose its deadline]]
+
+### Q4 · easy · Should a route cache sort its requested stops?
+
+> [!tip]- Hint
+> Reverse a two-stop trip.
+
+> [!success]- Answer
+> **Short answer:** Keep the specified order when it changes the answer.
+>
+> **Why:** Visiting rice then tofu can require a different journey than tofu then rice.
+>
+> **Common wrong answer:** Normalization suitable for unordered filters can merge distinct routes.
+>
+> **Learn it:** [[Caching Keys#Test whether order matters]]
+
+## Medium
+
+### Q5 · medium · Why does the browser show a 200 while the origin logged 304? #level/mid
+
+> [!tip]- Hint
+> Identify where the body was saved.
+
+> [!success]- Answer
+> **Short answer:** The browser revalidated a stored response and supplied its body to the caller.
+>
+> **Why:** The current tag matched, so the origin did not need to transfer another representation.
+>
+> **Common wrong answer:** The 304 itself did not carry the menu body.
+>
+> **Learn it:** [[Caching Fetch Modes and Offline Menus#Observe a stale hit]]
+
+### Q6 · medium · Can no-store on a fetch erase an older copy? #level/mid
+
+> [!tip]- Hint
+> Check a later forced cache read.
+
+> [!success]- Answer
+> **Short answer:** It can bypass the HTTP cache without replacing the prior entry.
+>
+> **Why:** The network returned version 2 while a later force-cache request still read version 1.
+>
+> **Common wrong answer:** Bypassing a saved value is not an eviction operation.
+>
+> **Learn it:** [[Caching HTTP Cache-Control#Separate bypass from deletion]]
+
+### Q7 · medium · Why can a local cache raise total work with ten hits per hundred? #level/mid
+
+> [!tip]- Hint
+> Include every probe.
+
+> [!success]- Answer
+> **Short answer:** A two-millisecond probe on all 100 calls costs 200 milliseconds. Ten hits each avoid eight milliseconds.
+>
+> **Why:** The 90 remaining calls cost 720, so the total is 920 against 800 directly.
+>
+> **Common wrong answer:** Counting only saved calls omits the fixed probe cost.
+>
+> **Learn it:** [[Caching Overview#Price the misses as well as the hits]]
+
+### Q8 · medium · May a service worker automatically rely on HTTP max-age for a manually saved response? #level/mid
+
+> [!tip]- Hint
+> Identify the storage API.
+
+> [!success]- Answer
+> **Short answer:** The explicit Cache API needs an application freshness policy.
+>
+> **Why:** An offline handler can find the stored response even after its HTTP freshness interval.
+>
+> **Common wrong answer:** Storing headers does not implement expiry checks in worker logic.
+>
+> **Learn it:** [[Caching Fetch Modes and Offline Menus#Keep an explicit offline copy]]
+
+## Hard
+
+### Q9 · hard · A shared store and a tracked reader both show 800. The database says 950. Where should investigation start? #level/senior
+
+> [!tip]- Hint
+> Compare adjacent systems.
+
+> [!success]- Answer
+> **Short answer:** Check publication or invalidation after the database transaction.
+>
+> **Why:** Redis tracking cannot notify a reader of a change that occurred only in PostgreSQL. Repeated client misses can reload 800.
+>
+> **Common wrong answer:** Shortening the local timer cannot repair a permanently stale upstream key.
+>
+> **Learn it:** [[Caching Client Tracking and Diagnostics#Investigate an unexpected old price]]
+
+### Q10 · hard · One thousand reads give 900 local hits and 80 shared hits. How many database calls follow? #level/senior
+
+> [!tip]- Hint
+> State whether misses can join existing work.
+
+> [!success]- Answer
+> **Short answer:** Twenty server misses remain if each unresolved request makes one shared lookup. Origin calls depend on coalescing.
+>
+> **Why:** Twenty independent loads give 20 calls. Joining them behind four loads gives four.
+>
+> **Common wrong answer:** Server miss counts and origin attempts measure different operations.
+>
+> **Learn it:** [[Caching Client Tracking and Diagnostics#Measure the layer that missed]]
+
+### Q11 · hard · A report must be under 900 seconds old. Can a 780-second-old aggregate receive 180 fresh seconds? #level/senior
+
+> [!tip]- Hint
+> Add underlying age first.
+
+> [!success]- Answer
+> **Short answer:** Only 120 seconds remain before transport or other work.
+>
+> **Why:** At the proposed endpoint the evidence is 960 seconds old. A new response date cannot renew the observation.
+>
+> **Common wrong answer:** Starting a fresh full budget at each layer spends it repeatedly.
+>
+> **Learn it:** [[Caching Scenario - Price Insights Under a Staleness Budget#Recover from a stale refresh]]
+
+### Q12 · hard · A lease expired before worker A published. Is checking the token on unlock enough? #level/senior
+
+> [!tip]- Hint
+> Separate deleting the lock from writing the value.
+
+> [!success]- Answer
+> **Short answer:** The release guard protects the next owner’s lock. Protect publication separately.
+>
+> **Why:** A may overwrite revision 4 with 3 before a careful unlock refuses to delete B’s lock.
+>
+> **Common wrong answer:** Checking ownership separately from the write can still race.
+>
+> **Learn it:** [[Caching Stampede Protection#Lose ownership before a refresh ends]]
+
+## Expert
+
+### Q13 · expert · A date matches but If-None-Match contains a different tag. Which precondition wins on this GET? #level/senior
+
+> [!tip]- Hint
+> Compare the two requests in the curl test.
+
+> [!success]- Answer
+> **Short answer:** Evaluate the tag precondition and ignore the date condition.
+>
+> **Why:** The date-only test returned 304. Adding a mismatched tag made the same resource return 200.
+>
+> **Common wrong answer:** Accepting either matching validator could hide changed content.
+>
+> **Learn it:** [[Caching HTTP Validation with ETag#Check a date against a tag]]
+
+### Q14 · expert · The browser lifetime is 30 seconds and a valid targeted CDN lifetime is 300. Which applies at a supporting edge? #level/senior
+
+> [!tip]- Hint
+> Look at the configured target list.
+
+> [!success]- Answer
+> **Short answer:** The edge selects the first applicable valid nonempty targeted field. Here that gives 300 seconds.
+>
+> **Why:** At age 45 the browser copy is stale but the edge has 255 seconds remaining.
+>
+> **Common wrong answer:** The lifetimes do not add or automatically take the minimum.
+>
+> **Learn it:** [[Caching CDNs and Shared Caches#Target one cache deliberately]]
+
+### Q15 · expert · Why can a freshly deleted shared key soon contain an older value? #level/senior
+
+> [!tip]- Hint
+> Pause the first reader after the database responds.
+
+> [!success]- Answer
+> **Short answer:** A miss that began before a write can publish its old result after deletion.
+>
+> **Why:** The paused reader obtained revision 4. A writer committed 5 and deleted the key. The late fill then published 4 with a new lifetime.
+>
+> **Common wrong answer:** Deleting again without coordinating future fills leaves the race possible.
+>
+> **Learn it:** [[Caching Capstone - Dishes API Cache Layer#Replay the fill after an edit]]
+
+### Q16 · expert · Why should a network failure and a revoked menu response follow different offline paths? #level/senior
+
+> [!tip]- Hint
+> Determine whether a response arrived.
+
+> [!success]- Answer
+> **Short answer:** A rejected network request may qualify for a labeled public fallback. An explicit denial carries different information.
+>
+> **Why:** The demonstration removes an old entry on an unexpected status and returns the live response. It handles only the named public route.
+>
+> **Common wrong answer:** Serving a saved response on every non-success can defeat the intended removal.
+>
+> **Learn it:** [[Caching Fetch Modes and Offline Menus#Decide when stale becomes unsafe]]
+
+> [!lesson-nav] Caching Interview · 1 of 1
+> [[_Caching Interview|← Previous]] · [[_Caching Interview|Interview map]] · [[_Elasticsearch|Next → Elasticsearch]]

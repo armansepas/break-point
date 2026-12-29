@@ -4,7 +4,7 @@ title: "Caching"
 description: "A kitchen sells its last soup. Mina still sees the soup on a menu she opened a minute ago. Which screen can tolerate an old copy?"
 type: map
 status: draft
-sources: ["[[src 2026-11-29 caching docs]]"]
+sources: ["[[src 2026-12-29 caching production workflows]]", "[[src 2026-11-29 caching docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -50,7 +50,9 @@ flowchart TB
   end
   A --> B
   F --> G
-  class A,B,C,D,E,F,G,H,I internal-link
+  I --> J["Caching Fetch Modes and Offline Menus"]
+  F --> K["Caching Client Tracking and Diagnostics"]
+  class J,K,A,B,C,D,E,F,G,H,I internal-link
 ```
 *Click a box to open that note. The application part and the [[Programming Fundamentals First Words#HTTP|HTTP]] part can be read in either order after the overview.*
 
@@ -61,17 +63,20 @@ flowchart TB
 | 1 | [[Caching Overview]] | what a cache is, hits and misses, what it costs | the decision to cache, and where |
 | 2 | [[Caching Patterns]] | cache-aside, read-through, write-through, write-behind, prefetch | Redis in front of `GET /dishes/:id`, view counters |
 | 3 | [[Caching Keys]] | key anatomy, normalising, hashing, what must be in the key | one key per search, however it's typed |
-| 4 | [[Caching TTL and Invalidation]] | TTLs as a staleness bound, delete on write, versioned keys, the stale-set race | edits show up at once; search pages retire together |
+| 4 | [[Caching TTL and Invalidation]] | TTLs as a staleness bound, delete on write, versioned keys, the stale-set race | invalidate after edits and retire search pages together |
 | 5 | [[Caching Stampede Protection]] | single-flight, Redis locks, TTL jitter, serve-stale-while-refreshing | 100 concurrent misses → 1 DB read |
-| 6 | [[Caching In-Memory LRU vs Redis]] | L1 vs L2, `lru-cache`, eviction policies, Redis vs Valkey | a 10-second in-process cache and a Redis that never runs out of memory |
+| 6 | [[Caching In-Memory LRU vs Redis]] | L1 vs L2, `lru-cache`, eviction policies, Redis vs Valkey | a 10-second in-process cache and an explicit memory policy |
 | 7 | [[Caching HTTP Cache-Control]] | private vs shared, freshness, the four header recipes | the right header on every route |
 | 8 | [[Caching HTTP Validation with ETag]] | ETag, `If-None-Match`, `304` | cheap revalidation for dish JSON |
 | 9 | [[Caching CDNs and Shared Caches]] | `s-maxage`, `stale-while-revalidate`, `stale-if-error`, request collapse, `Vary` | a CDN that absorbs the viral traffic |
+| 10 | [[Caching Fetch Modes and Offline Menus]] | Request modes and service workers | A labeled public fallback |
+| 11 | [[Caching Client Tracking and Diagnostics]] | Invalidation and per-layer misses | A two-connection price test |
 
 ## Practice
 
 | Kind | Note | Trains |
 |---|---|---|
+| Interview | [[_Caching Interview]] | 16 questions on browser, server and application behavior |
 | Scenario | [[Caching Scenario - Price Insights Under a Staleness Budget]] | Spending a 15-minute staleness budget across layers: TTL-only freshness, key design with every input, stampede protection on cold and stale paths (single-flight, Redis lock, serve-stale, jitter), a Redis-down fallback, and Cache-Control/ETag for the CDN. Compared against an index, a materialized view, in-process caching, prefetch and CDN-only. |
 | Capstone | [[Caching Capstone - Dishes API Cache Layer]] | Building Saffron's dishes API cache layer end to end: L1 lru-cache plus Valkey/Redis cache-aside with negative entries, versioned search keys, invalidation on write, a stampede lock, serve-stale stats, and Cache-Control and ETag/304 per route |
 
@@ -85,17 +90,32 @@ flowchart TB
 - [[System Design Observability#Follow an OpenTelemetry trace|OpenTelemetry]]: measuring hit rates and cache [[Programming Fundamentals First Words#Latency|latency]] in production
 - Redis/Valkey, `lru-cache`, Varnish: *no topic yet*
 
-## Not covered yet
+## Verification and open branches
 
-Redis client-side caching in node-redis (`clientSideCache`) · Redlock (multi-server locks) · `CDN-Cache-Control` (RFC 9213) and vendor headers like `Surrogate-Control` · service worker Cache API · the Fetch standard's `cache` modes · `Last-Modified`/`If-Modified-Since` in code · database-level caches (PostgreSQL buffer cache, materialized views) · cache metrics and alerting · semantic caching for [[AI Tokens and Language Models|LLM]] responses
-
-Source: [[src 2026-11-29 caching docs]]
+The [[src 2026-12-29 caching production workflows#Versions|current lab]] runs Node 24.22.3 with Redis 8.12.2 and Valkey 9.2.2 and checks the browser flow in Chromium. Earlier chapter observations retain their original versions. The browser and client experiments cover individual local deployments. Redlock, vendor-specific edge control, service worker upgrades, distributed failure injection, alert configuration and semantic caches remain open.
 
 ## Coverage
 
 | Decision | Study | Practice |
 | --- | --- | --- |
 | Separate price variants | [[Caching Keys#A free delivery offer leaks across town]] | [[Caching Keys#Separate price variants]] |
+
+## Further investigations
+
+| Exercise and solution | Compare |
+| --- | --- |
+| [[Caching Start Here#Separate a household from an account]] | [[Caching Keys#Separate price variants]] |
+| [[Caching Overview#Price the misses as well as the hits]] | [[Caching Client Tracking and Diagnostics#Measure the layer that missed]] |
+| [[Caching Patterns#Rebuild after a failed invalidation]] | [[Caching Client Tracking and Diagnostics#Investigate an unexpected old price]] |
+| [[Caching Keys#Test whether order matters]] | [[Caching Fetch Modes and Offline Menus#Keep an explicit offline copy]] |
+| [[Caching TTL and Invalidation#Watch a replacement lose its deadline]] | [[Caching Client Tracking and Diagnostics#Investigate an unexpected old price]] |
+| [[Caching Stampede Protection#Lose ownership before a refresh ends]] | [[Caching Patterns#Rebuild after a failed invalidation]] |
+| [[Caching In-Memory LRU vs Redis#Budget memory across replicas]] | [[Caching Client Tracking and Diagnostics#Measure the layer that missed]] |
+| [[Caching HTTP Cache-Control#Separate bypass from deletion]] | [[Caching HTTP Validation with ETag#Check a date against a tag]] |
+| [[Caching HTTP Validation with ETag#Check a date against a tag]] | [[Caching Fetch Modes and Offline Menus#Observe a stale hit]] |
+| [[Caching CDNs and Shared Caches#Target one cache deliberately]] | [[Caching HTTP Cache-Control#Two lifetimes for the site]] |
+| [[Caching Scenario - Price Insights Under a Staleness Budget#Recover from a stale refresh]] | [[Caching CDNs and Shared Caches#Target one cache deliberately]] |
+| [[Caching Capstone - Dishes API Cache Layer#Replay the fill after an edit]] | [[Caching Stampede Protection#Lose ownership before a refresh ends]] |
 
 ## Practice by lesson
 

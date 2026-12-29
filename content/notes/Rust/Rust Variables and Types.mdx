@@ -4,15 +4,15 @@ title: "Rust Variables and Types"
 description: "The first order arrives. Keep the dish title fixed, record whether the listing is open and let the order count change."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust book and releases]]"]
+sources: ["[[src 2026-12-29 rust checked values and borrows]]", "[[src 2026-12-20 rust book and releases]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+levels: [junior, mid, senior]
 aliases: []
-tags: [rust]
+tags: [rust, enriched]
 ---
 
 # Rust Variables and Types
@@ -73,6 +73,52 @@ A negative count is needed to represent a backorder. Why is adding mutability in
 > [!success]- Worked answer
 > Mutability controls reassignment. It cannot make an unsigned type represent a negative value. Choose an explicit backorder model or a suitable signed range.
 
+## When three portions meet four requests
+
+An unsigned count can hold zero but cannot hold minus one. A kitchen with three portions can fill an order for three and has zero left. An order for four must fail while leaving all three available. Both situations can look like zero on a poorly designed screen.[^lab]
+
+> [!ai] Stock experiment
+> These are three separate attempts against the same starting stock, not a sequence of sales. Use the [[Rust Setup and Cargo#Create the project|scratch project]] and replace `src/main.rs`. Run `cargo run`. Each run starts fresh.
+
+```rust
+fn main() {
+    for requested in [2, 3, 4] {
+        let stock = 3_u32;
+        println!("{requested} {:?} {} {}", stock.checked_sub(requested),
+                 stock.saturating_sub(requested), stock.wrapping_sub(requested));
+    }
+}
+```
+
+Read `3_u32` as “three stored in an [[Programming Fundamentals Bits and Overflow#Signed and unsigned|unsigned 32-bit integer]]”. The loop takes each request in order. Each dot asks that same stock value to perform a different subtraction. The `{:?}` slot prints the shape of a result. [[Rust Option and Dish Lookup#Ask for one answer|Some]] wraps a usable answer, even zero. `None` means no answer fits.[^lab]
+
+| Requested | Checked | Saturating | Wrapping |
+| --- | --- | --- | --- |
+| 2 | Some(1) | 1 | 1 |
+| 3 | Some(0) | 0 | 0 |
+| 4 | None | 0 | 4294967295 |
+
+Subtracting four from three crosses the lower [[Programming Fundamentals Bits and Overflow#Overflow|numeric boundary]]. Saturation stops at zero. Wrapping takes another step backwards from zero to the largest value. If a report suddenly shows billions of portions, check the input stock before blaming the feed. The same three and four produce that figure locally with wrapping. Inspect which calculation the report actually used.[^lab]
+
+#level/senior
+
+For an order, update stock only on `Some(remaining)`. On `None`, reject and keep three. For a reading goal of three books, a reader who finishes four really does have zero left to read. Saturation expresses that rule exactly. For a counter intentionally cycling through every number, wrapping may be required. Changing the type to a larger unsigned one still cannot represent minus one. Separate the arithmetic decision from who can reserve stock. Two tills can each read three and each decide to sell two. This exercise makes no shared reservation.
+
+### Distinguish completion from rejection
+
+Build a version with five seats. Print the seats left after independent requests for five and six, with a refusal message for six. A teammate tests only that the output never goes negative. Give a wrong implementation that passes their test and a case where that implementation is useful.
+
+> [!tip]- Hint
+> Compare the two zeroes in the middle column. Which original fact would the display need to reconstruct?
+
+> [!success]- Worked answer
+> Use `for requested in [5, 6]` with `let stock = 5_u32;`. Replace the print with `match stock.checked_sub(requested) { Some(n) => println!("left {n}"), None => println!("refused, left {stock}") }`. Expect “left 0” then “refused, left 5”. Saturation passes the sign test and loses the refusal. It works for a reading goal. Compare [[Rust Variables and Types#When three portions meet four requests|the three arithmetic choices]].
+
+> [!ai] Verified
+> Rust 1.100.1, edition 2024 produced all nine cells.
+
+[^lab]: [[src 2026-12-29 rust checked values and borrows]]
+
 ## Check yourself
 
 > [!question]- Why doesn’t open need mut?
@@ -83,11 +129,13 @@ A negative count is needed to represent a backorder. Why is adding mutability in
 
 ## Related
 
+Apply this rule in [[Rust Capstone - Five Bowls Left#Build the planner|the five-bowl order planner]].
+
 [[_Rust|Rust course]] · [[_Saffron|Saffron]]
 
 [^1]: [[src 2026-12-20 rust book and releases]] §§3.1–3.2 and 3.5, variables, integers, booleans and printing.
 
 [^focus]: [[src 2026-12-20 rust book and releases]]
 
-> [!lesson-nav] Rust · 2 of 18
+> [!lesson-nav] Rust · 2 of 19
 > [[Rust Setup and Cargo|← Previous]] · [[_Rust|Topic map]] · [[Rust Functions and Decisions|Next → Functions and Decisions]]

@@ -4,7 +4,7 @@ title: "Programming Fundamentals Bits and Overflow"
 description: "Count eight patterns on paper and discover what happens when a counter runs out of room."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 number and text foundations]]"]
+sources: ["[[src 2026-12-29 reasoning with data]]", "[[src 2026-12-27 number and text foundations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -88,6 +88,46 @@ A dashboard subtracts 6 from 2 and reports four departures. Under which assumpti
 > With arrivals only and fewer than eight between readings, the forward distance is 4. Twelve arrivals give the same reading. Sample more often or record wraps separately.
 >
 > [[Programming Fundamentals Bits and Overflow#Overflow|Review the reasoning]].
+
+## Read a negative temperature
+
+Two’s complement is a way to encode positive and negative integers in a fixed number of bits. In an eight-bit signed number the leftmost position is worth negative 128. The other seven still contribute 64, 32, 16, 8, 4, 2 and 1. The pattern 11111110 therefore means negative two.[^labs]
+
+#level/mid
+
+> [!ai] Field reading
+> A greenhouse sensor sends one signed byte per reading. Its installation guide for this exercise defines the unit as whole degrees Celsius. A replacement dashboard reads 254 degrees during a frost. Could the bytes still be correct?
+
+Read 11111110 as unsigned. Add 128, 64, 32, 16, 8, 4 and 2 to get 254. As signed, replace the first 128 with negative 128. The other positions total 126, so the answer is negative two. This also explains the shortcut for a high bit of one. Subtract 256 from the unsigned reading. For 00000101 the high bit is zero, so both interpretations give five.
+
+Use Go 1.27.5. Save as `main.go` and run `go run main.go` in a fresh directory. The list contains sample bytes. The underscore ignores each position while `raw` receives its value. The format `%08b` prints eight binary positions padded with zeros. Each `%d` prints a whole number in ordinary decimal digits.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+    for _, raw := range []uint8{5, 127, 128, 254, 255} {
+        fmt.Printf("%08b %d %d\n", raw, raw, int8(raw))
+    }
+}
+```
+
+> [!ai] Verified with Go 1.27.5
+> Reading the five inputs as signed produces 5, 127, −128, −2 and −1. The byte pattern never changed. The conversion operates on a variable so all five inputs can be tested at runtime.
+
+## Decide whether a reading is an error
+
+A second sensor documents 255 as the unsigned code for a disconnected probe. A developer converts every byte to a signed temperature first and reports negative one for a disconnected unit. Design a decoder for this particular model and a test that fails under the wrong decoder.
+
+> [!tip]- Separate device agreements
+> Compare what 255 means for each device model. Which information identifies the correct interpretation?
+
+> [!success]- Preserve the model and raw byte
+> Choose the decoder from the model identifier. For the second model, check the reserved code first and return unavailable for 255. Decode ordinary values according to that model’s specification. For the original signed device preserve negative one. Test both devices with the same 255 and with an ordinary five. A blanket ban on negative one would lose a legitimate observation.
+
+[^labs]: [[src 2026-12-29 reasoning with data#Representing quantities]]
 
 [^guide]: [[src 2026-12-27 number and text foundations]]
 

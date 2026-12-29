@@ -4,7 +4,7 @@ title: "Caching Stampede Protection"
 description: "A popular list expires as hundreds of users refresh. What protects the database?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 caching docs]]"]
+sources: ["[[src 2026-12-29 caching production workflows]]", "[[src 2026-11-29 caching docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -209,6 +209,20 @@ One hundred different menus expire on the hour. Each key is loaded exactly once,
 >
 > Compare [[Caching Stampede Protection#4. Jitter: don't let keys expire together|spreading expirations across keys]] with [[System Design Reliability Patterns#3. Backoff and jitter|spacing out repeated attempts]].
 
+## Lose ownership before a refresh ends
+
+Worker A acquires a lease at second 0 for five seconds and reads revision 3. At second 6 worker B acquires the expired lease and publishes revision 4. A resumes at second 7. Can comparing ownership only when releasing prevent all harm?[^trial]
+
+> [!tip]- Hint
+> Test the changed requirement in [[Caching Patterns#Rebuild after a failed invalidation]] before choosing a repair.
+
+> [!success]- Worked answer
+> It can keep A from deleting B’s lock if the comparison and deletion are atomic. It cannot stop a separate unguarded publication of 3. Protect the publication itself with a current ownership or revision check where the value is stored. A separate check followed by a write can race again.
+>
+> Pause A after its read and let B finish first. Require the stored value to remain 4. If the protected operation is a payment, enforce identity at the payment boundary regardless of cache leadership.
+
+[^trial]: [[src 2026-12-29 caching production workflows#Tracking]]
+
 ## Check yourself
 
 > [!question]- Single-flight is in place, yet 4 API processes still send 4 queries. Why, and what fixes it?
@@ -237,5 +251,5 @@ One hundred different menus expire on the hour. Each key is loaded exactly once,
 
 [^focus]: [[src 2026-11-29 caching docs]]
 
-> [!lesson-nav] Caching · 6 of 12
+> [!lesson-nav] Caching · 6 of 14
 > [[Caching TTL and Invalidation|← Previous]] · [[_Caching|Topic map]] · [[Caching In-Memory LRU vs Redis|Next → In-Memory LRU vs Redis]]

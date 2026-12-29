@@ -4,13 +4,13 @@ title: "Web Scraping Pagination"
 description: "The next-page link points to a page we already visited. What stops an endless import?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-scraping docs]]"]
+sources: ["[[src 2026-12-29 pagination base changes]]", "[[src 2026-11-29 web-scraping docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [pagination, next page, crawl pages, cursor pagination]
 tags: [web-scraping, python, crawling]
 ---
@@ -107,10 +107,10 @@ def crawl_api(client: httpx.Client, start_url: str) -> Iterator[dict[str, str]]:
     while url:
         data = get_with_retry(client, url).json()                        # no HTML parsing at all
         yield from data["dishes"]
-        url = urljoin(start_url, data["next"]) if data["next"] else None # the server says where the end is
+        url = urljoin(url, data["next"]) if data["next"] else None # the server says where the end is
 # → 100 {'title': 'Lemon Rice Bowl', 'restaurant': 'Olive, Rice and Thyme', …}
 ```
-Finding endpoints like this is covered in [[Web Scraping Use an API Instead]].
+This short loop assumes a trusted fixture with a terminating chain. For changing paths, repeats and a page limit, use [[Web Scraping Pagination#The third page moved|the bounded example below]]. Finding endpoints like this is covered in [[Web Scraping Use an API Instead]].
 
 ## Gotchas
 
@@ -158,6 +158,72 @@ A later link begins with `/page3`. Why does string concatenation produce the wro
 > [!success]- Worked answer
 > The leading slash refers to the site root. Resolve it to `https://example.test/page3` and check the resulting destination remains in the allowed fixture scope.
 
+## The third page moved
+
+A relative link such as `3` borrows its directory from the page containing it. A catalogue starts under `/list/`, moves to `/archive/2` and offers `3`. The next page belongs under `/archive/`. Using the start address again silently sends the reader to the wrong directory.[^lab]
+
+> [!ai] Offline catalogue
+> Save as `pages.py` and run `python3.13 pages.py`. A dictionary stands in for a website. Each key is a complete [[Programming Fundamentals First Words#URL|address]] and each value is its next link. There are no network requests. Rerun to reset.
+
+```python
+from urllib.parse import urldefrag, urljoin, urlsplit
+
+start = "https://menu.test/list/1"
+
+def walk(pages, budget):
+    current = start
+    seen = set()
+    while True:
+        parts = urlsplit(current)
+        if (parts.scheme, parts.netloc) != ("https", "menu.test"):
+            return "outside"
+        if current in seen:
+            return "repeat"
+        if len(seen) >= budget:
+            return "budget"
+        seen.add(current)
+        print("read", current)
+        link = pages[current]
+        if link is None:
+            return "complete"
+        current = urldefrag(urljoin(current, link)).url
+
+for last, budget in [(None, 3), ("#top", 3), ("//other.test/", 3), (None, 2)]:
+    pages = {start: "/archive/2", "https://menu.test/archive/2": "3",
+             "https://menu.test/archive/3": last}
+    print(walk(pages, budget))
+```
+
+Read the first three lines of output. The first link starts with a slash and replaces the path. The second has no leading slash and replaces the last path component. Now replace `urljoin(current, link)` with `urljoin(start, link)`. The third lookup raises `KeyError` for `/list/3`. A missing page and a wrong base can look identical until you compare the printed key with the saved links. Restore `current` and check all four runs.[^lab]
+
+| Last link and budget | Reads | Exit |
+| --- | --- | --- |
+| None, 3 | 1, 2, 3 | complete |
+| #top, 3 | 1, 2, 3 | repeat |
+| //other.test/, 3 | 1, 2, 3 | outside |
+| None, 2 | 1, 2 | budget |
+
+The fragment `#top` selects a place inside a document. Removing it with `urldefrag` exposes a repeated page. The double slash changes the host, so the check rejects the destination before lookup. The visited set tracks page addresses. A separate item identifier is needed to spot the same dish on two different pages. Checking the limit after scope and repetition makes the reported reason deterministic when several conditions coincide.[^lab]
+
+#level/senior
+
+Keep the previous complete menu when a run stops early. A partial list cannot prove that omitted dishes were removed. A resumable archive can instead save each accepted page with the next address and replay the last page safely by stable item ID. This toy comparison accepts one exact scheme and host spelling. A live fetcher must also handle redirects and apply access rules at each destination. A client-rendered application may use fragments for different screens, so decide whether you are collecting documents or screen states first.[^lab]
+
+### Separate the last page from a cutoff
+
+Build a two-page fixture starting at the same address. Its first link is `?page=2`. The second link is initially absent, then changes to `#more`. Predict the second address and both outcomes at budget two. At budget one, may the importer remove old dishes?
+
+> [!tip]- Hint
+> A query replaces the query component while keeping the path. Check whether the second page was read before deciding what its missing link proves.
+
+> [!success]- Worked answer
+> Use `pages = {start: "?page=2", start + "?page=2": None}`. Require `walk(pages, 2) == "complete"`. Set `pages[start + "?page=2"] = "#more"` and expect repeat. With one read the result is budget in both versions. Keep the old menu because page two was never observed. Trace [[Web Scraping Pagination#The third page moved|the stop checks]].
+
+> [!ai] Verified
+> CPython 3.13.3 reproduced the wrong-base exception and all four stop reasons without sending a request.
+
+[^lab]: [[src 2026-12-29 pagination base changes]]
+
 ## Check yourself
 
 > [!question]- Why follow `rel="next"` instead of looping `page=1..N`?
@@ -167,7 +233,7 @@ A later link begins with `/page3`. Why does string concatenation produce the wro
 > No next link; a [[Programming Fundamentals First Words#URL|URL]] already seen (or disallowed by robots.txt); `max_pages` reached.
 
 > [!question]- Why is `crawl_pages` a generator?
-> It streams results: the caller can store each page's dishes right away, and memory stays flat on long crawls.
+> It streams results: the caller can store each page's dishes right away, and need not retain every dish. The visited-address set still grows with the number of pages.
 
 > [!ai]- Earlier checks (2026-11-29, httpx 0.29.0, beautifulsoup4 4.15.0, Python 3.14.10)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.

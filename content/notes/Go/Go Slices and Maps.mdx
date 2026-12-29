@@ -4,13 +4,13 @@ title: "Go Slices and Maps"
 description: "We need dishes in display order and a quick lookup by ID. Which structure fits each task?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
+sources: ["[[src 2026-12-29 go slice ownership]]", "[[src 2026-12-27 saffron go dispatch]]", "[[src 2026-11-29 go docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [Go slices, Go maps, append, slices package, maps package, range over func]
 tags: [enriched, go, golang, collections]
 ---
@@ -54,6 +54,9 @@ flowchart LR
 ## How it works
 
 ### 1. Slices: make, append, len, cap
+
+A slice describes a stretch of an array. For a three-dish menu, `menu[:2]` shows two dishes and can still reach the third by growing. Compare [[Go Slices and Maps#The menu that changed before append|what changes when growth is limited]].[^lab]
+
 **Pattern**
 ```go
 s := make([]T, 0, n)   // length 0, capacity n: room for n appends without reallocating
@@ -71,12 +74,15 @@ for _, j := range s.dishes {         // range over a map: key, value (we skip th
 ```
 
 ### 2. The aliasing trap, observed
+
+Aliasing means two names reach the same storage. Set `first2[0]` to “golang” and the original list changes too. Count the visible elements separately from the room available for appending.[^lab]
+
 ```go
 tags := []string{"go", "backend", "vegan"}
 first2 := tags[:2]              // shares tags' array
 first2[0] = "golang"            // tags is now [golang backend vegan]
 first2 = append(first2, "OOPS") // fits in cap 3 → overwrites tags[2]
-// tags: [enriched, golang backend OOPS]
+// tags now holds [golang backend OOPS]
 
 safe := slices.Clone(tags[:2])  // a new array
 safe = append(safe, "ok")       // tags untouched
@@ -111,7 +117,7 @@ n, ok := counts["rust"]             // 0 false
 | map keys, sorted | `slices.Sorted(maps.Keys(counts))` |
 | compare | `slices.Equal(a, b)` |
 
-**In menu:** newest dishes first, ties broken by ID (map order is random, so sorting makes output stable).
+**In menu:** newest dishes first, ties broken by ID (map iteration order is unspecified, so sorting makes output stable).
 ```go
 slices.SortFunc(out, func(a, b Dish) int {
 	if c := b.PostedAt.Compare(a.PostedAt); c != 0 { // b before a = descending
@@ -135,7 +141,7 @@ for i, t := range slices.Backward(keys) { // 1 sql, then 0 go
 > [!warning] Writing to a nil map panics
 > `var m map[string]int; m["x"] = 1` crashes with *"assignment to entry in nil map"* (real output). Reading a nil map is fine and returns zero values.[^3] Always `make` it, as `NewMemStore` does.
 
-> [!warning] Map iteration order is random
+> [!warning] Map iteration order is unspecified
 > Don't rely on it for output or tests. Sort the keys or the result first.
 
 > [!warning] Maps aren't safe for concurrent writes
@@ -184,6 +190,72 @@ A test that only appends sometimes leaves the source untouched. Why is an indexe
 
 > [!success]- Worked answer
 > Append may allocate a new backing array when capacity runs out. Writing an existing index exercises the current shared storage directly.
+
+## The menu that changed before append
+
+A slice is a view into an [[Programming Fundamentals First Words#Array|array]] of elements. A two-item card can share the first two positions of a three-item menu. Its length says how many items it shows now. Its capacity says how far it can grow before needing another array.[^lab]
+
+> [!ai] A preview must leave the menu intact
+> The customer sees rice, soup and tea. An editor changes rice to wrap on a preview and adds water. Save this independent experiment as `card.go` and run `go run card.go` with Go 1.27. Each loop starts from a fresh menu.
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	for _, mode := range []string{"view", "limit", "clone"} {
+		menu := []string{"rice", "soup", "tea"}
+		card := menu[:2]
+		switch mode {
+		case "limit":
+			card = menu[:2:2]
+		case "clone":
+			card = slices.Clone(card)
+		}
+		card[0] = "wrap"
+		card = append(card, "water")
+		fmt.Println(mode, menu, card)
+	}
+
+	groups := [][]string{{"hot"}, {"cold"}}
+	copyOfGroups := slices.Clone(groups)
+	copyOfGroups[0][0] = "mild"
+	fmt.Println(groups)
+}
+```
+
+In `menu[:2]` start at zero and stop before position two. The resulting capacity is three. In `menu[:2:2]` the final `2` sets the maximum end, so capacity is two. The `switch` chooses a preparation step. The first case we run, view, matches no branch and keeps the original view. All three cards finish as `[wrap soup water]`. Predict which menu still serves tea.[^lab]
+
+| Mode | After the indexed edit | Menu after append |
+| --- | --- | --- |
+| view | wrap soup tea | wrap soup water |
+| limit | wrap soup tea | wrap soup tea |
+| clone | rice soup tea | rice soup tea |
+
+The limit stops append from overwriting tea because the third item needs new storage. The earlier assignment already changed rice. Move the edit below append and the limited case can look safe. Test both operations in the original order before deciding whether the array is independent. Use a capacity limit for a reader allowed to extend its own list but trusted to leave the existing entries alone. Give an editor independent storage.[^lab]
+
+#level/senior
+
+A different application stores a row of tags for each shipment. `[][]string` is a slice whose elements are themselves slices. The outer clone copies two views. The program prints `[[mild] [cold]]` because both first views still reach the same string slot. Add `copyOfGroups[0] = slices.Clone(copyOfGroups[0])` immediately before the nested edit. Rerun and require `[[hot] [cold]]`. Copy only the row you change when all untouched rows remain read-only. If callers can edit any row later, isolate every editable row before handing it out.[^lab]
+
+### Protect a seating plan
+
+Two rows of seats contain A and B. A preview may replace B and append C to that second row. Build a regression test that detects damage before the append. Why might comparing only the final row lengths miss it?
+
+> [!tip]- Hint
+> A row has its own storage even after you copy the list of rows. Check its first value before growing it.
+
+> [!success]- Worked answer
+> Start with `rows := [][]string{{"A"}, {"B"}}`, then `preview := slices.Clone(rows)` and `preview[1] = slices.Clone(preview[1])`. Set `preview[1][0] = "D"` and require `rows[1][0] == "B"` before `preview[1] = append(preview[1], "C")`. Expect the preview row D, C and the original B. Omitting the second clone can change B to D without changing either original length. Compare [[Go Slices and Maps#The menu that changed before append|the two writes]].
+
+> [!ai] Verified
+> Go 1.27.5 on Linux reproduced all three menus and both nested outcomes.
+
+[^lab]: [[src 2026-12-29 go slice ownership]]
 
 ## Check yourself
 

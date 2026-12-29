@@ -4,15 +4,15 @@ title: "Rust Ownership and Borrowing"
 description: "The dish card needs the title, and the menu needs it again for a summary. Pass the card permission to read it while the menu keeps ownership."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust book and releases]]"]
+sources: ["[[src 2026-12-29 rust checked values and borrows]]", "[[src 2026-12-20 rust book and releases]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+levels: [junior, mid, senior]
 aliases: []
-tags: [rust]
+tags: [rust, enriched]
 ---
 
 # Rust Ownership and Borrowing
@@ -52,7 +52,7 @@ The [[Programming Fundamentals First Words#Compiler|compiler]] points to the lat
 
 ## Borrow for the duration of the call
 
-**Pattern** — A reader can accept `&T`, a shared reference to a value of type `T`. Call it with `&value`. Creating that reference is called borrowing. The owner keeps the value.[^1]
+A borrowed reader can print “Rice” while the caller keeps its string for a second print. A reader can accept `&T`, a shared reference to a value of type `T`. Call it with `&value`. Creating that reference is called borrowing. The owner keeps the value.[^1]
 
 ```mermaid
 sequenceDiagram
@@ -124,6 +124,70 @@ Validation must now retain a title after the caller discards it. Which assumptio
 > [!success]- Worked answer
 > The stored value needs an owner that survives the call. Move the string when the caller is finished or deliberately create an owned copy when both need it.
 
+## When the reader keeps the result
+
+A lifetime describes the span in which a reference can be used. A menu can lend the name “Rice” for a whole shift. A lunchtime sign can lend “Lunch” only until the sign is removed. A helper that may return either name has to respect both limits.[^lab]
+
+> [!ai] Reproduce the failure
+> This variation of the Rust Book’s `longest` example chooses a promotional label. In a fresh [[Rust Setup and Cargo#Create the project|Cargo project]] replace `src/main.rs` and run `cargo check`. Predict which line still needs the sign.
+
+```rust
+fn choose<'a>(base: &'a str, offer: &'a str) -> &'a str {
+    if offer.is_empty() { base } else { offer }
+}
+
+fn main() {
+    let base = String::from("Rice");
+    let label;
+    {
+        let offer = String::from("Lunch");
+        label = choose(&base, &offer);
+    }
+    println!("{label}");
+}
+```
+
+Read `&str` as a [[Rust String Slices#What does the printer actually need?|borrowed view of text]]. In `choose<'a>`, the apostrophe introduces a name for a lifetime. Both inputs promise to be readable for that interval. The arrow lends the result for the same interval. The owners can have different lifetimes. The shorter overlap limits the promise.[^lab]
+
+Follow the braces. The inner block creates `offer`. The helper selects its nonempty text. The closing brace drops the owner and the following print still wants to read it. Look for E0597. Compare E0382 in [[Rust Ownership and Borrowing#First, lose the title|the earlier move]]. Neither input moved here. Moving the print into the block makes both sources available.[^lab]
+
+Change `"Lunch"` to `""`. Now the helper would select the long-lived base. Predict the compiler result. E0597 remains because the caller relies on the declared relationship even when a human can see which branch would run.[^lab]
+
+### Send a label to a later shift
+
+A receipt needs a snapshot that still says “Lunch” after the sign disappears. Replace the assignment with `label = choose(&base, &offer).to_owned();` and run `cargo run`. It copies the selected text while both sources are live. The independent string prints Lunch, or Rice with the empty offer. Restore each input to test both branches.[^lab]
+
+#level/senior
+
+If a second application always returns the original account name and only uses a temporary note for logging, give only the account and result the same lifetime. For example, `fn name<'a>(account: &'a str, _note: &str) -> &'a str { account }`. Now the note can expire first. Changing the body to return the note would break the promise. Avoid copying a large account name per log entry when every reader finishes before the account disappears.
+
+A different failure occurs when the helper itself builds the text. Replace the whole file with this rejected example and run `cargo check`.[^lab]
+
+```rust
+fn bad() -> &'static str {
+    let label = String::from("Lunch");
+    &label
+}
+fn main() { println!("{}", bad()); }
+```
+
+E0515 points at the return expression. `'static` would promise that the text can remain valid throughout the program. Writing the promise cannot keep the local allocation alive. Return `String` and use `label` as the final expression to move ownership out. A genuinely constant sign could simply return the literal `"Lunch"`.[^lab]
+
+### Archive a renamed exhibit
+
+A museum prints a borrowed exhibit name now and stores a label for tomorrow. Build one version that prints inside the owner’s scope and another that stores the selected text outside it. Then diagnose a rejected change that ties the output to a temporary language code even though the function always returns the original name.
+
+> [!tip]- Hint
+> Mark the last read in each version. Can the returned bytes ever come from the code?
+
+> [!success]- Worked answer
+> Use `println!("{}", choose(&base, &offer));` inside the block for the live sign and remove the outer print and unused declaration. For the archive use [[Rust Ownership and Borrowing#Send a label to a later shift|the owned assignment]]. Verify both the temporary title and the empty fallback. For the original-only function use the `name` signature above. Promising the same lifetime for the language code unnecessarily restricts the caller. If the code later supplies fallback text, revisit that signature.
+
+> [!ai] Verified
+> Rust 1.100.1, edition 2024 rejected both borrowed versions with E0597, printed Lunch and Rice with owned results and rejected the local return with E0515.
+
+[^lab]: [[src 2026-12-29 rust checked values and borrows]]
+
 ## Check yourself
 
 > [!question]- Why does changing only the call fail?
@@ -140,5 +204,5 @@ Validation must now retain a title after the caller discards it. Which assumptio
 
 [^focus]: [[src 2026-12-20 rust book and releases]]
 
-> [!lesson-nav] Rust · 4 of 18
+> [!lesson-nav] Rust · 4 of 19
 > [[Rust Functions and Decisions|← Previous]] · [[_Rust|Topic map]] · [[Rust String Slices|Next → String Slices]]

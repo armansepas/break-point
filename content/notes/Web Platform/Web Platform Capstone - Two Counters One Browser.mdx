@@ -1,0 +1,190 @@
+---
+id: web-platform/two-counters-one-browser
+title: "Web Platform Capstone - Two Counters One Browser"
+description: "Prove whether a blocked checkout changed data, trace a redirected POST and keep two tabs separate."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 browser boundary experiments]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [web, http, browser]
+---
+
+# Web Platform Capstone - Two Counters One Browser
+
+A customer taps Save. The kiosk reports a network error. At the second counter a receipt has already printed. Before asking the customer to try again, prove whether the browser sent the order and whether the service accepted it. This project separates four observations that often get lumped together as “the request worked”.[^guide]
+
+## Build two local origins
+
+An origin identifies an address by scheme, host and port. Port 4291 serves a page. Port 4292 is the counter API. Both run on this machine, but a script reading from the second address crosses an [[Web Platform Overview#Two doors into one machine|origin boundary]]. A URL such as `/save` supplies the remaining path.
+
+In a clean folder with Node 24.22.3 save this as `desk.mjs`. Start it with `node desk.mjs`. Open `http://127.0.0.1:4291/` in a new private browser window and use its developer console. Leave the terminal visible. Use only synthetic data. This lab deliberately accepts an unprotected test write and logs a boolean for a dummy cookie. It has no payment integration or persistent orders. Never expose it to a network.
+
+```js
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+
+const app = 'http://127.0.0.1:4291'
+const api = 'http://127.0.0.1:4292'
+let changes = 0
+const servers = []
+for (const port of [4291, 4292]) {
+  const server = createServer(async (req, res) => {
+    const path = req.url
+    const method = req.method
+    const seen = req.headers.cookie?.includes('lab=present') ?? false
+    console.log(port, method, path, 'cookie', seen)
+    res.setHeader('Cache-Control', 'no-store')
+    if (path === '/') {
+      res.setHeader('Content-Type', 'text/html')
+      return res.end('<title>Desk</title>Open the console.')
+    }
+    if (path === '/open') {
+      res.setHeader('Set-Cookie', 'lab=present; Path=/desk; HttpOnly; SameSite=Lax')
+      return res.end('ready')
+    }
+    if (method === 'OPTIONS' && path === '/deny') {
+      res.writeHead(403)
+      return res.end()
+    }
+    if (req.headers.origin === app && path !== '/hidden') {
+      res.setHeader('Access-Control-Allow-Origin', app)
+      res.setHeader('Vary', 'Origin')
+      res.setHeader('Access-Control-Allow-Credentials', 'true')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, GET')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      if (path === '/exposed') res.setHeader('Access-Control-Expose-Headers', 'X-Receipt')
+    }
+    if (method === 'OPTIONS') {
+      res.writeHead(204)
+      return res.end()
+    }
+    if (path === '/303' || path === '/307') {
+      res.writeHead(Number(path.slice(1)), { Location: '/result' })
+      return res.end()
+    }
+    let body = ''
+    for await (const part of req) body += part
+    if (method === 'POST' && ['/save', '/hidden', '/deny'].includes(path)) changes++
+    res.setHeader('X-Receipt', 'r7')
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ method, body, seen, changes }))
+  })
+  server.listen(port, '127.0.0.1')
+  await once(server, 'listening')
+  servers.push(server)
+}
+console.log('Open', app, 'and', api)
+```
+
+The counter `changes` increases only on selected POST paths. A request for permission is called OPTIONS. It does not increment the counter. The server logs the method before making any decision. The browser checks the response before sharing it with page JavaScript. These are different moments.[^guide]
+
+```mermaid
+sequenceDiagram
+  participant U as Kiosk script
+  participant B as Browser
+  participant A as Counter
+  U->>B: Save JSON
+  B->>A: OPTIONS deny
+  A-->>B: 403
+  B-->>U: Rejection
+  U->>B: Save plain text
+  B->>A: POST hidden
+  A-->>B: Changed once without permission header
+  B-->>U: Rejection
+  U->>B: Save JSON
+  B->>A: OPTIONS save
+  A-->>B: Allowed
+  B->>A: POST save
+  A-->>B: Changed twice
+  B-->>U: Readable confirmation
+```
+
+The arrows describe a clean run. Cached permission checks can change the visible OPTIONS count. Compare the actual POSTs and server state.[^guide]
+
+## Produce two identical errors
+
+Before running this console block, predict the value at `/save`. The loop waits for each response so we can compare the terminal after each step. The browser supplies the type of a string when we omit the explicit JSON type.[^guide]
+
+```js
+{
+  const counter = 'http://127.0.0.1:4292'
+  for (const path of ['/deny', '/hidden', '/save', '/303', '/307']) {
+    try {
+      const r = await fetch(counter + path, {
+        method: 'POST', body: '{}',
+        headers: path === '/hidden' ? {} : { 'Content-Type': 'application/json' }
+      })
+      const { method, body, changes } = await r.json()
+      console.log(path, method, JSON.stringify(body), changes)
+    } catch (error) { console.log(path, error.name) }
+  }
+}
+```
+
+| Path | What the page sees | What the service observed |
+| --- | --- | --- |
+| /deny | TypeError | OPTIONS refused, zero writes |
+| /hidden | TypeError | POST reached the handler, one write |
+| /save | POST with the original body, 2 | A second write after successful permission |
+| /303 | GET with an empty body, 2 | The browser followed to /result as a read |
+| /307 | POST with the original body, 2 | The browser sent the body again to /result |
+
+The final two paths do not change this counter. Inspect [[Web Platform HTTP Status Codes#A redirect can change the next operation|the redirect decision]] before using either pattern in a real checkout.
+
+### Recover a lost answer
+
+The UI showed two failures, yet only one failed to reach the write. Under the stated counting rule, `/save` returning two proves one earlier write. It does not prove which real customer owns an effect. In [[Next.js POST Requests and Live Receipts#Reproduce a lost receipt|the ticket office]] replace the anonymous counter with an operation identity, then simulate a lost response.
+
+> [!ai] Repair exercise
+> Repair disclosure for the allowed kiosk without making every origin trusted. Keep the refusal on `/deny`. Require readable confirmations for both of the other writes and no change to their count. Repeat with a different origin and explain why preventing disclosure alone cannot authorize writes.
+
+> [!tip]- Trace the branch after body delivery
+> The browser saw the response after the counter had already increased. Inspect the condition that chooses which path receives the allow-origin header.
+
+> [!success]- Worked repair
+> Remove only the `path !== '/hidden'` restriction from the branch that already checks the exact application origin. Restart the server to reset the counter. The formerly hidden response should now report one. The next write should still report two. Preserve the origin check. A different origin may still be able to send a simple request. An actual product needs an authenticated, authorized operation with suitable request protection. See [[Auth Concepts CSRF and SameSite#Test the entry points separately|the address-change matrix]].
+
+## Carry a cookie across ports
+
+A cookie's matching rules differ from origin checks. This marker is protected against direct script reads and restricted to a path. The service reports only its presence. Start again with the original server. Run the following code in the console on port 4291.[^guide]
+
+```js
+{
+  await fetch('/open')
+  for (const path of ['/desk', '/desk/item', '/desk2', '/exposed']) {
+    const r = await fetch('http://127.0.0.1:4292' + path, { credentials: 'include' })
+    console.log(path, (await r.json()).seen, r.headers.get('x-receipt'))
+  }
+}
+```
+
+Expect `true null`, `true null`, `false null`, then `false r7`. The cookie path and the permission to read the response field are independent. Inspect [[Web Platform Cookies#A cookie can travel without being readable|the cookie cases]] and [[Web Platform HTTP Headers#The network panel sees more than the page|the header cases]].
+
+## Make the counter survive a tab change
+
+Read [[Web Platform Web Storage#Two windows disagree about a draft|the two-window experiment]]. Choose which tab should receive an unfinished draft and which should receive the new color preference. Then run [[Web Platform IndexedDB#A successful request can still disappear|the cancelled transaction]]. An optimistic screen needs a recovery state if a local write aborts. A local commit alone cannot prove the remote counter accepted a sale.[^storage]
+
+> [!ai] Acceptance test
+> Draw one row each for denied preflight, hidden confirmation, a local draft that rolled back and a successful browser receipt. Include the final request, the local record, the server count and the next safe action. Mark any fact you cannot establish from the experiment.
+
+> [!success]- Worked review
+> A refused preflight left zero server writes. The hidden response followed one server write, so reconcile before retry. A failed local transaction proves only that its own changes rolled back. Check whether remote work ran independently. A readable receipt identifies a response. Tie it to the intended purchase and distinguish it from a saved local draft before clearing that draft.
+
+## Reset and verify
+
+Stop the server with Ctrl+C, close the temporary browser context and start fresh. The in-memory counter resets when the process exits. Browser storage has a separate lifetime. A process restart alone is insufficient for a cold browser test.
+
+> [!ai] Verified on Chromium 145.0.7632.6
+> The two rejection paths, final counter, two redirect outcomes, four cookie/header combinations, two-window event and both transaction results were asserted with a disposable Playwright context. No remote account or real payment was involved. The configuration repair above is a separate learner variation.
+
+[^guide]: [[src 2026-12-29 browser boundary experiments#Requests]]
+[^storage]: [[src 2026-12-29 browser boundary experiments#Storage]]
+
+> [!lesson-nav] Web Platform · 12 of 12
+> [[Web Platform Scenario - Sign-In Works in Postman but Not in the Browser|← Previous]] · [[_Web Platform|Topic map]] · [[_JavaScript|Next → JavaScript]]

@@ -4,7 +4,7 @@ title: "Programming Fundamentals Precision and BigInt"
 description: "Recognize three different number failures and choose a representation for prices, counts and receipt IDs."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 number and text foundations]]"]
+sources: ["[[src 2026-12-29 reasoning with data]]", "[[src 2026-12-27 number and text foundations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -85,6 +85,56 @@ A developer applies BigInt after the ordinary number parser. Both orders still o
 > Pass the original digits to BigInt when integer arithmetic is necessary. If the server already emitted a JSON number and parsing rounded it, change the wire representation to a string first.
 >
 > [[Programming Fundamentals Precision and BigInt#BigInt|Review the reasoning]].
+
+## Split a remainder without losing a cent
+
+A remainder is what stays after taking as many equal whole groups as fit. Ten cents shared across three tickets gives each ticket three cents with one cent left. Repeating the rounded share three times would account for only nine.[^labs]
+
+#level/mid
+
+> [!ai] Allocation policy
+> A theatre distributes one discount over equal-price tickets. Each ticket can absorb its share. Earlier ticket numbers receive any leftover cents. The tickets have a stable order even if the display is sorted differently.
+
+Predict the allocation of 11 cents across three tickets. Save as `split.mjs` and run `node split.mjs`. Read the percent sign here as the remainder operator. It has a different meaning from the percent sign printed after a discount on a receipt.
+
+```js
+function split(cents, count) {
+  if (typeof cents !== 'bigint' || cents < 0n ||
+      !Number.isSafeInteger(count) || count < 1 || count > 1000) {
+    throw Error('invalid allocation')
+  }
+  const base = cents / BigInt(count)
+  const extra = cents % BigInt(count)
+  const shares = []
+  for (let i = 0; i < count; i++) {
+    shares.push(base + (BigInt(i) < extra ? 1n : 0n))
+  }
+  return shares
+}
+for (const amount of [11n, 2n, 0n, 9007199254740993n]) {
+  const shares = split(amount, 3)
+  console.log(shares.join(','), shares.reduce((a, b) => a + b, 0n) === amount)
+}
+```
+
+The comparison inside parentheses asks whether this position is one of the first few owed an extra cent. The question mark selects one when true and the colon selects zero otherwise. For 11 the base share is three and two positions receive one more. The final check starts a running total at zero and adds each share to it.
+
+> [!ai] Verified on Node 24.22.3
+> The first three allocations were 4,4,3 then 1,1,0 then 0,0,0. The large input divided into three shares of 3002399751580331. Each total matched its input.
+
+## Reverse a partial refund
+
+A buyer returns the second ticket of an 11-cent discount split across three tickets. A new screen lists tickets in reverse order. Should the refund service calculate a fresh two-ticket discount and infer the returned share?
+
+#level/senior
+
+> [!tip]- Preserve the original promise
+> Write each original ticket number next to its share. What fact disappears if you keep only the new total?
+
+> [!success]- Keep allocations by identity
+> Save the original shares against the ticket identifiers. Reverse exactly four cents for ticket two. The remaining shares are four and three, or seven together. Recalculating eleven across the remaining pair assigns six and five, changing both surviving agreements. Test returning ticket three first as well. Its original share was three. Repeated processing of that return must leave the total unchanged. See [[Programming Fundamentals First Words#Idempotency|one effect for a repeated request]].
+
+[^labs]: [[src 2026-12-29 reasoning with data#Representing quantities]]
 
 [^guide]: [[src 2026-12-27 number and text foundations]]
 

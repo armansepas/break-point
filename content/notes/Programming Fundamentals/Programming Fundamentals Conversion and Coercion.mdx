@@ -4,7 +4,7 @@ title: "Programming Fundamentals Conversion and Coercion"
 description: "Find out why increasing a quantity of two can display 21, then fix the boundary between text and arithmetic."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 number and text foundations]]"]
+sources: ["[[src 2026-12-29 reasoning with data]]", "[[src 2026-12-27 number and text foundations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -79,6 +79,53 @@ A blank quantity turns into zero and appears as a deliberate removal. Where shou
 > Check for blank input before conversion. Ask for a quantity when blank. If zero is a supported removal command, test it explicitly and independently of the missing value.
 >
 > [[Programming Fundamentals Conversion and Coercion#Validation|Review the reasoning]].
+
+## Read a whole form field
+
+A parser interprets text according to a rule. A parcel label of “12kg” starts with the number 12. A form that asks for whole kilograms only needs to know whether every character belongs to an allowed measurement.[^labs]
+
+#level/mid
+
+> [!ai] Input contract
+> A school accepts parcels from 1 through 500 kilograms. The clerk may type spaces around the entry and leading zeros. The unit appears on the form already. Decimal points, signs and unit suffixes are forbidden.
+
+Try three inputs first. What would happen if the clerk typed nothing, pasted 12kg or entered 1e2? JavaScript’s Number conversion turns blank text into zero, rejects the suffix and treats 1e2 as one hundred. The prefix reader `parseInt` accepts just the first digits of 12kg and stops at the letter k. Neither operation alone implements the clerk’s contract.
+
+Save as `mass.mjs` and run `node mass.mjs`. Each run creates fresh input. Read the double vertical bar as “or”. The loop examines every character. A comparison with the characters 0 and 9 permits the ten ordinary decimal digits.
+
+```js
+function mass(raw) {
+  if (typeof raw !== 'string') return 'expected text'
+  const text = raw.trim()
+  if (!text) return 'missing'
+  for (const digit of text) {
+    if (digit < '0' || digit > '9') return 'format'
+  }
+  const kilograms = Number(text)
+  if (kilograms < 1 || kilograms > 500) return 'range'
+  return kilograms
+}
+for (const input of [' 012 ', '12kg', '1e2', '', '500', '501', 12]) {
+  console.log(mass(input))
+}
+```
+
+> [!ai] Verified on Node 24.22.3
+> The results were 12, format, format, missing, 500, range and expected text. The last input is already a number. Rejecting it keeps the agreement about what arrives explicit.
+
+The ordering matters. Checking the range after converting 1e2 would let a prohibited spelling through. Testing the digits before trimming would reject an allowed space. The small upper bound also rejects extremely long values that convert beyond the representable range.
+
+## Accept a measurement with a decimal point
+
+A lab now accepts 0.5 through 500.0 kilograms with at most one decimal place. Keep leading zeros legal. Specify results for 0.5, 5, 5., .5, 5.00 and 500.1. Require a digit on each side when a point is present.
+
+> [!tip]- Separate shape from size
+> Count the points, then the digits on each side. Can two spellings describe the same numeric value while only one passes the format rule?
+
+> [!success]- Convert only valid spellings
+> Accept 0.5 and 5. Reject 5. and .5 for a missing side, 5.00 for two fractional digits and 500.1 for exceeding the limit. One implementation splits on the point, checks each required group of digits and appends one zero when there is no fractional group. The whole and fractional digits together count tenths. Check 5 through 5,000 tenths. Converting first would erase the distinction between 5 and 5.00. Compare [[Programming Fundamentals Precision and BigInt#Split a remainder without losing a cent|calculating with whole units]].
+
+[^labs]: [[src 2026-12-29 reasoning with data#Input and absence]]
 
 [^guide]: [[src 2026-12-27 number and text foundations]]
 

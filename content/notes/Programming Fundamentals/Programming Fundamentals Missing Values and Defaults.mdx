@@ -4,7 +4,7 @@ title: "Programming Fundamentals Missing Values and Defaults"
 description: "Trace zero, blank text and missing fields before choosing a fallback price."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 number and text foundations]]"]
+sources: ["[[src 2026-12-29 reasoning with data]]", "[[src 2026-12-27 number and text foundations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -81,6 +81,49 @@ The API now uses null for “still calculating”. Should null and an absent fie
 > If null means pending, display that state and branch on absence separately. A nullish fallback combines the cases and would display a premature charge.
 >
 > [[Programming Fundamentals Missing Values and Defaults#Nullish|Review the reasoning]].
+
+## Preserve intent in an edit
+
+An omitted field can mean “leave this setting alone”. An explicit null can mean “clear it”. A saved zero can mean “send the reminder at the start”. Applying one default to all three loses an instruction.[^labs]
+
+#level/mid
+
+> [!ai] Edit contract
+> A calendar currently sends reminders ten minutes early. A person may leave that value untouched, turn reminders off or choose a whole number from zero through 60. Each example below starts from ten again.
+
+Read `Object.hasOwn` as “does this object contain this named field itself?” The brackets after the loop declaration hold alternative inputs. Save as `reminders.mjs`, then run `node reminders.mjs`.
+
+```js
+function edit(oldMinutes, change) {
+  if (!Object.hasOwn(change, 'minutes')) return oldMinutes
+  const value = change.minutes
+  if (value === null) return 'off'
+  if (!Number.isInteger(value) || value < 0 || value > 60) return 'invalid'
+  return value
+}
+for (const patch of [{}, { minutes: null }, { minutes: 0 },
+                     { minutes: false }, { minutes: undefined }]) {
+  const wire = JSON.stringify(patch)
+  console.log(edit(10, patch), wire, edit(10, JSON.parse(wire)))
+}
+```
+
+> [!ai] Verified on Node 24.22.3
+> The first four edits give 10, off, 0 and invalid both before and after the trip. The last changes from invalid to 10. Its transmitted object is empty.
+
+The last row exposes two boundaries. A local object can hold an explicit undefined value. Converting it to [[Programming Fundamentals First Words#JSON|JSON text]] omits that field. The receiver therefore sees no request to change anything. If an editor needs a clear action, give it a supported spelling such as null and validate the proposed change before serialization. The receiver still needs its own validation.
+
+## Inspect a misleading average
+
+A temperature file has readings of 0, 6 and a missing value. A report displays 6. Another displays 2. The intended report asks for the average of measured temperatures. Explain both mistakes and design a report for an entirely missing day.
+
+> [!tip]- Recover the divisor
+> Which readings survived a truth test? What does inserting a made-up zero do to the number of readings?
+
+> [!success]- Count the observations
+> Dropping every falsy value leaves only 6. Replacing absence with zero gives six divided by three, or two. The actual [[Programming Fundamentals First Words#Mean and median|mean]] is six divided by two, or three. Show two readings and one missing alongside it. With no measured readings, display unavailable and the missing count. A reported zero would assert a measurement nobody made.
+
+[^labs]: [[src 2026-12-29 reasoning with data#Input and absence]]
 
 [^guide]: [[src 2026-12-27 number and text foundations]]
 

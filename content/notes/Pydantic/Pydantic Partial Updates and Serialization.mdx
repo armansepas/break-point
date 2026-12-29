@@ -3,7 +3,7 @@ id: pydantic/partial-updates-and-serialization
 title: "Pydantic Partial Updates and Serialization"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 pydantic patch intent]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -114,6 +114,63 @@ A saved quantity is 4. A patch permits zero to remove the item. Omitting quantit
 > Check field presence rather than whether the value is positive. Test zero separately from omission.
 >
 > Revisit [[Pydantic Partial Updates and Serialization#The pattern|The pattern]], then [[Pydantic What Is New#Separate required from nullable|separate required from nullable]].
+
+## A note edit that empties the basket
+
+An update carries instructions. Sending only “Gate” should replace “Ring twice” and leave four bowls in the basket. A default quantity of zero can accidentally become an instruction to remove all four. Compare what was sent with what the model exports.[^lab]
+
+> [!ai] Reproduce the disappearing bowls
+> In a fresh Python environment run `python -m pip install pydantic==2.14.4`. Save as `basket.py` and run `python basket.py`. The saved record is a [[Python Dictionaries and Missing Values#The pattern|dictionary]]. Each attempt starts with the same original record.
+
+```python
+from pydantic import BaseModel, Field
+
+class Change(BaseModel, extra="forbid"):
+    note: str | None = None
+    quantity: int = Field(default=0, ge=0, strict=True)
+
+saved = {"note": "Ring twice", "quantity": 4}
+for data in [{}, {"note": None}, {"quantity": 0}, {"note": "Gate"}]:
+    change = Change(**data)
+    for option in ["exclude_unset", "exclude_none", "exclude_defaults"]:
+        patch = change.model_dump(**{option: True})
+        print(data, option, saved | patch)
+
+blank = Change()
+print(blank.model_dump(exclude_unset=True))
+blank.quantity = 0
+print(blank.model_dump(exclude_unset=True))
+```
+
+Read `Change(**data)` as supplying each dictionary entry by name. The second pair of stars passes one named option, for example `exclude_none=True`. The expression `saved | patch` makes a new dictionary where the right side wins for matching names. Compare note and quantity together. A successful change to one can hide damage to the other.[^lab]
+
+| Input | Exclude unset | Exclude None | Exclude defaults |
+| --- | --- | --- | --- |
+| No keys | Ring twice, 4 | Ring twice, 0 | Ring twice, 4 |
+| Clear note | None, 4 | Ring twice, 0 | Ring twice, 4 |
+| Explicit zero | Ring twice, 0 | Ring twice, 0 | Ring twice, 4 |
+| Gate | Gate, 4 | Gate, 0 | Gate, 4 |
+
+Excluding nulls drops a deliberate clear and retains the default zero. Excluding defaults drops even a deliberate zero. For a compact display that hides default settings this can be useful. For a patch, inspect the exported keys before blaming the storage layer. Here the faulty output already contains zero before a database is involved.[^lab]
+
+#level/senior
+
+The last two prints expose another failure. An empty model exports `{}` with unset fields excluded. Assigning zero afterward exports `{'quantity': 0}` even though the value equals the default. The model tracks assignments too. If an audit needs the original submitted names, capture `frozenset(change.model_fields_set)` before enrichment. Prepare derived values separately. The output of a modified model cannot reliably reconstruct the original request.[^lab]
+
+### Reset a notification preference
+
+A profile stores `email=True`. Its edit model defaults to false. Build checks for an empty edit and explicit false. Then simulate a helper assigning false after an empty request. Which observation distinguishes a client reset from a helper reset?
+
+> [!tip]- Hint
+> Photograph the set of names before and after assignment. Compare the final exported dictionaries.
+
+> [!success]- Worked answer
+> Define `class Edit(BaseModel): email: bool = False`. Require `Edit().model_dump(exclude_unset=True) == {}` and `Edit(email=False).model_dump(exclude_unset=True) == {"email": False}`. Start with `e = Edit()`, record `before = frozenset(e.model_fields_set)`, then set `e.email = False`. The exported change now matches the explicit reset. Only the initial set was empty. Review [[Pydantic Partial Updates and Serialization#A note edit that empties the basket|assignment and intent]].
+
+> [!ai] Verified
+> CPython 3.13.3 and Pydantic 2.14.4 produced all twelve combinations and both assignment outputs.
+
+[^lab]: [[src 2026-12-29 pydantic patch intent]]
 
 ## Check yourself
 

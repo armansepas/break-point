@@ -1,0 +1,207 @@
+---
+id: caching/fetch-modes-and-offline-menus
+title: "Caching Fetch Modes and Offline Menus"
+description: "Observe a saved browser response, test a conditional refresh and implement an offline fallback restricted to one public menu."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 caching production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [caching, enriched, howto]
+---
+
+# Caching Fetch Modes and Offline Menus
+
+## 80/20
+
+Observe a saved browser response, test a conditional refresh and implement an offline fallback restricted to one public menu.[^focus] [Check yourself](#check-yourself)
+
+Mina opens the lunch menu, the kitchen changes it, and her phone loses its connection. A saved price can help her browse. It cannot confirm a sale. Decide which layer is allowed to reuse which answer before writing the offline code.
+
+## Start a tiny origin
+
+An origin server supplies the original response. Here a GET reads a synthetic version numbered 1. A POST to a different address changes the next version to 2. This deliberate separation lets us observe an old response for one URL after writing to another.[^http]
+
+Use Node.js 24.22.3 and a fresh browser profile. In an empty folder save this file as `origin.mjs`. Save the later `worker.js` beside it before registering the worker. Start `node origin.mjs` and open `http://127.0.0.1:41739/` in the browser. The address keeps traffic on this computer. Use a fresh private context for each repetition and close it at the end. Leave the browser's HTTP cache enabled in developer tools.
+
+
+```js
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+let revision = 1
+createServer(async (req, res) => {
+  if (req.url === '/worker.js') {
+    res.setHeader('Content-Type', 'text/javascript')
+    res.end(await readFile('./worker.js'))
+    return
+  }
+  if (req.url === '/edit' && req.method === 'POST') {
+    revision++
+    res.end(String(revision))
+    return
+  }
+  if (!req.url.startsWith('/menu')) {
+    res.setHeader('Content-Type', 'text/html')
+    res.end('<title>Cache lab</title>Open the console')
+    return
+  }
+  const tag = '"menu-' + revision + '"'
+  const modified = new Date(Date.UTC(2025,0,1,0,0,revision)).toUTCString()
+  const given = req.headers['if-none-match']
+  const date = req.headers['if-modified-since']
+  const unchanged = given !== undefined ? given === tag : date === modified
+  res.writeHead(unchanged ? 304 : 200, {
+    'Content-Type':'text/plain', 'Cache-Control':'public, max-age=60',
+    ETag:tag, 'Last-Modified':modified
+  })
+  console.log(req.url, revision, given, date, res.statusCode)
+  res.end(unchanged ? undefined : 'menu ' + revision)
+}).listen(41739, '127.0.0.1')
+```
+
+
+Read the two validators separately. The quoted tag identifies the representation in this single run. The date is a simulated clock advancing one second per edit. A matching validator permits the server to send status 304 with no body. The browser can then use the representation it already holds. The server log shows the URL, current revision, incoming tag, incoming date and response status. See [[Caching HTTP Validation with ETag#1. The two validators]].[^http]
+
+The comparison implements only the exact tags and date strings used in this lab. It omits wildcard and list parsing, weak tag comparison, general date ordering and persistence. Restarting resets the counter. Real validators must remain meaningful across restarts. The [[Caching HTTP Validation with ETag#Check a date against a tag|date experiment]] can be run now, before the first edit.
+
+## Observe a stale hit
+
+A cache mode tells the browser how to consult its HTTP cache. A stored response can still be fresh by its 60-second HTTP lifetime even after the underlying menu has changed. The server has no way to push an edit to this saved copy in the example.[^focus]
+
+Run this block together in the developer console on the page. Stay within 60 seconds. Keep the terminal visible. Guess how many times the menu handler runs.
+
+
+```js
+async function show(mode) {
+  const response = await fetch('/menu', {cache: mode, mode:'same-origin'})
+  console.log(mode, response.status, await response.text())
+}
+await show('reload')
+await fetch('/edit', {method:'POST'})
+await show('default')
+await show('no-store')
+await show('force-cache')
+await show('no-cache')
+await show('no-cache')
+await show('only-if-cached')
+```
+
+
+| Request | Browser body | Origin evidence |
+| --- | --- | --- |
+| reload | menu 1 | Fetch and populate, 200 |
+| default after edit | menu 1 | Fresh stored response |
+| no-store | menu 2 | 200, bypass without updating the HTTP entry |
+| force-cache | menu 1 | Prior entry still present |
+| first no-cache | menu 2 | Old tag sent, changed response 200 |
+| second no-cache | menu 2 | Current tag sent, 304 |
+| only-if-cached | menu 2 | Match reused without contacting the origin |
+
+Four menu requests reached the server. Seven browser reads returned status 200 to the script. The browser combined the final validation with its cached body. Reading only the console would miss the saved transfer. The POST to edit is an additional request excluded from this count.
+
+`force-cache` can reuse a stale match and can fetch on a miss. `only-if-cached` requires same-origin mode and cannot obtain a missing body over the network. Handle a failed lookup explicitly. `no-cache` requests validation of a stored response, while `reload` goes to the network without first using that saved response and can replace it. `no-store` on this request bypassed the HTTP cache without evicting the older object. Distinguish these request choices from [[Caching HTTP Cache-Control#Two lifetimes for the site|response policy]].[^focus]
+
+## Keep an explicit offline copy
+
+#level/mid
+
+A service worker is browser code that can handle requests for controlled pages. The Cache API stores request and response pairs under program control. Saving a response there does not make HTTP freshness rules run automatically. Here a disconnected visitor receives an explicitly labeled public copy. Keep checkout and customer-specific routes outside this handler.[^focus]
+
+Save this as `worker.js`. The path, method, origin and query must all match. The worker forwards the request first, then saves a copy of a successful public response. Cloning leaves a body for the page to consume. A network failure triggers the fallback. A returned error status follows the normal response branch and deletes the old entry.
+
+
+```js
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
+self.addEventListener('fetch', event => {
+  const req = event.request
+  const url = new URL(req.url)
+  if (req.method !== 'GET' || url.origin !== self.location.origin ||
+      url.pathname !== '/menu' || url.search !== '?offline=1') return
+  event.respondWith((async () => {
+    const cache = await caches.open('public-menu-v1')
+    let live
+    try {
+      live = await fetch(req, {cache:'no-store'})
+    } catch (err) {
+      const saved = await cache.match(req)
+      if (!saved) throw err
+      return new Response('Offline copy: ' + await saved.text(), {
+        headers:{'Content-Type':'text/plain','Cache-Control':'no-store'}
+      })
+    }
+    if (live.status === 200 &&
+        live.headers.get('Cache-Control') === 'public, max-age=60') {
+      await cache.put(req, live.clone())
+    } else {
+      await cache.delete(req)
+    }
+    return live
+  })())
+})
+```
+
+
+On the same page run this registration in the console. The worker claims open pages when activated. Waiting for a controller prevents the first load from racing registration.
+
+
+```js
+await navigator.serviceWorker.register('/worker.js')
+await navigator.serviceWorker.ready
+if (!navigator.serviceWorker.controller) {
+  await new Promise(done => navigator.serviceWorker.addEventListener(
+    'controllerchange', done, {once:true}))
+}
+console.log(await (await fetch('/menu?offline=1')).text())
+```
+
+
+Switch the browser's developer tools network setting to offline. Run `await (await fetch('/menu?offline=1')).text()` again. Expect `Offline copy: menu 2`. Try `await fetch('/menu?offline=2', {cache:'no-store'})`. This unrecognized variant fails offline. Restore network access, run `await fetch('/edit',{method:'POST'})` and read the first URL again. The network returns menu 3 and replaces the offline copy.
+
+```mermaid
+flowchart TD
+  A["Controlled public menu request"] --> B["Fetch from origin"]
+  B -->|Public success| C["Save clone and return live body"]
+  B -->|Network rejection| D["Match exact saved request"]
+  D -->|Hit| E["Label offline copy"]
+  D -->|Miss| F["Show unavailable"]
+  B -->|Error response| G["Remove copy and return status"]
+```
+
+This policy treats a network failure differently from an explicit response. The worker code makes that choice.[^focus]
+
+## Decide when stale becomes unsafe
+
+#level/senior
+
+A static walking map might remain useful offline for days. A temporary road closure may become dangerous within minutes. Store a trusted publication time, a maximum offline age and a versioned cache name when showing old data has a cost. Check time before serving the fallback and remove obsolete cache names during controlled upgrades. The example has **no offline age limit**. It is suitable only for this public demonstration.
+
+The worker assumes the one allowlisted route never personalizes the response. Matching a particular header string is a lab guard, not an authorization test. Do not reuse it for private data. Storage can also be unavailable, evicted or full. Here a storage failure can reject a live request. In a public read-only application separate storage diagnostics from network failure and return usable live data when saving fails. For a revoked or sensitive resource, avoid storing it in the first place. Never confirm an order based on this fallback.
+
+Close the private context and stop Node with Ctrl+C. In a retained profile unregister the worker and clear site data for this test origin before restarting. Otherwise an earlier controller can interfere with the next run.
+
+## Check yourself
+
+1. Fetch version 2 without changing the HTTP copy of version 1. Then prove the older copy remains.
+2. A developer receives a 200 in the console but sees 304 in the terminal. Identify the body supplier and the validation evidence.
+3. The café wants offline access for a second language. Should the worker ignore every query string?
+
+> [!tip]- Hint
+> Check whether the script, browser or service worker owns the entry. Try changing just one representation input.
+
+> [!success]- Worked answer
+> Follow no-store with force-cache before validation in [[Caching Fetch Modes and Offline Menus#Observe a stale hit]]. The HTTP cache supplies the old body after a 304 confirms it is usable. For languages explicitly permit each supported public variant and keep its own request key. Ignoring the query could serve the wrong language or a different product. Test both warmed variants and one unrecognized request offline.
+
+> [!ai] Verified
+> Node 24.22.3 and Chromium 145.0.7632.6 produced the table above. A simulated outage served the labeled menu 2 for the allowed URL and rejected the second variant. Restoring network access and editing returned menu 3. Other browsers, quota failures and worker upgrades remain untested.
+
+[^http]: [[src 2026-12-29 caching production workflows#HTTP]]
+
+[^focus]: [[src 2026-12-29 caching production workflows#Browser]]
+
+> [!lesson-nav] Caching · 11 of 14
+> [[Caching CDNs and Shared Caches|← Previous]] · [[_Caching|Topic map]] · [[Caching Client Tracking and Diagnostics|Next → Client Tracking and Diagnostics]]

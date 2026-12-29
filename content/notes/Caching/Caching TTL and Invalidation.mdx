@@ -4,7 +4,7 @@ title: "Caching TTL and Invalidation"
 description: "A manager closes a dish. How long could it remain in a saved search result?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 caching docs]]"]
+sources: ["[[src 2026-12-29 caching production workflows]]", "[[src 2026-11-29 caching docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -153,6 +153,44 @@ An edit invalidates only `dish:7`. A saved page of vegetarian results still show
 >
 > Compare [[Caching TTL and Invalidation#4. Versioned keys: retire a whole family at once|retiring a family of entries]] with [[Caching Patterns#1. Cache-aside (lazy loading): the default|the sequence of a cache miss]].
 
+## Watch a replacement lose its deadline
+
+Use the isolated shell in [[Caching Client Tracking and Diagnostics#Compare two readers]]. Save this as `policy.mjs` and change the final shell command to `node policy.mjs`. Compare the first timed value, an ordinary replacement and a replacement preserving the deadline.[^trial]
+
+
+```js
+import { createClient } from 'redis'
+const c = createClient({socket:{ path:process.env.SOCKET, reconnectStrategy:false }})
+c.on('error', error=>console.error(error.message))
+try {
+  await c.connect()
+  const key='offer:7'
+  console.log(await c.ttl(key))
+  await c.set(key,'A',{EX:60})
+  console.log(await c.ttl(key))
+  await c.set(key,'B')
+  console.log(await c.ttl(key))
+  await c.set(key,'C',{EX:60})
+  await c.set(key,'D',{KEEPTTL:true})
+  console.log(await c.ttl(key))
+  await c.del(key)
+  console.log(await c.ttl(key))
+} finally {
+  if (c.isOpen) c.destroy()
+}
+```
+
+
+> [!tip]- Hint
+> Test the changed requirement in [[Caching Client Tracking and Diagnostics#Investigate an unexpected old price]] before choosing a repair.
+
+> [!success]- Worked answer
+> Both Redis 8.12.2 and Valkey 9.2.2 returned minus two, about 60, minus one, about 60 and minus two. Minus two means absent. Minus one means present without an expiry. A normal overwrite removed the first timer. KEEPTTL retained the deadline established by the preceding timed SET.
+>
+> For a fixed campaign end, resetting the full duration on every edit could extend the offer. Preserve a valid existing deadline or set the intended absolute expiry. Test a missing key independently because it has no deadline to preserve.
+
+[^trial]: [[src 2026-12-29 caching production workflows#Expiry]]
+
 ## Check yourself
 
 > [!question]- Why keep a TTL even when every write invalidates?
@@ -181,5 +219,5 @@ An edit invalidates only `dish:7`. A saved page of vegetarian results still show
 
 [^focus]: [[src 2026-11-29 caching docs]]
 
-> [!lesson-nav] Caching · 5 of 12
+> [!lesson-nav] Caching · 5 of 14
 > [[Caching Keys|← Previous]] · [[_Caching|Topic map]] · [[Caching Stampede Protection|Next → Stampede Protection]]

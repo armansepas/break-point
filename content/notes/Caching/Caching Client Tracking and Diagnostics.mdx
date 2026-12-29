@@ -1,0 +1,135 @@
+---
+id: caching/client-tracking-and-diagnostics
+title: "Caching Client Tracking and Diagnostics"
+description: "Run two connections, invalidate a local price after a remote edit and distinguish client hits from server lookups."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 caching production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [caching, enriched, howto]
+---
+
+# Caching Client Tracking and Diagnostics
+
+## 80/20
+
+Run two connections, invalidate a local price after a remote edit and distinguish client hits from server lookups.[^focus] [Check yourself](#check-yourself)
+
+The menu service reads soup at 800 cents twice. Another process publishes 950. Which layer knows that the old answer should disappear? A process-local map can keep serving 800 until its timer expires. A tracking client asks the cache server to tell it when a previously read key changes.[^focus]
+
+## Compare two readers
+
+The reader below stores successful lookups locally. A writer on another connection updates the shared key. A local hit avoids a round trip. A local miss still has to ask the server, where the key can already exist. A client miss therefore need not be a database read.
+
+Use a Linux terminal with Docker and Node 24.22.3. Create an empty directory and run `npm init -y` followed by `npm install --save-exact redis@6.4.0`. The package supplies the client. Save this as `tracking.mjs`. RESP3 is the protocol version used here to receive server notifications alongside ordinary replies. The socket path will come from the shell script in the next block.
+
+
+```js
+import { createClient, BasicClientSideCache } from 'redis'
+import { setTimeout as delay } from 'node:timers/promises'
+const socket = {path: process.env.SOCKET, reconnectStrategy:false}
+const cache = new BasicClientSideCache({ ttl: 30000, maxEntries: 20,
+  evictPolicy: 'LRU' })
+const reader = createClient({socket,RESP:3,clientSideCache:cache})
+const writer = createClient({socket})
+for (const c of [reader, writer]) c.on('error', e => console.error(e.message))
+try {
+  await writer.connect()
+  await reader.connect()
+  const key = 'menu:42'
+  await writer.set(key,'800')
+  console.log(await reader.get(key), await reader.get(key))
+  console.log(cache.stats().hitCount, cache.stats().missCount)
+  await writer.set(key,'950')
+  for (let i=0;i<100 && cache.stats().missCount<2;i++) {
+    await delay(10)
+    await reader.get(key)
+  }
+  console.log(await reader.get(key))
+  console.log(cache.stats().hitCount, cache.stats().missCount)
+  cache.clear()
+  console.log(await reader.get(key))
+  console.log(cache.stats().hitCount, cache.stats().missCount)
+} finally {
+  if (reader.isOpen) reader.destroy()
+  if (writer.isOpen) writer.destroy()
+}
+```
+
+
+The cache holds at most 20 entries, evicts the least recently used entry when capacity requires it and sets a 30,000 millisecond local lifetime. An entry may disappear earlier after an invalidation. These settings constrain the local cache. The writer’s SET has no server expiration. See [[Caching In-Memory LRU vs Redis#Evicting the least recently used item]].
+
+Save this as `server.sh`. Run `bash server.sh` from the same folder. It creates a private socket, a filesystem address shared between this process and the container. The server has no network listener. The shell stops it on exit. The named directory should be empty afterward. If startup fails, inspect the container log before changing permissions or disabling isolation.
+
+
+```sh
+set -eu
+sockdir=$(mktemp -d)
+export SOCKET="$sockdir/menu.sock"
+server=$(docker run --rm -d --network none --user "$(id -u):$(id -g)" \
+  -v "$sockdir:/sandbox" redis:8.12.2 redis-server --port 0 \
+  --unixsocket /sandbox/menu.sock --save "" --appendonly no)
+trap 'docker stop "$server" >/dev/null; rmdir "$sockdir"' EXIT
+for attempt in $(seq 1 50); do
+  if [ -S "$SOCKET" ]; then break; fi
+  sleep 0.1
+done
+node tracking.mjs
+```
+
+
+Read the results in order. Then repeat with `valkey/valkey:9.2.2 valkey-server` in place of `redis:8.12.2 redis-server`. These are the tested patch releases. Older workshop results retain their original versions.[^versions]
+
+| Observation | Meaning |
+| --- | --- |
+| 800 then 800 | First lookup fetched the value and the second could reuse it |
+| 1 hit and 1 miss | Two application reads reached the local cache |
+| 950 after the edit | The old cached value was invalidated and the reader fetched again |
+| 2 hits and 2 misses here | The observed loop needed one post-edit miss, then the displayed read hit |
+| 950 with 0 hits and 1 miss after clear | Clearing this client reset its statistics and local contents. The server still had 950 |
+
+## Investigate an unexpected old price
+
+#level/mid
+
+The writer’s successful reply and the reader processing its invalidation are different events. The loop waits in ten-millisecond increments, up to 100 iterations, for a second local miss. That is a test bound, never a promise about delivery. Extra polling hits can increase the hit count. If the number of misses stays at one, investigate the connection, notification support, key spelling and whether the writer modified the server this reader tracks.
+
+A more subtle failure occurs when the checkout process updates only PostgreSQL. Tracking sees Redis keys, so no Redis change need follow that database commit. The local 30-second timer can expire and fetch an unchanged 800 from Redis again. Record the committed revision, direct server value, local result and time of each transition. Repair the process responsible for updating or invalidating the shared entry after commit. Retry interrupted invalidations from durable work as in [[PostgreSQL Listen Notify and Outbox#Separate the signal from the work]]. For an immediate confirmation use the authoritative write result or recheck the live record.
+
+## Measure the layer that missed
+
+#level/senior
+
+Consider 1,000 application requests. The local cache answers 900. The remaining 100 reach Redis, where 80 find a key. If every server miss triggers one database query, the database handles 20 queries. The local hit rate is 900 divided by 1,000 or 90 percent. The server lookup hit rate is 80 divided by 100 or 80 percent. Together they answer 980 of 1,000 before a database query.
+
+Compare snapshots of the server's INFO counters `keyspace_hits` and `keyspace_misses` over the same time interval. Subtract the earlier values from the later ones. For increments 80 and 20 the fraction is 80 divided by 100. If both increments are zero, report no samples. If counters drop, check for a reset or server replacement before computing a rate. Server-wide counts include other users of the cache and operations can touch more than one key.[^focus]
+
+Now group the 20 simultaneous server misses behind four in-flight loads. Only four database calls remain. A graph of server hit rate alone cannot establish origin load. Record database attempts, joined requests, failures, age of responses, latency and eviction counts. During an outage, a falling server miss count might mean requests never reached it. Compare [[Caching Stampede Protection#Count the loads behind a popular request]].
+
+## Check yourself
+
+1. Add a second read after the final clear and reload. Predict the counters if no intervening writes occur.
+2. The locally cached value is 800 and the direct Redis read is 800. The committed database price is 950. Where is the first disagreement?
+3. A product team wants the same tracking policy for a daily analytics export and a live stock reservation. Choose the authority for each.
+
+> [!tip]- Hint
+> Count local operations separately. Then draw the path from the committed value to the browser, checking every copy.
+
+> [!success]- Worked answer
+> The additional read produces one hit and one miss since clear if the entry survives. Both caches agree on old data in case two. Check the database-to-cache update path before blaming client tracking. A dated analytics snapshot may tolerate a scheduled refresh. A reservation needs an authoritative conditional write even when the cache is fast and apparently fresh. Follow [[SQL Data Modification#Change only the intended state]].
+
+> [!ai] Verified
+> Node 24.22.3 and node-redis 6.4.0 produced the displayed observations on Redis 8.12.2 and Valkey 9.2.2 in isolated containers. Network partitions, automatic reconnect and production cluster behavior were outside the test.
+
+[^versions]: [[src 2026-12-29 caching production workflows#Versions]]
+
+[^focus]: [[src 2026-12-29 caching production workflows#Tracking]]
+
+> [!lesson-nav] Caching · 12 of 14
+> [[Caching Fetch Modes and Offline Menus|← Previous]] · [[_Caching|Topic map]] · [[Caching Scenario - Price Insights Under a Staleness Budget|Next → Scenario - Price Insights Under a Staleness Budget]]

@@ -3,7 +3,7 @@ id: python/sqlite-transactions
 title: "Python SQLite Transactions"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 python and uv]]"]
+sources: ["[[src 2026-12-29 sqlalchemy savepoint recovery]]", "[[src 2026-12-16 python and uv]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -77,6 +77,67 @@ The receipt is present despite the ticket failure. What could catching the excep
 
 > [!success]- Worked answer
 > A swallowed statement error may allow the block to complete and commit earlier work. Propagate the failure or explicitly roll back the unit.
+
+## A pair split by an inner block
+
+A theatre offers seats three and four only as a pair. Seat four is already booked. A clerk sees “pair refused” and discovers that seat three is now booked too. Both attempts used the same connection. Did the database ignore the error, or did the first seat become permanent too soon?[^lab]
+
+> [!ai] Reproduce the split
+> Use Python 3.13 and save this fictional booking desk as `pair.py`. Run `python3.13 pair.py`. Every attempt starts with an empty in-memory database, creates the table and commits the earlier booking for seat four.
+
+```python
+import sqlite3
+from contextlib import closing
+
+def book(nested, ticket):
+    with closing(sqlite3.connect(":memory:", autocommit=False)) as db:
+        with db:
+            db.execute("CREATE TABLE seat(n INTEGER PRIMARY KEY)")
+            db.execute("INSERT INTO seat VALUES (4)")
+
+        def reserve():
+            db.execute("INSERT INTO seat VALUES (?)", (ticket,))
+
+        try:
+            with db:
+                if nested:
+                    with db:
+                        reserve()
+                else:
+                    reserve()
+                db.execute("INSERT INTO seat VALUES (4)")
+        except sqlite3.IntegrityError:
+            print("pair refused")
+        return db.execute("SELECT n FROM seat ORDER BY n").fetchall()
+
+for nested in (True, False):
+    print(nested, book(nested, 3))
+```
+
+Each [[Programming Fundamentals First Words#Primary key|primary key]] identifies one occupied seat. The question mark marks a value supplied separately. The comma in `(ticket,)` creates a one-item sequence. The inner function can read the surrounding connection and ticket. `closing` handles the connection’s lifetime, while `with db` decides the fate of its current transaction. See [[Python Exceptions and Context Managers#How it works|what leaving a block does]].[^lab]
+
+Read the results in order. Both attempts report refusal. With nesting, leaving the inner block normally commits seat three. With `autocommit=False`, another transaction opens. The duplicate four fails there. Rolling it back leaves `[(3,), (4,)]`. Without nesting both writes belong to one transaction. The same failure leaves only `[(4,)]`. A row arrives as a tuple even when the query selects just one column.[^lab]
+
+Change only the second insert inside the booking attempt from 4 to 5. Both versions yield `[(3,), (4,), (5,)]`. That success cannot distinguish the implementations. Restore the conflict before keeping a regression test.
+
+#level/senior
+
+**Pattern.** Let the caller own the transaction when it knows which writes must succeed together. A helper should perform the insert and let the exception travel back. For independent records where one rejection should spare its neighbors, try [[SQLAlchemy Transactions and Flush#Why a cancelled batch kept ticket seven|a real savepoint]]. Re-entering the same connection’s context provides no such marker.[^lab]
+
+### Reverse the seat order
+
+Without clearing the existing four, call `book(True, 4)`. Would this catch premature commit? Design a pair of assertions that distinguishes both implementations. Then decide whether to delete seat three automatically when an old report contains no booking identifier.
+
+> [!tip]- Hint
+> Locate the first successful new write. Can a commit leave a trace if that write never happened?
+
+> [!success]- Worked answer
+> Starting with four fails immediately. Both versions leave only four. Require `assert book(False, 3) == [(4,)]` and demonstrate the faulty control with `assert book(True, 3) == [(3,), (4,)]`. See [[Python SQLite Transactions#A pair split by an inner block|the inner exit]]. The number alone cannot establish who owns an existing reservation. Pause resales and reconcile booking evidence before correcting it.
+
+> [!ai] Verified
+> CPython 3.13.3 and SQLite 3.47.1 reproduced both failure outcomes and the success control.
+
+[^lab]: [[src 2026-12-29 sqlalchemy savepoint recovery]]
 
 ## Check yourself
 

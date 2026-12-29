@@ -4,13 +4,13 @@ title: "Programming Fundamentals Hash Maps and Sets"
 description: "Dish 17 appears twice with a corrected title. Do we need a set or a map?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-30 programming-fundamentals docs]]"]
+sources: ["[[src 2026-12-29 reasoning with data]]", "[[src 2026-11-30 programming-fundamentals docs]]"]
 created: 2026-11-30
 updated: 2026-12-29
 verified:
 review_after: 2027-05-30
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [hash map, hash table, dictionary, dict, hashing, load factor, collision]
 tags: [programming-fundamentals, data-structures, hashing]
 ---
@@ -158,6 +158,41 @@ A retry repeats the same South receipt. How can the system keep two genuine $5 p
 > Remember receipt IDs separately from the kitchen totals. Add an amount only for a new receipt. Equal prices do not prove that two purchases were the same.
 >
 > [[Programming Fundamentals Hash Maps and Sets#6. Grouping: the everyday use|Review the reasoning]].
+
+## Distinguish an absent reading from zero
+
+A map associates a key with a value. Sensor A reporting zero litres has supplied a measurement. Sensor B that never reported has supplied none. A table that prints zero for both can hide an outage.[^labs]
+
+#level/mid
+
+> [!ai] Meter report
+> Four meters A through D are expected. Each report contains a meter name, a revision number that increases for that meter and a reading in litres. The task is to show the newest reading per meter. Repeated deliveries of the same revision and value are allowed.
+
+Before looking at the output, decide which value to retain when C sends revision two before revision one. Save as `meters.mjs` and run `node meters.mjs`.
+
+```js
+const latest = new Map()
+const reports = [['C', 2, 8], ['A', 1, 0], ['C', 1, 6], ['D', 1, 4], ['C', 2, 8]]
+for (const [meter, version, litres] of reports) {
+  const prior = latest.get(meter)
+  if (!prior || version > prior.version) latest.set(meter, { version, litres })
+}
+for (const meter of ['A', 'B', 'C', 'D']) {
+  console.log(meter, latest.has(meter) ? latest.get(meter).litres : 'missing')
+}
+```
+
+The three names in brackets unpack one row. Each map value is a record. A record containing zero is still present. The second loop visits the expected meter list because the map cannot tell you which names never reported. Iterating its keys alone would start at C, the first insertion, and omit B.
+
+> [!ai] Verified on Node 24.22.3
+> The rows were A 0, B missing, C 8 and D 4. Total observed volume is twelve litres from three meters. The [[Programming Fundamentals First Words#Mean and median|average measured volume]] is four. It would fall to three if B were counted as a measured zero.
+
+A second C revision two arrives with nine litres. Can the comparison alone resolve it?
+
+> [!success]- Detect disagreement
+> Equal revisions with different values violate the exercise contract. Preserve both pieces of evidence and request the authoritative reading. Choosing whichever arrived first makes the report depend on delivery order. To detect conflicts even after newer revisions arrive, keep evidence by meter and revision for the required audit period.
+
+[^labs]: [[src 2026-12-29 reasoning with data#Checking collections]]
 
 ## Check yourself
 

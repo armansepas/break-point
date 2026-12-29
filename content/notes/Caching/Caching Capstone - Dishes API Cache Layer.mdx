@@ -4,7 +4,7 @@ title: "Caching Capstone - Dishes API Cache Layer"
 description: "A dish sells out while a cached API still shows Checkout. How do we prevent an invalid order?"
 type: capstone
 status: draft
-sources: ["[[src 2026-11-29 caching docs]]", "[[src 2026-11-29 caching capstone docs]]"]
+sources: ["[[src 2026-12-29 caching production workflows]]", "[[src 2026-11-29 caching docs]]", "[[src 2026-11-29 caching capstone docs]]"]
 topics: ["[[_Caching|Caching]]"]
 uses: ["[[Scaling Saffron First Hono API#Match a Hono route|Hono]]", "[[_PostgreSQL|PostgreSQL]]", "Redis / Valkey", "node-redis", "lru-cache"]
 created: 2026-11-29
@@ -1380,6 +1380,20 @@ The product allows no false absence after a successful create for the creator. S
 >
 > Review [[Caching TTL and Invalidation#3. Invalidation strategies|retiring a known stale answer]].
 
+## Replay the fill after an edit
+
+Process A reads menu revision 4 on a miss and pauses. B commits revision 5 and deletes the shared key. A then fills a new entry with revision 4. Which timer bounds this copy and what evidence would distinguish it from an old local hit?[^trial]
+
+> [!tip]- Hint
+> Test the changed requirement in [[Caching Stampede Protection#Lose ownership before a refresh ends]] before choosing a repair.
+
+> [!success]- Worked answer
+> The stale entry can receive a full new lifetime at publication. Inspect the shared value directly before testing a cold process. If both show 4, clearing one local cache cannot repair the shared refill. A shared miss is also different from a stored negative answer.
+>
+> Hold A at the database return, commit B, then release A. Repeat with versioned publication so a fill under generation 4 cannot enter the generation 5 lookup. Verify authoritative checkout independently. Version discovery and its invalidation also require a tested policy.
+
+[^trial]: [[src 2026-12-29 caching production workflows#Tracking]]
+
 ## Check yourself
 
 > [!question]- Why does every layer store `{ body, etag }` instead of the `Dish`?
@@ -1389,7 +1403,7 @@ The product allows no false absence after a successful create for the creator. S
 > Coalescing works inside one process only. With 4 processes, the run without the lock gave 4 DB reads; the lock makes them 1.
 
 > [!question]- An owner edits dish 42. Which copies are cleared at once, and which can be stale, for how long?
-> Redis's `dish:42` (deleted) and every search page (the list version changed) are fresh everywhere at once, and so is the L1 copy in the process that took the write. Other processes' L1 can be stale for up to 10 s, the price stats for up to fresh + stale (11 min), and CDN copies for up to `s-maxage` + `stale-while-revalidate` (6 min), or a day while the API is down (`stale-if-error`).
+> On the successful invalidation path, the shared dish key is deleted, search lookups use the new list version and the writer’s local entry is cleared. A delayed fill can still race that deletion. See [[Caching Capstone - Dishes API Cache Layer#Replay the fill after an edit]]. Other processes' L1 can be stale for up to 10 s, the price stats for up to fresh + stale (11 min), and CDN copies for up to `s-maxage` + `stale-while-revalidate` (6 min), or a day while the API is down (`stale-if-error`).
 
 > [!ai] Saffron check · 2026-12-26
 > The extracted API passed type checking and all 9 tests against temporary PostgreSQL 17 and Redis 8.12 instances. The SQL projection names the mixed-case field explicitly so price groups survive the trip back to JavaScript.
@@ -1425,5 +1439,5 @@ Tools here with no topic yet: Redis/Valkey and node-redis *(no topic yet)*, `lru
 [^14]: [[src 2026-11-29 caching docs]]: RFC 9111 §4.4
 [^15]: [[src 2026-11-29 caching capstone docs]]: node-redis README and `@redis/client` 6.4.0 types (`close()` waits, `destroy()` rejects)
 
-> [!lesson-nav] Caching · 12 of 12
-> [[Caching Scenario - Price Insights Under a Staleness Budget|← Previous]] · [[_Caching|Topic map]] · [[_Elasticsearch|Next → Elasticsearch]]
+> [!lesson-nav] Caching · 14 of 14
+> [[Caching Scenario - Price Insights Under a Staleness Budget|← Previous]] · [[_Caching|Topic map]] · [[_Caching Interview|Next → Caching Interview]]

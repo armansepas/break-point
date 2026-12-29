@@ -4,7 +4,7 @@ title: "Programming Fundamentals Text and Bytes"
 description: "Follow a café name from visible letters to network bytes and identify two visually identical spellings."
 type: concept
 status: draft
-sources: ["[[src 2026-12-27 number and text foundations]]"]
+sources: ["[[src 2026-12-29 reasoning with data]]", "[[src 2026-12-27 number and text foundations]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -81,6 +81,45 @@ Two labels look identical but one fails the byte check. What should you inspect 
 > A plain e followed by a combining accent uses a different sequence from precomposed é. Apply the agreed normalization before measuring when the product treats these forms as equivalent.
 >
 > [[Programming Fundamentals Text and Bytes#Normalization|Review the reasoning]].
+
+## Keep a displayed symbol intact
+
+A grapheme cluster groups code points a reader commonly perceives as one character. The letter e followed by a combining accent is one such cluster. Counting clusters, code points and transmitted bytes answers three different questions.[^labs]
+
+#level/mid
+
+> [!ai] Badge exercise
+> A race prints one visible badge symbol per runner. Its storage field allows eight bytes in UTF-8. A symbol must fit both limits intact. Try a composed letter, a decomposed letter, a flag and a multi-part emoji.
+
+Save as `badges.mjs` and run `node badges.mjs`. The first object groups text into clusters. The second turns text into bytes. The three dots inside square brackets collect the successive items produced by the expression. For a JavaScript string these items are code points. For the segmenter result they are clusters.
+
+```js
+const reader = new Intl.Segmenter('en', { granularity: 'grapheme' })
+const encoder = new TextEncoder()
+for (const label of ['é', 'e\u0301', '🇨🇦', '👩‍🔬', 'AB']) {
+  const clusters = [...reader.segment(label)].length
+  const points = [...label].length
+  const bytes = encoder.encode(label).length
+  console.log(clusters, points, bytes, clusters === 1 && bytes <= 8)
+}
+```
+
+> [!ai] Verified on Node 24.22.3
+> In order the three counts are 1/1/2, 1/2/3, 1/2/8, 1/3/11 and 2/2/2. The first three pass. The scientist exceeds the byte limit. AB exceeds the cluster limit.
+
+The flag consists of two regional indicators. Losing the second changes the displayed symbol. The scientist includes a joiner between the person and the microscope. Cutting the encoded data after eight bytes can even leave part of a code point. Reject an oversized badge with a clear message or allow more bytes. Counting clusters alone does not predict printed width. Test the actual font and printer separately. See [[JavaScript Strings and Unicode#Count what a reader sees|JavaScript string measurements]].
+
+## Set the order of normalization and validation
+
+An older label service permits only two bytes and stores the submitted spelling. It accepts composed é and refuses the visually similar e plus accent. A developer proposes checking the normalized spelling and storing the original. Does that fit?
+
+> [!tip]- Compare the two byte sequences
+> Which representation enters storage? Count it after every transformation.
+
+> [!success]- Check what actually crosses the boundary
+> The normalized spelling fits two bytes. The decomposed original still needs three. If preserving the original is required, enlarge the field or reject the oversized input. If canonical storage is permitted, normalize before checking and store those exact bytes. Keep the original elsewhere only with an explicit requirement and its own size check.
+
+[^labs]: [[src 2026-12-29 reasoning with data#Counting text]]
 
 [^guide]: [[src 2026-12-27 number and text foundations]]
 

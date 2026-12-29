@@ -4,15 +4,15 @@ title: "Rust Result and Parsing"
 description: "The menu currently closes every dish at three orders. Before accepting a different limit, give the person entering it a useful response when they type “many”."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
+sources: ["[[src 2026-12-29 rust checked values and borrows]]", "[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+levels: [junior, mid, senior]
 aliases: []
-tags: [rust]
+tags: [rust, enriched]
 ---
 
 # Rust Result and Parsing
@@ -32,7 +32,7 @@ Parsing text answers whether it fits the requested type. For an unsigned count, 
 
 ## A different kind of empty screen
 
-A valid search can return `None`. If the menu cannot read the limit, it cannot yet decide which dishes are eligible. A `Result<T, E>` contains either a success value `Ok(T)` or an error `Err(E)` explaining the failure.[^1]
+Parsing “3” can yield `Ok(3)`, while parsing “many” yields an error. A valid search can return `None`. If the menu cannot read the limit, it cannot yet decide which dishes are eligible. A `Result<T, E>` contains either a success value `Ok(T)` or an error `Err(E)` explaining the failure.[^1]
 
 **Pattern** — `text.parse::<u32>()` asks Rust to interpret the text as an unsigned 32-bit [[Programming Fundamentals First Words#Integer|integer]]. The `::<u32>` selects the target type. Here the success value is a number and the error is a `ParseIntError`.[^1]
 
@@ -85,6 +85,54 @@ A developer widens the type and accepts 256, but the kitchen limit is 100. What 
 > [!success]- Worked answer
 > Successful conversion proves representability only. Compare the parsed value against the separate business maximum and test 100 and 101.
 
+## The missing shipment line
+
+A shipment contains four quantity fields, `2`, `bad`, `3` and `-1`. The preview shows just 2 and 3. Did the supplier omit two lines, or did our program throw them away? Trace the original line numbers before accepting any stock.[^lab]
+
+> [!ai] Compare a preview with an import
+> Save this simulated shipment in `src/main.rs` of a [[Rust Setup and Cargo#Create the project|scratch Cargo project]]. Run `cargo run` after each edit. Reset by restoring the original four strings.
+
+```rust
+fn main() {
+    let rows = ["2", "bad", "3", "-1"];
+    let preview: Vec<u32> = rows.iter()
+        .filter_map(|raw| raw.parse::<u32>().ok()).collect();
+    println!("preview {preview:?}");
+
+    let batch: Result<Vec<u32>, String> = rows.iter().enumerate()
+        .map(|(i, raw)| {
+            println!("checking {}", i + 1);
+            raw.parse::<u32>().map_err(|_| format!("row {}", i + 1))
+        }).collect();
+    println!("import {batch:?}");
+}
+```
+
+The first [[Rust Iterators and Filters#Two questions for each dish|iterator]] visits every field. `ok()` turns a successful parse into `Some(number)` and an error into `None`. `filter_map` keeps only the numbers. Collecting into a [[Rust Vectors and Loops#One collection, many dishes|vector]] prints `preview [2, 3]`. That could be useful for a chart of readable samples if the interface also counts omissions. A stock clerk needs the missing line locations.[^lab]
+
+The second pass numbers the fields with `enumerate()` starting at zero. In the [[Rust Iterators and Filters#Read the bars|closure]], `(i, raw)` takes apart each pair. `map_err` replaces a conversion error with text identifying the line. Adding one makes the first human line 1. The type on `batch` requests either one complete list or an error. The output stops at `checking 2` with `Err("row 2")`. Lines three and four still exist. The collector stopped asking for them.[^lab]
+
+Change bad to 4. This time all four checks print and the error moves to row 4. Change -1 to 1 and get `Ok([2, 4, 3, 1])`. Change it to 0 and conversion still succeeds. Decide whether zero is allowed before using [[Rust Error Propagation#Give both errors the same type|a positive capacity rule]]. A physically empty crate may legitimately contain zero.[^lab]
+
+#level/senior
+
+The failed collection discards the partial list. It cannot reverse side effects. The printed “checking 1” is still on screen. An inventory update in that same position would already have been attempted. Validate first and apply the changes together using a [[Programming Fundamentals First Words#Transaction|transaction]] when partial publication is unacceptable. For a very large import, consider staging rows separately until validation finishes. A full successful vector holds every converted value in memory.
+
+### Give the supplier every rejection
+
+Change the program to show both bad rows in one pass and retain their original positions. Require four outcomes, then rerun with all valid fields. Why would collecting a list of errors after the existing batch step still miss one?
+
+> [!tip]- Hint
+> Look at which type is on the outside of `Result<Vec<u32>, String>`. Decide which operation must run four times.
+
+> [!success]- Worked answer
+> Change just the annotation to `Vec<Result<u32, String>>`. Expect `[Ok(2), Err("row 2"), Ok(3), Err("row 4")]`. With 2, 4, 3 and 1 all four entries are successes. A vector collects every outcome. The earlier [[Rust Result and Parsing#The missing shipment line|single result]] stopped at line two, so a later scan cannot reconstruct line four’s failure. Keep publication conditional on every required line passing.
+
+> [!ai] Verified
+> Rust 1.100.1, edition 2024 reproduced the two failure positions and both successful lists.
+
+[^lab]: [[src 2026-12-29 rust checked values and borrows]]
+
 ## Check yourself
 
 > [!question]- Does Ok mean the dish has space?
@@ -95,11 +143,13 @@ A developer widens the type and accepts 256, but the kitchen limit is 100. What 
 
 ## Related
 
+Apply this rule in [[Rust Capstone - Five Bowls Left#Build the planner|the five-bowl order planner]].
+
 [[_Rust|Rust course]] · [[Rust Option and Dish Lookup]]
 
 [^1]: [[src 2026-12-20 rust lookup errors and tests]] §9.2 and str::parse. See [[src 2026-12-20 rust board model]] for the dish types and iterator basics.
 
 [^focus]: [[src 2026-12-20 rust lookup errors and tests]] · [[src 2026-12-20 rust board model]]
 
-> [!lesson-nav] Rust · 11 of 18
+> [!lesson-nav] Rust · 11 of 19
 > [[Rust Option and Dish Lookup|← Previous]] · [[_Rust|Topic map]] · [[Rust Error Propagation|Next → Error Propagation]]

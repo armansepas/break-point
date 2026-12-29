@@ -4,13 +4,13 @@ title: "Web Platform Web Storage"
 description: "A customer wants the city filter to disappear when the tab closes. Which lifetime fits?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-platform docs]]"]
+sources: ["[[src 2026-12-29 browser boundary experiments]]", "[[src 2026-11-29 web-platform docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [localStorage, sessionStorage, Web Storage API, storage event, localStorage vs sessionStorage]
 tags: [web, browser, storage, security]
 ---
@@ -177,6 +177,35 @@ A reload turns the text false into an enabled setting. How can the reader distin
 >
 > [[Web Platform Web Storage#2. Strings only|Review the reasoning]].
 
+## Two windows disagree about a draft #level/senior
+
+Two tabs at the same origin can share a color preference while retaining different unsent drafts. To see this, open two **independent** tabs by entering the first URL from [[Web Platform Capstone - Two Counters One Browser#Build two local origins|the local server]] twice. Start with a fresh private browser context. A tab opened through another window may initially receive a copy of its session data.[^counter]
+
+In the second tab install this listener first.
+
+```js
+window.addEventListener('storage', event => {
+  console.log(event.key, event.oldValue, event.newValue)
+})
+```
+
+In the first tab make these changes.
+
+```js
+localStorage.setItem('colour', 'ochre')
+sessionStorage.setItem('draft', 'seven')
+```
+
+The second tab receives the color change. Read `sessionStorage.getItem('draft')` there and expect null. Reload the first tab and read its draft again. Now open the server on port 4292. Its local preference belongs to a different origin. Close the private context to reset the experiment.
+
+> [!ai] Simulate a lost edit
+> Both tabs read a local count of 4. The first calculates 5. Before it writes, the second also calculates 5. Two writes later storage still holds 5. A notification can refresh a view but cannot turn that sequence into a transaction. Move a multi-record offline change into [[Web Platform IndexedDB#A successful request can still disappear|one transaction]]. For updates across machines enforce the rule on the service.
+
+> [!question]- The writing tab never receives its own event. Is its data lost?
+> Read the key and update the writing tab directly. The event is intended for other documents sharing that storage area. Repeat with a genuinely different value to test the listener.
+
+[^counter]: [[src 2026-12-29 browser boundary experiments#Storage]]
+
 ## Check yourself
 
 > [!question]- A customer opens a dish in a new tab. Does it see the other tab's `sessionStorage` draft?
@@ -208,5 +237,5 @@ A reload turns the text false into an enabled setting. How can the reader distin
 
 [^focus]: [[src 2026-11-29 web-platform docs]]
 
-> [!lesson-nav] Web Platform · 9 of 11
+> [!lesson-nav] Web Platform · 9 of 12
 > [[Web Platform CORS and Preflight|← Previous]] · [[_Web Platform|Topic map]] · [[Web Platform IndexedDB|Next → IndexedDB]]

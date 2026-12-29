@@ -101,6 +101,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Web Platform
 
+- `web-platform/two-counters-one-browser` · Draft added — Web Platform Capstone - Two Counters One Browser · Independent review pending.
+
 - `web-platform/concurrent-http-edits` · Draft added — Web Platform Concurrent HTTP Edits · Independent review pending.
 
 - `web-platform/cors-and-preflight` · Applied practice — Did the update leave the browser
@@ -554,6 +556,11 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Caching
 
+- `caching/client-tracking-and-diagnostics` · Draft added — Caching Client Tracking and Diagnostics · Independent review pending.
+- `caching/fetch-modes-and-offline-menus` · Draft added — Caching Fetch Modes and Offline Menus · Independent review pending.
+- `caching/interview/production-workflows` · Draft added — Caching Interview - Production Workflows · Independent review pending.
+- `caching/interview/index` · Draft added — _Caching Interview · Independent review pending.
+
 - `caching/cdns-and-shared-caches` · Applied practice — Account for time already spent at the edge
 - `caching/capstone-jobs-api-cache-layer` · Applied practice — Reproduce a stale miss after creating a dish
 - `caching/http-cache-control` · Applied practice — Choose the right response for a saved draft
@@ -913,6 +920,10 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `system-design/index` · Map links added · Links repaired
 
 ## Rust
+
+- `rust/interview/values-and-borrowing` · Draft added — Rust Interview - Values and Borrowing · Independent review pending.
+- `rust/interview/index` · Draft added — _Rust Interview · Independent review pending.
+- `rust/capstone-five-bowls-left` · Draft added — Rust Capstone - Five Bowls Left · Independent review pending.
 
 - `rust/enums-and-match` · Applied practice — Add a sold-out state
 - `rust/error-propagation` · Applied practice — Stop at the right failure

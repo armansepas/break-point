@@ -1,0 +1,157 @@
+---
+id: rust/capstone-five-bowls-left
+title: "Rust Capstone - Five Bowls Left"
+description: "Reject an incomplete kitchen order, retry it against unchanged stock and catch a calculation that accepts too many bowls."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 rust checked values and borrows]]", "[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+level: senior
+topics: ["[[_Rust]]"]
+uses: ["[[Rust Variables and Types]]", "[[Rust Result and Parsing]]", "[[Rust Error Propagation]]", "[[Rust Unit Tests]]"]
+tags: [enriched, rust, capstone]
+---
+
+# Rust Capstone - Five Bowls Left
+
+Olive Kitchen has five rice bowls. A cashier enters two plain bowls and accidentally types “bad” for the number with tofu. After correcting the second line to four, she still cannot submit the order. What should the stock screen show after each attempt?
+
+> [!ai] Project boundary
+> In the delivery lab, `apps/docs/src/app/saffron/order.ts` uses `lines` to represent plain and extra versions separately. Its `update` checks both versions when rice sells out. This terminal project invents a finite stock count shared by the two versions. Each attempt replaces a refused order. We make no payment and write no persistent data.
+
+## Start with the cashier’s ledger
+
+An order is one decision. If any required line fails, all five portions remain available. Use a second number on paper to try the subtractions before changing the number on the screen.
+
+| Attempt | Start | Plain line | Tofu line | Display afterward |
+| --- | --- | --- | --- | --- |
+| 2 and bad | 5 | 3 left on paper | Cannot read the count | 5 |
+| 2 and 4 | 5 | 3 left on paper | One too many | 5 |
+| 2 and 3 | 5 | 3 left on paper | Exactly enough | 0 |
+
+A tempting first design deducts two immediately. When the first attempt fails, the screen shows three. After retyping the whole order the cashier deducts two more and sees one. The two deductions changed the same count despite no sale. A second mistake checks each line independently against five. Both two and four fit separately, so that version promises six bowls.
+
+```mermaid
+flowchart TB
+  A["Read five available"] --> B["Try a line against the working count"]
+  B --> C{"Readable, positive and enough left?"}
+  C -->|No| D["Return the line error and keep five"]
+  C -->|Yes| E{"More lines?"}
+  E -->|Yes| B
+  E -->|No| F["Publish the final count once"]
+```
+*The application chooses one publication point. Rust supplies the checked subtraction and early error return.*[^1]
+
+## Build the planner
+
+A planner calculates the stock that would remain. Give it five and the strings “2” and “3” and it returns `Ok(0)`. Only its caller can change the displayed stock.[^1]
+
+From an empty directory with [[Rust Setup and Cargo#Install once|Rust and Cargo installed]], run `cargo new --vcs none counter` and `cd counter`. Replace `src/main.rs` with the following file. Run `cargo run` after each edit. A fresh run resets the count to five.
+
+```rust
+fn plan(stock: u32, lines: &[&str]) -> Result<u32, String> {
+    let mut left = stock;
+    for (i, raw) in lines.iter().enumerate() {
+        let line = i + 1;
+        let count = raw.parse::<u32>().map_err(|_| format!("number {line}"))?;
+        if count == 0 {
+            return Err(format!("zero {line}"));
+        }
+        left = match left.checked_sub(count) {
+            Some(n) => n,
+            None => return Err(format!("short {line}")),
+        };
+    }
+    Ok(left)
+}
+
+fn main() {
+    let mut stock = 5;
+    for lines in [["2", "bad"], ["2", "4"], ["2", "3"]] {
+        match plan(stock, &lines) {
+            Ok(left) => stock = left,
+            Err(reason) => println!("refused {reason}"),
+        }
+        println!("available {stock}");
+    }
+}
+```
+
+Read `&[&str]` from the inside out. Each count is [[Rust String Slices#What does the printer actually need?|borrowed text]]. The outer reference lends a whole stretch of those counts to the planner. The caller retains the original inputs to correct a rejected line. The unsigned integer stock is copied. A [[Rust Variables and Types#Give each value a dish|mutable local name]] called `left` records only the trial balance.[^1]
+
+The [[Rust Result and Parsing#The missing shipment line|numbered loop]] starts at index zero. Add one for the line number shown to a person. On the first attempt the parser reads two, subtraction yields three, then “bad” reaches `map_err`. The [[Rust Error Propagation#Read the question mark as a branch|question mark]] returns `Err("number 2")` before the second subtraction. The caller prints the reason and leaves stock untouched.[^1]
+
+On the next attempt four parses correctly. The [[Rust Variables and Types#When three portions meet four requests|checked subtraction]] of four from three produces `None`. The match returns `short 2`. On the last attempt three from three yields `Some(0)`. This zero is a legitimate remaining balance. Zero as an ordered quantity would have failed the earlier input check.[^1]
+
+```text
+refused number 2
+available 5
+refused short 2
+available 5
+available 0
+```
+
+## Catch the second deduction #level/mid
+
+A regression test repeats a specific failure. A single order line cannot reveal whether every line starts from the original five. Choose two individually legal counts that exceed the stock together.[^1]
+
+Before opening the tests, write one using [[Rust Unit Tests#Start with the boundary|an assertion]]. Require the planner to name the first impossible line. Add a successful order that uses the last portion and a malformed order with a valid first line.
+
+> [!tip]- Hint
+> Three plus three exceeds five. If the second comparison still sees five, what remaining count will it calculate?
+
+> [!example]- Append to src/main.rs once
+> ```rust
+> #[test]
+> fn exact_fit() {
+>     assert_eq!(plan(5, &["2", "3"]), Ok(0));
+> }
+>
+> #[test]
+> fn invalid_second_line() {
+>     assert_eq!(plan(5, &["2", "bad"]), Err(String::from("number 2")));
+> }
+>
+> #[test]
+> fn cumulative_shortage() {
+>     assert_eq!(plan(5, &["3", "3"]), Err(String::from("short 2")));
+> }
+>
+> #[test]
+> fn zero_is_not_an_empty_file() {
+>     assert_eq!(plan(5, &["0"]), Err(String::from("zero 1")));
+>     assert_eq!(plan(5, &[]), Ok(5));
+> }
+> ```
+>
+> An empty input is a no-op in this planner. A checkout that requires an item must enforce that separately. The delivery lab’s `update` already refuses to advance an empty basket.
+
+Run `cargo test`. Now replace only `left.checked_sub(count)` with `stock.checked_sub(count)`. Two tests should fail. For three and three the faulty planner returns two instead of reporting the shortage. For two and three it also returns two instead of zero. A test checking only whether the second count parses stays green. Restore `left` and rerun both commands.[^1]
+
+## Recover after a lost answer #level/senior
+
+A refusal and a missing response are different evidence. Suppose the cashier requests two of five bowls and the screen disconnects. If the kitchen already accepted, repeating the deduction can turn three remaining into one. The planner alone has no memory of earlier requests.
+
+Design a change for two tills sharing the same stock. Specify what each sees if both request four from five. Then suppose the winning till retries after losing its confirmation. Require one sale, one remaining portion and a recoverable receipt.
+
+> [!tip]- Hint
+> Both tills can calculate one on paper. Which operation can decide whose calculation becomes the stored result? What should a retry look up before changing that result?
+
+> [!success]- Worked design
+> Give each intended sale a stable identifier. Within one [[Programming Fundamentals First Words#Transaction|database transaction]], check for an earlier receipt for that identifier and matching contents. For a new sale, deduct only if the stored balance still covers four. Record the receipt and deduction together, enforcing uniqueness for the identifier. A competing new sale that loses the stock check gets a shortage. A repeated matching sale retrieves its stored receipt. Resolve a simultaneous duplicate against the winning committed record and reject reuse for different contents.
+>
+> A local copy of five cannot coordinate two processes. Test the storage design separately by racing two distinct requests, dropping the winner’s response and replaying the winner. Compare [[SQLAlchemy Transactions and Flush#The generated number that never became a receipt|a provisional receipt]] with a committed one. This Rust lab stops at the single-process decision.
+
+> [!ai] Verified
+> Rust and Cargo 1.100.1, edition 2024. The terminal produced the five lines above. All four tests passed, the altered subtraction failed exactly two, and all four passed after repair. The two-till design is a paper exercise.
+
+[^1]: [[src 2026-12-29 rust checked values and borrows]] · [[src 2026-12-20 rust lookup errors and tests]] · [[src 2026-12-20 rust board model]]
+
+> [!lesson-nav] Rust · 19 of 19
+> [[RustJX Server Rendering|← Previous]] · [[_Rust|Topic map]] · [[_Rust Interview|Next → Rust Interview]]
