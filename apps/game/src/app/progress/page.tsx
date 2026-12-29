@@ -32,6 +32,7 @@ export default function Page() {
             extra(q, i).map((t) => q.language + "/" + t.id),
           ),
         })),
+        hunts: marks.filter((id) => id.startsWith("hunt/")),
         drift: marks.filter((id) => id.startsWith("drift/")),
         receipt: stops.map(([z, k]) => workshops[z][k].id),
         workshops: marks.filter((id) => id.startsWith("workshop/")),

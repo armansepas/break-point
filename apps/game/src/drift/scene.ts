@@ -1,4 +1,5 @@
 import * as T from "three";
+import { hunts, type Weapon } from "./hunts";
 import { atlas, crew } from "./atlas";
 import {
   cache,
@@ -16,6 +17,7 @@ import {
   type Point,
 } from "./navigation";
 export type Profile = {
+  weapons?: Record<string, Weapon>;
   name: string;
   coat: string;
   votes: Record<string, string>;
@@ -25,6 +27,13 @@ export type Profile = {
   z: number;
 };
 export type State = {
+  duel?: {
+    model: string;
+    guard: number;
+    impact: number;
+    shots: number;
+    dead: boolean;
+  };
   profile: Profile;
   earned: string[];
   paused: boolean;
@@ -509,6 +518,45 @@ export function explore(
   const drones = Array.from({ length: 5 }, () =>
     actor(bake(assets.moth, "ac3045")),
   );
+  // The combat deck floats above the current station. The courier never moves in the save.
+  const deck = new T.Group();
+  scene.add(deck);
+  const platform = new T.Mesh(
+    pole,
+    new T.MeshStandardMaterial({ color: 0x254652 }),
+  );
+  platform.scale.set(10, 0.55, 10);
+  platform.position.y = -0.3;
+  deck.add(platform);
+  const accent = new T.MeshBasicMaterial({ color: 0xffbe56 });
+  for (const radius of [3.1, 7, 9.7]) {
+    const ring = new T.Mesh(new T.TorusGeometry(radius, 0.06, 6, 60), accent);
+    ring.rotation.x = Math.PI / 2;
+    deck.add(ring);
+  }
+  const foes = Object.fromEntries(
+    [...hunts.map((h) => h.id), "moth"].map((id) => {
+      const mesh = new T.Mesh(models[id], painted);
+      deck.add(mesh);
+      return [id, mesh];
+    }),
+  );
+  const guard = new T.Mesh(
+    new T.IcosahedronGeometry(3.3, 1),
+    new T.MeshBasicMaterial({
+      wireframe: true,
+      transparent: true,
+      opacity: 0.3,
+    }),
+  );
+  guard.position.set(0, 2.2, 0);
+  deck.add(guard);
+  const bolts = Array.from({ length: 5 }, () => {
+    const shot = new T.Mesh(rock, new T.MeshBasicMaterial({ color: 0xffeb94 }));
+    shot.scale.set(0.21, 0.21, 0.85);
+    deck.add(shot);
+    return shot;
+  });
   const shade = new T.Mesh(
     pole,
     new T.MeshBasicMaterial({
@@ -532,7 +580,7 @@ export function explore(
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.06, (now - last) / 1000);
     last = now;
-    if (state.paused && draw && now - draw < 180) return;
+    if (state.paused && !state.duel && draw && now - draw < 180) return;
     if (!state.paused) clock += dt;
     const p = state.profile,
       keys = state.keys;
@@ -669,6 +717,56 @@ export function explore(
     );
     camera.position.set(p.x + backX, cameraY, p.z + backZ);
     camera.lookAt(p.x - backX * 0.48, y + 1.55, p.z - backZ * 0.48);
+    deck.visible = !!state.duel;
+    if (state.duel) {
+      const d = state.duel;
+      const time = now / 1000,
+        elapsed = d.impact ? (now - d.impact) / 1000 : 10;
+      deck.position.set(p.x, 130, p.z);
+      for (const id in foes) foes[id].visible = id === d.model;
+      const foe = foes[d.model],
+        flying = d.model === "moth";
+      foe.scale.setScalar(flying ? 2 : 1.18);
+      const recoil = Math.max(0, 1 - Math.abs(elapsed - 0.32) * 6);
+      foe.position.set(
+        d.guard === 3 ? Math.sin(time * 2) * 1.5 : 0,
+        (flying ? 2.3 : 0.67) + Math.sin(time * 2) * 0.16,
+        -recoil * 0.7,
+      );
+      foe.rotation.set(
+        d.dead ? -0.85 : recoil * 0.28,
+        Math.PI + Math.sin(time) * 0.14,
+        0,
+      );
+      const tint = [0x89ffce, 0xff5346, 0xffb640, 0x8ad0ff, 0xdb7bff, 0xff4621][
+        d.guard
+      ];
+      accent.color.setHex(tint);
+      guard.material.color.setHex(tint);
+      guard.visible = !d.dead && d.guard !== 0;
+      guard.rotation.y = time * 0.45;
+      guard.scale.setScalar(1 + Math.sin(time * 4) * 0.045);
+      const narrow = canvas.clientWidth <= 760;
+      const origin = narrow ? -2 : 1.1;
+      bolts.forEach((bolt, i) => {
+        const u = (elapsed - i * 0.06) / 0.35;
+        bolt.visible = i < d.shots && u >= 0 && u <= 1;
+        bolt.position.set(
+          origin * (1 - u) + (i - (d.shots - 1) / 2) * Math.sin(u * Math.PI),
+          1.4 + u * 0.8,
+          5.5 * (1 - u),
+        );
+      });
+      hero.position.set(p.x + origin, 130, p.z + 5.5);
+      hero.rotation.y = origin * 0.16;
+      moth.position.set(p.x + origin + 1, 132, p.z + 5.5);
+      friends.forEach((f) => (f.visible = false));
+      shade.visible = false;
+      marker.visible = false;
+      const offset = narrow ? 0 : camera.aspect * 2.8;
+      camera.position.set(p.x + offset, 134.5, p.z + (narrow ? 16 : 12));
+      camera.lookAt(p.x + offset, 130 + (narrow ? -3.1 : 1.6), p.z);
+    }
     sky.position.copy(camera.position);
     clouds.position.set(p.x + Math.sin(clock * 0.02) * 30, 0, p.z);
     waves.position.set(

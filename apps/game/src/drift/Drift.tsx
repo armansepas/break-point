@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   ArrowLeft,
+  Swords,
   Map,
   Pause,
   Users,
@@ -30,10 +31,19 @@ import {
 } from "./navigation";
 import { profileKey, readProfile } from "./profile";
 import { check, compile, fly, loadCore, samples, type Core } from "./drone";
+import { HuntPanel } from "./HuntPanel";
 import type { State } from "./scene";
 
 type Panel =
-  "field" | "crew" | "map" | "station" | "pause" | "code" | "lost" | "ending";
+  | "hunts"
+  | "field"
+  | "crew"
+  | "map"
+  | "station"
+  | "pause"
+  | "code"
+  | "lost"
+  | "ending";
 const coats = ["db5038", "317486", "794998", "d49624", "337154"];
 const sealed = (a: Island, marks: string[]) =>
   a.jobs.every((j) => marks.includes(j.mark));
@@ -48,7 +58,7 @@ export function Drift({ links }: { links: string[] }) {
       );
       start({
         profile,
-        paused: false,
+        paused: new URLSearchParams(location.search).get("track") === "bosses",
         keys: new Set(),
         yaw: 0,
         pitch: 0.54,
@@ -146,7 +156,11 @@ function Game({
     a = nearest(p),
     earned = s.earned,
     team = crew(p.votes);
-  const [panel, setPanel] = useState<Panel>("field"),
+  const [panel, setPanel] = useState<Panel>(() =>
+      new URLSearchParams(location.search).get("track") === "bosses"
+        ? "hunts"
+        : "field",
+    ),
     [selected, select] = useState(a),
     [line, write] = useState(""),
     [message, tell] = useState(""),
@@ -256,6 +270,7 @@ function Game({
         select(ctx.a);
         ctx.open("map");
       }
+      if (key === "b") ctx.open("hunts");
       if (key === "c") ctx.open("crew");
     }
     const up = (e: KeyboardEvent) => s.keys.delete(e.key.toLowerCase());
@@ -365,6 +380,9 @@ function Game({
             >
               <Map />
             </button>
+            <button aria-label="Boss hunts" onClick={() => open("hunts")}>
+              <Swords />
+            </button>
             <button aria-label="Crew" onClick={() => open("crew")}>
               <Users />
             </button>
@@ -443,9 +461,25 @@ function Game({
             </button>
           )}
           <footer>
-            WASD move　 Shift sprint　 Drag to look　 M map　 C crew　 Esc pause
+            WASD move　 Shift sprint　 Drag to look　 M map　 B hunts　 C crew　
+            Esc pause
           </footer>
         </>
+      ) : panel === "hunts" ? (
+        <HuntPanel
+          state={s}
+          core={core}
+          lessons={links.slice(3)}
+          close={() => open("field")}
+          earn={earn}
+          store={store}
+          track={(target) => {
+            s.goal = target;
+            s.yaw = Math.atan2(target.x - p.x, p.z - target.z);
+            open("field");
+            tell("Follow the waypoint · B for hunts");
+          }}
+        />
       ) : (
         <div className={"dl-overlay " + (panel === "code" ? "terminal" : "")}>
           <section
@@ -465,6 +499,10 @@ function Game({
                 <h2>{a.name}</h2>
                 <p>{a.story}</p>
                 {message && <p className="dl-good">{message}</p>}
+                <button onClick={() => open("hunts")}>
+                  <Swords size={18} />
+                  Boss hunts & weapon forge
+                </button>
                 {a.jobs.map((j) => (
                   <div className="dl-line" key={j.mark}>
                     {earned.includes(j.mark) ? "✓" : j === job ? "◆" : "○"}　

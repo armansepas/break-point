@@ -45,5 +45,20 @@ export function readProfile(raw: string | null): Profile {
         typeof p.manifest.to !== "string"))
   )
     throw Error("Unreadable cargo");
+  if (
+    p.weapons !== undefined &&
+    (!p.weapons ||
+      typeof p.weapons !== "object" ||
+      Array.isArray(p.weapons) ||
+      Object.values(p.weapons).some(
+        (v: any) =>
+          !v ||
+          typeof v.source !== "string" ||
+          v.source.length > 5000 ||
+          typeof v.label !== "string" ||
+          v.label.length > 18,
+      ))
+  )
+    throw Error("Unreadable weapons");
   return p;
 }

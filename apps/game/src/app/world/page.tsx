@@ -1,3 +1,4 @@
+import { hunts } from "@/drift/hunts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { workshops } from "@/city/workshops";
@@ -24,6 +25,18 @@ export default async function Page({
       (id) =>
         manifest.lessons.find((l) => l.id === "programming-fundamentals/" + id)!
           .docsUrl + "#how-it-works",
+    );
+    for (const h of hunts) {
+      const lesson = manifest.lessons.find(
+        (l) => l.id === "javascript/" + h.lesson,
+      );
+      if (!lesson) throw Error("Missing hunt lesson " + h.lesson);
+      links.push(lesson.docsUrl + "#adventure-practice");
+    }
+    links.push(
+      manifest.lessons.find(
+        (l) => l.id === "programming-fundamentals/first-words",
+      )!.docsUrl,
     );
     return <Drift links={links} />;
   }

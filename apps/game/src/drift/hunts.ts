@@ -257,6 +257,7 @@ export function locks(h: Hunt, earned: string[]) {
 }
 export type Weapon = { source: string; label: string };
 export type Arena = {
+  resisted: number;
   hp: number;
   life: number;
   max: number;
@@ -269,6 +270,7 @@ export type Arena = {
 export function start(h: Hunt, earned: string[]): Arena {
   const max = 30 + hunts.indexOf(h) * 9;
   return {
+    resisted: -1,
     hp: 24,
     life: max,
     max,
@@ -316,6 +318,9 @@ export function expected(slot: number, values: Reading) {
 }
 export type Style = "burst" | "ward" | "drain";
 export type Shot = { slot: number; hits: number[]; style: Style };
+export function readsFeint(b: Arena) {
+  return b.before === 0 || b.last === 0;
+}
 export function strike(
   core: Core,
   h: Hunt,
@@ -332,6 +337,7 @@ export function strike(
       : move === "feint"
         ? 0
         : 2;
+  let resisted = b.resisted;
   let damage = 0,
     retaliation = mode === 5 ? 10 : 3,
     heal = 0,
@@ -342,8 +348,13 @@ export function strike(
     boost = Math.min(4, boost + 1);
     detail = "Guarded. One spark stored.";
   } else if (move === "feint") {
-    retaliation = 1;
-    detail = "Guard baited. The next hit deals double.";
+    if (readsFeint(b)) {
+      retaliation = 6;
+      detail = "Feint read. The boss counters instead of opening.";
+    } else {
+      retaliation = 1;
+      detail = "Guard baited. The next hit deals double.";
+    }
   } else {
     damage = weapon
       ? weapon.slot === 1
@@ -370,18 +381,36 @@ export function strike(
       detail = "Siphoned!";
     }
     if (mode === 5 && weapon?.slot === 3) retaliation = 0;
+    if (damage > 0 && weapon?.slot === resisted) {
+      damage = Math.floor(damage / 3);
+      detail = "The boss recognizes your weapon. Only a third gets through.";
+    }
+    const half = Math.floor(b.max / 2);
+    if (
+      h.id !== "nautilus" &&
+      b.life > half &&
+      b.life - damage <= half &&
+      resisted === -1
+    ) {
+      damage = b.life - half;
+      resisted = weapon?.slot ?? -2;
+      detail = weapon
+        ? "Second phase. The boss learned " + hunts[weapon.slot].weapon + "."
+        : "Second phase. The shell broke.";
+    }
     if (damage > 0 && weapon?.style === "drain") heal = 2;
   }
   const life = Math.max(0, Math.min(b.max, b.life - damage));
   if (!life) retaliation = 0;
   return {
     ...b,
+    resisted,
     life,
     hp: Math.max(0, Math.min(24, b.hp - retaliation + heal)),
     boost,
     turn: b.turn + 1,
     before: b.last,
-    last: id,
+    last: move === "feint" && readsFeint(b) ? -2 : id,
     log: [
       detail,
       damage > 0 ? damage + " damage." : "",

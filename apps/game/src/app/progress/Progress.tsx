@@ -212,6 +212,7 @@ export function Progress({ catalog }: { catalog: ProgressCatalog }) {
           <section>
             <h2>Driftline</h2>
             <Line href="/world" label="Circuits and amber" value={fraction(s.drift)} />
+            <Line href="/world?track=bosses" label="Boss hunts and weapons" value={fraction(s.hunts)} />
           </section>
           <section>
             <h2>Exercise archive</h2>

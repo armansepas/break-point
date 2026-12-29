@@ -127,11 +127,30 @@ test("Blood recognizes repeats, feints, armor, dodging, siphons, and guarded blo
   assert.equal(strike(core, hunts[1], b, "bolt").life, b.life);
   assert.equal(strike(core, hunts[2], { ...b, life: 19 }, "bolt").life, 23);
   assert.equal(strike(core, h, { ...b, turn: 3, hp: 5 }, "bolt").hp, 0);
+  const bait = strike(core, h, exposed, "bolt");
+  const counter = strike(core, h, bait, "feint");
+  assert.equal(counter.hp, bait.hp - 6);
+  assert.notEqual(defense(core, h, counter), 0);
   for (const boss of hunts) {
     let state = start(boss, []);
-    for (let i = 0; i < 14 && state.life && state.hp; i++)
-      state = strike(core, boss, state, i % 2 ? "bolt" : "feint");
+    for (let i = 0; i < 21 && state.life && state.hp; i++)
+      state = strike(core, boss, state, ["feint", "bolt", "guard"][i % 3]);
     assert.equal(state.life, 0);
     assert.ok(state.hp > 0);
   }
+});
+
+test("later bosses survive a large opening shot and adapt to the weapon that stripped the shell", () => {
+  const h = hunts[2];
+  const exposed = strike(core, h, start(h, huntMarks), "feint");
+  const volley = { slot: 0, style: "burst", hits: [4, 4, 4] };
+  const second = strike(core, h, exposed, volley);
+  assert.equal(second.life, 24);
+  assert.equal(second.resisted, 0);
+  const window = { ...second, last: 0 };
+  assert.equal(strike(core, h, window, volley).life, 12);
+  assert.equal(
+    strike(core, h, window, { slot: 2, style: "burst", hits: [3, 1, 2] }).life,
+    0,
+  );
 });
