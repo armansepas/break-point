@@ -1,0 +1,87 @@
+---
+id: opentelemetry/export-during-outages
+title: "OpenTelemetry Export During Outages"
+description: "Calculate queue loss, recovery and restart behavior when the receiving system stops responding."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 opentelemetry javascript signals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [opentelemetry, enriched, howto]
+---
+
+# OpenTelemetry Export During Outages
+
+## 80/20
+
+Mina gets her receipt, yet support sees no trace. A successful order and successful delivery of its measurements are separate outcomes. The local [[OpenTelemetry Checkout Traces#Build a local recorder|span list]] proves what reached one exporter. A production destination can still be offline.[^focus]
+
+## Locate the last observation
+
+A Collector is a program that receives telemetry, processes it and exports it onward. A receiver accepts incoming data. A processor can change it. An exporter sends it to a destination. A pipeline connects those steps for a signal such as traces.[^focus]
+
+Suppose six finished spans leave the app, six reach the receiver and none reaches storage. First check that the trace pipeline actually routes to the intended exporter. A component configured but unused cannot forward anything. Then compare the count after processing with exporter errors and waiting work. Six after processing and six waiting suggest downstream delay. Zero after processing calls for checking filters. Changing the application sampler would obscure this distinction.
+
+At a second shop the dashboard filters for Olive but the resource says Pine. A direct search under Pine finds all six. Confirm the producer's service name before changing retry policy. A delayed delivery and a wrong query can look identical on screen.
+
+## Size a waiting line
+
+A [[Programming Fundamentals First Words#Queue|queue]] holds items waiting to be sent. Two batches per second for three seconds require six spaces when nothing leaves. With room for four, two batches have nowhere to go.[^focus]
+
+#level/mid
+
+A batch here means one package of measurements. The exercise counts equally sized packages. Real limits can be expressed in different units. Verify the configured unit before using observed traffic. Save `queue.mts` in [[OpenTelemetry Checkout Traces#Build a local recorder|the scratch folder]] and run `node queue.mts`. This is an explicit model, with no Collector installed.
+
+
+```ts
+// Each tick lasts one second. Send old work before accepting new work.
+function replay(limit: number, after: number, crash: boolean) {
+  let queued = 0, lost = 0, sent = 0
+  for (let tick = 1; tick <= 8; tick++) {
+    if (crash && tick === 4) { lost += queued; queued = 0 }
+    const n = tick <= 3 ? 0 : Math.min(after, queued)
+    queued -= n
+    sent += n
+    queued += 2
+    lost += Math.max(0, queued - limit)
+    queued = Math.min(queued, limit)
+    console.log(tick, { queued, lost, sent })
+  }
+}
+replay(4, 3, false)
+replay(6, 3, false)
+replay(6, 3, true)
+replay(6, 2, false)
+```
+
+For the first run, seconds one and two end with two and four queued. Second three tries to reach six. The excess two are lost. At second four the sender takes three, leaving one. Two arrive, bringing the line to three. At second five it falls to two. From then on two old batches leave before two new ones arrive.
+
+> [!ai] Verified
+> Node 24.22.3 and strict TypeScript 7.1.2. At second eight the four runs gave queued, lost, sent of `2, 2, 12`, `2, 0, 14`, `2, 6, 8` and `6, 0, 10`. Each row accounts for all 16 arrivals.
+
+## Recover after a restart
+
+A memory queue disappears if its process dies. In the third run six packages fit perfectly and all six disappear at the start of second four. More room alone cannot protect those packages.[^focus]
+
+#level/senior
+
+Compare a courier scanner that keeps packages on local disk until acknowledged. Restarting can recover pending items if the storage survives. A full disk, a lost disk or an expired retry window can still defeat delivery. If the receiver stored a package before the acknowledgement disappeared, sending again may duplicate it. Reconcile a business charge against its own durable record. Telemetry counts are unsuitable as a billing ledger.
+
+In a second warehouse recovery can send only two packages per second and arrivals stay at two. The fourth run loses nothing yet the queue stays full. A single extra package now overflows it. Increase sustainable export capacity or reduce incoming volume. Budget memory, disk, acceptable delay and allowable loss separately.
+
+## Check yourself
+
+Design a replay for four seconds of outage at three batches per second. Capacity is ten and the sender can handle five per second afterward. How much is lost and when is there spare room?
+
+> [!success]- Answer
+> Twelve arrive and two are lost. Second five removes five and adds three, leaving eight. There are two spaces. Rehearse a restart just before that send to expose the separate risk to the ten waiting packages.
+
+[^focus]: [[src 2026-12-29 opentelemetry javascript signals]]
+
+> [!lesson-nav] OpenTelemetry · 3 of 6
+> [[OpenTelemetry Counts and Kitchen Logs|← Previous]] · [[_OpenTelemetry|Topic map]] · [[OpenTelemetry What Is New|Next → What Is New]]

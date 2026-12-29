@@ -3,7 +3,7 @@ id: sqlalchemy/engines-and-sessions
 title: "SQLAlchemy Engines and Sessions"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy savepoint recovery]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -93,6 +93,74 @@ Request A edits a dish while B reads a receipt. Sharing one session lets B’s w
 > Check that the two request handlers received different sessions and transactions, including when one raises an error.
 >
 > Revisit [[SQLAlchemy Engines and Sessions#The pattern|The pattern]], then [[FastAPI Lifespan and Dependencies#Count lifetimes across three requests|count lifetimes across three requests]].
+
+## Dinner in the database and Lunch on screen
+
+An identity map keeps a session’s loaded objects by their [[Programming Fundamentals First Words#Primary key|database identity]]. Load sign 1 twice and you can receive the very same Python object. If a colleague has changed Lunch to Dinner, that identity alone says nothing about how fresh the words are.[^lab]
+
+> [!ai] Two editors, one sign
+> This synchronous example isolates the setting used in the asynchronous factory above. Use Python 3.13 and [[SQLAlchemy Transactions and Flush#Why a cancelled batch kept ticket seven|the disposable SQLAlchemy environment]]. Save as `sign.py`, run `.venv/bin/python sign.py` and rerun for a fresh database. SQL logging here is for invented data only.
+
+```python
+from sqlalchemy import Column, Integer, String, create_engine, select
+from sqlalchemy.orm import Session, declarative_base
+
+Base = declarative_base()
+
+class Sign(Base):
+    __tablename__ = "sign"
+    number = Column(Integer, primary_key=True)
+    title = Column(String)
+
+engine = create_engine("sqlite://", echo=True)
+Base.metadata.create_all(engine)
+with Session(engine) as writer, writer.begin():
+    writer.add(Sign(number=1, title="Lunch"))
+
+with Session(engine, expire_on_commit=False) as reader:
+    old = reader.get(Sign, 1)
+    reader.commit()
+    with Session(engine) as writer, writer.begin():
+        writer.get(Sign, 1).title = "Dinner"
+
+    again = reader.get(Sign, 1)
+    print("key", again is old, again.title)
+    found = reader.scalars(select(Sign).where(Sign.title == "Dinner")).one()
+    print("filter", found is old, found.title)
+    print("column", reader.scalar(select(Sign.title).where(Sign.number == 1)))
+    reader.refresh(old)
+    print("refresh", old.title)
+```
+
+The first writer commits one sign. The reader loads it and ends its transaction while keeping the loaded fields. A second writer commits Dinner. Now predict what querying specifically for Dinner should display. In the trace, `is` tests whether two names point at the same Python object. `echo=True` prints the statements so you can tell a skipped query from a skipped attribute update.[^lab]
+
+| Output | Evidence |
+| --- | --- |
+| `key True Lunch` | No new SELECT for the reader’s second get. It already has sign 1. |
+| `filter True Lunch` | A SELECT matched Dinner, but the session reused the loaded sign with its old title. |
+| `column Dinner` | Asking for the title alone confirms the change is visible to this transaction. |
+| `refresh Dinner` | An explicit refresh reads the row into the same object. |
+
+The column result rules out a missing commit in this experiment. If that read also showed Lunch, first investigate the writer’s outcome, the target database and the reader’s transaction snapshot. Refresh cannot reveal a version the database will not show to this transaction.[^lab]
+
+#level/senior
+
+Change `expire_on_commit=False` to the default `True`. The reader still holds the same object, but its loaded state expires on commit. The next get issues a SELECT and prints `key True Dinner`. The filtered query now prints Dinner too. For a report needing one current column, select the column directly. For a receipt recording what was sold, persist the agreed title on the receipt. Neither a session nor a later lookup of an editable menu is a historical record. The lab uses sequential sessions on one in-memory database and exercises no concurrent locks.[^lab]
+
+### Check the departing train
+
+A display still shows platform A after a coordinator changes it to B. Change the two titles in the lab and update the filter to B. Specify the evidence for a stale object, then design a ticket archive that should keep the original platform even after a reassignment.
+
+> [!tip]- Hint
+> Compare the selected column with the attribute before refreshing. Which value belongs to the time of purchase?
+
+> [!success]- Worked answer
+> Replace Lunch with A and Dinner with B throughout. With expiration disabled, expect the filtered object to show A, the column B and the refreshed object B. If both reads show A, the [[SQLAlchemy Engines and Sessions#Dinner in the database and Lunch on screen|identity map experiment]] alone cannot explain it. Save A as a separate issue-time value for the archive. Use the current assignment for live boarding instructions.
+
+> [!ai] Verified
+> SQLAlchemy 2.1.10 on CPython 3.13.3 and SQLite 3.47.1 reproduced both expiration settings, including the extra SELECT.
+
+[^lab]: [[src 2026-12-29 sqlalchemy savepoint recovery]]
 
 ## Check yourself
 

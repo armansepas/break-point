@@ -76,6 +76,29 @@ January includes its first instant and excludes February’s first instant. An o
 >
 > Revisit [[PostgreSQL Partitioning and Retention#Design around the deletion boundary|Design around the deletion boundary]], then [[Data Analysis Time Windows and Reporting Delays#Reopen a daily report|reopen a daily report]].
 
+## Reuse a number across months
+
+A support agent searches by order number alone. The database already contains order 1 in February. Try inserting the same number at the end of January.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+INSERT INTO orders VALUES (1,'2026-01-31');
+SELECT tableoid::regclass AS child,id,d FROM orders ORDER BY d;
+SELECT id,count(*) FROM orders GROUP BY id HAVING count(*)>1;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> January and February each contained a row numbered 1. The grouping returned 1 with count 2. The composite key protects each number and date pair. The tableoid value names the child containing that particular row.
+
+**Change the requirement.** Design a lookup for a monthly local invoice series, then change the requirement to one permanent global payment reference.
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Logical Replication and Cutovers#Verify a cutover beyond counts]] to test the missing assumption.
+
+> [!success]- Worked answer
+> A monthly series needs the period in the business identity and uniqueness within each period. A date key alone still admits two dates in the same month. For global payment identity use an independent unique registry committed with each insert or reconsider partitioning. Deleting a child must not allow reuse of an external reference.
+
 ## Check yourself
 
 > [!question]- Which partition receives the exact February boundary?
@@ -94,5 +117,5 @@ January includes its first instant and excludes February’s first instant. An o
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 9 of 21
+> [!lesson-nav] PostgreSQL · 14 of 27
 > [[PostgreSQL Prepared Plans|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Ranges and Temporal Keys|Next → Ranges and Temporal Keys]]

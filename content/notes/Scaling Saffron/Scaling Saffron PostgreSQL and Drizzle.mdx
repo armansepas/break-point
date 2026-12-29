@@ -4,12 +4,12 @@ title: "Scaling Saffron PostgreSQL and Drizzle"
 description: "Install PostgreSQL, model a receipt and connect Drizzle to real tables."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale pginstall]]", "[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 scale nodepg]]", "[[src 2026-12-29 scale drizzletx]]", "[[src 2026-12-29 testing vitestfixtures]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale pginstall]]", "[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 scale nodepg]]", "[[src 2026-12-29 scale drizzletx]]", "[[src 2026-12-29 testing vitestfixtures]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -255,6 +255,45 @@ The schema file contains the right declaration, but the test still accepts both 
 > Inspect the applied migration and the live constraints in the disposable test database. Confirm the test is connected to that database. Regenerating types alone cannot enforce a missing constraint.
 >
 > [[Scaling Saffron PostgreSQL and Drizzle#Test a constraint at the database door|Review the reasoning]].
+
+## Read a valid row that describes a bad sale
+
+Two bowls appear on a one-cent receipt. The cook still sees twelve portions. Did a phone change its displayed total or did somebody bypass checkout? Read the saved order and stock together. If both are correct, investigate rendering. If the one-cent receipt is stored, changing the page leaves the underlying problem intact.
+
+In a [[_Scaling Saffron#Run the failure drills|finished copy]] create `tests/integration/consistency.test.ts` and run `npm run test:integration`. This file deliberately writes directly to an isolated schema. `USING (dish)` pairs an order with the stock row sharing its dish number. The expected row describes the defect.
+
+```ts
+import { expect } from 'vitest'
+import { test } from './shop.ts'
+
+test('a valid row can describe a bad sale', async ({ shop }) => {
+  await shop.query(`
+    INSERT INTO orders(attempt,dish,quantity,cents)
+    VALUES(gen_random_uuid(),7,2,1)`)
+  const audit = await shop.query(`
+    SELECT quantity, cents, remaining
+    FROM orders JOIN stock USING (dish)`)
+  expect(audit.rows).toEqual([{quantity: 2, cents: 1, remaining: 12}])
+})
+```
+
+Read `db/001.sql` one condition at a time. Dish 7 exists. Two is between one and six. One cent is positive. The generated attempt is new. Each condition holds. Nothing in this insert calls `quote` or touches stock. Contrast a genuine two-bowl purchase, which stores 2,000 and leaves ten. A database cannot enforce a rule nobody expressed.
+
+#level/senior
+
+For an unchanging single price, a stronger check could compare quantity and amount. A rotating menu needs the accepted price revision preserved with the sale. Recalculating last month’s rows at today’s price would mark legitimate sales as defects. Restrict who can write, keep the [[Scaling Saffron Checkout Under Contention#Put the decision in the write|reservation and sale together]] and audit against the original terms before correcting historical amounts.[^drill]
+
+An import contains three two-bowl orders and stock is still twelve. No restocks occurred and stock began at twelve. Which number is suspicious, and what information would you require before changing it?
+
+> [!tip]- Hint
+> Compute the result if all rows were new fulfilled sales. Then consider a repeated historical export.
+
+> [!success]- Check your decision
+> Six should remain if all three are distinct new sales against this batch. Compare original attempt identifiers, batch dates and fulfillment records before changing inventory. Applying a historical debit twice would also produce an apparently plausible number.
+>
+> [[Scaling Saffron PostgreSQL and Drizzle#Read a valid row that describes a bad sale|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Database and failures]].
 
 ## Check yourself
 

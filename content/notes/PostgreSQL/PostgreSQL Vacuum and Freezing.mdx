@@ -75,6 +75,33 @@ A long reader still needs old versions while another session deletes 500 rows. T
 >
 > Revisit [[PostgreSQL Vacuum and Freezing#Explain growth after a purge|Explain growth after a purge]], then [[PostgreSQL What Is New#Budget a table rewrite|budget a table rewrite]].
 
+## Measure reuse after a scattered purge
+
+A sensor buffer deletes every second sample and then receives 4,000 more. Compare the byte size of the table’s main storage with its visible row count. Run outside an explicit transaction.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+CREATE TEMP TABLE purge AS SELECT generate_series(1,10000) AS id;
+SELECT pg_relation_size('purge') AS before_delete;
+DELETE FROM purge WHERE id%2=0;
+VACUUM ANALYZE purge;
+SELECT count(*),pg_relation_size('purge') AS after_vacuum FROM purge;
+INSERT INTO purge SELECT generate_series(10001,14000);
+SELECT count(*),pg_relation_size('purge') AS after_refill FROM purge;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The initial relation occupied 524,288 bytes in this run. After the purge and vacuum it held 5,000 rows in 368,640 bytes. After refill it held 9,000 in the same 368,640 bytes. This is consistent with space reuse. Allocation and trimming can vary.
+
+**Change the requirement.** Does the result justify scheduling a rewrite after every purge? What evidence is missing if the disk is still full?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL What Is New#Reclaim space during writes]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Routine reuse meets a cycling buffer’s need. For disk pressure also measure indexes, other relations and retained logs. Compare free disk before and after. A rewrite needs headroom and can be the wrong response to unrelated log growth.
+
 ## Check yourself
 
 > [!question]- Why did disk usage stay high after a purge and vacuum?
@@ -93,5 +120,5 @@ A long reader still needs old versions while another session deletes 500 rows. T
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 4 of 21
+> [!lesson-nav] PostgreSQL · 9 of 27
 > [[PostgreSQL Locks and Deadlocks|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Explain Analyze and Buffers|Next → Explain Analyze and Buffers]]

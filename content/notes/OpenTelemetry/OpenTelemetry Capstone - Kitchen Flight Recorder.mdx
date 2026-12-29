@@ -1,0 +1,135 @@
+---
+id: opentelemetry/capstone-kitchen-flight-recorder
+title: "OpenTelemetry Capstone - Kitchen Flight Recorder"
+description: "Join three signals across a checkout and deliberately break two independent paths."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 opentelemetry javascript signals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+level: senior
+aliases: []
+tags: [opentelemetry, enriched, capstone]
+---
+
+# OpenTelemetry Capstone - Kitchen Flight Recorder
+
+## Chapter 1 · Explain three attempts
+
+Olive receives a success, a refusal and another success. The manager wants totals. Support needs the reservation behind each event. Use [[OpenTelemetry Checkout Traces#Build a local recorder|the local project]] and [[OpenTelemetry Counts and Kitchen Logs#Count a decision|the measurement file]]. A trace groups operations, a log records one event and a metric aggregates measurements.[^focus]
+
+Create `kitchen.mts` beside those files. Keep one resource and one order function. First predict how many finished spans, matching parents, events and outcome groups three calls will produce. A timestamp join could pair two concurrent accepted events incorrectly.
+
+## Chapter 2 · Join the evidence
+
+Attach the reservation context to the emitted log. A matching span ID lets the lab check that the named operation actually reached the exporter. In a real lookup compare both trace and span identities.
+
+#level/mid
+
+Use the counter and histogram inside the reservation's protected block. Flush before inspecting the two lists and collect the metrics once. Write your version before opening the file.
+
+> [!example]- kitchen.mts
+>
+> ```ts
+> import { ROOT_CONTEXT, trace, SpanStatusCode } from "@opentelemetry/api"
+> import { W3CTraceContextPropagator } from "@opentelemetry/core"
+> import { TracerProvider, SimpleSpanProcessor, InMemorySpanExporter,
+>   AlwaysOffSampler, AlwaysOnSampler } from "@opentelemetry/sdk-trace"
+> import { LoggerProvider, SimpleLogRecordProcessor,
+>   InMemoryLogRecordExporter } from "@opentelemetry/sdk-logs"
+> import { MeterProvider, MetricReader } from "@opentelemetry/sdk-metrics"
+> import { resourceFromAttributes } from "@opentelemetry/resources"
+>
+> const resource = resourceFromAttributes({ "service.name": "olive" })
+> const spans = new InMemorySpanExporter()
+> const provider = new TracerProvider({ resource,
+>   sampler: process.argv.includes("off") ? new AlwaysOffSampler() : new AlwaysOnSampler(),
+>   spanProcessors: [new SimpleSpanProcessor({ exporter: spans })] })
+> const tracer = provider.getTracer("orders")
+> const wire = new W3CTraceContextPropagator()
+> const logs = new InMemoryLogRecordExporter()
+> const loggerProvider = new LoggerProvider({ resource,
+>   processors: [new SimpleLogRecordProcessor({ exporter: logs })] })
+> const logger = loggerProvider.getLogger("orders")
+> class LocalReader extends MetricReader {
+>   async onForceFlush() {}
+>   async onShutdown() {}
+> }
+> const reader = new LocalReader({})
+> const meters = new MeterProvider({ resource, readers: [reader] })
+> const meter = meters.getMeter("orders")
+> const attempts = meter.createCounter("kitchen.attempts")
+> const wait = meter.createHistogram("kitchen.wait", { unit: "ms" })
+>
+> function order(ms: number, available: boolean) {
+>   const root = tracer.startSpan("checkout", {}, ROOT_CONTEXT)
+>   const headers: Record<string, string> = {}
+>   wire.inject(trace.setSpan(ROOT_CONTEXT, root), headers, {
+>     set: (h, k, v) => { h[k] = v }
+>   })
+>   // Simulate a receiving worker with only the delivered headers.
+>   if (process.argv.includes("lose")) delete headers.traceparent
+>   const parent = wire.extract(ROOT_CONTEXT, headers, {
+>     keys: Object.keys, get: (h, k) => h[k]
+>   })
+>   const child = tracer.startSpan("reserve", {}, parent)
+>   const outcome = available ? "accepted" : "sold_out"
+>   try {
+>     child.setAttribute("outcome", outcome)
+>     if (!available) child.setStatus({ code: SpanStatusCode.ERROR })
+>     attempts.add(1, { outcome })
+>     wait.record(ms)
+>     logger.emit({ body: outcome, context: trace.setSpan(parent, child) })
+>     console.log(outcome, child.spanContext().traceId === root.spanContext().traceId)
+>   } finally {
+>     child.end()
+>     root.end()
+>   }
+> }
+>
+> order(10, true)
+> order(20, false)
+> order(90, true)
+> await provider.forceFlush()
+> await loggerProvider.forceFlush()
+> const finished = spans.getFinishedSpans()
+> console.log("spans", finished.length)
+> console.log("linked", finished.filter(s => s.name === "reserve" &&
+>   finished.some(p => p.name === "checkout" &&
+>     p.spanContext().spanId === s.parentSpanContext?.spanId)).length)
+> for (const log of logs.getFinishedLogRecords()) {
+>   console.log(log.body, finished.some(s => s.spanContext().spanId === log.spanContext?.spanId))
+> }
+> const result = await reader.collect()
+> for (const scope of result.resourceMetrics.scopeMetrics) {
+>   for (const metric of scope.metrics) {
+>     for (const p of metric.dataPoints) console.log(metric.descriptor.name, p.attributes, p.value)
+>   }
+> }
+> await Promise.all([meters.shutdown(), loggerProvider.shutdown(), provider.shutdown()])
+> ```
+
+Run `node kitchen.mts`, `node kitchen.mts lose` and `node kitchen.mts off`. Each process starts with empty stores. The first three booleans compare trace identities. The next three after the counts check whether each log has a recorded span.
+
+> [!ai] Verified
+> Node 24.22.3, API 1.10.0, SDK 3.2.0 and strict TypeScript 7.1.2. The normal run gave six spans, three parents and three log matches. Losing the header gave six spans, zero parents and three log matches. Turning off sampling gave zero spans, zero parents and zero log matches. Every run still emitted three events and counted two accepted, one sold_out, 120 milliseconds total.
+
+## Chapter 3 · Restore the right connection
+
+#level/senior
+
+A support engineer sees a sold_out log linked to reserve but cannot reach checkout. A second engineer sees the same event text without any recorded span. Give each a different repair and verify it. Then decide how to handle a destination outage.
+
+> [!success]- Answer
+> First compare received headers and restore propagation. The local log link already works. For the second case check sampling, processor and exporter with a known recorded request. Repeating the ordinary run restores all three parent links and all three log matches. Keep totals independent. During a destination outage test [[OpenTelemetry Export During Outages#Size a waiting line|queue capacity]] and restart loss separately.
+
+For a parcel locker, replace accepted and sold_out with opened and jammed. Retry a jam once and record both attempts. An eventual opening can coexist with a jam count of one. Use the locker’s durable release record for billing. Neither a missing trace nor an extra log justifies charging again.
+
+[^focus]: [[src 2026-12-29 opentelemetry javascript signals]]
+
+> [!lesson-nav] OpenTelemetry · 6 of 6
+> [[OpenTelemetry Scenario - Split Checkout|← Previous]] · [[_OpenTelemetry|Topic map]] · [[_OpenTelemetry Interview|Next → OpenTelemetry Interview]]

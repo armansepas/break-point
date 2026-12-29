@@ -1,0 +1,127 @@
+---
+id: better-auth/kitchen-membership
+title: "Better Auth Kitchen Membership"
+description: "Give a second cook access, take it back and check which identity remains."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 better auth sqlite applications]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [better-auth, enriched, howto]
+---
+
+# Better Auth Kitchen Membership
+
+## 80/20
+
+Mina hires Ali for Olive Kitchen. He needs the shared prep list, while Mina's personal receipt stays private. A single owner comparison would refuse a legitimate cook. A signed-in check would admit every customer.[^focus]
+
+## A team is a separate record
+
+An organization is a group such as Olive. A membership connects one user ID to that group and a role such as member. Removing the connection leaves both the user and Olive intact. A [[Programming Fundamentals First Words#Session|session]] can therefore remain valid when Olive disappears from the list.[^focus]
+
+Save `team.mts` in the [[Better Auth Registration and Receipts#From a blank directory|scratch project]] and run `node team.mts`. The plugin adds operations and storage requirements. It must be present when the migration plan is built. The database is empty on each run.
+
+
+```ts
+import { randomBytes } from "node:crypto"
+import { DatabaseSync } from "node:sqlite"
+import { betterAuth } from "better-auth"
+import { getMigrations } from "better-auth/db/migration"
+
+import { organization } from "better-auth/plugins"
+const db = new DatabaseSync(":memory:")
+const baseURL = "https://saffron.test"
+const auth = betterAuth({
+  baseURL, database: db, plugins: [organization()],
+  secret: randomBytes(32).toString("hex"),
+  emailAndPassword: { enabled: true }
+})
+const plan = await getMigrations(auth.options)
+await plan.runMigrations()
+
+async function enter(name: string, action: "sign-up" | "sign-in", password: string) {
+  const request = new Request(baseURL + "/api/auth/" + action + "/email", {
+    method: "POST",
+    headers: { origin: baseURL, "content-type": "application/json" },
+    body: JSON.stringify({ name, email: name + "@example.test", password })
+  })
+  const response = await auth.handler(request)
+  const cookie = response.headers.getSetCookie()
+    .map(line => line.split(";")[0]).join("; ")
+  console.log(action, response.status, Boolean(cookie))
+  return new Headers({ cookie })
+}
+
+const pass = () => randomBytes(18).toString("hex")
+const password = pass()
+const mina = await enter("mina", "sign-up", password)
+const ali = await enter("ali", "sign-up", pass())
+const org = await auth.api.createOrganization({
+  headers: mina, body: { name: "Olive", slug: "olive" }
+})
+if (!org) throw Error("No team")
+const organizationId = org.id
+const userId = (await auth.api.getSession({ headers: ali }))!.user.id
+async function inspect() {
+  console.log((await auth.api.listOrganizations({ headers: ali })).map(o => o.slug))
+}
+await inspect()
+await auth.api.addMember({ body: { userId, organizationId, role: "member" } })
+await inspect()
+await auth.api.removeMember({ headers: mina,
+  body: { organizationId, memberIdOrEmail: "ali@example.test" } })
+await inspect()
+console.log("signed in", Boolean(await auth.api.getSession({ headers: ali })))
+db.close()
+```
+
+> [!ai] Verified
+> Node 24.22.3, Better Auth 1.7.32 and TypeScript 7.1.2. Ali's three lists were `[]`, `[ 'olive' ]`, `[]`, followed by `signed in true`. This is a synthetic staff directory. It sends no invitation.
+
+`slug` is the short name displayed in the list. `organizationId` is the stable value used to select the group. `map(o => o.slug)` walks the groups and keeps just each short name. A missing group stops the lab before it could accidentally work against a different one.
+
+Mina's headers create the kitchen. Ali's headers identify which new account to add. The privileged server operation `addMember` accepts the chosen IDs directly. The fixture acts as an authorized provisioning service. Never pass arbitrary browser choices straight into it. Check the actor, intended group and permitted role first. Use invitations when the intended member needs to consent. The final removal uses Mina's headers and Ali's email. Ali can still sign in, but a fresh list no longer includes Olive.
+
+## Separate a roster from a permission
+
+A roster answers “which groups include this person?” A permission answers “may this person perform this action here?” For example, a cook can read Olive's prep list but cannot change payroll under the following local policy.
+
+#level/mid
+
+| Current record | Read Olive prep | Change Olive payroll | Read Pine prep |
+|---|---|---|---|
+| Ali, Olive member | yes | no | no |
+| Ali, Olive member and Pine manager | yes | no | yes |
+| Ali, Pine manager only | no | no | yes |
+
+For each action, select the resource's group, find the actor in that group, then check the action against the role there. Testing whether Ali manages *any* group gives the wrong payroll answer on row two. Requiring him to own Olive gives the wrong prep answer on row one. Remove only Olive and repeat the last two columns. Neither should change. These rules are invented for the exercise and are independent of built-in role defaults.
+
+A book club has another requirement. Anyone can browse a public reading list, joining requires acceptance and voting requires current membership. An invited reader with no membership can browse but cannot vote. Directly adding everyone on the mailing list would turn invitations into votes. Use an accepted invitation to create the connection, then check membership at vote time. Retain the ballot according to the club's stated policy when membership later ends.
+
+## Close the gap before a write
+
+#level/senior
+
+A cook loads a form at 10:00, loses Olive membership at 10:01 and submits at 10:02. The browser's list is evidence about 10:00. Recheck at submission. For strict ordering, coordinate the permission read with the protected write in the same store using an appropriate conditional write or [[Programming Fundamentals First Words#Transaction|transaction]]. Reading a list and independently updating another service permits removal between the two operations.
+
+Test both orders. A removal committed first must leave prep unchanged. A write that committed first may already be visible and needs a separate correction if wrong. If membership cannot be read, keep the form unsent and offer retry. Avoid replaying a nonrepeatable action until you check whether the earlier attempt committed.
+
+## Check yourself
+
+Ali disappears from every menu after leaving one of two clubs. Which observation would change your repair?
+
+> [!success]- Answer
+> Query a current session and both memberships. A valid visit with Pine still present points to a menu assuming the old selection is the only group. Offer Pine. A missing visit requires sign-in first. Deleting the user would destroy access to both clubs.
+
+Run [[Better Auth Capstone - Olive Desk#Chapter 2 · Take away the key|the roster drill]].
+
+[^focus]: [[src 2026-12-29 better auth sqlite applications]]
+
+> [!lesson-nav] Better Auth · 3 of 6
+> [[Better Auth Sign Out and Password Recovery|← Previous]] · [[_Better Auth|Topic map]] · [[Better Auth What Is New|Next → What Is New]]

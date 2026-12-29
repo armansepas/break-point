@@ -1,0 +1,146 @@
+---
+id: langgraph/review-interrupts
+title: "LangGraph Review Interrupts"
+description: "Resume a saved offer and reject outdated approval."
+type: concept
+sources: ["[[src 2026-12-29 langgraph review replay]]"]
+status: draft
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+aliases: []
+levels: [junior, mid, senior]
+tags: [langgraph, enriched]
+---
+
+# LangGraph Review Interrupts
+
+Mina accepts a substitution for order 7. While the review window is open, the kitchen replaces the proposed item. Does her click approve the new item too? Build a pause that remembers exactly which offer she saw.
+
+## 80/20
+
+An interrupt pauses a running step and sends a question to the caller. On resume the step starts again. The interrupt now returns the supplied answer. Save the original offer, identify the paused run and compare the offer with the current record before accepting the answer.[^focus]
+
+## Follow a pause
+
+A node is one [[LangGraph State and Nodes#Follow one request|step that reads shared values and returns changes]]. A checkpoint saves progress. A [[LangChain Conversation Memory#Thread|thread ID]] selects the history to reopen. Ticket a can hold order 7 version 1 while ticket b asks about the very same order independently.[^focus]
+
+Imagine a paper ticket. Write “entered a” on a tally sheet, then ask for approval. On the second visit write “entered a” again. This time the question already has an answer. There are two marks, one question and one decision. A print command before the question would produce two slips.
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Review
+  Caller->>Review: Start a with offer 1
+  Review-->>Caller: Pause with order 7 and offer 1
+  Caller->>Review: Resume a with true
+  Review->>Review: Start review again and compare versions
+  Review-->>Caller: Ready or review again
+```
+
+The repeated entry follows LangGraph’s resume rule. The offer comparison is our application decision.[^focus]
+
+## Resume two tickets
+
+The saved question and the current kitchen record have different owners. Changing the kitchen record to version 2 must leave version 1 in the paused question. Test this with a local memory store that disappears when the program exits.[^focus]
+
+In a fresh directory save the Python block as `resume.py`. Rerun the file to return to version 1.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install langgraph==1.3.6 langgraph-checkpoint==4.4.2
+.venv/bin/python resume.py
+```
+
+`TypedDict` names the fields expected in a dictionary. `state["order"]` reads the order number. The arrows added with `add_edge` set the route from start through review to finish. The first call exits with a pending question, so the assignment to `answer` only completes on resume. Index zero picks the first pending question.[^focus]
+
+```python
+from typing import TypedDict
+from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command, interrupt
+
+class Review(TypedDict):
+    order: str
+    version: int
+    result: str
+
+visits = []
+current = {"7": 1}
+def review(state: Review):
+    key = state["order"]
+    visits.append(key)  # Diagnostic only. Count every entry.
+    answer = interrupt({"order": key, "version": state["version"]})
+    if answer is not True:
+        return {"result": "hold"}
+    if current.get(key) != state["version"]:
+        return {"result": "review again"}
+    return {"result": "ready"}
+
+plan = StateGraph(Review)
+plan.add_node("review", review)
+plan.add_edge(START, "review")
+plan.add_edge("review", END)
+app = plan.compile(checkpointer=InMemorySaver())
+
+def start(ticket):
+    config = {"configurable": {"thread_id": ticket}}
+    pending = app.invoke({"order": "7", "version": 1, "result": "waiting"}, config)
+    assert pending["__interrupt__"][0].value == {"order": "7", "version": 1}
+    return config
+
+def finish(config, answer):
+    return app.invoke(Command(resume=answer), config)["result"]
+
+a, b = start("a"), start("b")
+assert finish(b, False) == "hold"
+assert finish(a, True) == "ready"
+assert len(visits) == 4
+assert finish(start("c"), "false") == "hold"
+d = start("d")
+current["7"] = 2
+assert finish(d, True) == "review again"
+print(len(visits), "entries")
+```
+
+> [!ai] Verified with Python 3.12.10 and the packages above
+> Four invented reviews printed `8 entries`. The list is a measuring device. No kitchen message goes out. The caller in this test already holds the right ticket. A service must check who can resume it.
+
+## Diagnose a stale approval
+
+Two tickets produce two first entries. Finishing b adds the third entry and holds. Finishing a adds the fourth and returns ready. Resuming in reverse order tests that the second pause did not replace the first.[^focus]
+
+#level/mid
+
+Ticket c receives the text `"false"`. A naive `if answer` treats nonempty text as true. The exact check accepts only the Boolean value `True`. For a form that should allow correction, reject malformed values before sending a resume command. This example instead closes the review on any other value.
+
+Ticket d supplies genuine approval. Compare the two records. The saved offer says 1 and the kitchen says 2. If you reloaded version 2 before constructing the original question on replay, you could accidentally attach the old answer to new terms. Keep the old snapshot, show the new proposal and open a fresh review. A missing order also fails the comparison. Suppress a new offer until the order exists.
+
+## Choose a restart boundary
+
+A pause is useful when a later step needs the earlier work. For a single form with one pending offer, a stored row containing owner, offer version and decision may be enough. Updating only a still-pending matching row gives a straightforward check for a second click.
+
+#level/senior
+
+Consider a magazine editor reviewing a headline and then a photograph. A draft has two answers in order, yes and no. Within one node LangGraph matches resumed answers by position. Deploy a revision that asks about the photograph first and the old yes can attach to the wrong question. Preserve the route for paused drafts or retire the old review and ask again. Separate named steps simplify inspection but a route change still needs a migration test.[^focus]
+
+Now crash after sending a print job. Moving the send below the question avoids the normal double entry, but a crash after sending and before saving completion can still repeat it. Give the printer one stable job reference and [[LangGraph Persistence and Recovery#Resume after a ticket was already printed|check its receipt]] before retrying. For a real order, combine the version check and the decision write in one conditional storage operation. A separate read leaves a window for version 3 to arrive. A memory-only saver cannot recover a terminated process. If no durable record remains, reconcile with the kitchen and request a fresh decision.
+
+## Check yourself
+
+Add ticket e for an order removed during review. Predict the visit total and result. An operator then reports two entries and two printed slips for one approval. Identify the first trace to inspect. Finally choose storage for a review that must survive a restart.
+
+> [!tip]- Hints
+> Compare a missing lookup with version 1. Place each print relative to the pause, then ask what remains after Python exits.
+
+> [!success]- Worked answer
+> Append `e = start("e")`, `del current["7"]`, then `assert finish(e, True) == "review again"` and `assert len(visits) == 10`. The absent key yields `None`, which differs from 1. [[LangGraph Review Interrupts#Diagnose a stale approval|Approval alone]] cannot restore an order.
+>
+> A slip on each entry before the pause points to normal replay. Two sends after approval require checking delivery retries and saved completion. Move printing after the decision and reconcile by job reference. For the single form persist a pending row. For a longer workflow persist checkpoints too and reopen the same authorized thread. Test a process restart between pause and resume, which the [[LangGraph Review Interrupts#Resume two tickets|memory fixture]] cannot survive.
+
+[^focus]: [[src 2026-12-29 langgraph review replay#Evidence|LangGraph 1.3.6 and langgraph-checkpoint 4.4.2]]
+
+> [!lesson-nav] LangGraph · 5 of 6
+> [[LangGraph Persistence and Recovery|← Previous]] · [[_LangGraph|Topic map]] · [[LangGraph What Is New|Next → What Is New]]

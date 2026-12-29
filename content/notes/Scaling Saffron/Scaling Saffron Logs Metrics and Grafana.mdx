@@ -4,12 +4,12 @@ title: "Scaling Saffron Logs Metrics and Grafana"
 description: "Trace a lost answer with structured logs, Prometheus and a Grafana dashboard."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale prom]]", "[[src 2026-12-29 scale promquery]]", "[[src 2026-12-29 scale grafanamd]]", "[[src 2026-12-29 testing hono]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale prom]]", "[[src 2026-12-29 scale promquery]]", "[[src 2026-12-29 scale grafanamd]]", "[[src 2026-12-29 testing hono]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -203,6 +203,36 @@ A graph shows 4.5% as the overall rate. What calculation produced it?
 > Averaging the two percentages weights both routes equally. Sum failures and request counts over the same window before dividing to measure the fraction of requests that failed.
 >
 > [[Scaling Saffron Logs Metrics and Grafana#Build a dashboard you can act on|Review the reasoning]].
+
+## Two counters tell different stories
+
+One API copy reports zero new purchases. A second reports one. The cashier has one receipt and Mina remembers four submissions. Can every observation be accurate? Run the [[Scaling Saffron Checkout Under Contention#Refill between two attempts|two-handler exercise]] and inspect the counter assertions at the end.
+
+Draw one box per call to `createApi`. Each box starts with its own empty `counts` map. The database is shared. After a refusal on A, creation on B, replay on A and changed submission on B, write the counts separately.
+
+| Response | A | B | Combined |
+| --- | --- | --- | --- |
+| 200, old receipt | 1 | 0 | 1 |
+| 201, new receipt | 0 | 1 | 1 |
+| 409, conflict | 1 | 1 | 2 |
+
+An unseen code has no line yet. The zero in the table is our inference from observing the whole trial. An absent series from an unreachable target is unknown. With both targets observed, two of four submissions conflict. Counting only successful requests gives two replies but one sale. A counter labeled only by status cannot tell which conflict was insufficient stock. For that question record a bounded reason such as stock or changed attempt.
+
+#level/senior
+
+Restart A. Its in-memory totals disappear while the database still holds one receipt. Inspect target availability and changes per instance before combining measurements. A single sample after restart cannot reconstruct A’s old totals. For settlement query stored receipts. For current request pressure keep the separate observations and observation window. Do not turn every order identifier into a new chart series.[^drill]
+
+Copy B stops reporting immediately before the trial. A reports one replay and one conflict. What percentage can you defend? What cannot be inferred?
+
+> [!tip]- Hint
+> Label the population before dividing. Does a replay tell you when the underlying sale occurred?
+
+> [!success]- Check your decision
+> Half the observed requests on A conflicted. Fleet conflict rate, current-window new sales and B’s availability require other evidence. A replay can concern yesterday’s sale. Compare target health with the ledger before announcing an outage.
+>
+> [[Scaling Saffron Logs Metrics and Grafana#Two counters tell different stories|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Database and failures]].
 
 ## Check yourself
 

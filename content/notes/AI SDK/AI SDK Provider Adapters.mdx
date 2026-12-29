@@ -1,0 +1,155 @@
+---
+id: ai-sdk/provider-adapters
+title: "AI SDK Provider Adapters"
+description: "Compare OpenAI Chat and Anthropic Messages offline."
+type: concept
+sources: ["[[src 2026-12-29 ai sdk adapter contracts]]"]
+status: draft
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+aliases: []
+levels: [junior, mid, senior]
+tags: [ai-sdk, enriched]
+---
+
+# AI SDK Provider Adapters
+
+Mina opens order 7. The kitchen record says Preparing. You change the library that submits the assistant’s question and suddenly the screen is blank. Was the question lost, did the reply arrive in a different shape, or did the application reject the answer?
+
+## 80/20
+
+A provider adapter translates a common [[AI SDK First Offline Reply#What the SDK does|SDK call]] into one service’s request and translates the response back. Give OpenAI Chat and Anthropic Messages the same text. Inspect what each sends, then force one invalid reply and one well-formed lie through each adapter.[^focus]
+
+## Choose the endpoint explicitly
+
+An endpoint is a destination for a [[Programming Fundamentals First Words#Request|request]]. Here a local function takes the destination and request body instead of contacting a server. OpenAI’s `.chat()` selects Chat Completions. Calling the OpenAI factory directly selects Responses, a different contract. Anthropic’s `.messages()` selects its Messages interface.[^focus]
+
+In the [[Programming Fundamentals First Words#JSON|JSON data]] for this one user message, read `messages[0]` as “the first message.” For Chat its content is the string `Stage: Preparing`. For Messages the content is a list. Open its first part and read `.text`. Comparing both content fields directly to a string would wrongly report a lost prompt for Messages.
+
+```mermaid
+flowchart LR
+ A["Allowed order"] --> B["generateText"]
+ B --> C["Chat completions"]
+ B --> D["Messages"]
+ C --> E["Local choices reply"]
+ D --> F["Local content blocks"]
+ E --> G["Compare reply.text with record"]
+ F --> G
+```
+
+Each route has its own request and response format. The final comparison belongs to Saffron.[^focus]
+
+## Run the two adapters offline
+
+A replacement for `fetch`, the function that normally sends a request, can inspect the outgoing data and manufacture a response. This exercises real adapter code beyond a [[AI SDK First Offline Reply#Follow one call|mock model]]. The placeholder key is plain test text and the host is intentionally invalid. Keep the replacement installed.[^focus]
+
+Start in an empty directory with Node 24. Save the TypeScript block as `switch.mts`. Installation downloads public packages. Both checks below run locally. Repeat the last command to clear the request list.
+
+```sh
+npm init -y
+npm install ai@7.1.22 @ai-sdk/openai@4.0.145 @ai-sdk/anthropic@4.0.129
+npm install -D tsx@4.23.16 typescript@7.1.2 @types/node@26.6.12
+npx --no-install tsc --ignoreConfig --strict --noEmit --module nodenext --target es2023 --skipLibCheck --types node switch.mts
+npx --no-install tsx switch.mts
+```
+
+`typeof fetch` requires the replacement to accept the same inputs as the original. `await` waits for a result. The vertical bar in the model type accepts either adapter. Using only `typeof chat` fails type checking when the loop passes Messages. The test runs one call at a time so each reads the intended value of `fault`.
+
+```ts
+import assert from 'node:assert/strict'
+import { generateText } from 'ai'
+import { createOpenAI } from '@ai-sdk/openai'
+import { createAnthropic } from '@ai-sdk/anthropic'
+
+const paths: string[] = []
+let fault = 'none'
+const local: typeof fetch = async (input, init) => {
+  const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+  paths.push(path)
+  const body = JSON.parse(String(init?.body))
+  const text = fault === 'lie' ? 'Delivered' : 'Preparing'
+  if (fault === 'broken') return Response.json({ unexpected: true })
+  if (path === '/v1/chat/completions') {
+    assert.equal(body.messages[0].content, 'Stage: Preparing')
+    return Response.json({ id: 'c', model: body.model, created: 1,
+      choices: [{ index: 0, message: { role: 'assistant', content: text },
+        finish_reason: 'stop' }] })
+  }
+  assert.equal(path, '/v1/messages')
+  assert.equal(body.messages[0].content[0].text, 'Stage: Preparing')
+  assert.equal(body.max_tokens, 32)
+  return Response.json({ id: 'm', type: 'message', role: 'assistant',
+    model: body.model, content: [{ type: 'text', text }], stop_reason: 'end_turn',
+    stop_sequence: null, usage: { input_tokens: 4, output_tokens: 1 } })
+}
+
+const options = { apiKey: 'unused', baseURL: 'https://local.invalid/v1', fetch: local }
+const chat = createOpenAI(options).chat('gpt-4o')
+const messages = createAnthropic(options).messages('claude-3-5-haiku-latest')
+async function show(model: typeof chat | typeof messages, account: string) {
+  if (account !== 'Mina') return 'Unknown'
+  const stage = 'Preparing' // The only record in this fixture.
+  const reply = await generateText({ model, prompt: 'Stage: ' + stage,
+    maxOutputTokens: 32, maxRetries: 0 })
+  return reply.text === stage ? stage : 'Unknown'
+}
+
+for (const model of [chat, messages]) {
+  const before = paths.length
+  assert.equal(await show(model, 'Ali'), 'Unknown')
+  assert.equal(paths.length, before)
+  fault = 'none'
+  assert.equal(await show(model, 'Mina'), 'Preparing')
+  fault = 'lie'
+  assert.equal(await show(model, 'Mina'), 'Unknown')
+  fault = 'broken'
+  await assert.rejects(show(model, 'Mina'), { name: 'AI_APICallError', message: 'Invalid JSON response' })
+  assert.equal(paths.length, before + 3)
+}
+console.log(paths)
+```
+
+> [!ai] Verified with Node 24.22.3 and the pinned packages above
+> The strict application check passed. Execution printed three copies of `/v1/chat/completions`, then three of `/v1/messages`. Model names are fixture inputs. This does not check hosted availability, pricing, real token counts or model accuracy.
+
+## Separate three failure locations
+
+A missing request, a rejected response and a false claim need different fixes. First count calls. For Ali the count stays unchanged because the application checks the account before forming the prompt. With a real [[AI SDK Tools and Ownership#Tool call|order lookup]], enforce this at the service for every requested order too.
+
+#level/mid
+
+For Mina, Chat returns the first choice’s message and Messages returns a text block. Both become `reply.text`. The output budget is 32 tokens, units of generated text. The Messages request carries `max_tokens: 32`. The local response declares one output token by construction. No measurement was taken.[^focus]
+
+Now predict the broken case. The body is legal JSON and the simulated response succeeds at the transport layer. Neither adapter finds the expected fields. Both reject with `AI_APICallError` and `Invalid JSON response` in these versions. Inspect the selected path and response structure before rewriting the prompt. Catch this error at the screen boundary and show the authorized record directly or mark the feature unavailable. An assertion that accepted any exception could hide a broken test itself.
+
+The lie case takes the opposite route. The adapter returns Delivered successfully and the application produces Unknown. Repeating the same unsupported answer through a second provider would add no evidence. For an exact tracking label, use the stage directly. The generated version costs an extra call and can only lose information. For a multilingual support draft, keep the stage in a separate controlled field, then test the surrounding wording with a [[AI SDK Evaluation and Release#Evaluation set|reviewed set of examples]]. Literal English equality would reject a correct translation.
+
+## Set a shared attempt limit
+
+A retry repeats a failed request. Switching providers also consumes an attempt. The SDK documents two retries by default and zero disables them. With two providers and retryable failures throughout, one initial call plus two more per provider can reach six attempts. The fixture sets zero so counts are easy to interpret.[^focus]
+
+#level/senior
+
+A public museum asks for a shorter exhibit description. Its policy allows both providers and at most two sends. Spend one on Chat. If the service is temporarily unavailable, send the second through Messages with its own adapter. If the first reply is structurally broken after an upgrade, restore the tested package pair and run the malformed case before reopening traffic. Repeating an incompatible format spends the budget without fixing it.
+
+Now give the same policy a private loan agreement that only one provider may receive. Remove the second destination even when one attempt remains. Keep the original description and queue human review. In both designs count actual sends separately from accepted drafts. If a tool can change a reservation, [[AI SDK Tool Loops and Budgets#Count different things|count tool executions separately]] and reconcile any pending write before starting another model turn.
+
+## Check yourself
+
+Add a case where the text is `Preparing!`. Require Unknown and exactly four sends per provider. Then diagnose a test that sees `/v1/responses` before it reads any reply. Would a second provider help if both returned Delivered?
+
+> [!tip]- Hints
+> Change the response text without changing its surrounding structure. Compare the first destination with the constructor chosen in the test.
+
+> [!success]- Worked answer
+> Insert `fault === 'punctuation' ? 'Preparing!' :` immediately before the existing condition that sets `text`. Just before the broken case set `fault = 'punctuation'` and check `assert.equal(await show(model, 'Mina'), 'Unknown')`. Change the final count to `before + 4`. The string no longer equals the controlled value. Trimming spaces would leave the exclamation mark.
+>
+> A Responses path points to the [[AI SDK Provider Adapters#Choose the endpoint explicitly|OpenAI factory selection]]. Restore `.chat()` for this fixture or build a separate Responses test. Two Delivered replies still contradict the kitchen. Retain the controlled field and investigate the [[AI SDK Provider Adapters#Separate three failure locations|unsupported claim]].
+
+[^focus]: [[src 2026-12-29 ai sdk adapter contracts#Evidence|AI SDK 7.1.22 with @ai-sdk/openai 4.0.145 and @ai-sdk/anthropic 4.0.129]]
+
+> [!lesson-nav] AI SDK · 9 of 10
+> [[AI SDK Evaluation and Release|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK What Is New|Next → What Is New]]

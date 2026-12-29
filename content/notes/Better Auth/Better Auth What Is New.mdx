@@ -1,0 +1,114 @@
+---
+id: better-auth/what-is-new
+title: "Better Auth What Is New"
+description: "Review two caller changes before adopting Better Auth 1.7.32."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 better auth sqlite applications]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [better-auth, enriched, concept]
+---
+
+# Better Auth What Is New
+
+## 80/20
+
+The 1.7.32 release asks callers to review two operations. One confirms an email address. The other removes records. This is the first local checkpoint, so the before cases describe assumptions identified in the release notes. No older deployment was measured.[^focus]
+
+## What did the code prove
+
+An email one-time password is a short code sent to an inbox. Mina enters one to confirm her new address. A successful confirmation can satisfy that screen while a subsequent [[Better Auth Registration and Receipts#Protect one record|receipt request]] still asks her to sign in.
+
+Inventory callers of `verifyEmail`. Keep the confirmation path for address changes. Where the screen promises entry with an email code, use the plugin's `signIn.emailOtp` path with a code intended for sign-in. Start with a clean client for each test. Check the resulting session against the expected user and request the receipt. A previously open visit could make a broken migration appear successful. Also test an expired code and an unrelated visitor's receipt.[^focus]
+
+### Compare two successful codes
+
+A verification code and a sign-in code can both receive 200 responses. Check which response supplies a usable session. Save `otp.mts` in [[Better Auth Registration and Receipts#From a blank directory|the account lab]] and run `node otp.mts`. The callback captures a single test code in memory. Each request supplies only the cookies from its own response.[^focus]
+
+> [!example]- otp.mts
+> ```ts
+> import { randomBytes } from "node:crypto"
+> import { DatabaseSync } from "node:sqlite"
+> import { betterAuth } from "better-auth"
+> import { getMigrations } from "better-auth/db/migration"
+>
+> import { emailOTP } from "better-auth/plugins"
+> let code = ""
+> const db = new DatabaseSync(":memory:")
+> const baseURL = "https://saffron.test"
+> const auth = betterAuth({
+>   baseURL, database: db,
+>   plugins: [emailOTP({ async sendVerificationOTP({ otp }) { code = otp } })],
+>   secret: randomBytes(32).toString("hex"),
+>   emailAndPassword: { enabled: true }
+> })
+> const plan = await getMigrations(auth.options)
+> await plan.runMigrations()
+>
+> async function enter(name: string, action: "sign-up" | "sign-in", password: string) {
+>   const request = new Request(baseURL + "/api/auth/" + action + "/email", {
+>     method: "POST",
+>     headers: { origin: baseURL, "content-type": "application/json" },
+>     body: JSON.stringify({ name, email: name + "@example.test", password })
+>   })
+>   const response = await auth.handler(request)
+>   const cookie = response.headers.getSetCookie()
+>     .map(line => line.split(";")[0]).join("; ")
+>   console.log(action, response.status, Boolean(cookie))
+>   return new Headers({ cookie })
+> }
+>
+> const pass = () => randomBytes(18).toString("hex")
+> const password = pass()
+> const mina = await enter("mina", "sign-up", password)
+> await auth.api.signOut({ headers: mina })
+> const email = "mina@example.test"
+> for (const type of ["email-verification", "sign-in"] as const) {
+>   code = ""
+>   await auth.api.sendVerificationOTP({ body: { email, type } })
+>   if (!code) throw Error("No code")
+>   const input = { body: { email, otp: code }, asResponse: true } as const
+>   const response = type === "sign-in"
+>     ? await auth.api.signInEmailOTP(input)
+>     : await auth.api.verifyEmailOTP(input)
+>   const cookie = response.headers.getSetCookie().map(line => line.split(";")[0]).join("; ")
+>   const visit = await auth.api.getSession({ headers: new Headers({ cookie }) })
+>   console.log(type, response.status, visit?.user.email === email)
+> }
+> db.close()
+> ```
+
+> [!ai] Verified
+> On Node 24.22.3, Better Auth 1.7.32 and strict TypeScript 7.1.2, registration succeeded. After sign-out the two lines were `email-verification 200 false` and `sign-in 200 true`.
+
+The loop asks for a fresh code of each purpose. The server method `signInEmailOTP` is the sign-in branch here. The client spelling in the release note is `signIn.emailOtp`. The final comparison checks the returned visit against Mina’s test address. Reusing registration headers here would answer a different question.
+
+## How many rows
+
+A filter names the rows a storage adapter should affect. An empty `where` supplies no selection conditions. The release directs callers using `delete` that way to review `deleteMany`.[^focus]
+
+#level/mid
+
+Try this on paper with expired visit A and current visit B. A cleanup worker should target A alone. Merely changing the function name while retaining an empty filter cannot express that constraint. First list the expected IDs, require an explicit expiry condition and rehearse on a disposable copy. Expect B to survive and a second pass to select zero. For a single visit use its exact ID.
+
+#level/senior
+
+During rollout compare fresh session reads with saved headers as in [[Better Auth Sign Out and Password Recovery#Replay the old headers]]. If the wrong user disappears, stop cleanup and preserve the evidence. Reverting the caller alone cannot restore removed rows.
+
+## Check yourself
+
+A confirmation page works only in the browser that requested the code. Which test eliminates a misleading success?
+
+> [!success]- Answer
+> Begin without a session, request a sign-in code and inspect the resulting user. Run confirmation separately in another clean client. The local comparison above tests successful codes. Expiration and actual inbox delivery remain integration checks.
+
+[^focus]: [[src 2026-12-29 better auth sqlite applications]]
+
+> [!lesson-nav] Better Auth · 4 of 6
+> [[Better Auth Kitchen Membership|← Previous]] · [[_Better Auth|Topic map]] · [[Better Auth Scenario - Shared Counter|Next → Scenario - Shared Counter]]

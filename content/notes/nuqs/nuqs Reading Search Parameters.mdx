@@ -110,6 +110,61 @@ The first line returns two tags and seats 2 and 3. The second returns one tag na
 
 For a music search, discarding a retired filter can be acceptable if the remaining choices are visible. For a booking request, silently dropping a seat changes the order. Inspect every raw member before accepting the group. For example split `2,bad` into two spellings, check each against the available seat labels and reject the whole request at `bad`. Comparing only lengths misses `2x`. If a booking screen already discarded the spelling, return to the original URL and ask for confirmation. The normalized list cannot reconstruct it.
 
+## When a calendar day and an instant disagree
+
+A day on a ticket describes a calendar square. An instant names a point in time. A concert can start on February 29 locally and March 1 in UTC, the common time reference. Choose the day for the printed ticket and the instant for coordinating a broadcast.[^focus]
+
+Use the same project as above. The program reads four sets of raw fields and writes each result back as an address. A missing value drops out of the new address. Predict how many dates survive the second input.
+
+Save this as `formats.ts`. Run `npx tsx formats.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createLoader, createSerializer, parseAsBoolean, parseAsHex,
+  parseAsFloat, parseAsIsoDate, parseAsIsoDateTime, parseAsTimestamp,
+  parseAsNumberLiteral, parseAsStringEnum, parseAsJson } from 'nuqs/server'
+const model = {
+  day: parseAsIsoDate, at: parseAsIsoDateTime, tick: parseAsTimestamp,
+  live: parseAsBoolean, color: parseAsHex, zoom: parseAsFloat,
+  rows: parseAsNumberLiteral([10, 25]), sort: parseAsStringEnum(['asc', 'desc']),
+  box: parseAsJson(value => {
+    if (value && typeof value === 'object' && 'width' in value &&
+        typeof value.width === 'number' && value.width > 0) return { width: value.width }
+    return null
+  })
+}
+const read = createLoader(model)
+const write = createSerializer(model)
+for (const fields of [
+  { day: '2024-02-29', at: '2024-02-29T23:30:00-02:00', tick: '1000' },
+  { day: '2025-02-29', at: 'invalid', tick: '1' },
+  { live: 'TRUE', color: 'f', zoom: '1.5x', rows: '10x', sort: 'desc', box: '{"width":2}' },
+  { live: '1', color: 'zz', zoom: 'bad', rows: '15', sort: 'DESC', box: '{"width":0}' }
+]) {
+  const values = read(fields)
+  console.log(write(values))
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with nuqs 2.10.3. The records and failures are invented for this exercise.
+
+Row one keeps `day=2024-02-29`. The offset `-02:00` means the local clock is two hours behind UTC. Add two hours to 23:30 and cross midnight. The instant becomes `2024-03-01T01:30:00.000Z`. The final Z marks UTC. Taking its first ten characters for the printed ticket would shift the event by a day.
+
+The second row prints just `?tick=1`. February 29 does not exist in 2025 and invalid is not a time. The timestamp parser counts milliseconds from the start of 1970 in UTC. The first row's 1000 means one second later. The second row's 1 means one millisecond later. Both serialize successfully, so round trips alone cannot catch a producer sending seconds. Ask for a known instant one second after the starting point and inspect its number.
+
+## What survives a dashboard link
+
+The dashboard accepts a live switch, a color number, a zoom factor, a row count, a sort direction and a box width. The third and fourth inputs in `formats.ts` test what each value means after a share.[^focus]
+
+The third line begins `?live=true&color=0f&zoom=1.5&rows=10&sort=desc`. The switch ignores letter case. Hexadecimal counts with sixteen digits, using a through f for ten through fifteen. The color f comes back as 0f. A six-character color code whose leading zeros matter needs a fixed-width text rule. Turning `00000f` into fifteen and writing `0f` loses that width.
+
+The zoom reader takes the leading decimal number. The allowed numeric row counts also compare after conversion, so `10x` slips through. The sort choices compare the spelling directly. Finally the JSON reader turns text into a record and passes it through the synchronous width check. The encoded quotation marks around width appear as `%22`. A valid JSON object can still describe an unusable box.
+
+The fourth line is `?live=false`. The switch treats `1` as false, while the other fields failed their own checks. Try `live=yes` with strict loading. Expect false again. If a device sends 1 and 0, accept exactly those text choices and translate explicitly. An absent switch and an explicit false must remain distinguishable when the former means inherit another setting. Leave off a default in that case.
+
+> [!question]- A museum shares the opening day and a live stream. Which two tests would catch a misleading green test suite?
+> Use an offset that crosses midnight and compare the printed day with the UTC instant separately. Then pass `live=1` and check the resulting boolean against the sender's convention. A simple “did parsing throw” check misses both errors.
+
 ## Check yourself
 
 A report accepts only `1` and `2`. How would you reject `02` but still open page one for a missing field?

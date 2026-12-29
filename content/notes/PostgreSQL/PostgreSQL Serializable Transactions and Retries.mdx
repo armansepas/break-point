@@ -114,6 +114,29 @@ Two transactions each observe one available place. One commits first. The other 
 >
 > Revisit [[PostgreSQL Serializable Transactions and Retries#Retry boundary|Retry boundary]], then [[Drizzle Transactions#Undo the last reservation|undo the last reservation]].
 
+## Check what the unique rule permits
+
+A dish already has a confirmation. The kitchen wants a waiting entry for that dish and a confirmation for another. Test what the restricted index actually excludes.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Continue immediately after the unique index example in the same session.
+
+```sql
+INSERT INTO orders VALUES (3,7,'waiting');
+INSERT INTO orders VALUES (4,8,'confirmation');
+SELECT dish_id,state,count(*) FROM orders GROUP BY dish_id,state ORDER BY 1,2;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Dish 7 had one confirmation and one waiting row. Dish 8 had its own confirmation. The original second confirmation for 7 returned no ID. The index applies to rows satisfying its predicate and compares dish identities within that subset.
+
+**Change the requirement.** Change the policy to two available seats per dish. Would removing the index and counting first suffice?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Locks and Deadlocks#Claim one queue item]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Two writers can read one free seat and both proceed. Represent two individually claimable seats with uniqueness for each claim or coordinate the entire check and write under an appropriate transaction with retries. Exercise three simultaneous requests and verify at most two succeed.
+
 ## Check yourself
 
 > [!question]- Why can independent row updates violate a shared rule?
@@ -132,5 +155,5 @@ Two transactions each observe one available place. One commits first. The other 
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 2 of 21
+> [!lesson-nav] PostgreSQL · 7 of 27
 > [[PostgreSQL MVCC and Snapshots|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Locks and Deadlocks|Next → Locks and Deadlocks]]

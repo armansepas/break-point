@@ -1,0 +1,98 @@
+---
+id: postgresql/types-and-time-zones
+title: "PostgreSQL Types and Time Zones"
+description: "Store the instant, the intended local schedule and the unit of money deliberately. One repeated wall time and two half cents expose three different design decisions."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 postgresql production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [postgresql, enriched, howto]
+---
+
+# PostgreSQL Types and Time Zones
+
+## 80/20
+
+Store the instant, the intended local schedule and the unit of money deliberately. One repeated wall time and two half cents expose three different design decisions.[^focus] [Check yourself](#check-yourself)
+
+A bakery promises two deliveries at 01:30 on the day New York’s clocks move back. One driver means daylight time. The other means standard time. A local date and time alone cannot tell them apart. The same invoice later disagrees by one cent depending on whether the system rounds individual lines or the final bill.
+
+## Keep two appointments distinct
+
+A timestamp without time zone records calendar fields. A timestamp with time zone, abbreviated `timestamptz`, represents an instant. PostgreSQL stores that instant internally using UTC, a shared time reference. It does not retain the input zone name. Display depends on the session time zone. Save the site’s named zone separately when local interpretation matters.[^focus]
+
+Start a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|disposable server and psql session]]. Run the blocks in order. The final rollback undoes the fixture. Use the cleanup command in that lesson to discard the server.
+
+```sql
+BEGIN;
+SET LOCAL TIME ZONE 'UTC';
+CREATE TEMP TABLE slots(starts timestamptz PRIMARY KEY, site_zone text, charge numeric(8,2));
+INSERT INTO slots VALUES
+ ('2026-11-01 01:30-04','America/New_York',12.345),
+ ('2026-11-01 01:30-05','America/New_York',12.344);
+SELECT starts,starts AT TIME ZONE site_zone AS wall,charge FROM slots ORDER BY starts;
+SELECT max(starts)-min(starts),count(DISTINCT starts AT TIME ZONE site_zone) FROM slots;
+SELECT timestamp '2026-03-08 02:30' AT TIME ZONE 'America/New_York' AS instant;
+SET LOCAL TIME ZONE 'America/New_York';
+SELECT starts, starts+interval '1 day', starts+interval '24 hours' FROM slots ORDER BY starts;
+SELECT (timestamptz '2026-11-02 00:00-05' - timestamptz '2026-11-01 00:00-04');
+SELECT round(sum(x),2),sum(round(x,2)) FROM (VALUES (0.005::numeric),(0.005)) v(x);
+ROLLBACK;
+```
+
+
+The offset `-04` means four hours behind UTC. Add four hours to 01:30 and obtain 05:30 UTC. The second input is five hours behind, giving 06:30 UTC. Both convert to local 01:30. The subtraction gives one elapsed hour and the distinct wall-clock count is one. A unique key on the local display would reject a valid appointment. A key on just the instant, as used here, would reject two independent sites booking at once. A real scheduling model also needs the resource identity.
+
+The same `AT TIME ZONE` spelling has two directions. Given an instant, it produces the local calendar reading in the chosen zone. Given local fields, it interprets them in that zone and returns an instant. Reversing the conversion can lose information at the repeated hour. Ask the customer which occurrence they intend and show the offset in the confirmation.
+
+## Reject a nonexistent appointment
+
+#level/mid
+
+On 2026-03-08 local clocks in New York jump forward. The local time 02:30 does not occur. PostgreSQL interprets the supplied timestamp with the pre-transition offset for this gap. The lab shows 07:30 UTC, which displays as 03:30 daylight time. A successful conversion alone does not prove the requested appointment exists.
+
+```sql
+WITH request AS (
+ SELECT timestamp '2026-03-08 02:30' AS local_time,
+        'America/New_York'::text AS zone
+)
+SELECT local_time, (local_time AT TIME ZONE zone) AT TIME ZONE zone AS roundtrip
+FROM request;
+```
+
+The two calendar values differ. Reject or explicitly offer the shifted time. This round-trip check finds the spring gap. It does not distinguish the two valid autumn occurrences. For recurring opening hours store a local rule, named zone and exception policy, then calculate each occurrence. For an audit log preserve the actual instant. A fixed offset alone does not encode future seasonal changes.
+
+In the first November row, adding one calendar day produces next day 01:30. Adding 24 elapsed hours yields 00:30. A “same time tomorrow” reminder and a 24-hour cancellation deadline therefore need different arithmetic. To report November 1 locally, compute local midnight and the following local midnight as instants and use a half-open interval, including the start and excluding the end. The fixture gives a 25-hour day. A fixed 24-hour bucket loses the final hour. Compare [[PostgreSQL Partitioning and Retention#Place a midnight order]].
+
+## Choose the money boundary
+
+#level/senior
+
+A `numeric(8,2)` field holds eight total decimal digits with two fractional digits. These entries round to 12.35 and 12.34 on assignment. A value with too many whole digits after rounding fails. Exact decimal storage solves a representation problem, while the decision about **when** to round still belongs to the business.
+
+Two exact amounts of 0.005 total 0.010. Rounding the total to two places yields 0.01. Rounding each line gives two amounts of 0.01 and a total of 0.02. For an invoice whose lines must add up to its displayed total, record the agreed rule, allocate any residual deliberately and test a refund against the original allocation. For analytics, keep higher precision until the report boundary. Casting into the narrow column destroys the extra precision before aggregation. See [[SQL Types and Expressions#Preserve a fraction]].
+
+> [!ai] Transfer case
+> A transit card charges whole minor units. Integer arithmetic makes ledger additions simple, but the unit and currency still belong in the contract. A foreign-exchange quote may require more decimal places than the eventual settlement. Keep the quoted rate, original currency, calculation rule and settled amount. A later refund can then reproduce the original transaction without consulting today’s rate.
+
+## Check yourself
+
+1. Two customers see local 01:30 but one booking is an hour later. Construct the distinguishing evidence and explain why storing only the original named zone cannot resolve the ambiguity.
+2. A daily report misses one hour of sales and another is one cent high. Give a minimal reproduction and a correction for each.
+
+> [!tip]- Hint
+> Compare both offsets. Independently vary the report’s end instant and the stage where two fractional charges are rounded.
+
+> [!success]- Worked solution
+> Use the two explicit November offsets and compare 05:30 with 06:30 UTC. The zone is the same for both. For sales compare the next local midnight with start plus 24 hours and include a sale in the extra hour. For money use the two half cents, then verify the sum against the agreed [[PostgreSQL Types and Time Zones#Choose the money boundary|rounding boundary]]. Correct the rule and reconcile affected invoices before changing historical outputs.
+
+[^focus]: [[src 2026-12-29 postgresql production workflows#Representation]]
+
+> [!lesson-nav] PostgreSQL · 2 of 27
+> [[PostgreSQL First Cluster and Schemas|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Copy and Staging Tables|Next → Copy and Staging Tables]]

@@ -3,7 +3,7 @@ id: sqlalchemy/transactions-and-flush
 title: "SQLAlchemy Transactions and Flush"
 type: howto
 status: draft
-sources: ["[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
+sources: ["[[src 2026-12-29 sqlalchemy savepoint recovery]]", "[[src 2026-12-16 sqlalchemy and alembic]]", "[[src 2026-12-16 fastapi and pydantic]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -119,6 +119,99 @@ Session A flushes a new order and receives ID 51. A separate ordinary read canno
 > Verify committed effects with a separate session. Include a failure after flush to prove that the test detects rollback.
 >
 > Revisit [[SQLAlchemy Transactions and Flush#The pattern|The pattern]], then [[FastAPI Order Workflow#Fail between two writes|fail between two writes]].
+
+## Why a cancelled batch kept ticket seven
+
+A savepoint marks a place inside a [[Programming Fundamentals First Words#Transaction|transaction]] to which you can undo work. A theatre clerk imports seat tickets 7, 7 and 9. Undo just the second 7 and the clerk can still accept 7 and 9 together. Cancel the entire import and the clerk expects an empty list.[^lab]
+
+> [!ai] Two different promises
+> This fictional import adapts SQLAlchemy’s duplicate-record example. For a Saffron order with a bowl and tofu, silently discarding the unavailable tofu would change the meal. Let the error escape the whole transaction there. The lab tests a different agreement where skipping a duplicate is allowed.
+
+Start in an empty directory with Python 3.13. Run `python3.13 -m venv .venv`, then `.venv/bin/python -m pip install SQLAlchemy==2.1.10` on Linux. Save the following as `tickets.py` and run `.venv/bin/python tickets.py`. Each call uses a new in-memory database. Rerun to reset.
+
+One [[Programming Fundamentals First Words#Row|row]] means one issued ticket. Its number is the [[Programming Fundamentals First Words#Primary key|primary key]], so two rows cannot both claim 7. The [[SQLAlchemy Engines and Sessions#The pattern|engine]] opens the connection. The driver is the Python code that talks to SQLite. The function under `@event.listens_for` runs when a connection opens and asks SQLite to print the statements it actually executes. Keep that trace local because it includes values.[^lab]
+
+```python
+import sqlite3
+from sqlalchemy import Column, Integer, create_engine, event, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, declarative_base
+
+Base = declarative_base()
+
+class Ticket(Base):
+    __tablename__ = "ticket"
+    number = Column(Integer, primary_key=True)
+
+def run(mode, cancel, numbers):
+    engine = create_engine("sqlite://", connect_args={"autocommit": mode})
+
+    @event.listens_for(engine, "connect")
+    def trace(connection, record):
+        connection.set_trace_callback(print)
+
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as session, session.begin():
+            for n in numbers:
+                try:
+                    with session.begin_nested():
+                        session.add(Ticket(number=n))
+                        session.flush()
+                except IntegrityError:
+                    print("rejected", n)
+            if cancel:
+                raise RuntimeError("cancel batch")
+    except RuntimeError as error:
+        if str(error) != "cancel batch":
+            raise
+    with Session(engine) as check:
+        saved = list(check.scalars(select(Ticket.number).order_by(Ticket.number)))
+    engine.dispose()
+    return saved
+
+for mode in (sqlite3.LEGACY_TRANSACTION_CONTROL, False):
+    for cancel in (False, True):
+        print(mode, cancel, run(mode, cancel, [7, 7, 9]))
+```
+
+Read the two `with` clauses from the outside in. The session owns the batch. Each nested block asks for a marker, adds one object and sends its insert. A duplicate raises `IntegrityError`, the database’s refusal to accept that row. The exception crosses the nested block before the handler prints the rejection. Only the simulated cancellation crosses the outer block. The final query reads just the numbers in ascending order from a fresh session. It can reuse the same physical connection, so this test measures final state, not isolation between clients.[^lab]
+
+### Read the missing BEGIN
+
+A successful import hides this bug. Both settings return `[7, 9]`. On cancellation the legacy driver returns `[7]` and the explicit `False` setting returns `[]`. Why would a rollback spare only the first row?
+
+Look for two competing causes. Did a helper commit the batch early? Or did SQLite receive the first marker before a real outer transaction began? Ignore table creation and read the trace up to the first insert. In legacy mode there is no preceding `BEGIN`. Here is the significant sequence with marker names shortened.[^lab]
+
+| Statement | What remains open in legacy mode | Consequence |
+| --- | --- | --- |
+| SAVEPOINT A, insert 7, RELEASE A | Nothing | Releasing the outermost marker commits 7 |
+| SAVEPOINT B, insert 7 fails, ROLLBACK TO B | B | Undoing to B leaves B in place |
+| SAVEPOINT C, insert 9, RELEASE C | B | 9 can still be undone |
+| ROLLBACK | Nothing | 9 disappears and the first 7 survives |
+
+With `autocommit=False` the driver maintains a transaction around those markers. Even releasing A leaves that transaction open. This option requires Python 3.12 or later. Check the actual driver configuration when upgrading. The lab selects legacy mode explicitly to keep the failure reproducible.[^lab]
+
+#level/senior
+
+**Pattern.** Put work that can fail independently *inside* the nested block. Entering `begin_nested()` flushes outstanding changes even if automatic flushing was disabled. Move the duplicate add above that boundary and its insert can fail before the new marker exists. Abandon that failed outer unit and start clean. In a real import classify the exact constraint before skipping anything. This tiny schema has only one expected violation.[^lab]
+
+If a cancelled import leaked tickets, pause distribution and reconcile the stored numbers against the original batch and earlier sales. A number alone cannot establish which batch created it. Preserve that evidence before compensating. Replaying every number and treating duplicates as success can hide the leak.
+
+### Move the duplicate
+
+Append checks for `[2, 3, 3, 4]`. Require three saved tickets on acceptance and none on cancellation. Then remove the duplicate entirely and run the legacy case with `[7, 9]`. A teammate thinks the exception handler saved 7. What result would disprove that? Finally decide how to import a matched pair that must never split.
+
+> [!tip]- Hint
+> Count completed releases before the first failed insert. Now draw the stack when no insert fails.
+
+> [!success]- Worked answer
+> Use `assert run(False, False, [2, 3, 3, 4]) == [2, 3, 4]` and `assert run(False, True, [2, 3, 3, 4]) == []`. Legacy cancellation leaves 2 and 3. Even without an exception, `run(sqlite3.LEGACY_TRANSACTION_CONTROL, True, [7, 9])` leaves both tickets. Each release emptied the stack. For an inseparable pair put both inserts inside the same marker, or use one outer transaction alone if that pair is the entire job. Check the [[SQLAlchemy Transactions and Flush#Read the missing BEGIN|driver trace]] before relying on either design.
+
+> [!ai] Verified
+> CPython 3.13.3, SQLAlchemy 2.1.10 and SQLite 3.47.1 reproduced both modes with acceptance and cancellation for all three lists. PostgreSQL and asynchronous drivers need separate tests.
+
+[^lab]: [[src 2026-12-29 sqlalchemy savepoint recovery]]
 
 ## Check yourself
 

@@ -1,0 +1,116 @@
+---
+id: better-auth/capstone-olive-desk
+title: "Better Auth Capstone - Olive Desk"
+description: "Build a read-only kitchen board and test removal while a cook still has the screen open."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 better auth sqlite applications]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+level: senior
+aliases: []
+tags: [better-auth, enriched, capstone]
+---
+
+# Better Auth Capstone - Olive Desk
+
+## Chapter 1 · Seat two people
+
+Mina wants Olive staff to see two bowls waiting. Ali has a valid account but has yet to join. Build the project in [[Better Auth Registration and Receipts#From a blank directory|a fresh local directory]]. Use [[Better Auth Kitchen Membership#A team is a separate record|the organization lab]] as your starting file. A membership connects a user to one kitchen.[^focus]
+
+Save a copy as `desk.mts`. Keep everything before `async function inspect`. Implement a function that takes request headers, returns sign in for no current visit and otherwise checks the list of kitchens. Return 2 bowls for Olive staff and unavailable for everyone else. The target comes from the server's board record.
+
+## Chapter 2 · Take away the key
+
+#level/mid
+
+Before adding Ali, call the board for Mina and Ali. Add him with the operator's setup call. Save the result of one successful read. Remove him using Mina's headers. Compare his saved screen with another read. Finally end his visit and check both users again.
+
+> [!tip]- Hint
+> Locate two separate changes in the test. Which one removes the link to Olive and which one ends a visit?
+
+> [!example]- desk.mts
+>
+> ```ts
+> import { randomBytes } from "node:crypto"
+> import { DatabaseSync } from "node:sqlite"
+> import { betterAuth } from "better-auth"
+> import { getMigrations } from "better-auth/db/migration"
+>
+> import { organization } from "better-auth/plugins"
+> const db = new DatabaseSync(":memory:")
+> const baseURL = "https://saffron.test"
+> const auth = betterAuth({
+>   baseURL, database: db, plugins: [organization()],
+>   secret: randomBytes(32).toString("hex"),
+>   emailAndPassword: { enabled: true }
+> })
+> const plan = await getMigrations(auth.options)
+> await plan.runMigrations()
+>
+> async function enter(name: string, action: "sign-up" | "sign-in", password: string) {
+>   const request = new Request(baseURL + "/api/auth/" + action + "/email", {
+>     method: "POST",
+>     headers: { origin: baseURL, "content-type": "application/json" },
+>     body: JSON.stringify({ name, email: name + "@example.test", password })
+>   })
+>   const response = await auth.handler(request)
+>   const cookie = response.headers.getSetCookie()
+>     .map(line => line.split(";")[0]).join("; ")
+>   console.log(action, response.status, Boolean(cookie))
+>   return new Headers({ cookie })
+> }
+>
+> const pass = () => randomBytes(18).toString("hex")
+> const password = pass()
+> const mina = await enter("mina", "sign-up", password)
+> const ali = await enter("ali", "sign-up", pass())
+> const org = await auth.api.createOrganization({
+>   headers: mina, body: { name: "Olive", slug: "olive" }
+> })
+> if (!org) throw Error("No team")
+> const organizationId = org.id
+> const userId = (await auth.api.getSession({ headers: ali }))!.user.id
+> // Olive owns this board. A caller cannot select its organization.
+> async function board(headers: Headers) {
+>   const visit = await auth.api.getSession({ headers, query: { disableCookieCache: true } })
+>   if (!visit) return "sign in"
+>   const teams = await auth.api.listOrganizations({ headers })
+>   return teams.some(team => team.id === organizationId) ? "2 bowls" : "unavailable"
+> }
+> console.log(await board(mina), await board(ali))
+> // This setup step runs under the test operator's control.
+> await auth.api.addMember({ body: { userId, organizationId, role: "member" } })
+> const oldScreen = await board(ali)
+> await auth.api.removeMember({ headers: mina,
+>   body: { organizationId, memberIdOrEmail: "ali@example.test" } })
+> console.log(oldScreen, await board(ali))
+> await auth.api.signOut({ headers: ali })
+> console.log(await board(ali), await board(mina))
+> db.close()
+> ```
+
+Run `node desk.mts`. Restarting discards the previous database.
+
+> [!ai] Verified
+> Node 24.22.3, Better Auth 1.7.32 and strict TypeScript 7.1.2 produced two successful registrations, then `2 bowls unavailable`, `2 bowls unavailable` and `sign in 2 bowls`.
+
+The first pair compares two people. The second compares two times for Ali. Returning the saved string after removal would leak the count even with a perfectly current visit. Replace the displayed value on loss of access. Data someone already saw cannot be recalled.
+
+## Chapter 3 · Protect the next action
+
+#level/senior
+
+Change the requirement to issuing a refund. Ali joins again as a cook. Should the same function authorize the payment? Sketch a test where he loses a refund role after opening the form.
+
+> [!success]- Answer
+> Reading a count establishes no payment authority. Check the current visit, the order's actual kitchen and the refund permission at the write boundary. Follow [[Better Auth Kitchen Membership#Close the gap before a write]]. Expect zero payment instructions after removal and one for an authorized request. Test a repeated submission against the same durable refund ID. This extension requires a payment store outside the read-only lab.
+
+[^focus]: [[src 2026-12-29 better auth sqlite applications]]
+
+> [!lesson-nav] Better Auth · 6 of 6
+> [[Better Auth Scenario - Shared Counter|← Previous]] · [[_Better Auth|Topic map]] · [[_Better Auth Interview|Next → Better Auth Interview]]

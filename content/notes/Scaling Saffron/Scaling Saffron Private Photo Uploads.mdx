@@ -4,12 +4,12 @@ title: "Scaling Saffron Private Photo Uploads"
 description: "Sign a short-lived S3 upload offline and design a safe publishing step."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale s3]]", "[[src 2026-12-29 scale awsjs]]", "[[src 2026-12-29 testing vitest]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale s3]]", "[[src 2026-12-29 scale awsjs]]", "[[src 2026-12-29 testing vitest]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -194,6 +194,49 @@ The browser sends an image filename and an image content type. An invalid file s
 > Inspect the stored bytes and enforce decoding and size limits before publication. Keep the previous approved object available if validation fails. A label cannot prove the file can be decoded.
 >
 > [[Scaling Saffron Private Photo Uploads#Follow a failed replacement|Review the reasoning]].
+
+## Two editors race after inspection
+
+The morning cook approved a wrap photo. The lunch editor approved a rice photo for the same menu slot. Both started from revision 7. The rice image wins, then a delayed wrap action arrives. Separately someone replaces the temporary rice upload. Which picture will the customer see?
+
+Use this offline model in `publish.mjs` beside `package.json` and run `node publish.mjs`. Here words stand for file bytes. A map pairs a name with a value. The approved map receives a copy of each inspected label. `publish` changes the dish pointer only if the expected revision still matches and the label exists in the approved map. An assertion stops the run if its two values differ.
+
+```js
+import assert from 'node:assert/strict'
+let dish = { version: 7, key: 'old' }
+const store = new Map([['old', 'soup'], ['A', 'wrap'], ['B', 'rice']])
+const approved = new Map()
+function publish(key, version) {
+  if (dish.version !== version || !approved.has(key)) return false
+  dish = { version: version + 1, key }
+  return true
+}
+approved.set('A', store.get('A'))
+approved.set('B', store.get('B'))
+store.set('B', 'replacement')
+assert.equal(publish('B', 7), true)
+assert.equal(publish('A', 7), false)
+assert.equal(store.get(dish.key), 'replacement')
+assert.equal(approved.get(dish.key), 'rice')
+```
+
+The script exits quietly. The pointer changes to B at revision 8. The delayed request still expects 7 and fails. Reading B from mutable storage returns “replacement”. Reading B from the approved copy returns “rice”. An ownership check alone cannot prevent two authorized editors overwriting each other. A revision check alone cannot stop bytes changing behind an unchanged key.
+
+#level/senior
+
+This single process runs one call at a time. In shared storage, preserve the inspected version under a protected immutable key, then update the dish only when its stored revision still matches. If the write loses, keep the winning pointer and offer a refreshed comparison. Clean up unused copies only after checking references. For a private draft, last writer wins might be acceptable if the author has revision history. Public menu changes deserve an explicit conflict check.[^drill]
+
+Move the temporary replacement to just before inspection. Which assertion would change? What additional test must publication now pass?
+
+> [!tip]- Hint
+> List the value read by the second approval. Separate copying from deciding whether bytes are acceptable.
+
+> [!success]- Check your decision
+> The approved map now captures “replacement”, so the final expectation of “rice” fails. The model copies any label. A real reviewer must validate and approve the exact stored version before exposing it. Copying alone is insufficient.
+>
+> [[Scaling Saffron Private Photo Uploads#Two editors race after inspection|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Database and failures]].
 
 ## Check yourself
 

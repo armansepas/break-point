@@ -80,6 +80,37 @@ A new unvalidated nonnegative check is added while two historical rows have nega
 >
 > Revisit [[PostgreSQL Online Schema Changes#Stage validation and bound waiting|Stage validation and bound waiting]], then [[SQL Migrations#Keep two application versions working|keep two application versions working]].
 
+## Change an unrelated field during rollout
+
+An old import has no code. An editor changes only its ID while the code check awaits validation. Predict whether that older row receives an exemption on update.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Use interactive psql with default error handling. The first update deliberately fails and the next command recovers to a [[SQL Transactions and Isolation#Recover one optional step|savepoint]].
+
+```sql
+BEGIN;
+CREATE TEMP TABLE imports(id integer, code text);
+INSERT INTO imports VALUES(1,NULL);
+ALTER TABLE imports ADD CONSTRAINT has_code CHECK(code IS NOT NULL) NOT VALID;
+SAVEPOINT probe;
+UPDATE imports SET id=2 WHERE id=1;
+ROLLBACK TO probe;
+UPDATE imports SET id=2,code='r2' WHERE id=1;
+ALTER TABLE imports VALIDATE CONSTRAINT has_code;
+TABLE imports;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The first update failed has_code. Existing rows escaped the initial scan, but the proposed replacement still had a null code. Rolling back to the savepoint let the corrected update write 2 and r2. Validation then succeeded.
+
+**Change the requirement.** A legacy client always writes null during unrelated edits. Which rollout phase must change?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Functions and Triggers#Choose the moment and unit]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Deploy compatible writers before enforcing the check. Backfill older rows and validate afterward. Count rejected edits and test an old record through every writer. Postponing validation alone does not exempt a new version of that record.
+
 ## Check yourself
 
 > [!question]- Does NOT VALID allow new invalid writes?
@@ -98,5 +129,5 @@ A new unvalidated nonnegative check is added while two historical rows have nega
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 16 of 21
+> [!lesson-nav] PostgreSQL · 21 of 27
 > [[PostgreSQL Monitoring and Incident Triage|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL WAL and Point in Time Recovery|Next → WAL and Point in Time Recovery]]

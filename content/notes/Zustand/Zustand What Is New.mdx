@@ -1,0 +1,75 @@
+---
+id: zustand/what-is-new
+title: "Zustand What Is New"
+description: "Zustand 5.1.1 discards a pending restoration when its storage target changes. Replay the same delayed read on 5.1.0 and 5.1.1."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 zustand state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [zustand, enriched, howto]
+---
+
+# Zustand What Is New
+
+## 80/20
+
+Zustand 5.1.1 discards a pending restoration when its storage target changes. Replay the same delayed read on 5.1.0 and 5.1.1.[^focus]
+
+## Upgrade rehearsal
+
+A hydration is a [[Zustand Saving and Restoring State#Three starts that look alike|read of saved state]]. A starts reading seven items. Before that result arrives the active storage name changes to B. B has two items. Which count appears before B's own read?
+
+Use [[Zustand Stores and Actions#Run the experiment|the lab setup]]. The fake storage returns a delayed promise for A and an immediate record for B. Its writes do nothing. The upstream `persist setOptions hydration generation` test also changes the storage implementation and delays migration.
+
+Save this as `switch.ts`. Run `npx tsx switch.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createStore } from 'zustand/vanilla'
+import { persist } from 'zustand/middleware'
+const pending = Promise.withResolvers<{ state: { count: number }, version: number }>()
+const cart = createStore(persist(() => ({ count: 0 }), {
+  name: 'A', skipHydration: true,
+  storage: {
+    getItem: key => key === 'A' ? pending.promise : { state: { count: 2 }, version: 0 },
+    setItem: () => {}, removeItem: () => {}
+  }
+}))
+const first = cart.persist.rehydrate()
+cart.persist.setOptions({ name: 'B' })
+pending.resolve({ state: { count: 7 }, version: 0 })
+await first
+console.log(cart.getState().count, cart.persist.hasHydrated())
+await cart.persist.rehydrate()
+console.log(cart.getState().count, cart.persist.hasHydrated())
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with Zustand 5.1.1. The records and failures are invented for this exercise.
+
+#level/mid
+
+Run `npm install zustand-old@npm:zustand@5.1.0`. Copy the file to `previous.ts`, change both import prefixes from `zustand/` to `zustand-old/` and run `npx tsx previous.ts`. Use `--lib es2024,dom` for type checking the deferred promise.
+
+The earlier package printed `7 true` then `2 true`. The new one printed `0 false` then `2 true`. Looking only at the last line would miss the unwanted intermediate read. In 5.1.1 changing the target increments an internal number. The old completion carries a different number and is discarded. The second explicit read loads B.
+
+#level/senior
+
+Version 5.1.0 introduced a native promise for manual rehydration and support for promise-like storage results. It also added `actionCreators` for dispatch from Redux DevTools. Awaiting completion alone did not close this target-switch race. If a deployment must revert, isolate stores per owner and retire the previous instance before rendering another account. Even 5.1.1 does not automatically clear an already displayed value when the name changes.
+
+## Check yourself
+
+How could a passing test on both versions still miss the problem?
+
+> [!success]- Answer
+> Checking only B's final value sees two on both. Assert the intermediate count and completion flag before the second call too.
+
+[^focus]: [[src 2026-12-29 zustand state lab#Release evidence|Release and migration notes]].
+
+> [!lesson-nav] Zustand · 4 of 6
+> [[Zustand Saving and Restoring State|← Previous]] · [[_Zustand|Topic map]] · [[Zustand Scenario - The Late Search Result|Next → Scenario - The Late Search Result]]

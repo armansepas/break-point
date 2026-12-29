@@ -1,0 +1,87 @@
+---
+id: sentry/scopes
+title: "Sentry Scopes and Issue Grouping"
+description: "Keep concurrent reports separate and detect a grouping rule that joins unrelated failures."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 sentry official guides and releases]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sentry, enriched]
+---
+
+# Sentry Scopes and Issue Grouping
+
+Two stations share a worker. East cannot calculate a fee and the printer goes offline elsewhere. Support sends both problems to east. Did the wrong label travel, or did two correct reports end up together? Start with [[Sentry Capture and Delivery#Build a local receiver|lab.cjs]].
+
+## 80/20
+
+A scope stores context for captures during some work. A tag labels an event for filtering, a breadcrumb records an earlier action and a fingerprint influences which events form one issue. Compare each event before comparing groups.[^focus]
+
+## Keep the station local
+
+A temporary scope is a set of details that applies inside a callback. In the fixture the east tag and remove-bowl breadcrumb belong to the fee event. The later printer report has neither. A language [[Programming Fundamentals First Words#Scope|scope]] governs names. This SDK scope governs attached evidence.[^focus]
+
+Move `S.captureMessage('printer offline')` inside the east callback after the exception and remove its original call. Predict both station fields. Run the file. Both now show east and one breadcrumb. Move the printer back out. Removing the tag everywhere would hide a useful clue for the fee team.
+
+For a records office, archive and print work overlap. Insert this at the beginning of `run`, before checkout. The timer delays are milliseconds chosen to let print finish first. The test is the pairing, regardless of completion order.
+
+```js
+  await Promise.all(['archive', 'print'].map(station =>
+    S.withScope(async scope => {
+      scope.setTag('station', station)
+      await new Promise(resolve => setTimeout(resolve, station === 'print' ? 1 : 8))
+      S.captureMessage(station + ' delayed')
+    })
+  ))
+```
+
+The [[Programming Fundamentals First Words#Array|array]] contains two station names. Map calls the function once per name. Each callback receives its own scope, waits and captures a message. `Promise.all` waits for both jobs. Expect print delayed with print and archive delayed with archive. Then verify the later printer offline event still lacks a station. A global last-station variable would allow print to overwrite archive while archive waits.
+
+#level/mid Global scope suits shared facts such as a deployment region. Isolation scope separates larger units such as requests when the integration supplies that boundary. Current scope lets you narrow a fact to one operation. In a worker that never receives an automatic request boundary, do not assume that setting a user once will be undone between jobs. Establish a boundary per job and test interleaved captures.[^focus]
+
+## Inspect a grouping decision
+
+An issue groups related events by fingerprint. The default can use the call path, error type and message. Two east failures might need different repairs. Conversely a fee failure at three stations might need one repair. Leave defaults in place until you can explain a bad grouping with representative events.[^focus]
+
+Reset the file. Add this inside `beforeSend` after the drop rule and print `console.log(e.fingerprint)` just before the event output line.
+
+```js
+if (event.exception) event.fingerprint = ['fee-reader']
+```
+
+Predict which rows get the override. On this SDK both do. Even the message has an exception structure in this fixture. Inspect the value instead of treating the mere presence of that structure as the incident identifier. Replace the line with this deliberately narrow experiment.
+
+```js
+if (event.exception?.values?.[0]?.value === 'fee unavailable') {
+  event.fingerprint = ['fee-reader']
+}
+```
+
+Only the fee row now carries the override. This demonstrates the outgoing grouping input. No hosted grouping ran. The text can change, so in production attach a stable classification at the known failure site or keep the default. A separate fingerprint per order fragments one outage into many issues.[^focus]
+
+#level/senior A custom rule changes future grouping. Rolling it back cannot redistribute earlier events automatically. Preserve the affected release and examples, inspect earlier issues separately and compare the next fee and printer reports. For a compliance investigation use the original records. A grouped issue does not establish how many orders failed.
+
+## Check yourself
+
+A scanner reports the same broken driver in five rooms. Support needs one fix and room-specific filtering. Which evidence would you add?
+
+> [!tip]- Hint
+> Compare repair ownership with the place of occurrence.
+
+> [!success]- Answer
+> Attach a bounded room tag to each capture. Inspect default grouping first. Making room the fingerprint would force five groups. Try [[Sentry Scenario - The Wrong Station#Reconstruct two reports|the inverse problem]].
+
+> [!ai] Verified
+> @sentry/node 11.29.0 preserved both overlapping pairs. An exception-presence check overrode both fingerprints. The narrow value check changed one.
+
+
+[^focus]: [[src 2026-12-29 sentry official guides and releases]]
+
+> [!lesson-nav] Sentry · 2 of 6
+> [[Sentry Capture and Delivery|← Previous]] · [[_Sentry|Topic map]] · [[Sentry Traces and Job Monitoring|Next → Traces and Job Monitoring]]

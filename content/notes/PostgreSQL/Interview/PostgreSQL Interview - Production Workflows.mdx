@@ -1,0 +1,258 @@
+---
+id: postgresql/interview/production-workflows
+title: "PostgreSQL Interview - Production Workflows"
+description: "Trace production symptoms through application and storage boundaries, then defend the recovery decision."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 postgresql production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [postgresql, enriched, interview]
+topics: ["[[_PostgreSQL]]"]
+lessons: ["[[PostgreSQL First Cluster and Schemas]]", "[[PostgreSQL Types and Time Zones]]", "[[PostgreSQL Copy and Staging Tables]]", "[[PostgreSQL Functions and Triggers]]", "[[PostgreSQL Listen Notify and Outbox]]", "[[PostgreSQL Scenario - Restore a Dropped Schema]]"]
+questions: 16
+---
+
+# PostgreSQL Interview - Production Workflows
+
+These incidents use synthetic records. State what you know, what remains uncertain and the smallest test that would change your answer.
+
+## Easy
+
+### Q1 · easy · Two tables are named meal. Which one supplies an unqualified query?
+
+> [!tip]- Hint
+> Check which schemas this role can use.
+
+> [!success]- Answer
+> **Short answer:** Look for the first matching accessible namespace in the effective search path. Then check the table privileges.
+>
+> **Why:** With training before live an administrator reads sample. A printer restricted to live sees the real label.
+>
+> **Common wrong answer:** Assuming a name selects the newest table ignores the lookup path.
+>
+> **Learn it:** [[PostgreSQL First Cluster and Schemas#Make the wrong label appear]]
+
+### Q2 · easy · Can two pickups at 01:30 in New York on November 1, 2026 be an hour apart?
+
+> [!tip]- Hint
+> Read each offset independently.
+
+> [!success]- Answer
+> **Short answer:** Yes. The local display repeats when clocks move back.
+>
+> **Why:** 01:30 at minus four hours maps to 05:30 UTC. Minus five gives 06:30 UTC.
+>
+> **Common wrong answer:** The same named zone and local fields do not prove equality.
+>
+> **Learn it:** [[PostgreSQL Types and Time Zones#Keep two appointments distinct]]
+
+### Q3 · easy · A CSV amount is blank. Is it necessarily missing under default COPY CSV rules?
+
+> [!tip]- Hint
+> Inspect the original quotation marks.
+
+> [!success]- Answer
+> **Short answer:** No. A quoted empty field can mean an empty string.
+>
+> **Why:** An unquoted empty field gives null by default. A text staging column preserves the difference.
+>
+> **Common wrong answer:** Converting both immediately to zero invents a price.
+>
+> **Learn it:** [[PostgreSQL Copy and Staging Tables#Keep the original evidence]]
+
+### Q4 · easy · A receipt archive lists table data. Does it contain a receipt written after the dump finished?
+
+> [!tip]- Hint
+> Locate the snapshot time.
+
+> [!success]- Answer
+> **Short answer:** No. The archive reflects an earlier database state.
+>
+> **Why:** Two prior sales give 375 cents. A later 700-cent payment raises the live total to 1,075 without changing the archive.
+>
+> **Common wrong answer:** A successful restore cannot move the snapshot forward.
+>
+> **Learn it:** [[PostgreSQL Scenario - Restore a Dropped Schema#Choose a recovery point]]
+
+## Medium
+
+### Q5 · medium · Why would two half-cent lines produce different invoice totals? #level/mid
+
+> [!tip]- Hint
+> Compare the two possible times to round.
+
+> [!success]- Answer
+> **Short answer:** Rounding each to a cent produces two cents. Adding first produces one.
+>
+> **Why:** Both calculations can use exact decimals. The difference comes from the business rule applied to each intermediate result.
+>
+> **Common wrong answer:** More decimal precision alone cannot specify the rule.
+>
+> **Learn it:** [[PostgreSQL Types and Time Zones#Choose the money boundary]]
+
+### Q6 · medium · A job reads a laptop file, but server COPY cannot find it. Which machine should you inspect? #level/mid
+
+> [!tip]- Hint
+> Identify the process opening the path.
+
+> [!success]- Answer
+> **Short answer:** Check the database host for server-side COPY, or stream through the client that owns the file.
+>
+> **Why:** A psql client inside a container sees its own files. A laptop path can exist outside both environments.
+>
+> **Common wrong answer:** Granting the database more local permissions cannot create a missing mount.
+>
+> **Learn it:** [[PostgreSQL Copy and Staging Tables#Determine who opens the file]]
+
+### Q7 · medium · Does updating two rows to their existing quantities require two audit entries? #level/mid
+
+> [!tip]- Hint
+> Distinguish a matched row from a changed quantity.
+
+> [!success]- Answer
+> **Short answer:** The supplied change audit records neither row. A statement summary could still report one operation.
+>
+> **Why:** The trigger compares old and new quantities. Both pairs agree, so neither passes.
+>
+> **Common wrong answer:** The update count alone cannot identify real changes.
+>
+> **Learn it:** [[PostgreSQL Functions and Triggers#Choose the moment and unit]]
+
+### Q8 · medium · Two logged dispatches produce one notification. What should a worker do? #level/mid
+
+> [!tip]- Hint
+> Compare channel, payload and transaction.
+
+> [!success]- Answer
+> **Short answer:** Inspect the table and keep claiming eligible work until exhausted.
+>
+> **Why:** Two equal signals in one transaction can fold. Both committed event rows remain.
+>
+> **Common wrong answer:** Processing one ticket per signal leaves another pending.
+>
+> **Learn it:** [[PostgreSQL Listen Notify and Outbox#Separate the signal from the work]]
+
+## Hard
+
+### Q9 · hard · Why can a successful catalogue replay return zero changes? #level/senior
+
+> [!tip]- Hint
+> Compare accepted input with existing stored values.
+
+> [!success]- Answer
+> **Short answer:** The conflict update can deliberately skip unchanged rows. Inspect both acceptance and stored values.
+>
+> **Why:** Two accepted proposals already match E at 400 and F at zero. Five quarantined rows remain visible.
+>
+> **Common wrong answer:** Zero returned rows does not establish an empty file.
+>
+> **Learn it:** [[PostgreSQL Copy and Staging Tables#Make the second import safe]]
+
+### Q10 · hard · A printer first scans, then subscribes. How can a job wait forever? #level/senior
+
+> [!tip]- Hint
+> Place a commit between the two operations.
+
+> [!success]- Answer
+> **Short answer:** It can miss a committed notification after the scan but before registration. Commit LISTEN first, then inspect durable state.
+>
+> **Why:** A sale in that gap remains in the table. Later signals may never arrive. A periodic scan also repairs missed wakes.
+>
+> **Common wrong answer:** A longer wait for a past signal cannot replay it.
+>
+> **Learn it:** [[PostgreSQL Listen Notify and Outbox#Close the startup gap]]
+
+### Q11 · hard · A restricted cashier triggers an audit error while the administrator succeeds. Where should you look? #level/senior
+
+> [!tip]- Hint
+> Identify the role writing the audit row.
+
+> [!success]- Answer
+> **Short answer:** Trace the invoker’s rights on the audit table and schema. A required audit failure can abort the sale.
+>
+> **Why:** Updating stock and inserting an audit record require separate permissions. Test the restricted role in the same transaction.
+>
+> **Common wrong answer:** Granting broad administrative access hides the missing boundary.
+>
+> **Learn it:** [[PostgreSQL Functions and Triggers#Choose who runs the code]]
+
+### Q12 · hard · A restored report agrees in count and total. What regression test would challenge it? #level/senior
+
+> [!tip]- Hint
+> Move ten cents between two receipts.
+
+> [!success]- Answer
+> **Short answer:** Compare each stable reference and amount against independent evidence, including unmatched rows.
+>
+> **Why:** 125 and 250 changed to 135 and 240 still add to 375. A full comparison exposes both differences.
+>
+> **Common wrong answer:** Two matching aggregate values cannot prove all receipts agree.
+>
+> **Learn it:** [[PostgreSQL Scenario - Restore a Dropped Schema#Repair without charging again]]
+
+## Expert
+
+### Q13 · expert · A worker finishes after its deadline but before reclaim. Does matching its attempt number reject it? #level/senior
+
+> [!tip]- Hint
+> Inspect every completion predicate.
+
+> [!success]- Answer
+> **Short answer:** No. If the state remains claimed and the attempt matches, the completion can still succeed.
+>
+> **Why:** Reclaim advances attempt 1 to 2. Only then does the old response fail the attempt condition. A hard deadline needs a time condition too.
+>
+> **Common wrong answer:** A stored timestamp does not enforce itself.
+>
+> **Learn it:** [[PostgreSQL Listen Notify and Outbox#Reclaim an abandoned ticket]]
+
+### Q14 · expert · An accounting export lacks one hour of sales on a fall clock change. How can valid instants disappear? #level/senior
+
+> [!tip]- Hint
+> Compare a day with 24 elapsed hours.
+
+> [!success]- Answer
+> **Short answer:** Compute both local midnights as instants. Include the start and exclude the end.
+>
+> **Why:** New York’s November 1, 2026 spans 25 hours. Adding 24 elapsed hours stops one hour early.
+>
+> **Common wrong answer:** Adding a fixed extra hour every day creates a different error on ordinary days.
+>
+> **Learn it:** [[PostgreSQL Types and Time Zones#Reject a nonexistent appointment]]
+
+### Q15 · expert · The database rejects a stale claim completion. Can a kitchen still print twice? #level/senior
+
+> [!tip]- Hint
+> Place a crash after the first print.
+
+> [!success]- Answer
+> **Short answer:** Yes. The printer can finish before the first worker records success. The replacement can then repeat the effect.
+>
+> **Why:** Check a durable device history by event ID or reconcile uncertainty before making another meal.
+>
+> **Common wrong answer:** A version guard on a row cannot retract a physical sheet.
+>
+> **Learn it:** [[PostgreSQL Listen Notify and Outbox#Decide what can safely repeat]]
+
+### Q16 · expert · Why can ordinary inequality erase the only evidence of a missing receipt in a full join? #level/senior
+
+> [!tip]- Hint
+> Compare 700 with a missing value.
+
+> [!success]- Answer
+> **Short answer:** A missing side produces null. Ordinary inequality returns unknown, which a WHERE filter excludes.
+>
+> **Why:** Use a null-aware comparison such as IS DISTINCT FROM on the required amounts. Check uniqueness and completeness of both inputs.
+>
+> **Common wrong answer:** A full join alone cannot protect unmatched rows from a later filter.
+>
+> **Learn it:** [[PostgreSQL Scenario - Restore a Dropped Schema#Find the missing receipt]]
+
+> [!lesson-nav] PostgreSQL Interview · 12 of 12
+> [[PostgreSQL Interview - Release and Upgrade Decisions|← Previous]] · [[_PostgreSQL Interview|Interview map]] · [[_Caching|Next → Caching]]

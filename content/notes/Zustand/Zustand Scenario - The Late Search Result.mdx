@@ -1,0 +1,80 @@
+---
+id: zustand/scenario/late-search-result
+title: "Zustand Scenario - The Late Search Result"
+description: "Reproduce two responses arriving out of order and keep the newer intent."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 zustand state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [zustand, enriched, scenario]
+level: senior
+---
+
+# Zustand Scenario - The Late Search Result
+
+A visitor searches for tea and then rice. Rice appears first. Seconds later tea replaces it even though the box still says rice. Both answers contain the correct product. Does a different selector fix the screen?[^1]
+
+## Force the wrong order
+
+Start from [[Zustand Stores and Actions#Two clicks and one missing bowl|the store setup]]. Give each request a ticket, a number increased when the request starts. `Promise.withResolvers` gives us a [[Programming Fundamentals First Words#Promise|pending result]] and a way to deliver it when we choose. Use Node 24 and include `--lib es2024,dom` if running the TypeScript checker. `!guard || …` allows every write when the check is off and otherwise requires the current ticket.
+
+Save this as `race.ts`. Run `npx tsx race.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createStore } from 'zustand/vanilla'
+for (const guard of [false, true]) {
+  const result = createStore(() => ({ ticket: 0, label: 'idle' }))
+  async function search(reply: Promise<string>) {
+    const ticket = result.getState().ticket + 1
+    result.setState({ ticket, label: 'loading' })
+    const label = await reply
+    if (!guard || ticket === result.getState().ticket) result.setState({ label })
+  }
+  const first = Promise.withResolvers<string>()
+  const slow = search(first.promise)
+  await search(Promise.resolve('rice'))
+  first.resolve('tea')
+  await slow
+  console.log(result.getState())
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with Zustand 5.1.1. The records and failures are invented for this exercise.
+
+The first search takes ticket 1 and waits. The second takes ticket 2 and delivers rice. The first now returns tea. Without the check, the record says ticket 2 and tea. With the check it says ticket 2 and rice. A selector displaying that record faithfully cannot detect the mismatch.
+
+## Choose the owner of the check
+
+#level/mid
+
+Inspect the raw record with `getState()` alongside the label. If the record still says rice, inspect [[Zustand Selectors and Subscriptions#Keep the selected result stable|the subscription]]. If it says tea, log start and finish tickets. Preventing a new search until the first returns also avoids overlap but makes the user wait. Cancelling unused work can save resources. Checking the ticket protects the write even when cancellation comes too late.
+
+#level/senior
+
+Guard failure and loading changes by the same ticket. Otherwise a late error from tea can still hide rice. For two independent panels use separate stores or one counter per panel. One shared ticket would discard a valid result in the other panel. During an incident disable overlap temporarily and reload the current term. A ticket cannot undo a completed purchase, so this policy belongs to replaceable reads.
+
+## Thirty second answer
+
+I would force the first response to finish last and inspect the store before changing React. Commit only the result that owns the current search. Test late errors as well as successes.
+
+## Check yourself
+
+Tea fails after rice succeeds. Which values may the tea error change?
+
+> [!tip]- Hint
+> Compare request numbers at failure time. List every field the error path touches.
+
+> [!success]- Answer
+> Neither the current result nor its loading or error fields should change. Ticket 1 is obsolete. An independent diagnostic log can still record that attempt. Revisit [[Zustand Scenario - The Late Search Result#Force the wrong order|the two runs]].
+
+[^1]: [[src 2026-12-29 zustand state lab]].
+
+> [!lesson-nav] Zustand · 5 of 6
+> [[Zustand What Is New|← Previous]] · [[_Zustand|Topic map]] · [[Zustand Capstone - A Receipt That Recalculates|Next → Capstone - A Receipt That Recalculates]]

@@ -1,0 +1,153 @@
+---
+id: zustand/stores-and-actions
+title: "Zustand Stores and Actions"
+description: "Two clicks should add two bowls. Reusing a count copied before either click can leave just one."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 zustand state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [zustand, enriched, concept]
+---
+
+# Zustand Stores and Actions
+
+## 80/20
+
+Two clicks should add two bowls. Reusing a count copied before either click can leave just one.[^focus]
+
+## Two clicks and one missing bowl
+
+Place one tea and zero bowls on a paper order. Mina presses Add twice. If the second instruction says “write one bowl” the receipt stops at one. If it says “add one to the current count” the receipt reaches two. A store keeps the current order. An action is a named operation such as `add` that changes it.
+
+In the [delivery lab](/saffron), `apps/docs/src/app/saffron/page.tsx` calls `useReducer` to keep the order in React. That works for one screen. Here we want a separate order that a receipt and a control outside React can both read. We will make two such orders and check that only Mina's changes.
+
+The [[JavaScript Modules#Loading a helper file|import]] brings in `createStore`. Vanilla means it works without React. `type Basket` describes an [[Programming Fundamentals First Words#Object|object]] with two fields. `items` contains counts. `add: () => void` describes a [[Programming Fundamentals First Words#Function|function]] that takes nothing and promises no useful return value. `createStore<Basket>()` selects that shape. The next parentheses supply a function that creates the first order. Define actions there and call them after creation. The initial state is still being built during that function.
+
+Read `s => ({ items: … })` as “given today's record, return these changes”. `...s.items` copies the existing fields into a new record. Writing bowls last overrides the copied count. Predict what happens to tea and to the earlier snapshot, the record we read before clicking.[^focus]
+
+## Run the experiment
+
+In a new empty folder with Node 24 and npm, run these commands once. The first two create a project that can load named exports. The last installs the lab tools locally.
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install zustand@5.1.1 react@19.3.1 react-dom@19.3.1 @types/react@19.3.4 @types/react-dom@19.3.0 @types/node@26.6.12 typescript@5.9.3 tsx@4.23.16
+```
+
+Save this as `basket.ts`. Run `npx tsx basket.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createStore } from 'zustand/vanilla'
+type Basket = { items: { bowls: number, tea: number }, add: () => void }
+const make = () => createStore<Basket>()((set) => ({
+  items: { bowls: 0, tea: 1 },
+  add: () => set(s => ({ items: { ...s.items, bowls: s.items.bowls + 1 } }))
+}))
+const a = make()
+const b = make()
+const snapshot = a.getState()
+snapshot.add()
+snapshot.add()
+console.log(snapshot.items, a.getState().items, b.getState().items)
+a.setState(a.getInitialState(), true)
+console.log(a.getState().items)
+const old = a.getState().items
+for (let i = 0; i < 2; i++) {
+  a.setState({ items: { ...old, bowls: old.bowls + 1 } })
+}
+console.log(a.getState().items)
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with Zustand 5.1.1. The records and failures are invented for this exercise.
+
+Read each pair as bowls and tea. The first line contains (0,1), (2,1), (0,1). `getState()` returns the current record at the instant of reading. The earlier object still has zero, but its action calls the store's setter with the current state each time. The other store has its own count. The reset line returns (0,1). The final loop computes 0 plus 1 twice and ends at (1,1).
+
+Repeat on paper with two teas. Replacing items with just a bowls field would discard both teas because the default merge copies only the outer fields. Our type requires tea and catches that omission. Copying the inner fields after writing bowls would restore the old bowls count. Order within the new object matters.
+
+```mermaid
+flowchart LR
+ A[Zero] --> B[Read current and add one]
+ B --> C[Read one and reach two]
+ A --> D[Reuse zero twice]
+ D --> E[One]
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+**Pattern.** Pass an update function when the next value depends on the current value. A thermostat set to exactly 19 can use a direct value. Two “warmer” taps from 19 must each read the latest value to reach 21. Replaying an absolute setting is harmless for the temperature. Replaying a relative tap adds another degree. For a retried remote command, give the receiving system a way to recognize the same request.
+
+## Recover the original record
+
+A full replacement discards fields that the new record lacks. `setState(getInitialState(), true)` on the same store restores its original actions and data. An ordinary merge can leave a field introduced later. Replacing with a bare count would also discard the action in an untyped application.
+
+The upstream vanilla implementation compares the result with the current object using `Object.is`. Mutating the current object and returning it can skip the notification and damage the initial record through a shared [[Programming Fundamentals First Words#Reference|reference]]. Compare old and new counts before debugging the view. If both changed together, look for a shared object. If the saved snapshot is intact and the current count is one, inspect the captured input in the loop.
+
+#level/senior
+
+A single exported store is convenient for one browser session. For per-customer server data, make a store for each request. Otherwise A can set two bowls before B reads the same store. Pass the same starting data into the browser's first render so it agrees with the server output. Keep that browser instance for the lifetime of its owner. Creating a new instance on every render loses edits. If only the page needs the value, the simpler [[React State and Rendering#Who owns a filter|local owner]] avoids that lifetime problem.
+
+## Commands or a sequence of events
+
+Two Add clicks, Clear and Add again should leave one item. One design exposes methods on the store. Another records the requested operation as data and hands it to a reducer, a function that calculates the next state from the previous state and one event.[^focus]
+
+`combine` joins starting data with methods and lets TypeScript infer the count field. The `redux` middleware supplies `dispatch` to deliver an event. Read `'add' | 'clear'` as either permitted spelling. The square brackets in `[type]()` pick a method by that name and call it.
+
+Save this as `actions.ts`. Run `npx tsx actions.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createStore } from 'zustand/vanilla'
+import { combine, redux } from 'zustand/middleware'
+const direct = createStore(combine({ count: 0 }, set => ({
+  add: () => set(s => ({ count: s.count + 1 })),
+  clear: () => set({ count: 0 })
+})))
+type Step = { type: 'add' | 'clear' }
+function reduce(s: { count: number }, step: Step) {
+  return { count: step.type === 'add' ? s.count + 1 : 0 }
+}
+const events = createStore(redux(reduce, { count: 0 }))
+for (const type of ['add', 'add', 'clear', 'add'] as const) {
+  direct.getState()[type]()
+  events.dispatch({ type })
+  console.log(type, direct.getState().count, events.getState().count)
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with Zustand 5.1.1. The records and failures are invented for this exercise.
+
+Both columns print 1, 2, 0, 1. One counter button hardly needs an event format. A drawing editor that must replay gestures can save the ordered sequence and apply the reducer from a known start. Remove Clear and the replay finishes at three. Move Clear to the end and it finishes at zero. The store does not save an event log for you. Record the events separately if replay is required.
+
+For a sensor, a repeated absolute reading of 8 should leave 8. Replaying a second add event would instead count twice. Decide whether a message describes a measurement or a change before choosing the reducer. Also keep action names distinct from starting data. The later fields supplied to `combine` can replace earlier fields with the same name.
+
+> [!question]- A replay after Clear reaches three. Which evidence separates an omitted event from a broken reducer?
+> Inspect the event list for Clear. If present, call the reducer with count two and Clear alone. Expect zero. A passing isolated calculation points back to replay order or the starting data. Log intermediate counts to locate the first disagreement.
+
+## Check yourself
+
+A scoreboard starts at 8 with a team name. Build two plus-one actions and a reset. How do you test that the second team is isolated?
+
+> [!tip]- Hint
+> Write down the two starting records. Compare each update with a direct assignment from 8.
+
+> [!success]- Answer
+> Create two instances. Use `set(s => ({ score: s.score + 1 }))` twice on the first. Expect 10 and 8 with names intact. Replace the first with its own initial state and expect 8 and 8. Two writes of 9 fail the first check. Revisit [[Zustand Stores and Actions#Two clicks and one missing bowl|the worked decision]].
+
+Continue with [[_Zustand#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 zustand state lab#Stores|Zustand 5.1.1 evidence and upstream example]].
+
+> [!lesson-nav] Zustand · 1 of 6
+> [[_Zustand|← Previous]] · [[_Zustand|Topic map]] · [[Zustand Selectors and Subscriptions|Next → Selectors and Subscriptions]]

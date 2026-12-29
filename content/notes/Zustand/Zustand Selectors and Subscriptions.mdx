@@ -1,0 +1,139 @@
+---
+id: zustand/selectors-and-subscriptions
+title: "Zustand Selectors and Subscriptions"
+description: "A meter can move from 10 to 11 without sounding a second alarm. Select the condition that should trigger the listener."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 zustand state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [zustand, enriched, concept]
+---
+
+# Zustand Selectors and Subscriptions
+
+## 80/20
+
+A meter can move from 10 to 11 without sounding a second alarm. Select the condition that should trigger the listener.[^focus]
+
+## Listen for a threshold crossing
+
+An operator wants a light when a machine carries at least ten boxes. At eight the light should be off. Renaming the machine should leave it alone. A selector is a function that extracts an answer from [[Zustand Stores and Actions#Two clicks and one missing bowl|the current store]]. `s => s.load >= 10` asks whether the count has reached ten. A subscription asks to run a [[Programming Fundamentals First Words#Callback|callback]] when something changes.
+
+The ordinary `subscribe(listener)` observes whole-store changes. Middleware wraps the store setup to add behavior. `subscribeWithSelector` adds a second form with a selector and listener. The listener receives new then previous values. This log deliberately prints previous first. `fireImmediately` requests a starting report. Predict the lines for 8, 9, 10, 11, 8, then 12 after disconnecting.[^focus]
+
+## Run the experiment
+
+Use the [[Zustand Stores and Actions#Run the experiment|empty project setup]] from the first lab.
+
+Save this as `meter.ts`. Run `npx tsx meter.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createStore } from 'zustand/vanilla'
+import { subscribeWithSelector } from 'zustand/middleware'
+const meter = createStore(subscribeWithSelector(() => ({
+  load: 8, label: 'A'
+})))
+const stop = meter.subscribe(s => s.load >= 10,
+  (now, before) => console.log(before, now),
+  { fireImmediately: true })
+meter.setState({ label: 'B' })
+for (const load of [9, 10, 11, 8]) meter.setState({ load })
+stop()
+meter.setState({ load: 12 })
+console.log(meter.getState())
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with Zustand 5.1.1. The records and failures are invented for this exercise.
+
+`false false` initializes the light. Neither the label nor nine changes the selected answer. `false true` marks ten. Eleven is still true. `true false` marks eight. Calling `stop()` removes the listener. The last store read still reports load 12 and label B. If you need only changes omit the initial report. If a newly attached lamp must display an existing overload, waiting for a change can leave it dark.
+
+Replace the selector with `s => s.load`. The same inputs now produce 8 to 8, 8 to 9, 9 to 10, 10 to 11 and 11 to 8. The label still stays out. Choose this version for a numeric display. A whole-store logger also sees the label. Compare these three consumers before deciding a missed event is a bug.
+
+```mermaid
+flowchart LR
+ A[8 false] --> B[9 false]
+ B --> C[10 true]
+ C --> D[11 true]
+ D --> E[8 false]
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+The upstream position example observes movement. A horizontal ruler needs only x. Moving from (4,1) to (4,9) should leave it alone even though a two-dimensional cursor must move. If an external widget updates twice per step, attach it once and log its cleanup. A duplicated listener and a selector allocating a new object can both look noisy. A single label-only edit distinguishes them when the duplicated listeners both select a primitive count.
+
+## Keep the selected result stable
+
+An object made afresh on every read is a new reference even if its fields say the same thing. For example `s => [s.load, s.label]` builds a new list. Two reads of an unchanged meter can therefore fail `Object.is`. In a vanilla subscription that creates extra notifications. In a Zustand 5 React hook an unstable result can cause a render loop.
+
+Use `create` from `zustand` for a React hook with attached store methods. Or pass a vanilla store and selector to `useStore` from `zustand`. `getState()` alone reads once and cannot ask React to redraw. For two primitive selections use separate hooks or wrap their combined selector in `useShallow` from `zustand/react/shallow`. It returns the previous result when the top-level entries compare equal. The [[Zustand Capstone - A Receipt That Recalculates#Render the receipt|receipt experiment]] measures a note edit that leaves both entries alone.
+
+#level/senior
+
+For an imperative subscription the third argument can supply `equalityFn`. If a map draws whole pixels, consider 4.1 and 4.2 equal by comparing their rounded coordinates. A surveying readout needs the fractions, so this rule loses data there. Keep the full value in the store. A shallow comparison also cannot detect yesterday's nested value after an in-place edit destroyed it. Restore immutable updates before tuning comparisons.
+
+Listeners run synchronously in the vanilla implementation. A listener that writes another fresh object can start another notification before the first returns. Compute the derived lamp directly or guard the write on an actual crossing. Disconnect a faulty integration, retain the latest meter reading and initialize one replacement listener from it. A final reading cannot recover the exact intervening path.
+
+## The list changed but nobody heard
+
+A Set keeps each selected identifier once. Select 3 twice and 8 once. The final size is two. A listener watching the collection itself can still receive zero updates if every edit reuses the same object.[^focus]
+
+Save this as `collections.ts`. Run `npx tsx collections.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createStore } from 'zustand/vanilla'
+import { subscribeWithSelector } from 'zustand/middleware'
+for (const copy of [false, true]) {
+  const queue = createStore(subscribeWithSelector(() => ({ ids: new Set<number>() })))
+  const before = queue.getState().ids
+  const stop = queue.subscribe(s => s.ids, ids => console.log('notify', ids.size))
+  for (const id of [3, 3, 8]) queue.setState(s => {
+    if (s.ids.has(id)) return s
+    const ids = copy ? new Set(s.ids) : s.ids
+    return { ids: ids.add(id) }
+  })
+  console.log(before.size, queue.getState().ids.size)
+  stop()
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with Zustand 5.1.1. The records and failures are invented for this exercise.
+
+The first pass prints `2 2` with no notifications. Adding to the same Set changed the earlier snapshot too. A new outer record alone cannot repair it. In the second pass the first insertion copies the empty Set and reports 1. The duplicate returns the unchanged state. The last insertion copies the one-member Set and reports 2. The final line `0 2` proves the original survived.
+
+For a stock table keyed by product code use a Map, which associates each key with one value. Starting with tea at 2, make `new Map(s.stock)` and set tea to 3 on the copy. The original still reads 2. If values are nested records instead of numbers, they remain shared until you also copy the changed record. A Set of product codes cannot represent a quantity of three.
+
+#level/senior
+
+Copying a collection on every pointer movement requires visiting its existing members each time. For a cursor that moves independently of thousands of selected items, store its two coordinates separately and leave the Set unchanged. Subscribe the selection panel only to the Set. Test a long movement followed by one selection. The selection panel should receive exactly one change.
+
+> [!question]- Why can a listener selecting the size seem to fix the first run?
+> It retains the old number separately, so the transition from zero to one is detectable. The initial Set is still corrupted. Assert the old size as well as notification counts.
+
+## Check yourself
+
+Attach a lamp while load is 12, then observe 13 and 7. Which reports initialize it and turn it off?
+
+> [!tip]- Hint
+> Evaluate the condition at each count. Separate the first report from later crossings.
+
+> [!success]- Answer
+> With immediate delivery, expect true to true and true to false. Thirteen adds no report. Without immediate delivery the only report arrives at seven. Revisit [[Zustand Selectors and Subscriptions#Listen for a threshold crossing|the worked decision]].
+
+Continue with [[_Zustand#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 zustand state lab#Selection|Zustand 5.1.1 evidence and upstream example]].
+
+> [!lesson-nav] Zustand · 2 of 6
+> [[Zustand Stores and Actions|← Previous]] · [[_Zustand|Topic map]] · [[Zustand Saving and Restoring State|Next → Saving and Restoring State]]

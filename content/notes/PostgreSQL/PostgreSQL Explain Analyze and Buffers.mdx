@@ -88,6 +88,30 @@ An inner scan returns an average of four rows per loop and runs 100 times. Rough
 >
 > Revisit [[PostgreSQL Explain Analyze and Buffers#Read the counters correctly|Read the counters correctly]], then [[PostgreSQL Statistics and Selectivity#Expose a correlated estimate|expose a correlated estimate]].
 
+## Choose where to count
+
+A dashboard displays ten groups. The first plan groups all matches before limiting the result. A second design calculates a count for each displayed group. Can fewer groups require more work?
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)
+SELECT j.id,(SELECT count(*) FROM generate_series(1,1000) a(id)
+             WHERE a.id%100=j.id-1) AS n
+FROM generate_series(1,100) j(id) ORDER BY j.id LIMIT 10;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The nested scan over a returned 10 rows per loop, rejected 990 and ran 10 times. That is 100 accepted entries and 9,900 rejections. The first plan scanned the thousand inner values once. Both return ten groups with ten matches each. The percent sign computes the remainder, so every hundred consecutive values contributes once per group.
+
+**Change the requirement.** Raise the limit to 100. If the nested plan stays the same, how many inner candidates does it inspect? When could the repeated lookup win?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Index Methods and Visibility#Check visibility independently]] to test the missing assumption.
+
+> [!success]- Worked answer
+> One hundred loops times 1,000 candidates gives 100,000 inspections. A real table with an index on the lookup value and one requested group can reverse the trade-off. Compare plan shape and counts before timing representative data. The generated series has no such index.
+
 ## Check yourself
 
 > [!question]- What does the rows estimate describe?
@@ -106,5 +130,5 @@ An inner scan returns an average of four rows per loop and runs 100 times. Rough
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 5 of 21
+> [!lesson-nav] PostgreSQL · 10 of 27
 > [[PostgreSQL Vacuum and Freezing|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Statistics and Selectivity|Next → Statistics and Selectivity]]

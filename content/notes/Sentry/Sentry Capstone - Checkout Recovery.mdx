@@ -1,0 +1,77 @@
+---
+id: sentry/capstone-checkout-recovery
+title: "Sentry Capstone - Checkout Recovery"
+description: "Recover a failed delivery quote while counting receipts, diagnostic events and completed runs separately."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 sentry official guides and releases]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sentry, enriched]
+---
+
+# Sentry Capstone - Checkout Recovery
+
+## Replay the shift
+
+Mina buys two bowls with tofu. Ali orders one. Each costs 1000 cents. Delivery costs 300 below 2000 and zero from 2000. The second fee lookup fails. A later retry succeeds and the terminal repeats it. Predict the receipt count after each step, then prove whether disabling timing changes checkout.[^1]
+
+Start with a copy of [[Sentry Capture and Delivery#Build a local receiver|lab.cjs]] called `orders.cjs`. Inside run replace everything before the drained log with this block. Add the check-in print line from [[Sentry Traces and Job Monitoring#Pair a scheduled run|the monitor exercise]] inside the output loop. Here menu-export is the historical name of a simulated nightly checkout replay. Its success condition is processing both receipts after recovery.
+
+```js
+  const monitorSlug = 'menu-export'
+  const checkInId = S.captureCheckIn({ monitorSlug, status: 'in_progress' })
+  const receipts = new Map()
+  async function order(id, bowls, fault) {
+    if (receipts.has(id)) return receipts.get(id)
+    return S.startSpan({ name: 'checkout', op: 'order' }, async () => {
+      try {
+        const fee = await S.startSpan({ name: 'quote', op: 'read' }, () => {
+          if (fault) throw new Error('fee unavailable')
+          return bowls * 1000 >= 2000 ? 0 : 300
+        })
+        const total = bowls * 1000 + fee
+        receipts.set(id, total)
+        return total
+      } catch (error) {
+        S.withScope(scope => {
+          scope.setTag('station', 'east')
+          S.captureException(error)
+        })
+        return 'retry'
+      }
+    })
+  }
+  console.log(await order('A', 2, false), await order('B', 1, true), receipts.size)
+  console.log(await order('B', 1, false), await order('B', 1, false), receipts.size)
+  S.captureCheckIn({ monitorSlug, checkInId, status: 'ok' })
+```
+
+A Map stores a total under each request ID. `has` checks for a prior result and `get` returns it. The comparison includes exactly 2000. The question mark chooses zero when that comparison succeeds and 300 otherwise. Throwing the error skips the write and reaches catch. Capture records the failure. Only application code decides to offer retry.
+
+Run `node orders.cjs` and `RATE=0 node orders.cjs`. Start each run with an empty Map. Count the fee events, quote spans and check-in pairs separately. Then replace the second attempt for B with another fault. Require the monitor to reflect an incomplete run. Decide whether to retry a real payment if the receipt store becomes unavailable.
+
+> [!tip]- Hint
+> Mark every path that reaches set. Compare the early return with the catch path. Then find who currently writes ok.
+
+> [!success]- Answer
+> A stores 2000. B returns retry before writing, so the first line is `2000 retry 1`. B then stores 1300 and the repeated ID returns it. Expect `1300 1300 2`. Three fresh attempts produce three quote spans and three checkouts. One fee event survives in both modes. At RATE zero those six timings disappear. See [[Sentry Traces and Job Monitoring#Compare delivery modes|the sampling experiment]].
+>
+> With just the second B attempt failing, the third B still succeeds. The second line becomes `retry 1300 2`. Fail both remaining attempts to leave one receipt. Replace the unconditional ok with `status: receipts.size === 2 ? 'ok' : 'error'` in the final check-in. Keep the original ID. Expect error with one receipt and ok after restoring the baseline. Counting captures would classify even a recovered run as failed.
+
+## Decide what survives
+
+#level/senior The Map disappears on restart and the lookup and write straddle asynchronous work. Two overlapping requests can both miss. The example assumes sequential requests with unchanged contents for each ID. In a real checkout require a durable unique request record, reject a changed basket under the same key and reconcile an uncertain payment with the payment owner before repeating it. An absent event or failed [[Sentry Capture and Delivery#Drain before exit|drain]] never proves that no payment happened.
+
+> [!ai] Verified
+> @sentry/node 11.29.0 and Node 24.22.3 with synthetic orders. The receipt store is memory only. No payment, alert or remote monitor ran.
+
+[^1]: [[src 2026-12-29 sentry official guides and releases]]
+
+> [!lesson-nav] Sentry · 6 of 6
+> [[Sentry Scenario - The Wrong Station|← Previous]] · [[_Sentry|Topic map]] · [[_Sentry Interview|Next → Sentry Interview]]

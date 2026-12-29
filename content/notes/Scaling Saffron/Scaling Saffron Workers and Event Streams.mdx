@@ -4,12 +4,12 @@ title: "Scaling Saffron Workers and Event Streams"
 description: "Recover a crashed worker and decide when RabbitMQ or Kafka earns its place."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale rabbitmd]]", "[[src 2026-12-29 scale kafka44]]", "[[src 2026-12-29 scale drizzletx]]", "[[src 2026-12-29 testing vitestfixtures]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale rabbitmd]]", "[[src 2026-12-29 scale kafka44]]", "[[src 2026-12-29 scale drizzletx]]", "[[src 2026-12-29 testing vitestfixtures]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -215,6 +215,51 @@ Both workers sent a notification before updating the job. Which additional bound
 > Guarding completion cannot retract a remote effect. Use a stable operation identity with a receiver that recognizes repeats, or reconcile an uncertain send before retrying. Claim identity and external operation identity serve different purposes.
 >
 > [[Scaling Saffron Workers and Event Streams#Test a worker that returns too late|Review the reasoning]].
+
+## Find the order no worker can take
+
+The queue looks idle. A paid customer still has no meal. In `db/claim.sql` an unfinished job can be visible yet ineligible. Attempt four can become attempt five. A fifth expired attempt cannot become six. If the dashboard counts only eligible jobs it will show nothing waiting.
+
+Create `tests/integration/limit.test.ts` in a [[_Scaling Saffron#Run the failure drills|finished copy]]. Run `npm run test:integration`. This uses a separate schema starting at order 1. Applying 003 twice exercises a repeated upgrade. The fixture places a paid one-bowl order with four previous attempts. Moving the lease expiry into the past simulates a missed deadline without waiting thirty seconds.
+
+```ts
+import { expect } from 'vitest'
+import { test, sqlFile } from './shop.ts'
+
+test('an expired fifth claim needs a person', async ({ shop }) => {
+  for (const name of ['002', '003', '003']) await shop.query(await sqlFile(name))
+  await shop.query(`
+    INSERT INTO orders(attempt,dish,quantity,cents) VALUES(gen_random_uuid(),7,1,1300);
+    INSERT INTO payments VALUES(1,'cs_test_limit',now());
+    INSERT INTO kitchen_jobs(order_id,attempts) VALUES(1,4)`)
+  const fifth = (await shop.query(await sqlFile('claim'))).rows[0]
+  expect(fifth.attempts).toBe(5)
+  await shop.query("UPDATE kitchen_jobs SET lease_until=now()-interval '1 second'")
+  expect((await shop.query(await sqlFile('complete'), [fifth.claim])).rowCount).toBe(0)
+  expect((await shop.query(await sqlFile('claim'))).rowCount).toBe(0)
+  expect((await shop.query('SELECT completed_at FROM kitchen_jobs')).rows).toEqual([{completed_at: null}])
+})
+```
+
+Walk the decisions in order. The first claim sees four, sets five and returns a fresh token. The stale completion matches that token but fails the time check. A fresh claim fails the attempt limit. The final row has no completion time. It has neither a valid owner nor another automatic chance.
+
+#level/senior
+
+Count expired and exhausted jobs separately from claimable ones. Route each exhausted order to a human with the order, payment, latest attempt and external action reference. A receipt printer may have printed before a crash. Confirm whether food was already prepared before authorizing a new dispatch. Retain failed attempts in history. Automatically resetting the number erases the very signal that stopped the loop.
+
+An image thumbnail can often be rebuilt from immutable input with no customer-visible double action. A retry budget can be reset after a decoder fix and a sample replay there. The same policy on a meal printer risks an extra dinner.[^drill]
+
+An order has five attempts, an active lease and no completion. Should an operator issue a replacement immediately? What changes if the lease expires?
+
+> [!tip]- Hint
+> Identify which condition blocks new claims and which condition controls completion of an existing claim.
+
+> [!success]- Check your decision
+> While the fifth lease is valid its holder can still finish. After expiry it cannot finish through this guard, and a new claim is blocked by the limit. Escalate after checking external effects. A zero-row claim cannot distinguish these states.
+>
+> [[Scaling Saffron Workers and Event Streams#Find the order no worker can take|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Database and failures]].
 
 ## Check yourself
 

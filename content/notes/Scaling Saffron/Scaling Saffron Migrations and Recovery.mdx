@@ -4,12 +4,12 @@ title: "Scaling Saffron Migrations and Recovery"
 description: "Upgrade an existing shop, restore a backup and compare the receipts."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale pgdump]]", "[[src 2026-12-29 scale pgrestore]]", "[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 testing vitestfixtures]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale pgdump]]", "[[src 2026-12-29 scale pgrestore]]", "[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 testing vitestfixtures]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -171,6 +171,43 @@ The restore has 50 rows but receipt 12 is missing and receipt 51 is present. Why
 > A missing row and an unexpected row cancel in the count. Compare both directions against a known snapshot, then verify contents for matching IDs. Keep this work isolated from the live service.
 >
 > [[Scaling Saffron Migrations and Recovery#Restore somewhere else|Review the reasoning]].
+
+## A restored shop passes the wrong check
+
+After a restore the operator sees a healthy response but the menu displays an error. Two explanations fit. The web application might be calling the wrong service or the service may be running against incomplete tables. Ask the same application instance for readiness and stock without the web layer.
+
+In a [[_Scaling Saffron#Run the failure drills|separate practice copy]] create `tests/integration/restore.test.ts`. Run only through `npm run test:integration`. The supplied `shop` fixture creates its own database schema and discards it at the end. The first line inside the test deliberately removes a field there to model a damaged restore. Never point this test at a kept database.
+
+```ts
+import { expect } from 'vitest'
+import { test } from './shop.ts'
+import { createApi } from '../../api/app.ts'
+
+test('a partial restore passes the probe', async ({ shop }) => {
+  await shop.query('ALTER TABLE stock DROP COLUMN remaining')
+  const api = createApi(shop)
+  expect((await api.request('/ready')).status).toBe(200)
+  expect((await api.request('/menu')).status).toBe(503)
+})
+```
+
+The health query selects `id` from orders with a limit of zero. That column still exists. The menu needs `remaining` in stock. That column is gone. The app translates this failure to 503. The same symptom with an intact schema could be caused by missing read permissions. Compare the database error under the actual service identity and inspect the column list before attempting repair.
+
+#level/senior
+
+Keep the damaged copy out of routing. Preserve it for comparison and restore into a second clean target. A new empty column with a convenient default would mask the missing evidence. Compare counts, individual attempt identifiers and remaining quantities with the known snapshot. Run a disposable reservation and replay on a separate rehearsal copy. [[Scaling Saffron Docker and the First VPS#Route only the traffic a copy can serve|Define which checks control routing]] before switching traffic.[^drill]
+
+A backup from noon contains 12 portions. A two-bowl receipt was confirmed at 12:01. The primary failed at 12:02. What must a recovery rehearsal establish before reopening?
+
+> [!tip]- Hint
+> Separate agreement with the archive from agreement with the customer. Search by attempt across both histories.
+
+> [!success]- Check your decision
+> An exact archive restore can still lose the later order. Recover the confirmed receipt and debit from trusted later evidence exactly once, then expect ten left and a replay returning that receipt. If the gap cannot be reconciled, hold sales against that batch and escalate instead of assuming twelve.
+>
+> [[Scaling Saffron Migrations and Recovery#A restored shop passes the wrong check|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Database and failures]].
 
 ## Check yourself
 

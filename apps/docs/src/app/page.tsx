@@ -21,6 +21,7 @@ const groups = [
       "Programming Fundamentals",
       "Git",
       "Code Quality",
+      "Turborepo",
       "Networking",
       "Web Platform",
     ],
@@ -35,6 +36,11 @@ const groups = [
       "Next.js",
       "Zod",
       "TanStack Form",
+      "TanStack Query",
+      "nuqs",
+      "Zustand",
+      "Tailwind CSS",
+      "shadcn ui",
       "Front-end Interview",
       "Saffron",
     ],
@@ -44,6 +50,8 @@ const groups = [
     Database,
     [
       "Node Backend",
+      "Hono",
+      "Better Auth",
       "Auth Concepts",
       "SQL",
       "PostgreSQL",
@@ -79,7 +87,7 @@ const groups = [
   [
     "Architecture & systems",
     Layers,
-    ["Project Architectures", "System Design"],
+    ["Project Architectures", "System Design", "Scaling Saffron", "OpenTelemetry", "Sentry"],
   ],
 ] as const;
 const listed = new Set<string>(groups.flatMap(([, , folders]) => [...folders]));

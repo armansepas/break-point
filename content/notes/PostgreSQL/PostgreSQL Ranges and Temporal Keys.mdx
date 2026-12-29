@@ -80,6 +80,30 @@ One shift covers 09:00 up to 11:00. The next covers 11:00 up to 13:00. Together 
 >
 > Revisit [[PostgreSQL Ranges and Temporal Keys#Prove continuous coverage|Prove continuous coverage]], then [[PostgreSQL Partitioning and Retention#Place a midnight order|place a midnight order]].
 
+## Remove part of the promise
+
+A booking crosses midnight on February 1. An administrator wants to remove February’s contract without changing January. The booking itself is untouched. Will the deletion work?
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Place this immediately before the final ROLLBACK in the contracts example. The deletion should fail. Use interactive psql with its default error handling so the rollback to the savepoint can run.
+
+```sql
+SAVEPOINT gap;
+DELETE FROM contracts WHERE lower(span)='2026-02-01';
+ROLLBACK TO gap;
+SELECT count(*) FROM contracts;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The foreign key blocked deletion. January covers January 30 and 31, while the booking also includes February 1. After rollback to the savepoint both contracts remained. Testing overlap with January alone would allow an uncovered day.
+
+**Change the requirement.** Change the booking to end at February 1 exclusively and predict which deletion is allowed. What changes if dates become actual instants?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Types and Time Zones#Keep two appointments distinct]] to test the missing assumption.
+
+> [!success]- Worked answer
+> The revised booking needs January only, so February can be removed if no other reference needs it. For instants use explicit offsets and compare actual boundaries. Two identical local clock readings can still hide a gap.
+
 ## Check yourself
 
 > [!question]- Why use half-open booking intervals?
@@ -98,5 +122,5 @@ One shift covers 09:00 up to 11:00. The next covers 11:00 up to 13:00. Together 
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 10 of 21
+> [!lesson-nav] PostgreSQL · 15 of 27
 > [[PostgreSQL Partitioning and Retention|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL JSONB and GIN|Next → JSONB and GIN]]

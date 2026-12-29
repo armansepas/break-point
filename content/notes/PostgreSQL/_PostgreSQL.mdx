@@ -4,13 +4,13 @@ title: "PostgreSQL"
 description: "Mina and Ali press Order on different phones. Both screens show one portion left. Can both screens be right?"
 type: map
 status: draft
-sources: ["[[src 2026-12-15 postgresql server and operations]]", "[[src 2026-12-15 sql language and queries]]"]
+sources: ["[[src 2026-12-29 postgresql production workflows]]", "[[src 2026-12-15 postgresql server and operations]]", "[[src 2026-12-15 sql language and queries]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
 review_after: 2027-06-15
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [senior]
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: ["PostgreSQL", "Postgres"]
 tags: [postgresql, enriched, map]
 ---
@@ -23,14 +23,14 @@ tags: [postgresql, enriched, map]
 > [!example]- Think it through
 > Yes, both may have read the same earlier count. Only one change from one portion to zero should succeed. Write down where the second request finds out that it lost.
 
-Start with [[SQL Transactions and Isolation]]. Then open [[PostgreSQL MVCC and Snapshots]]. Decide which rule prevents both customers being promised the same seat.
+Start with [[PostgreSQL First Cluster and Schemas#Start a private server]]. After [[SQL Transactions and Isolation]], open [[PostgreSQL MVCC and Snapshots]]. Decide which rule prevents both customers being promised the same seat.
 
 > [!abstract] Hot engineering on Saffron
 > Start with [[_SQL|SQL]] for the language. Here the same dishes and orders face concurrent managers, skewed tenants, online changes and replica lag. [[PostgreSQL What Is New]] separates release changes from established behavior.
 
 ## Start here if you are learning
 
-The 20 server lessons assume SQL experience. Use these three checkpoints to decide where to start. Return to the reading order below once you can explain the second checkpoint.
+The first five labs introduce the server. The concurrency and operations lessons assume SQL experience. Use these three checkpoints to decide where to start. Return to the reading order below once you can explain the second checkpoint.
 
 1. **Junior · Read a menu item.** Follow [[_SQL#Learn in three passes]] from tables through joins. Predict which dishes survive a left join and why a dish with no customers can produce one output row. Test yourself with [[SQL Interview - Integrity and Relationships]] Q1–3.
 2. **Mid · Change a dish safely.** Run [[SQL Data Modification#Change only the intended state]] and [[SQL Transactions and Isolation#Distinguish stale decisions from lost writes]]. Repeat an update with the original revision. Explain why the second attempt returns nothing and what the app should do next. Check [[SQL Interview - Serving and Change]] Q3.
@@ -52,7 +52,13 @@ flowchart TD
   J --> K["PostgreSQL WAL and Point in Time Recovery"]
   K --> L["PostgreSQL Physical Replication and Failover"]
   L --> M["PostgreSQL Standby Reads and WAIT"]
-  class A,B,C,D,E,F,G,H,I,J,K,L,M internal-link
+  P0["PostgreSQL First Cluster and Schemas"] --> P1
+  P1["PostgreSQL Types and Time Zones"] --> P2
+  P2["PostgreSQL Copy and Staging Tables"] --> P3
+  P3["PostgreSQL Functions and Triggers"] --> P4
+  P4["PostgreSQL Listen Notify and Outbox"] --> I
+  K --> P5["PostgreSQL Scenario - Restore a Dropped Schema"]
+  class P0,P1,P2,P3,P4,P5,A,B,C,D,E,F,G,H,I,J,K,L,M internal-link
 ```
 *Click a node for the lesson. The branches connect visibility to query cost and safe writes to recovery.*[^1]
 
@@ -60,26 +66,32 @@ flowchart TD
 
 | # | Lesson | Decision | SQL foundation |
 |---|---|---|---|
-| 1 | [[PostgreSQL MVCC and Snapshots]] | Why a second read changed | [[SQL Transactions and Isolation]] |
-| 2 | [[PostgreSQL Serializable Transactions and Retries]] | Prove the invariant under contention | [[SQL Transactions and Isolation]] |
-| 3 | [[PostgreSQL Locks and Deadlocks]] | Trace a blocked writer | [[SQL Transactions and Isolation]] |
-| 4 | [[PostgreSQL Vacuum and Freezing]] | Explain growth after a purge | [[SQL Indexes]] |
-| 5 | [[PostgreSQL Explain Analyze and Buffers]] | Find the first expensive mistake | [[SQL Indexes]] |
-| 6 | [[PostgreSQL Statistics and Selectivity]] | Repair a correlated estimate | [[SQL Aggregation]] |
-| 7 | [[PostgreSQL Index Methods and Visibility]] | Match the operator before the column | [[SQL Indexes]] |
-| 8 | [[PostgreSQL Prepared Plans]] | Reproduce parameter-sensitive latency | [[SQL Indexes]] |
-| 9 | [[PostgreSQL Partitioning and Retention]] | Design around the deletion boundary | [[SQL Tables and Keys]] |
-| 10 | [[PostgreSQL Ranges and Temporal Keys]] | Prove continuous coverage | [[SQL Constraints]] |
-| 11 | [[PostgreSQL JSONB and GIN]] | Choose an indexable document shape | [[SQL Nulls and Predicates]] |
-| 12 | [[PostgreSQL Full Text Search]] | Separate matching from ranking | [[SQL Ordering and Pagination]] |
-| 13 | [[PostgreSQL Roles and Row Security]] | Test as the application role | [[SQL Views and Materialized Views]] |
-| 14 | [[PostgreSQL Connection Pools and Session State]] | Budget backends across the fleet | [[SQL Transactions and Isolation]] |
-| 15 | [[PostgreSQL Monitoring and Incident Triage]] | Follow the wait chain | [[SQL Transactions and Isolation]] |
-| 16 | [[PostgreSQL Online Schema Changes]] | Stage validation and bound waiting | [[SQL Migrations]] |
-| 17 | [[PostgreSQL WAL and Point in Time Recovery]] | Prove a recovery target is reachable | [[SQL Transactions and Isolation]] |
-| 18 | [[PostgreSQL Physical Replication and Failover]] | Choose what commit must wait for | [[SQL Transactions and Isolation]] |
-| 19 | [[PostgreSQL Standby Reads and WAIT]] | Carry a commit position across requests | [[SQL Transactions and Isolation]] |
-| 20 | [[PostgreSQL Logical Replication and Cutovers]] | Move selected data without losing identity | [[SQL Tables and Keys]] |
+| 1 | [[PostgreSQL First Cluster and Schemas]] | Check role and namespace | [[SQL Tables and Keys]] |
+| 2 | [[PostgreSQL Types and Time Zones]] | Preserve distinct instants | [[SQL Types and Expressions]] |
+| 3 | [[PostgreSQL Copy and Staging Tables]] | Separate rejects from changed rows | [[SQL Window Functions]] |
+| 4 | [[PostgreSQL Functions and Triggers]] | Choose a transactional audit | [[SQL Data Modification]] |
+| 5 | [[PostgreSQL Listen Notify and Outbox]] | Handle a worker timeout | [[SQL Transactions and Isolation]] |
+| 6 | [[PostgreSQL MVCC and Snapshots]] | Why a second read changed | [[SQL Transactions and Isolation]] |
+| 7 | [[PostgreSQL Serializable Transactions and Retries]] | Prove the invariant under contention | [[SQL Transactions and Isolation]] |
+| 8 | [[PostgreSQL Locks and Deadlocks]] | Trace a blocked writer | [[SQL Transactions and Isolation]] |
+| 9 | [[PostgreSQL Vacuum and Freezing]] | Explain growth after a purge | [[SQL Indexes]] |
+| 10 | [[PostgreSQL Explain Analyze and Buffers]] | Find the first expensive mistake | [[SQL Indexes]] |
+| 11 | [[PostgreSQL Statistics and Selectivity]] | Repair a correlated estimate | [[SQL Aggregation]] |
+| 12 | [[PostgreSQL Index Methods and Visibility]] | Match the operator before the column | [[SQL Indexes]] |
+| 13 | [[PostgreSQL Prepared Plans]] | Reproduce parameter-sensitive latency | [[SQL Indexes]] |
+| 14 | [[PostgreSQL Partitioning and Retention]] | Design around the deletion boundary | [[SQL Tables and Keys]] |
+| 15 | [[PostgreSQL Ranges and Temporal Keys]] | Prove continuous coverage | [[SQL Constraints]] |
+| 16 | [[PostgreSQL JSONB and GIN]] | Choose an indexable document shape | [[SQL Nulls and Predicates]] |
+| 17 | [[PostgreSQL Full Text Search]] | Separate matching from ranking | [[SQL Ordering and Pagination]] |
+| 18 | [[PostgreSQL Roles and Row Security]] | Test as the application role | [[SQL Views and Materialized Views]] |
+| 19 | [[PostgreSQL Connection Pools and Session State]] | Budget backends across the fleet | [[SQL Transactions and Isolation]] |
+| 20 | [[PostgreSQL Monitoring and Incident Triage]] | Follow the wait chain | [[SQL Transactions and Isolation]] |
+| 21 | [[PostgreSQL Online Schema Changes]] | Stage validation and bound waiting | [[SQL Migrations]] |
+| 22 | [[PostgreSQL WAL and Point in Time Recovery]] | Prove a recovery target is reachable | [[SQL Transactions and Isolation]] |
+| 23 | [[PostgreSQL Physical Replication and Failover]] | Choose what commit must wait for | [[SQL Transactions and Isolation]] |
+| 24 | [[PostgreSQL Standby Reads and WAIT]] | Carry a commit position across requests | [[SQL Transactions and Isolation]] |
+| 25 | [[PostgreSQL Logical Replication and Cutovers]] | Move selected data without losing identity | [[SQL Tables and Keys]] |
+| 26 | [[PostgreSQL Scenario - Restore a Dropped Schema]] | Reconcile an isolated restore | [[SQL Joins]] |
 
 ## Start from a symptom
 
@@ -91,19 +103,57 @@ flowchart TD
 
 | Kind | Note | Trains |
 |---|---|---|
-| Interview | [[_PostgreSQL Interview\|PostgreSQL interview bank]] | 132 questions in 11 sets, including 99 hard or expert |
+| Scenario | [[PostgreSQL Scenario - Restore a Dropped Schema]] | Restore data and detect a false balance |
+| Interview | [[_PostgreSQL Interview\|PostgreSQL interview bank]] | 148 questions in 12 sets, including 107 hard or expert |
 | Prerequisites | [[_SQL Interview\|SQL interview bank]] | 72 questions on the language and modeling |
 
 ## Coverage
+
+The [[src 2026-12-29 postgresql production workflows#Local evidence|PostgreSQL 19.0 experiments]] use disposable databases. Each row remains open for the listed extension and independent review.
+
+| Task | Teaching section | Failure | Practice | Still open |
+| --- | --- | --- | --- | --- |
+| Check role and namespace | [[PostgreSQL First Cluster and Schemas#Make the wrong label appear]] | Wrong sample label | [[PostgreSQL First Cluster and Schemas#Check yourself]] | Login and network tests |
+| Preserve distinct instants | [[PostgreSQL Types and Time Zones#Keep two appointments distinct]] | Repeated local hour | [[PostgreSQL Types and Time Zones#Check yourself]] | Recurring schedules across rule changes |
+| Separate rejects from changed rows | [[PostgreSQL Copy and Staging Tables#Keep the original evidence]] | Conflicting price revisions | [[PostgreSQL Copy and Staging Tables#Check yourself]] | Resumable file processing |
+| Choose a transactional audit | [[PostgreSQL Functions and Triggers#Make an audit follow a write]] | Rolled back stock | [[PostgreSQL Functions and Triggers#Check yourself]] | Restricted definer tests |
+| Handle a worker timeout | [[PostgreSQL Listen Notify and Outbox#Reclaim an abandoned ticket]] | Late completion | [[PostgreSQL Listen Notify and Outbox#Check yourself]] | Simultaneous workers and printer failure |
+| Reconcile an isolated restore | [[PostgreSQL Scenario - Restore a Dropped Schema#Find the missing receipt]] | Equal totals despite errors | [[PostgreSQL Scenario - Restore a Dropped Schema#Make the decision]] | Physical replay and cutover |
 
 | Decision | Study | Practice |
 | --- | --- | --- |
 | Draw the waiting cycle | [[PostgreSQL Locks and Deadlocks#Trace a blocked writer]] | [[PostgreSQL Locks and Deadlocks#Draw the waiting cycle]] |
 
 - 2026-12-15 · PostgreSQL 19.0, 20 senior application and operations lessons. [[PostgreSQL What Is New]] is the release checkpoint. Use a disposable [[Programming Fundamentals First Words#Database|database]] for the fixtures. Single-server examples do not constitute a full restore, failover or production load test.
-- The scope excludes extension development, server source internals and exhaustive configuration reference. See the [server manual](https://www.postgresql.org/docs/19/) for those details.
+- Open branches include extension development, client libraries, administration utilities and the full configuration reference. See the [server manual](https://www.postgresql.org/docs/19/) for those details.
 
 [^1]: [[src 2026-12-15 postgresql server and operations]]
+
+## Second experiments
+
+These exercises change one condition in a private PostgreSQL 19.0 lab. The replication arithmetic uses sample positions. The catalog and wait tests run on a single server. Multi-server recovery and production performance remain open.
+
+- [[PostgreSQL Connection Pools and Session State#Catch state between borrowers|Catch state between borrowers]] · Connection Pools and Session State
+- [[PostgreSQL Explain Analyze and Buffers#Choose where to count|Choose where to count]] · Explain Analyze and Buffers
+- [[PostgreSQL Full Text Search#Catch a high scoring rejection|Catch a high scoring rejection]] · Full Text Search
+- [[PostgreSQL Index Methods and Visibility#Change one indexed title|Change one indexed title]] · Index Methods and Visibility
+- [[PostgreSQL JSONB and GIN#Separate an explicit clear from text|Separate an explicit clear from text]] · JSONB and GIN
+- [[PostgreSQL Partitioning and Retention#Reuse a number across months|Reuse a number across months]] · Partitioning and Retention
+- [[PostgreSQL Online Schema Changes#Change an unrelated field during rollout|Change an unrelated field during rollout]] · Online Schema Changes
+- [[PostgreSQL Ranges and Temporal Keys#Remove part of the promise|Remove part of the promise]] · Ranges and Temporal Keys
+- [[PostgreSQL Roles and Row Security#Tell a denied change from a hidden target|Tell a denied change from a hidden target]] · Roles and Row Security
+- [[PostgreSQL Prepared Plans#Test the dominant value too|Test the dominant value too]] · Prepared Plans
+- [[PostgreSQL Statistics and Selectivity#Move every restaurant to another city|Move every restaurant to another city]] · Statistics and Selectivity
+- [[PostgreSQL Standby Reads and WAIT#Separate a timeout from a missing row|Separate a timeout from a missing row]] · Standby Reads and WAIT
+- [[PostgreSQL Vacuum and Freezing#Measure reuse after a scattered purge|Measure reuse after a scattered purge]] · Vacuum and Freezing
+- [[PostgreSQL Logical Replication and Cutovers#Prove which key actually exists|Prove which key actually exists]] · Logical Replication and Cutovers
+- [[PostgreSQL Serializable Transactions and Retries#Check what the unique rule permits|Check what the unique rule permits]] · Serializable Transactions and Retries
+- [[PostgreSQL WAL and Point in Time Recovery#Watch an aborted write leave a log position|Watch an aborted write leave a log position]] · WAL and Point in Time Recovery
+- [[PostgreSQL What Is New#Verify the survivor set|Verify the survivor set]] · What Is New
+- [[PostgreSQL Physical Replication and Failover#Find the largest gap|Find the largest gap]] · Physical Replication and Failover
+- [[PostgreSQL Monitoring and Incident Triage#Locate an idle owner|Locate an idle owner]] · Monitoring and Incident Triage
+- [[PostgreSQL Locks and Deadlocks#Probe a busy resource|Probe a busy resource]] · Locks and Deadlocks
+- [[PostgreSQL MVCC and Snapshots#Choose a report boundary|Choose a report boundary]] · MVCC and Snapshots
 
 ## Practice by lesson
 
@@ -130,4 +180,4 @@ flowchart TD
 - [[PostgreSQL What Is New#Budget a table rewrite|Budget a table rewrite]] · What Is New
 
 > [!lesson-nav] PostgreSQL
-> [[SQL Interview - Serving and Change|← Previous]] · [[index|All topics]] · [[PostgreSQL MVCC and Snapshots|Next → MVCC and Snapshots]]
+> [[SQL Interview - Serving and Change|← Previous]] · [[index|All topics]] · [[PostgreSQL First Cluster and Schemas|Next → First Cluster and Schemas]]

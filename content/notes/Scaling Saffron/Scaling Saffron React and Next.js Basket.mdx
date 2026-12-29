@@ -4,12 +4,12 @@ title: "Scaling Saffron React and Next.js Basket"
 description: "Build a React basket and route a browser request through Next.js."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale react]]", "[[src 2026-12-29 scale next]]", "[[src 2026-12-29 scale nextapi]]", "[[src 2026-12-29 scale storage]]", "[[src 2026-12-29 scale uuid]]", "[[src 2026-12-29 testing testinglibrary]]", "[[src 2026-12-29 testing userevent]]", "[[src 2026-12-29 testing jsdom]]", "[[src 2026-12-29 olive tsconfig]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale react]]", "[[src 2026-12-29 scale next]]", "[[src 2026-12-29 scale nextapi]]", "[[src 2026-12-29 scale storage]]", "[[src 2026-12-29 scale uuid]]", "[[src 2026-12-29 testing testinglibrary]]", "[[src 2026-12-29 testing userevent]]", "[[src 2026-12-29 testing jsdom]]", "[[src 2026-12-29 olive tsconfig]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -393,6 +393,75 @@ A response handler recomputes the receipt from the latest screen state. How coul
 > The handler read a different basket. Render the accepted result for the matching submission and retain any later draft separately. Test both completion orders with controlled replies.
 >
 > [[Scaling Saffron React and Next.js Basket#Give the screen one piece of memory|Review the reasoning]].
+
+## Lose the receipt inside a successful response
+
+Mina sees a retry button even though a network inspector shows 200. A lost connection is one possibility. Another is a complete response that contains unreadable text. In `Basket.order`, reading the receipt happens before checking the status. When decoding fails the saved attempt survives.
+
+In a [[_Scaling Saffron#Run the failure drills|finished copy]], create `tests/unit/reload.test.tsx` and run `npm test -- -t "unknown result"`. The fake request returns the word “broken” on its first call. The second supplies a receipt. `cleanup()` removes the first screen while leaving this tab’s saved data in place. Read `calls[1][1]` as “second call, second argument”, the options containing the sent text.
+
+```tsx
+// @vitest-environment jsdom
+import { expect, test, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import Basket from '../../app/basket'
+
+test('an unknown result survives remount', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn().mockResolvedValueOnce(new Response('broken', { status: 200 }))
+    .mockResolvedValueOnce(Response.json({ id: 8, cents: 1300 }))
+  vi.stubGlobal('fetch', send)
+  try {
+    render(<Basket />)
+    await user.click(screen.getByRole('button', { name: 'Place new order' }))
+    expect(screen.getByRole('status').textContent).toContain('No confirmed result')
+    cleanup()
+    render(<Basket />)
+    await user.click(screen.getByRole('button', { name: 'Retry order' }))
+    expect(send.mock.calls[1][1].body).toBe(send.mock.calls[0][1].body)
+    expect(screen.getByRole('status').textContent).toBe('Receipt 8 · $13')
+  } finally {
+    cleanup()
+    sessionStorage.clear()
+    vi.unstubAllGlobals()
+  }
+})
+```
+
+The initial click saves one bowl and an attempt identifier. The unreadable reply leaves the result unknown. On the next mount the saved body restores the retry button. The comparison checks identity even when two fresh submissions would cost the same. Only the readable response displays receipt 8 at $13.
+
+#level/senior
+
+Change the first reply to readable JSON containing only a message. The current component trusts any successful JSON shape and could show a meaningless receipt while clearing the retry. A safer design checks that the receipt contains a valid identifier and total before clearing. Test malformed text, malformed structure and a genuine receipt independently. Use [[Scaling Saffron Capstone - Survive Lunch Rush#Recover a lost answer in Playwright|the browser drill]] to prove an actual write survived. This simulation proves only the screen behavior.[^drill]
+
+### Reject a reply with missing fields
+
+A success containing only a message can reach the receipt display even though the order number is missing. Copy your new test as `tests/unit/malformed.test.tsx` so you retain the unreadable-text case. Replace only `new Response('broken', { status: 200 })` in that copy with `Response.json({message: 'try later'})`. Run `npm test`. The new expectation fails with “Receipt undefined · $NaN”. The code read a missing identifier and divided a missing amount by 100. It then removed the stored attempt.
+
+In your scratch `app/basket.tsx`, replace the single line that reads the receipt with this block. Keep the existing response checks below it.
+
+```tsx
+      const receipt = await response.json()
+      if (response.ok && (!Number.isSafeInteger(receipt?.id) || receipt.id < 1 ||
+          !Number.isSafeInteger(receipt.cents) || receipt.cents < 1)) {
+        throw new Error('Invalid receipt')
+      }
+```
+
+A [[Programming Fundamentals Precision and BigInt#Safe integer|safe integer]] lets the browser represent a whole number exactly in the supported range. The first check reads the identifier even if the body is null, using `?.` to yield a missing value in that case. Each `||` means an earlier failure is enough. A missing or invalid value throws into the existing recovery branch before storage is cleared. Run both tests again. Each keeps its original body, retries once and displays receipt 8. This works for Olive’s positive totals. A free meal would need a different amount rule. A plausible but wrong receipt still needs a server-side identity check.[^drill]
+
+An operator proposes clearing every pending order on page load because a damaged saved entry blocks the screen. Design recovery for a valid pending order and an unreadable saved value.
+
+> [!tip]- Hint
+> Which evidence lets you repeat a request byte for byte? Which evidence only says that something may have been sent?
+
+> [!success]- Check your decision
+> Restore a validated pending entry and lock its quantity. For unreadable data show an unresolved state and offer a separate history check before another purchase. An automatic fresh identifier can duplicate a committed order. This anonymous shop lacks authenticated history, so that recovery requires an additional service.
+>
+> [[Scaling Saffron React and Next.js Basket#Lose the receipt inside a successful response|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Inputs and screens]].
 
 ## Check yourself
 

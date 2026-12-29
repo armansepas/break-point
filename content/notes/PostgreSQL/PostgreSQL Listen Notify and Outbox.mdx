@@ -1,0 +1,165 @@
+---
+id: postgresql/listen-notify-and-outbox
+title: "PostgreSQL Listen Notify and Outbox"
+description: "Record work with a sale, wake a listener and reclaim abandoned work. A missed signal and a late completion require different repairs."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 postgresql production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [postgresql, enriched, howto]
+---
+
+# PostgreSQL Listen Notify and Outbox
+
+## 80/20
+
+Record work with a sale, wake a listener and reclaim abandoned work. A missed signal and a late completion require different repairs.[^focus] [Check yourself](#check-yourself)
+
+Olive Kitchen accepts orders 42 and 43. One chime sounds. Should the kitchen print one ticket or two? A printer that turns each chime into one ticket will leave somebody hungry.
+
+## Separate the signal from the work
+
+An outbox is a table of actions the application owes. Row `e1` means “dispatch order 42”. A notification signals that the worker should look at the table. Two rows can produce one signal. The row also survives while the printer is disconnected.[^focus]
+
+> [!ai] Model
+> In `apps/docs/src/app/saffron/order.ts`, the second entry in `stages` describes one receipt for the whole basket. Here one sale represents one accepted basket, regardless of portion count. The SQL and printer are teaching examples.
+
+Open a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private psql session]]. Run each block in order. A [[SQL Transactions and Isolation#How it works|transaction]] makes the sale and pending action visible together at COMMIT or discards both at ROLLBACK. Predict surviving sales, rows and signals separately.
+
+
+```sql
+CREATE TABLE sale(id integer PRIMARY KEY);
+CREATE TABLE dispatch_log(
+  event_id text PRIMARY KEY,
+  order_id integer NOT NULL,
+  state text NOT NULL DEFAULT 'ready',
+  claimed_until timestamptz,
+  attempt integer NOT NULL DEFAULT 0
+);
+LISTEN dispatch;
+BEGIN;
+INSERT INTO sale VALUES(42),(43);
+INSERT INTO dispatch_log(event_id,order_id) VALUES('e1',42),('e2',43);
+NOTIFY dispatch,'wake';
+NOTIFY dispatch,'wake';
+COMMIT;
+BEGIN;
+INSERT INTO sale VALUES(44);
+INSERT INTO dispatch_log(event_id,order_id) VALUES('e3',44);
+NOTIFY dispatch,'discard';
+ROLLBACK;
+TABLE sale;
+```
+
+
+`LISTEN` subscribes this session to the named channel. In psql's default automatic commit mode registration takes effect before the next BEGIN. Here the session also sends the signal to itself. The text after the comma is the payload, a short message. Other users can listen, so keep customer details out of it.
+
+PostgreSQL folds the identical channel and payload pair in the first transaction. The second transaction rolls back, including its different payload. Look for one asynchronous message containing `wake`, sales 42 and 43 and two pending actions. Run `TABLE dispatch_log;` to read them. Change only the second payload to `wake-again` on a fresh run. Two different messages can now arrive for exactly the same two rows.
+
+```mermaid
+sequenceDiagram
+  participant C as Checkout
+  participant D as PostgreSQL
+  participant W as Worker
+  W->>D: LISTEN and commit
+  W->>D: Inspect pending rows
+  C->>D: Commit sales and two actions
+  D-->>W: Wake
+  W->>D: Claim one eligible action
+  W->>D: Check for more
+```
+
+The worker inspects the table at startup and after a signal. The same rows can be encountered by both paths.[^focus]
+
+## Close the startup gap
+
+#level/mid
+
+If a worker reads an empty table at 10:00, a sale commits at 10:01 and the subscription starts at 10:02, there is no reason another signal must arrive. Subscribe and commit first. Then inspect the table in a new transaction. A signal overlapping the inspection may repeat work already seen. Make the claim conditional and scan again periodically, including after reconnects.
+
+To reproduce a missed signal insert `UNLISTEN dispatch;` immediately before the first BEGIN. Restore `LISTEN dispatch;` after the rollback. Compare the rows with the original run. Silence cannot distinguish an idle shop from a disconnected listener. Inspect pending row age and count before diagnosing a slow printer.
+
+An open transaction on a listening connection can delay delivery until that transaction ends. A connection returned to a pool may next serve another customer. For a daily report, a scheduled table scan can avoid this connection management. For a live kitchen, compare the delay of scanning every minute with the cost of holding a dedicated listener and scanning as a fallback. See [[PostgreSQL Connection Pools and Session State#Budget backends across the fleet]].
+
+## Reclaim an abandoned ticket
+
+#level/senior
+
+A lease is a time-limited claim. Here the first claimant gets 30 seconds. Each new claim increments an attempt number. A late response for attempt one must never mark attempt two complete.
+
+
+```sql
+BEGIN;
+WITH next AS (
+ SELECT event_id FROM dispatch_log
+ WHERE state='ready' OR (state='claimed' AND claimed_until<clock_timestamp())
+ ORDER BY event_id FOR UPDATE SKIP LOCKED LIMIT 1
+)
+UPDATE dispatch_log AS d SET state='claimed',attempt=d.attempt+1,
+  claimed_until=clock_timestamp()+interval '30 seconds'
+FROM next WHERE d.event_id=next.event_id
+RETURNING d.event_id,d.order_id,d.attempt;
+COMMIT;
+```
+
+
+The named query `next` chooses one ready or expired row. `FOR UPDATE` locks it against competing updates. `SKIP LOCKED` lets another worker bypass it during the transaction. The update returns `e1, 42, 1`. Committing releases the lock. The stored claim continues to exclude that row until its deadline. Holding a database lock while waiting for a printer would tie a slow device to a long transaction. See [[PostgreSQL Locks and Deadlocks#Claim one queue item]].
+
+Simulate the first worker disappearing by moving its deadline into the past. Then **rerun the preceding claim block once**.
+
+
+```sql
+UPDATE dispatch_log SET claimed_until=clock_timestamp()-interval '1 second'
+WHERE event_id='e1';
+```
+
+
+The second claim returns `e1, 42, 2`. Deliver the stale and current completions in order. In an application bind the returned event ID and attempt as parameters.
+
+
+```sql
+UPDATE dispatch_log SET state='done',claimed_until=NULL
+WHERE event_id='e1' AND state='claimed' AND attempt=1;
+UPDATE dispatch_log SET state='done',claimed_until=NULL
+WHERE event_id='e1' AND state='claimed' AND attempt=2;
+TABLE dispatch_log;
+UNLISTEN dispatch;
+DROP TABLE dispatch_log;
+```
+
+
+The first update affects zero rows and the second one. The final table shows e1 done and e2 ready. A live worker would keep claiming. Finish with `DROP TABLE sale;` and discard the private server.
+
+The condition checks whether another claim superseded this one. Expiry alone does not reject a completion. For a hard deadline also check the clock and define what happens to work already in flight. The alphabetical order favors e1 on retry. Repeated failures could starve e2. Add retry delays, an attempt limit, inspection of persistent failures and monitoring of the oldest eligible work.
+
+## Decide what can safely repeat
+
+A printer may have printed before the worker lost power. The attempt number protects the database row, while the physical effect may already have happened twice. For a printer exposing a durable job history keyed by event ID, inspect that history before retrying. For a device without it, show an uncertain state and reconcile at the kitchen. A second sheet must not authorize another meal.
+
+A public timetable display can simply fetch the latest schedule again. A missed intermediate state is acceptable there. Use a signal with periodic refresh if only current state matters. A sales audit requiring every historical change needs retained change records and an explicit replay policy. Deleting completed outbox rows removes that history.
+
+## Check yourself
+
+1. Build a run with two committed orders and no delivered notification. Show both pending actions.
+2. Deliver attempt one's response after expiry but before reclaim, then compare with the original order. Which result changes?
+3. A kiosk can reprint receipts but must debit a card only once. Choose a retry rule for each operation.
+
+> [!tip]- Hint
+> Record subscription time, claim number and remote effect separately. Look at the WHERE clause before assuming it checks time.
+
+> [!success]- Worked answer
+> Unsubscribe during the write and subscribe again before querying. A fresh scan finds e1 and e2 as in [[PostgreSQL Listen Notify and Outbox#Close the startup gap]]. Before reclaim the attempt still equals one, so its completion succeeds and a subsequent claim selects e2. After reclaim the old response changes zero rows. A duplicate receipt can be labeled as a copy. For a debit, use a stable payment reference and check the payment service's recorded outcome before any retry. If the service cannot resolve it, pause for reconciliation.
+
+> [!ai] Verified
+> PostgreSQL 19.0 and psql on a private local socket gave one wake, claims 1 and 2 for e1, then update counts 0 and 1. The lab simulates timeout and uses one session. It does not measure printer delivery or concurrent worker fairness.
+
+[^focus]: [[src 2026-12-29 postgresql production workflows#Dispatch]]
+
+> [!lesson-nav] PostgreSQL · 5 of 27
+> [[PostgreSQL Functions and Triggers|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL MVCC and Snapshots|Next → MVCC and Snapshots]]

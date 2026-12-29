@@ -1,0 +1,140 @@
+---
+id: sentry/capture
+title: "Sentry Capture and Delivery"
+description: "Capture a checkout failure locally, filter a business outcome and inspect delivery without an account."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 sentry official guides and releases]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sentry, enriched]
+---
+
+# Sentry Capture and Delivery
+
+Mina removes a bowl. Saffron must recalculate delivery. A sold-out bowl calls for another choice. A broken fee lookup means the kitchen cannot quote a reliable total. Which observation should reach the engineer?
+
+## 80/20
+
+An event records one occurrence. Sentry’s software development kit, or SDK, is the [[Programming Fundamentals First Words#Package|package]] that builds that record. Capture an unexpected [[Programming Fundamentals First Words#Exception|exception]] with its error object. Keep ordinary checkout decisions in the application. Check what actually leaves the SDK before deciding that reporting worked.[^focus]
+
+## Build a local receiver
+
+A transport receives batches called envelopes. Our receiver stores each item in a list. For example, the printer message becomes one event item. Its simulated success code 200 says only that our own function accepted the item.[^focus]
+
+> [!ai] Local model
+> The sold-out branch comes from `update` in `apps/docs/src/app/saffron/order.ts`. The fee failure and printer are invented. Use synthetic data throughout. This experiment deliberately turns off default integrations, the automatic hooks normally used to observe a program. Keep the transport override and dummy destination together.
+
+Use Node 24.22.3 and npm 11.19.1 in a fresh folder. Installation downloads the package. Execution needs no account, paid plan or network. Reset by starting a new process with the original file.
+
+```bash
+npm init -y
+npm install --save-exact @sentry/node@11.29.0 --no-audit --no-fund
+```
+
+Save this as `lab.cjs`. Read `require` as loading the installed module and `S` as its short local name. A DSN normally identifies a destination project. The reserved invalid address is a placeholder. The [[Programming Fundamentals First Words#Callback|callback]] after `transport` supplies our receiver. Square brackets unpack a header and list of items. Each item has a type and payload, the actual data.
+
+```js
+const S = require('@sentry/node')
+const sent = []
+S.init({
+  dsn: 'https://public@example.invalid/1',
+  traceLifecycle: process.env.MODE ?? "stream",
+  defaultIntegrations: false,
+  environment: 'lab', release: 'counter@1',
+  tracesSampleRate: Number(process.env.RATE ?? 1),
+  transport: () => ({
+    send: async ([header, items]) => {
+      for (const [meta, data] of items) sent.push([meta.type, data])
+      return { statusCode: 200 }
+    },
+    flush: async () => true
+  }),
+  beforeSend(event) {
+    if (event.message === 'sold out') return null
+    delete event.user
+    return event
+  }
+})
+async function run() {
+  await S.startSpan({ name: 'checkout', op: 'order' }, async () => {
+    await S.startSpan({ name: 'quote', op: 'read' }, async () => {
+      S.withScope(scope => {
+        scope.setTag('station', 'east')
+        scope.setUser({ id: 'fixture-only' })
+        scope.addBreadcrumb({ category: 'basket', message: 'remove bowl' })
+        S.captureException(new Error('fee unavailable'))
+      })
+    })
+  })
+  S.captureMessage('sold out')
+  S.captureMessage('printer offline')
+  console.log('drained', await S.flush(2000))
+  for (const [kind, e] of sent) {
+    if (kind === "span") { console.log(kind, e.items.map(s => s.name)); continue }
+    console.log(kind, e.transaction ?? e.message ?? e.exception?.values[0].value,
+      e.tags?.station, e.user?.id, e.breadcrumbs?.length,
+      e.spans?.map(s => s.description))
+  }
+}
+run().catch(error => { console.error(error); process.exitCode = 1 })
+```
+
+Run `node lab.cjs`. In the output read each event row as kind, description, station, user ID, breadcrumb count and nested span names. A missing property prints `undefined` because `?.` stops a lookup when the preceding value is absent. The double question mark selects a fallback for an absent setting. Keep RATE and MODE unset initially.
+
+```text
+drained true
+event fee unavailable east undefined 1 undefined
+event printer offline undefined undefined undefined undefined
+span [ 'quote', 'checkout' ]
+```
+
+The SDK can also report discarded data as a client report. Count items of type event separately. The two timed operations are [[Sentry Traces and Job Monitoring#Follow a quote|spans]]. A [[Sentry Scopes and Issue Grouping#Keep the station local|scope]] adds the station and one earlier action to just the fee report.
+
+## Decide what to capture
+
+A captured error carries evidence of where it arose. A message describes an observation such as a printer going offline. Neither changes the user’s basket. Here the error is constructed deliberately. In a real catch block pass the original caught object so its recorded call path points to the failure.[^focus]
+
+```mermaid
+flowchart LR
+ A[Capture] --> B{beforeSend}
+ B -->|null| C[Drop]
+ B -->|event| D[Local receiver]
+```
+The error and message hook can edit or discard an event before transport.[^focus]
+
+Predict the result of commenting out the line returning `null`. Run again and count three event items. Restore it and change the message to `Sold out`. The exact comparison misses the capital S. Filtering display text is brittle. A better application branches on the inventory result before calling capture. Keep the unexpected fee error even if the user can retry. For a chronic inventory mismatch, count outcomes separately so a business problem stays visible.
+
+#level/mid Remove only `delete event.user` and rerun. The fee row now contains `fixture-only`. Put the line back and require an absent ID. This test covers one field. A note copied into an error message, breadcrumb, attachment or timed operation can survive. Prefer to construct data from approved fields at the source. Inspect each channel independently before enabling it.[^focus]
+
+## Drain before exit
+
+A queue holds work waiting to finish. `await S.flush(2000)` waits for the SDK to drain pending events with a 2000 millisecond budget. The returned [[Programming Fundamentals First Words#Promise|promise]] eventually gives a yes or no result. A capture identifier alone is insufficient delivery evidence.[^focus]
+
+Set only the transport’s flush result to false. Both events remain in the list while the first line changes to `drained false`. The list recorded calls to send. Our mock now refuses to confirm completion. Restore true. This simulates an unsuccessful drain without waiting for a real network timeout.
+
+#level/senior A short export worker can wait once at shutdown. Waiting after each request in a busy shop adds a reporting dependency to every customer interaction. Keep order confirmation tied to the receipt, budget a final drain during shutdown and record an uncertain drain separately. Never repeat the charge to recover a diagnostic event. A successful local drain cannot establish remote ingestion, issue grouping or alert delivery.
+
+## Check yourself
+
+A ticket kiosk prints a valid ticket, emits a printer warning and reports false on shutdown. Which operation should the operator verify first?
+
+> [!tip]- Hint
+> Find the authoritative record for admission.
+
+> [!success]- Answer
+> Check the issued ticket before authorizing another one. Investigate the reporting queue separately. For a second fault try [[Sentry Scenario - The Wrong Station#Reconstruct two reports|the station investigation]].
+
+> [!ai] Verified
+> Node 24.22.3, @sentry/node 11.29.0. Captured two event items, exposed and removed the fake ID and forced a false flush with the same event count. This fixture never tests hosted delivery.
+
+
+[^focus]: [[src 2026-12-29 sentry official guides and releases]]
+
+> [!lesson-nav] Sentry · 1 of 6
+> [[_Sentry|← Previous]] · [[_Sentry|Topic map]] · [[Sentry Scopes and Issue Grouping|Next → Scopes and Issue Grouping]]

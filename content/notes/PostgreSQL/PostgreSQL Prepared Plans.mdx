@@ -88,6 +88,30 @@ One kitchen owns five rows and another owns half the table. A single reusable pl
 >
 > Revisit [[PostgreSQL Prepared Plans#Reproduce parameter-sensitive latency|Reproduce parameter-sensitive latency]], then [[PostgreSQL Statistics and Selectivity#Expose a correlated estimate|expose a correlated estimate]].
 
+## Test the dominant value too
+
+A partial index contains open rows only. A report now asks for closed rows. Compare the generic plan still in force with a plan specialized for closed.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Insert this just before DEALLOCATE in the prepared statement example.
+
+```sql
+EXPLAIN EXECUTE feed('closed');
+SET LOCAL plan_cache_mode=force_custom_plan;
+EXPLAIN EXECUTE feed('closed');
+SELECT state,count(*) FROM dishes GROUP BY state;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The generic estimate stayed at 5,000. A custom plan estimated 9,900 closed rows, matching the actual split of 9,900 closed and 100 open. Both closed plans scanned the table. No closed row can be returned by the partial index.
+
+**Change the requirement.** Should the service force custom planning globally because the rare value benefits?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Statistics and Selectivity#Compare the same predicate]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Measure the frequency of each call, planning cost and tail latency separately. The common query still scans, and specializing it costs planning time. Consider distinct statements for a fixed hot predicate and a flexible report, then retest when the distribution shifts.
+
 ## Check yourself
 
 > [!question]- What planning work does a generic plan save?
@@ -106,5 +130,5 @@ One kitchen owns five rows and another owns half the table. A single reusable pl
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 8 of 21
+> [!lesson-nav] PostgreSQL · 13 of 27
 > [[PostgreSQL Index Methods and Visibility|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Partitioning and Retention|Next → Partitioning and Retention]]

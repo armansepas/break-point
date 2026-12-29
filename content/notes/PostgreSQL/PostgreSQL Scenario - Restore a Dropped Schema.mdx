@@ -1,0 +1,157 @@
+---
+id: postgresql/scenario-restore-a-dropped-schema
+title: "PostgreSQL Scenario - Restore a Dropped Schema"
+description: "Restore a private archive, find an omitted receipt and detect two offsetting errors even when the total matches."
+type: scenario
+topics: ["[[_PostgreSQL]]"]
+level: senior
+status: draft
+sources: ["[[src 2026-12-29 postgresql production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [postgresql, enriched, scenario]
+---
+
+# PostgreSQL Scenario - Restore a Dropped Schema
+
+A cashier reports three paid receipts totaling 1,075 cents. A maintenance mistake removed the schema that held them. A backup taken earlier restores without errors. Should the shop reopen?
+
+> [!ai] Exercise boundary
+> The example uses a fictional independent settlement list. Only run the destructive step inside the fresh private container below. Real investigations should contain writes, preserve logs and backups, and inventory downstream effects before a repair.
+
+## Choose a recovery point
+
+A logical dump describes the objects and data visible in one database at its snapshot. A receipt committed later can be missing even if every archived item restores. Restoring to a separate empty database preserves the original for investigation.[^focus]
+
+If the original transaction is still open, consider rolling it back first. For a committed drop, compare these paths.
+
+| Evidence available | Candidate | What to check |
+| --- | --- | --- |
+| Archive plus complete independent receipts | Restore the archive, then reconcile | Which references and amounts differ |
+| Base backup and uninterrupted change records | Recover a separate cluster just before the drop | Target time, timeline and later valid activity |
+| Only an earlier archive | Recover the known subset | Mark the gap unresolved and seek other records |
+
+The second route requires [[PostgreSQL WAL and Point in Time Recovery#Prove a recovery target is reachable|a continuous recovery path]]. A current replica could already have repeated the drop. Recovery to an earlier instant also omits legitimate writes after that instant. Isolate the needed objects and plan how to preserve unrelated work.
+
+## Inspect an archive
+
+Start a new [[PostgreSQL First Cluster and Schemas#Start a private server|private server]]. Exit psql with `\q` and run `docker exec -it bp-pg sh` in your terminal. Use the same container shell for all three blocks. A line containing just `SQL` ends the input sent to psql. The shell stops on an unexpected command failure. If interrupted, discard the fixture and start fresh.
+
+
+```sh
+set -eu
+export PGUSER=postgres
+createdb bp_till
+createdb bp_recovery
+psql -X -v ON_ERROR_STOP=1 bp_till <<'SQL'
+CREATE SCHEMA till;
+CREATE TABLE till.receipt(
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ reference text UNIQUE NOT NULL,
+ cents integer NOT NULL CHECK(cents>0)
+);
+INSERT INTO till.receipt(reference,cents) VALUES('a',125),('b',250);
+CREATE VIEW till.report AS SELECT id,reference,cents FROM till.receipt;
+SQL
+pg_dump -Fc -Z0 -f /tmp/till.dump bp_till
+pg_restore --list /tmp/till.dump | grep till
+```
+
+
+The generated ID is a local row number. The reference identifies a payment across systems. The [[SQL Tables and Keys#Generated values and business identity|difference]] matters after a restore. The report is a saved query over the table. The two rows total 375 cents. The custom archive format selected by `-Fc` lets pg_restore list entries. `-Z0` disables compression here. Look for schema, table data, sequence state, constraints and view. The listing shows intended contents. It cannot prove that a restore works.
+
+## Find the missing receipt
+
+#level/mid
+
+An independent source can expose missing rows. Reference c exists in the settlement list for 700 cents. Predict which report will contain it before the drop and after the restore.
+
+
+```sh
+psql -X -v ON_ERROR_STOP=1 bp_till <<'SQL'
+INSERT INTO till.receipt(reference,cents) VALUES ('c',700);
+SELECT count(*),sum(cents) FROM till.report;
+DROP SCHEMA till CASCADE;
+SELECT to_regclass('till.report');
+SQL
+pg_restore --single-transaction -d bp_recovery /tmp/till.dump
+psql -X -v ON_ERROR_STOP=1 bp_recovery <<'SQL'
+SELECT count(*),sum(cents) FROM till.report;
+CREATE TABLE evidence(reference text PRIMARY KEY,cents integer NOT NULL);
+INSERT INTO evidence VALUES('a',125),('b',250),('c',700);
+CREATE VIEW mismatch AS
+ SELECT reference,e.cents AS expected,r.cents AS restored
+ FROM evidence e FULL JOIN till.report r USING(reference)
+ WHERE e.cents IS DISTINCT FROM r.cents;
+TABLE mismatch;
+SQL
+```
+
+
+The original report gives three rows totaling 1,075. CASCADE removes dependent objects too. The blank result of `to_regclass` means the named report no longer resolves. The restore into bp_recovery gives two rows totaling 375. A single transaction groups the restore so an error aborts the group. This does not extend the snapshot to include later receipts.
+
+A full join pairs matching references and retains unmatched entries from **either** side. A missing side supplies null. `IS DISTINCT FROM` also detects one missing amount against a present amount. Ordinary inequality would return unknown for c, and the filter would silently drop the only clue. See [[SQL Joins#A report silently loses an order]]. Each side requires unique references and non-null amounts for this interpretation.
+
+Read the row before acting. Here c has expected 700 and no restored amount. If an existing row instead has the wrong amount, inserting a second payment would create a different problem. If the settlement list omits a valid refund, even a perfect comparison can recommend the wrong action. Establish what the external evidence covers.
+
+## Repair without charging again
+
+#level/senior
+
+A repair reconstructs a local record for an existing payment. It must never call the payment provider to collect that money again. In this isolated example the independent list is complete, no other writer is active and the reference and cents contain all required business fields.
+
+
+```sh
+psql -X -v ON_ERROR_STOP=1 bp_recovery <<'SQL'
+BEGIN;
+INSERT INTO till.receipt(reference,cents)
+ SELECT reference,expected FROM mismatch WHERE restored IS NULL
+ RETURNING id,reference,cents;
+TABLE mismatch;
+SELECT count(*),sum(cents) FROM till.report;
+INSERT INTO till.receipt(reference,cents)
+ SELECT reference,expected FROM mismatch WHERE restored IS NULL;
+SAVEPOINT simulation;
+UPDATE till.receipt SET cents=cents+CASE WHEN reference='a' THEN 10 ELSE -10 END
+ WHERE reference IN ('a','b');
+SELECT count(*),sum(cents) FROM till.report;
+TABLE mismatch;
+ROLLBACK TO simulation;
+TABLE mismatch;
+COMMIT;
+SQL
+```
+
+
+The insert returns row 3 for c. The restored sequence can issue the next ID here. That coincidence does not guarantee a recovered row gets its old ID. If another table references historical IDs, reconstruct the mapping first. A second pass inserts zero rows because the comparison now matches.
+
+The [[SQL Transactions and Isolation#Recover one optional step|savepoint]] marks the state before a deliberate mistake. Moving ten cents from b to a preserves three rows and 1,075 cents. Two differences appear, 135 against 125 and 240 against 250. Rolling back to the savepoint cancels those edits while retaining c. Confirm an empty comparison, then exit the container shell and run `docker stop bp-pg` on the host to discard the fixture.
+
+Before a real cutover, compare object definitions, owners, privileges, constraints, sequence state, application reads and a safe test write. One database dump does not capture all cluster roles. Verify access as the application identity. A trusted, fresh target matters because archive contents can execute code during restore. Preserve the prior environment until a cutover plan covers changes made during validation and a route back.
+
+## Make the decision
+
+Build a fourth settlement entry d for 50 cents. Then change the external value for a to 126. Predict the repaired count, total and remaining differences. Decide whether to reopen if the independent source describes charges but excludes refunds.
+
+> [!tip]- Hint
+> Classify each difference as missing, unexpected or conflicting. Read the filter on the repair insert.
+
+> [!success]- Worked answer
+> With both changes in the evidence fixture the repair inserts c and d. The restored report has four rows totaling 1,125 cents. Evidence totals 1,126. Existing a remains 125 against 126. The insertion deliberately leaves this disagreement open. Investigate its cause and obtain refund records before treating this as a complete balance. Revisit [[PostgreSQL Scenario - Restore a Dropped Schema#Find the missing receipt]].
+
+## Thirty second answer
+
+Restore the trusted archive to an isolated target. Identify what committed after the snapshot. Compare stable references and amounts against independent evidence, repair only explained differences and rerun the comparison. Validate access and new writes before cutover. Report any unproven interval explicitly.
+
+> [!ai] Verified
+> PostgreSQL 19.0 server and local clients reproduced the drop, restore, missing c, one recovered row, zero on replay and two differences at unchanged totals. This was a logical restore using a local socket. Physical log replay and production routing were outside the experiment.
+
+[^focus]: [[src 2026-12-29 postgresql production workflows#Restore]]
+
+> [!lesson-nav] PostgreSQL · 26 of 27
+> [[PostgreSQL Logical Replication and Cutovers|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL What Is New|Next → What Is New]]

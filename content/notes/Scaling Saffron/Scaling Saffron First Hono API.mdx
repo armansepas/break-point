@@ -4,12 +4,12 @@ title: "Scaling Saffron First Hono API"
 description: "Build a Hono quote endpoint and reject malformed baskets before they reach the kitchen."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 linked tool guides]]", "[[src 2026-12-29 scale hono]]", "[[src 2026-12-29 scale adapter]]", "[[src 2026-12-29 scale honoapi]]", "[[src 2026-12-29 scale nodets24]]", "[[src 2026-12-29 testing vitest]]", "[[src 2026-12-29 testing hono]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 linked tool guides]]", "[[src 2026-12-29 scale hono]]", "[[src 2026-12-29 scale adapter]]", "[[src 2026-12-29 scale honoapi]]", "[[src 2026-12-29 scale nodets24]]", "[[src 2026-12-29 testing vitest]]", "[[src 2026-12-29 testing hono]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -205,6 +205,42 @@ A deployment restarts every API whenever the shared store pauses. Which signals 
 > A failed readiness check can remove a process from traffic without forcing a restart. Separate that policy from detecting a process that cannot make progress.
 >
 > [[Scaling Saffron First Hono API#Test a Hono request without starting a server|Review the reasoning]].
+
+## Find the first check that rejects a basket
+
+A cashier calls the price function with one and a half bowls and sees 1,800 cents. The phone gets a refusal for the same quantity. The function multiplies 1.5 by 1,000 and adds 300. The request handler checks for whole portions first. Compare those two entry points before changing the arithmetic.
+
+Use a separate [[_Scaling Saffron#Run the failure drills|finished practice copy]] for this comparison. Save `gate.mjs` beside `price.ts`, run `node gate.mjs`, then remove only the scratch file. The first line imports the real route builder. `app.request` here is called on the variable `api` and runs a request inside this process. `padEnd` adds ordinary spaces after the closing brace until the text reaches the requested length. Every character here occupies one byte.
+
+```js
+import { createApi } from './api/app.ts'
+import { quote } from './price.ts'
+const api = createApi()
+console.log('direct', quote(0), quote(1.5), quote(2))
+for (const body of ['{"quantity":0}', '{"quantity":1.5}', '{"quantity":2,"cents":1}',
+                    '{"quantity":2}'.padEnd(1024), '{"quantity":2}'.padEnd(1025)]) {
+  const r = await api.request('/quote', { method: 'POST', body })
+  console.log(body.length, r.status, await r.json())
+}
+```
+
+Read the output in order. The first line gives 300, 1800 and 2000. The first two requests return 400. The proposed one-cent total is ignored and the server returns 2,000. A valid two-bowl request padded to 1,024 bytes succeeds. One more space produces 413. Both padded bodies describe the same meal. The body size check runs before the quantity rule.
+
+#level/senior
+
+A bulk catering import could legitimately need more space. Give it a separate size budget, row limit and validation plan. Raising every route’s limit to accept one large file would make small quotes pay for a different use case. An in-process test misses earlier limits in a web proxy. Compare the same request sent directly and through that proxy before assigning the cause.[^drill]
+
+A partner sends a 1,025-byte request containing a fractional quantity. Which two checks will you run to explain the refusal without changing the quantity?
+
+> [!tip]- Hint
+> Keep the JSON value fixed. Remove only insignificant spaces on the second attempt.
+
+> [!success]- Check your decision
+> Expect 413 in the finished app with the oversized input. After trimming it to the limit, expect 400 because 1.5 fails the whole-bowl check. Repeat with 2 as a positive control. Increasing the limit alone still leaves an invalid order.
+>
+> [[Scaling Saffron First Hono API#Find the first check that rejects a basket|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Inputs and screens]].
 
 ## Check yourself
 

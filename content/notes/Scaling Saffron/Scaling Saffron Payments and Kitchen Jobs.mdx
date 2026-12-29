@@ -4,12 +4,12 @@ title: "Scaling Saffron Payments and Kitchen Jobs"
 description: "Verify a signed payment event and create one kitchen job even when it arrives twice."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale stripe]]", "[[src 2026-12-29 scale stripekey]]", "[[src 2026-12-29 scale stripepay]]", "[[src 2026-12-29 scale stripejs]]", "[[src 2026-12-29 testing vitest]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale stripe]]", "[[src 2026-12-29 scale stripekey]]", "[[src 2026-12-29 scale stripepay]]", "[[src 2026-12-29 scale stripejs]]", "[[src 2026-12-29 testing vitest]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -268,6 +268,37 @@ Two distinct purchases for the same amount collapse into one job. What identifie
 > Amounts can repeat across purchases. Link a verified payment to its intended order and enforce the intended one-job rule using the operation identity. Equal amounts are insufficient evidence of a retry.
 >
 > [[Scaling Saffron Payments and Kitchen Jobs#Know which identifier to keep|Review the reasoning]].
+
+## Fail between payment and cooking
+
+An operator finds a kitchen ticket for an order whose payment time is blank. A customer presents a payment confirmation. Two explanations are possible. An unrelated import may have created a premature ticket, or the local system may be missing part of the payment history. A valid notice cannot safely tell you whether food was already cooked.
+
+Reproduce a deliberate contradiction in the [[_Scaling Saffron#Run the failure drills|disposable payment test]]. Open `tests/integration/payment.test.ts`. Immediately after the assertion that `TABLE kitchen_jobs` has zero rows, insert the following lines. Leave the existing two simultaneous calls to `notify()` in place. Run `npm run test:integration`. The deletion removes only the artificial job inserted by this isolated test.
+
+```ts
+  await shop.query('INSERT INTO kitchen_jobs(order_id) VALUES($1)', [order.body.id])
+  await expect(notify()).rejects.toMatchObject({code: '23505'})
+  expect((await shop.query('SELECT paid_at FROM payments')).rows).toEqual([{paid_at: null}])
+  await shop.query('DELETE FROM kitchen_jobs WHERE order_id=$1', [order.body.id])
+```
+
+Read `$1` as the first separate value supplied to the query. The synthetic ticket points to an existing payment row. That reference alone does not require a payment timestamp. Now the signed notice reaches `paid` and matches the session, currency and amount. Its first step sets the payment time. The second tries to insert a job for the same order. PostgreSQL rejects the duplicate with code 23505. Both steps belong to one statement, so the time remains blank after failure.
+
+Once the artificial conflict is removed, the original simultaneous notices succeed once and leave one job. If the update and insertion were independent commits, a failed insertion could leave a payment marked complete. A repeat that requires an empty timestamp would then skip the work. #level/senior
+
+For a real discrepancy, preserve the existing job, compare the provider entry with the order, ask the kitchen whether it acted and hold automatic redelivery until reconciled. Deleting a real ticket just to make an insert succeed destroys the evidence you need. The trial uses generated test headers and cannot confirm an external charge.[^drill]
+
+The order amount and session match, but the payment arrived in another currency. Which local records should change? How do you distinguish this from an ordinary replay?
+
+> [!tip]- Hint
+> Inspect the existing timestamp and job together. Then compare currency before interpreting the return value.
+
+> [!success]- Check your decision
+> A mismatched currency must leave both records unchanged. An ordinary replay may also return false but has an earlier matching paid record. Record a bounded reason internally and review inconsistent money evidence separately. Never infer success from false alone.
+>
+> [[Scaling Saffron Payments and Kitchen Jobs#Fail between payment and cooking|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Database and failures]].
 
 ## Check yourself
 

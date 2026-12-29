@@ -1,0 +1,160 @@
+---
+id: better-auth/registration-and-receipts
+title: "Better Auth Registration and Receipts"
+description: "Create two accounts, sign in from another device and prove who may read a receipt."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 better auth sqlite applications]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [better-auth, enriched, howto]
+---
+
+# Better Auth Registration and Receipts
+
+## 80/20
+
+Mina buys one $8 bowl with $2 tofu and pays $3 delivery in [[_Saffron]]. Better Auth can tell the shop who returned. The shop must still compare that person with the owner of the $13 receipt. A successful registration alone cannot answer either question on a later request.[^focus]
+
+## From a blank directory
+
+A [[Programming Fundamentals First Words#Database|database]] stores related records. This SQLite database lives inside one program. Start the program twice and the second run has zero users again. SQLite creates no account tables until we apply the plan that describes them.[^focus]
+
+Use Node 24.22.3 with npm in a terminal. Each command runs in the directory selected by the previous line. The first install brings in the sign-in library. The second supplies a checker and descriptions of Node's built-in functions.
+
+```sh
+mkdir receipt-proof
+cd receipt-proof
+npm init -y
+npm install --save-exact better-auth@1.7.32
+npm install -D --save-exact typescript@7.1.2 @types/node@26.6.12
+```
+
+Save this as `lab.mts` there. The extension marks a TypeScript module. Node runs it directly. The URL is a name inside a message. No listener, external request, email delivery or live account is involved.
+
+
+```ts
+import { randomBytes } from "node:crypto"
+import { DatabaseSync } from "node:sqlite"
+import { betterAuth } from "better-auth"
+import { getMigrations } from "better-auth/db/migration"
+
+const db = new DatabaseSync(":memory:")
+const baseURL = "https://saffron.test"
+const auth = betterAuth({
+  baseURL, database: db,
+  secret: randomBytes(32).toString("hex"),
+  emailAndPassword: { enabled: true }
+})
+const plan = await getMigrations(auth.options)
+await plan.runMigrations()
+
+async function enter(name: string, action: "sign-up" | "sign-in", password: string) {
+  const request = new Request(baseURL + "/api/auth/" + action + "/email", {
+    method: "POST",
+    headers: { origin: baseURL, "content-type": "application/json" },
+    body: JSON.stringify({ name, email: name + "@example.test", password })
+  })
+  const response = await auth.handler(request)
+  const cookie = response.headers.getSetCookie()
+    .map(line => line.split(";")[0]).join("; ")
+  console.log(action, response.status, Boolean(cookie))
+  return new Headers({ cookie })
+}
+
+const pass = () => randomBytes(18).toString("hex")
+const password = pass()
+const mina = await enter("mina", "sign-up", password)
+const ali = await enter("ali", "sign-up", pass())
+const failed = await enter("mina", "sign-in", pass())
+const phone = await enter("mina", "sign-in", password)
+const owner = (await auth.api.getSession({ headers: mina }))!.user.id
+async function receipt(headers: Headers) {
+  const viewer = await auth.api.getSession({ headers })
+  if (!viewer) return "sign in"
+  return viewer.user.id === owner ? "1300 cents" : "unavailable"
+}
+for (const headers of [mina, ali, failed, phone, new Headers()]) {
+  console.log(await receipt(headers))
+}
+await auth.api.signOut({ headers: mina })
+console.log(await receipt(mina), await receipt(phone))
+db.close()
+```
+
+```sh
+npx tsc --strict --types node --skipLibCheck --module nodenext --target es2023 --noEmit lab.mts
+node lab.mts
+```
+
+The first command checks your file without writing JavaScript. It skips checking dependency declarations. The second prints two `sign-up 200 true` lines, then `sign-in 401 false` and `sign-in 200 true`. An invalid-password warning is expected. You should then see `1300 cents`, `unavailable`, `sign in`, `1300 cents`, `sign in` on separate lines and finally `sign in 1300 cents`.
+
+> [!ai] Verified
+> Ran the file and its variants on the versions above. These strings simulate screens. The real Saffron lab calculates the amount in `apps/docs/src/app/saffron/order.ts`, function `receipt`. The private lookup and people are teaching examples.
+
+## Follow the first request
+
+A [[Programming Fundamentals First Words#Request|request]] asks the server to do something. Here `POST /api/auth/sign-up/email` carries Mina's name, address and a newly generated password. The [[Programming Fundamentals First Words#Response|response]] contains a number describing the outcome and instructions for saving a [[Programming Fundamentals First Words#Cookie|cookie]], a small value to return on a later visit.[^focus]
+
+1. `betterAuth` connects the chosen database and enables passwords. The random secret belongs to this run. Real replicas need the same protected configuration across requests. Generating a new secret on every request would invalidate the very evidence you want to verify.
+2. `await` waits for a [[Programming Fundamentals First Words#Promise|pending result]]. `getMigrations` prepares the changes. `runMigrations()` applies them. Remove only that second call and run again. The lab stops with `Database schema mismatch`, naming user, session, account and verification. Changing the password cannot repair a missing table. Restore the call.
+3. Read `name: string` as “this input is text”. The vertical bar in the action type permits either spelling. Joining the pieces builds the path. `JSON.stringify` converts the [[Programming Fundamentals First Words#Object|named fields]] to [[Programming Fundamentals First Words#JSON|text]] for the request. The headers describe the sending site and that text format.
+4. `auth.handler` consumes the request. For each returned cookie instruction the code keeps the first part before a semicolon, then joins the pairs into the next request's Cookie header. `Boolean(cookie)` reports whether any text came back. This deliberately tiny test client has no browser rules for expiry, deletion, destination or security. Never use it as a browser cookie store.
+5. The [[Programming Fundamentals First Words#Session|session]] remembers a successful sign-in. A user describes a person, an account associates a way to sign in with that user, a session describes one visit and verification storage can hold temporary proofs. One user can have two visits. Signing in with the wrong generated password gives the failed visitor no usable visit.
+
+```mermaid
+flowchart LR
+ A[Returned headers] --> B{Valid session}
+ B -->|No| C[Sign in]
+ B -->|Yes| D{Receipt owner}
+ D -->|Yes| E[1300 cents]
+ D -->|No| F[Unavailable]
+```
+*The shop owns the second comparison in this example.[^focus]*
+
+## Protect one record
+
+[[Programming Fundamentals First Words#Authentication|Authentication]] identifies Ali. [[Programming Fundamentals First Words#Authorization|Authorization]] decides whether Ali may see this receipt. Only the second check distinguishes Ali from Mina after both successfully register.
+
+The fixture captures the first successful user's ID as the receipt owner. The exclamation mark after the lookup tells the checker we expect a value. It performs no runtime check. In a real shop store the owner when accepting the order, then retrieve the receipt by its ID and that owner. Never set the owner to whoever opened the receipt most recently.
+
+Predict the effect of returning `"1300 cents"` for every signed-in visitor. Mina's two devices still pass. Ali's line changes from unavailable to a private price. The blank visitor still gets sign in. This is why a test with only signed-in Mina and a blank visitor misses the defect. Restore `===`, which asks whether the two IDs are equal, then repeat all five visits.
+
+For a public library timetable, open the same page as Mina, Ali and a guest. All three should see opening hours. Requiring a session would lock out one intended reader. For a book loan, save the borrower with the loan and run the three visits again. Only the borrower gets the due date. For a shared staff rota, one owner would exclude coworkers. Move to [[Better Auth Kitchen Membership#A team is a separate record|membership]].
+
+## Registration without a session
+
+Registration can create a user while leaving a device signed out. A school kiosk can show “Continue to sign in” after both a new and an existing address. This avoids telling bystanders which pupils already have accounts.[^focus]
+
+#level/mid
+
+In a copy, add `await enter("mina", "sign-up", pass())` immediately before creating Ali. With the original options, the repeat returns `422 false`. The first password still works on the phone. Now change `emailAndPassword` to `{ enabled: true, autoSignIn: false }` and take the owner from `headers: phone` instead of `headers: mina`. Both registration attempts now give `200 false`. The phone with the original password still gets the receipt. The first two lookups now say sign in.
+
+If you forgot to change the owner lookup, the program tries to read a user from an empty result. Inspect the cookie flag before blaming SQLite. A real kiosk should show neutral guidance, wait for a separate successful login and clear the visit before the next reader. Turning off automatic sign-in alone proves nothing about mailbox ownership. Requiring email verification introduces another step and delivery failure handling.
+
+## Moving to an existing application
+
+#level/senior
+
+A migration changes the shape of stored records. The built-in database path above can plan its own tables. Break Point's `apps/game/src/lib/auth.ts` instead passes four named tables through `drizzleAdapter` in `createAuth`. Drizzle owns the migration workflow there. Copying this lab's migration call into that path would use the wrong tool.[^focus]
+
+On a disposable copy, compare table names, existing user IDs and session lookups before and after applying the reviewed change. Run the plan again and verify it asks for no duplicate additions. If old sessions fail, keep incompatible traffic off the new version, compare configuration and mappings, and restore a compatible application against the preserved schema. Recreating tables would discard precisely the evidence needed for diagnosis.
+
+## Check yourself
+
+A reader repeats registration after losing the response. With automatic login disabled, can the shop issue a welcome credit on every 200?
+
+> [!success]- Answer
+> Both attempts can yield 200. Attach one credit to a durable, eligible account ID and enforce uniqueness when writing it. Verify the credit count is one after two attempts. A second visit is still free to order another bowl.
+
+Try [[Better Auth Scenario - Shared Counter#Run the comparison|the desk exercise]] and then [[Better Auth Sign Out and Password Recovery#Replay the old headers|reuse an old cookie]].
+
+[^focus]: [[src 2026-12-29 better auth sqlite applications]]
+
+> [!lesson-nav] Better Auth · 1 of 6
+> [[_Better Auth|← Previous]] · [[_Better Auth|Topic map]] · [[Better Auth Sign Out and Password Recovery|Next → Sign Out and Password Recovery]]

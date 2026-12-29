@@ -76,6 +76,32 @@ Source IDs are 3, 4 and 5. The destination contains 3, 4 and 6. Both counts are 
 >
 > Revisit [[PostgreSQL Logical Replication and Cutovers#Move selected data without losing identity|Move selected data without losing identity]], then [[Drizzle Schemas and Sequences#Explain a gap in receipt numbers|explain a gap in receipt numbers]].
 
+## Prove which key actually exists
+
+A catalog inspection reports the default replica identity letter d. Compare a table before and after adding a primary key.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+BEGIN;
+CREATE TABLE public.sync_test(id int, cents int);
+SELECT relreplident,relhasindex FROM pg_class WHERE oid='public.sync_test'::regclass;
+ALTER TABLE public.sync_test ADD PRIMARY KEY(id);
+SELECT relreplident,relhasindex FROM pg_class WHERE oid='public.sync_test'::regclass;
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Both readings showed d. The index flag changed from false to true. The declaration added a primary key here, but an index flag alone could also describe a nonunique lookup index. Inspect the key definition and its columns before enabling updates.
+
+**Change the requirement.** The export includes only cents. Two orders both cost 125. How can a consumer apply a correction to only the second one?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Scenario - Restore a Dropped Schema#Find the missing receipt]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Retain the unique identity in the published data and give the destination a compatible lookup. Verify a correction and deletion against the two original IDs. Matching by amount could affect the wrong payment. This local catalog check does not send replication traffic.
+
 ## Check yourself
 
 > [!question]- What selects the tables sent by logical replication?
@@ -94,5 +120,5 @@ Source IDs are 3, 4 and 5. The destination contains 3, 4 and 6. Both counts are 
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 20 of 21
-> [[PostgreSQL Standby Reads and WAIT|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL What Is New|Next → What Is New]]
+> [!lesson-nav] PostgreSQL · 25 of 27
+> [[PostgreSQL Standby Reads and WAIT|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Scenario - Restore a Dropped Schema|Next → Scenario - Restore a Dropped Schema]]

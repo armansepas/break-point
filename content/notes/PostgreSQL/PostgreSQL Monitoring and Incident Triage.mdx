@@ -77,6 +77,29 @@ A request lasts 900 milliseconds. It waits 700 for a connection and spends 80 ex
 >
 > Revisit [[PostgreSQL Monitoring and Incident Triage#Follow the wait chain|Follow the wait chain]], then [[Drizzle Connection Lifecycle#Budget a rolling deployment|budget a rolling deployment]].
 
+## Locate an idle owner
+
+A checkout has finished its SQL but the client has kept a transaction open. Take an application-defined transaction lock in session A. Leave A open and run the earlier monitoring query in B.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Open two psql connections to the same private database. Run this in A. Keep the transaction open until the test in B is finished.
+
+```sql
+BEGIN;
+SET LOCAL application_name='checkout-a';
+SELECT pg_advisory_xact_lock(307,19);
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The checkout-a backend was idle in transaction, waiting for client input with an empty blocker list. That list says nobody is blocking A. It does not show whether A holds something another request needs. Run the nonblocking probe in the linked exercise before releasing A.
+
+**Change the requirement.** Would cancelling a running statement solve this case? Confirm recovery without terminating another user.
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Locks and Deadlocks#Probe a busy resource]] to test the missing assumption.
+
+> [!success]- Worked answer
+> There is no active statement to cancel. In the lab issue ROLLBACK in A and rerun the probe in B. In a service locate the owner and ensure every exit ends the transaction before returning the connection. Recheck both pool waits and resource access.
+
 ## Check yourself
 
 > [!question]- Does active mean a backend is consuming CPU?
@@ -95,5 +118,5 @@ A request lasts 900 milliseconds. It waits 700 for a connection and spends 80 ex
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 15 of 21
+> [!lesson-nav] PostgreSQL · 20 of 27
 > [[PostgreSQL Connection Pools and Session State|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Online Schema Changes|Next → Online Schema Changes]]

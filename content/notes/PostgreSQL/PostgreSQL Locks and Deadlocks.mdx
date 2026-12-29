@@ -119,6 +119,29 @@ Worker A locks the oldest queued job 4. Job 5 remains eligible and unlocked.[^tr
 >
 > Revisit [[PostgreSQL Locks and Deadlocks#Claim one queue item|Claim one queue item]], then [[SQLAlchemy Row Locks and Workers#Claim the next unlocked row|claim the next unlocked row]].
 
+## Probe a busy resource
+
+A transaction lock on the application-defined pair 307 and 19 represents a single import job. A second importer wants to skip this run if another is active. The try function returns immediately with a yes or no answer.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Open two sessions in the same private database. In A run `BEGIN; SELECT pg_advisory_xact_lock(307,19);` and pause. In B use the block below. Compare before and after issuing `ROLLBACK;` in A.
+
+```sql
+BEGIN;
+SELECT pg_try_advisory_xact_lock(307,19);
+ROLLBACK;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The first attempt returned false. After A rolled back, B returned true. B also rolls back after each experiment to release any lock it acquired. An immediate false is evidence of contention without a waiting cycle.
+
+**Change the requirement.** A direct writer updates the import table without checking the same pair. Does the advisory lock stop it?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Monitoring and Incident Triage#Locate an idle owner]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Only cooperating code observes the convention. Use constraints to protect essential data rules across every writer. For a job scheduler, log skipped attempts and check progress so a permanently occupied key cannot hide a stalled import.
+
 ## Check yourself
 
 > [!question]- What distinguishes a deadlock from a long wait?
@@ -137,5 +160,5 @@ Worker A locks the oldest queued job 4. Job 5 remains eligible and unlocked.[^tr
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 3 of 21
+> [!lesson-nav] PostgreSQL · 8 of 27
 > [[PostgreSQL Serializable Transactions and Retries|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Vacuum and Freezing|Next → Vacuum and Freezing]]

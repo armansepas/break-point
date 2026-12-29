@@ -94,6 +94,30 @@ Standby A has replayed a receipt commit. Standby B has only received it. A succe
 >
 > Revisit [[PostgreSQL Standby Reads and WAIT#Carry a commit position across requests|Carry a commit position across requests]], then [[PostgreSQL Physical Replication and Failover#Identify an acknowledged loss|identify an acknowledged loss]].
 
+## Separate a timeout from a missing row
+
+Choose a target a gigabyte ahead of the local insert position in a quiet private server. Adding a distance to a log address creates a test target without generating that much data.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+SELECT pg_current_wal_insert_lsn() + 1073741824 AS distant \gset
+WAIT FOR LSN :'distant' WITH (MODE 'primary_flush', TIMEOUT '20ms', NO_THROW);
+SELECT pg_current_wal_flush_lsn() AS reachable \gset
+WAIT FOR LSN :'reachable' WITH (MODE 'primary_flush', TIMEOUT '20ms', NO_THROW);
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The first status was timeout and the second success. The later target was a different, already flushed address. The first result establishes only that this server did not meet that target within the wait. It says nothing about whether an order exists.
+
+**Change the requirement.** A read has 50 milliseconds left. Two consecutive 40 millisecond waits are proposed. What must change?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Physical Replication and Failover#Choose what commit must wait for]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Reserve time for fallback and the read itself. Even before overhead, two full waits can consume 80 milliseconds. Use one shared deadline and a known authoritative route or an explicit pending response. A primary flush experiment cannot prove replay on another server.
+
 ## Check yourself
 
 > [!question]- What does a replay position establish?
@@ -112,5 +136,5 @@ Standby A has replayed a receipt commit. Standby B has only received it. A succe
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 19 of 21
+> [!lesson-nav] PostgreSQL · 24 of 27
 > [[PostgreSQL Physical Replication and Failover|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Logical Replication and Cutovers|Next → Logical Replication and Cutovers]]

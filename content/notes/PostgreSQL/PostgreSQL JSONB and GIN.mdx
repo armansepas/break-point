@@ -76,6 +76,31 @@ Document A omits ingredients. B explicitly stores null. C stores an empty list. 
 >
 > Revisit [[PostgreSQL JSONB and GIN#Choose an indexable document shape|Choose an indexable document shape]], then [[Pydantic What Is New#Separate required from nullable|separate required from nullable]].
 
+## Separate an explicit clear from text
+
+A settings endpoint receives four variants of pay. Absence keeps the prior value, JSON null clears it and the number zero is valid. The text spelling null must produce a validation error.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+INSERT INTO dishes VALUES ('{"pay":"null"}'),('{"pay":0}');
+SELECT meta, jsonb_typeof(meta->'pay') AS kind,
+       meta->>'pay' IS NULL AS sql_missing,
+       (meta->'pay') = 'null'::jsonb AS explicitly_cleared
+FROM dishes ORDER BY meta::text;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The JSON type was string for the quoted word and number for zero. Explicit JSON null gave the text type label null and true for the clear test. The absent field gave SQL null for both. Extracting text alone collapsed absence and explicit clearing.
+
+**Change the requirement.** How can an importer preserve the prior setting if the sender omits pay while rejecting the string null?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Copy and Staging Tables#Keep the original evidence]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Test key presence first. For a present field compare against the JSON null value, then check the JSON type and allowed numeric range. In this contract the string is invalid. Defaulting every missing text extraction to zero would invent an instruction.
+
 ## Check yourself
 
 > [!question]- Which type preserves the original document formatting?
@@ -94,5 +119,5 @@ Document A omits ingredients. B explicitly stores null. C stores an empty list. 
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 11 of 21
+> [!lesson-nav] PostgreSQL · 16 of 27
 > [[PostgreSQL Ranges and Temporal Keys|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Full Text Search|Next → Full Text Search]]

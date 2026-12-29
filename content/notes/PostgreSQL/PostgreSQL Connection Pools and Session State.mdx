@@ -77,6 +77,36 @@ A database permits 100 connections. Reserve 20 for other workloads. Four process
 >
 > Revisit [[PostgreSQL Connection Pools and Session State#Budget backends across the fleet|Budget backends across the fleet]], then [[FastAPI Deployment and Rollouts#Plan a launch window|plan a launch window]].
 
+## Catch state between borrowers
+
+A pool reuses a session. Simulate two borrowers by keeping the connection open while changing its label. A expects menu-A to disappear after commit.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+BEGIN;
+SET application_name='menu-A';
+COMMIT;
+BEGIN;
+SELECT current_setting('application_name');
+SET LOCAL application_name='menu-B';
+SELECT current_setting('application_name');
+ROLLBACK;
+SELECT current_setting('application_name');
+RESET application_name;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The labels were menu-A, menu-B, menu-A. Plain SET survived A’s commit. SET LOCAL temporarily hid that value. Rolling back B exposed A’s old label again. A local override can mask a dirty session.
+
+**Change the requirement.** Replace A’s SET with SET LOCAL. What would prove that the next borrower inherited a clean session?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL First Cluster and Schemas#Investigate a pooled connection]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Capture the initial label and backend number. Expect the initial label again before B sets its own, with the same backend number. A different backend would miss the reuse bug. For shared connections use a tested reset policy and qualify important names.
+
 ## Check yourself
 
 > [!question]- Where is a PostgreSQL session setting stored?
@@ -95,5 +125,5 @@ A database permits 100 connections. Reserve 20 for other workloads. Four process
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 14 of 21
+> [!lesson-nav] PostgreSQL · 19 of 27
 > [[PostgreSQL Roles and Row Security|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Monitoring and Incident Triage|Next → Monitoring and Incident Triage]]

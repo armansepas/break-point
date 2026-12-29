@@ -1,0 +1,111 @@
+---
+id: zustand/saving-and-restoring-state
+title: "Zustand Saving and Restoring State"
+description: "An empty save and a failed read can display the same starting value. Inspect the restoration result before accepting edits."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 zustand state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [zustand, enriched, concept]
+---
+
+# Zustand Saving and Restoring State
+
+## 80/20
+
+An empty save and a failed read can display the same starting value. Inspect the restoration result before accepting edits.[^focus]
+
+## Three starts that look alike
+
+A reader closes a book at double size. The old file calls that setting `zoom`. The new reader calls it `scale` and starts at 1. A draft comment should disappear when the reader closes. Which data should come back?
+
+Persistence keeps selected state after the current [[Zustand Stores and Actions#Two clicks and one missing bowl|store instance]] ends. Hydration here means reading saved data and combining it with the new store. `persist` wraps the initializer. `name` chooses the storage key. `createJSONStorage` converts between records and JSON, text like `{"scale":2}`. The lab substitutes a variable for disk. `getItem` reads it, `setItem` replaces it and `removeItem` clears it.
+
+Normally restoration starts at creation. `skipHydration: true` lets us begin explicitly. `await` waits for the [[Programming Fundamentals First Words#Promise|completion signal]]. `partialize` picks what to write. `version` identifies a format. `migrate` translates an earlier format. The two functions in `onRehydrateStorage` run at the beginning and after the attempt. `!!error` records whether this example received a truthy error. Predict which of the three fresh stores rewrites its data.[^focus]
+
+## Run the experiment
+
+Use the [[Zustand Stores and Actions#Run the experiment|empty project setup]] from the first lab.
+
+Save this as `prefs.ts`. Run `npx tsx prefs.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createStore } from 'zustand/vanilla'
+import { persist, createJSONStorage } from 'zustand/middleware'
+for (const raw of ['{"state":{"zoom":2},"version":0}', '{', null]) {
+  let saved = raw
+  let failed = false
+  const prefs = createStore(persist(() => ({ scale: 1, draft: 'new' }), {
+    name: 'reader', version: 1, skipHydration: true,
+    storage: createJSONStorage<{ scale: number }>(() => ({
+      getItem: () => saved,
+      setItem: (_, data) => { saved = data },
+      removeItem: () => { saved = null }
+    })),
+    partialize: s => ({ scale: s.scale }),
+    migrate: (old, version) => {
+      if (version === 0 && old && typeof old === 'object' &&
+          'zoom' in old && typeof old.zoom === 'number') return { scale: old.zoom }
+      throw Error('unknown format')
+    },
+    onRehydrateStorage: () => (_, error) => { failed = !!error }
+  }))
+  await prefs.persist.rehydrate()
+  console.log(prefs.getState(), prefs.persist.hasHydrated(), failed, saved)
+}
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with Zustand 5.1.1. The records and failures are invented for this exercise.
+
+First the saved version 0 differs from 1. The migration checks the record and reads zoom 2. The normal shallow merge keeps the new draft and sets scale 2. Hydration succeeds and the migrated record is written back as `{"state":{"scale":2},"version":1}`. The draft stays in memory.
+
+The second file contains only an opening brace. JSON reading fails. The current scale remains 1, `hasHydrated()` is false, the error flag is true and the broken text remains available. The last file is absent. The scale is also 1, but hydration finishes with no error and storage remains empty. A resolved wait by itself cannot distinguish these outcomes.
+
+```mermaid
+flowchart LR
+ A[Start at 1] --> B[Old zoom becomes 2]
+ A --> C[Broken text keeps 1 with error]
+ A --> D[Missing keeps 1 without error]
+```
+
+The arrows follow the values in this run.[^focus]
+
+## Choosing a repair
+
+#level/mid
+
+The ordinary browser storage default uses local storage with JSON and format version 0. For an asynchronous reader there can be a period with only the initial values visible. Gate edits on an explicit loading, success or failure state. Subscribe to hydration start and finish for progress and inspect the error callback as well. A failed load should offer retry with the original bytes preserved.
+
+## One nested field disappears
+
+A saved `{ panel: { scale: 2 } }` can erase the new `contrast` inside `{ panel: { scale: 1, contrast: 'high' } }`. The merge sees one top-level panel and replaces it. The upstream persist guide shows the same loss with `foo.bar` and `foo.baz`. After validating the saved fields, copy current panel fields first and overlay the saved scale. Expect 2 and high. Reversing the order silently restores 1.
+
+A version mismatch without a migration leaves the old format unused. A matching version skips migration, so a bad current-format scale such as the text `large` needs validation at read or merge time too. The sample deliberately tests old-format conversion only. For an editor that must retain unfinished text, include the draft in the saved shape and test reopening. For a shared kiosk use session-only state unless the next reader is entitled to see it.
+
+#level/senior
+
+Switching the storage key changes the destination for future work. It does not construct a fresh store or purge the values already displayed. Hide the previous view, create a new owner with its own initial state and wait for the intended read. The [[Zustand What Is New#Upgrade rehearsal|delayed-read lab]] tests an older pending read separately. When changing formats keep the old bytes recoverable until the new reader and rollback path both work. Clearing storage deletes a recovery option and leaves the in-memory value untouched.
+
+## Check yourself
+
+A new installation and a corrupted file both show scale 1. Which one may safely accept an ordinary first edit?
+
+> [!tip]- Hint
+> Check the completion flag and the error. Ask what a write would replace.
+
+> [!success]- Answer
+> Only the missing-file run finished normally. Preserve the broken text, block automatic saves and offer a retry. A default value alone cannot establish a successful start. Revisit [[Zustand Saving and Restoring State#Three starts that look alike|the worked decision]].
+
+Continue with [[_Zustand#Practice|the incident and project]].
+
+[^focus]: [[src 2026-12-29 zustand state lab#Persistence|Zustand 5.1.1 evidence and upstream example]].
+
+> [!lesson-nav] Zustand · 3 of 6
+> [[Zustand Selectors and Subscriptions|← Previous]] · [[_Zustand|Topic map]] · [[Zustand What Is New|Next → What Is New]]

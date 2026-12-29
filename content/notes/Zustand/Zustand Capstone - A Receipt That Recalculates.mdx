@@ -1,0 +1,91 @@
+---
+id: zustand/capstone/receipt
+title: "Zustand Capstone - A Receipt That Recalculates"
+description: "Run a React receipt with repeatable additions, a delivery threshold and an unrelated edit."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 zustand state lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [zustand, enriched, capstone]
+---
+
+# Zustand Capstone - A Receipt That Recalculates
+
+Mina and Ali each order a rice bowl with tofu. Each costs 1,000 cents. Delivery adds 300 cents for a positive food total below 2,000 cents. Removing one bowl from two should save 700 cents. Try the [delivery lab](/saffron) before building a smaller version.[^1]
+
+## Choose what to remember
+
+The project uses `menu`, `lines` and `receipt` in `apps/docs/src/app/saffron/order.ts`. Its `page.tsx` uses a React reducer. This independent exercise substitutes a Zustand hook and restricts the basket to one repeatable item. Storing a separate fee creates a second place to update when a bowl disappears. Store the quantity and calculate both amounts each time.
+
+Use the [[Zustand Stores and Actions#Run the experiment|empty project commands]]. Then run `npm install jsdom@31.3.0 @types/jsdom@30.0.0 @testing-library/react@16.3.3 @testing-library/dom@10.4.2`. The test renders the component in a temporary document and clicks its buttons.
+
+## Render the receipt
+
+#level/mid
+
+A [[Zustand Selectors and Subscriptions#Keep the selected result stable|selector]] reads the count and action. `as const` keeps the two positions distinct for TypeScript. `Math.max` prevents negative quantities. The two comparisons joined by `&&` must both pass to charge delivery. The draw counter is temporary test instrumentation.
+
+Save this as `counter.tsx`. Run `npx tsx counter.tsx` from the project folder. Each run starts with fresh in-memory data.
+
+```tsx
+import { JSDOM } from 'jsdom'
+import React from 'react'
+import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
+const dom = new JSDOM('<body></body>')
+Object.assign(globalThis, { window: dom.window, document: dom.window.document })
+const { render, fireEvent } = await import('@testing-library/react')
+type Order = { bowls: number, note: string, change: (by: number) => void }
+const useOrder = create<Order>()(set => ({
+  bowls: 0, note: '',
+  change: by => set(s => ({ bowls: Math.max(0, s.bowls + by) }))
+}))
+let draws = 0
+function Receipt() {
+  const [n, change] = useOrder(useShallow(s => [s.bowls, s.change] as const))
+  const food = n * 1000
+  const fee = food > 0 && food < 2000 ? 300 : 0
+  draws++
+  return <main>
+    <output>{food + fee}</output>
+    <button onClick={() => change(1)}>Add</button>
+    <button onClick={() => change(-1)}>Remove</button>
+    <button onClick={() => useOrder.setState({ note: 'door' })}>Note</button>
+  </main>
+}
+const app = render(<Receipt />)
+for (const label of ['Remove', 'Add', 'Add', 'Note', 'Remove']) {
+  fireEvent.click(app.getByText(label))
+  console.log(label, app.getByRole('status').textContent, draws)
+}
+app.unmount()
+dom.window.close()
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with Zustand 5.1.1. The records and failures are invented for this exercise.
+
+Read each log as action, cents and component calls. Remove gives 0 and 1. The first Add gives 1,300 and 2. The second gives 2,000 and 3. Note gives 2,000 and 3 again. The final Remove gives 1,300 and 4. The missing 300 cents of savings went to delivery. These counts describe this harness. React development checks can invoke a component more often.
+
+## Change the offer
+
+#level/senior
+
+Make delivery free at 2,500 cents. Predict the totals at two and three bowls and choose a test that detects a needless redraw. Then decide where checkout should determine the payable amount.
+
+> [!tip]- Hint
+> Calculate food before adding the fee. Compare the counter immediately before and after Note.
+
+> [!success]- Answer
+> Change the upper bound to 2500. Two bowls cost 2,300 and three cost 3,000. Add a third click, then Note. The displayed total and draw count should stay unchanged across Note. Selecting the entire record can keep the correct price while doing extra work. For an actual purchase, have the ordering service compute and confirm the current offer. This local calculation is only a preview. See [[Zustand Selectors and Subscriptions#Listen for a threshold crossing|the crossing exercise]].
+
+[^1]: [[src 2026-12-29 zustand state lab]].
+
+> [!lesson-nav] Zustand · 6 of 6
+> [[Zustand Scenario - The Late Search Result|← Previous]] · [[_Zustand|Topic map]] · [[_Zustand Interview|Next → Zustand Interview]]

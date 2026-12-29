@@ -82,6 +82,32 @@ A plan requests only indexed fields yet reports 40 heap fetches. Some row visibi
 >
 > Revisit [[PostgreSQL Index Methods and Visibility#When a covering index still fetches rows|When a covering index still fetches rows]], then [[PostgreSQL Vacuum and Freezing#Explain space after a delete|explain space after a delete]].
 
+## Change one indexed title
+
+Five returned titles fit in the index. Change one title among the five, keeping the lookup and output fields identical. Which part of the plan should move?
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+UPDATE dishes SET title='revised' WHERE id=19957;
+EXPLAIN (ANALYZE, TIMING OFF)
+ SELECT id,title FROM dishes WHERE restaurant=7 ORDER BY id DESC LIMIT 5;
+VACUUM dishes;
+EXPLAIN (ANALYZE, TIMING OFF)
+ SELECT id,title FROM dishes WHERE restaurant=7 ORDER BY id DESC LIMIT 5;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> This run kept the Index Only Scan and reported 0, then 5, then 3 heap fetches. The map records visibility at the page level. One changed tuple can make other candidates need checks too. A vacuum command alone is insufficient evidence that every relevant page is now marked all-visible.
+
+**Change the requirement.** A proposed fix adds a second copy of the title to the index. What would you compare before accepting it?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Vacuum and Freezing#Explain growth after a purge]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Read the projected fields, plan node, heap fetches and write history together. Payload already covers the projection. Extra payload costs maintenance without proving visibility. Compare a fresh fixture with a repeatedly edited one and measure read and write costs separately.
+
 ## Check yourself
 
 > [!question]- Which method naturally serves an ordered menu?
@@ -100,5 +126,5 @@ A plan requests only indexed fields yet reports 40 heap fetches. Some row visibi
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 7 of 21
+> [!lesson-nav] PostgreSQL · 12 of 27
 > [[PostgreSQL Statistics and Selectivity|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Prepared Plans|Next → Prepared Plans]]

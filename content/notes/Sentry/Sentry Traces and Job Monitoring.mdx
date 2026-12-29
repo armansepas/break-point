@@ -1,0 +1,97 @@
+---
+id: sentry/traces
+title: "Sentry Traces and Job Monitoring"
+description: "Separate a timed checkout, a sampled trace and the lifecycle of a scheduled job."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 sentry official guides and releases]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [sentry, enriched]
+---
+
+# Sentry Traces and Job Monitoring
+
+A customer waits for a quote while a nightly menu export runs. The engineer needs to know where checkout spent time and whether the export ever finished. One error count cannot answer either question. Use [[Sentry Capture and Delivery#Build a local receiver|the local receiver]] throughout.
+
+## 80/20
+
+A span measures one operation. A trace connects related spans, such as a checkout and its quote. A check-in reports the state of one scheduled run. Missing timing data and missing job completion demand different checks.[^focus]
+
+## Follow a quote
+
+An active span becomes the parent for work started inside its callback. In the lab checkout surrounds quote. The child finishes first because checkout awaits it. The SDK ends these spans when their callbacks finish.[^focus]
+
+```mermaid
+sequenceDiagram
+ participant C as Checkout
+ participant Q as Quote
+ C->>Q: Start child
+ Q-->>C: Finish quote
+ Note over C: Finish checkout
+```
+Nested callbacks explain this completion order.[^focus]
+
+Read `op` as a category and `name` as a description. Keep both stable across orders. In a paper timing exercise checkout runs from 0 to 90 milliseconds, quote from 10 to 70. Quote takes 60 and checkout takes 90 including quote. Adding them gives a misleading 150. A second check running from 30 to 80 overlaps quote by 40. The two children together cover 70 milliseconds, leaving 20 outside both. This arithmetic cannot identify whether the remaining time was computation or waiting.
+
+Try returning immediately after scheduling a timer instead of awaiting its result. The enclosing callback can finish before the timer runs. A short parent is then evidence about callback lifetime. Return the promise for work that must finish before checkout completes. A background newsletter that can run later deserves a separate lifetime.
+
+## Compare delivery modes
+
+A stream batches completed spans. Static mode represents a transaction with nested spans. These are two representations of the same measured work. Run each command as a separate Node process.[^focus]
+
+```bash
+node lab.cjs
+MODE=static node lab.cjs
+RATE=0 node lab.cjs
+```
+
+The first shows span names quote and checkout. The second prints transaction checkout with quote in its nested list. A parser that counts only transactions reports zero on the first run. Fix the parser or select the intended lifecycle. The third run drops timing evidence for these fresh traces but keeps fee and printer events. Inspect item types before changing capture code.
+
+#level/mid The lab converts the text RATE into a number. `tracesSampleRate` sets the chance to record a trace. `sampleRate` separately controls error sampling. For 1000 independent new traces at 0.1 expect roughly 100, with no guarantee of exactly 100 or any particular rare failure. A custom `tracesSampler` takes precedence when supplied. Account for inherited sampling decisions when continuing work across services.[^focus]
+
+#level/senior The error hook cannot clean every span. For streamed span edits use `beforeSendSpan` and return a span. For dropping matching spans investigate `ignoreSpans`. Static transaction filtering has a separate `beforeSendTransaction` path. Compare payloads under the selected lifecycle before enabling new attributes. Do not move customer data into a span name to recover information removed from errors.[^focus]
+
+## Pair a scheduled run
+
+A monitor slug names recurring work such as menu-export. A check-in ID ties one start to its own finish. Insert this at the beginning of `run` in the original lab. The two lines around the simulated work report a successful run.[^focus]
+
+```js
+  const monitorSlug = 'menu-export'
+  const checkInId = S.captureCheckIn({ monitorSlug, status: 'in_progress' })
+  S.captureCheckIn({ monitorSlug, checkInId, status: 'ok' })
+```
+
+Inside the loop over sent items, before the span branch, add this line.
+
+```js
+if (kind === 'check_in') console.log(e.status, e.check_in_id)
+```
+
+Expect in_progress and ok with one matching ID. Remove only `checkInId,` from the second call and run again. Two distinct IDs appear. Matching the job name alone cannot disambiguate overlapping runs. Restore the ID and set the final status to `error` for a failed export. A worker killed before it can report may leave only the start. A scheduler that never launched it produces neither. A local list cannot detect a missed schedule on its own.
+
+For a payroll job, a file written successfully and a later notification failure are different outcomes. Define success at the required boundary. If delivery is required, record failure, verify which file already exists and retry only the unfinished step. Reporting ok from an unconditional cleanup block disguises partial completion.
+
+## Check yourself
+
+No transactions appear, but two span names and a paired job completion do. Which service would you restart?
+
+> [!tip]- Hint
+> Identify the format the reader expects and the evidence it received.
+
+> [!success]- Answer
+> Investigate the reader first. The stream represents timed work without a transaction row. The job pair concerns another operation. Try [[Sentry Capstone - Checkout Recovery#Replay the shift|the failed quote]].
+
+> [!ai] Verified
+> @sentry/node 11.29.0 produced streamed names, a static transaction, zero sampled timing rows at RATE zero, and matched then mismatched check-in IDs. Timing arithmetic is illustrative. No scheduled service ran.
+
+
+[^focus]: [[src 2026-12-29 sentry official guides and releases]]
+
+> [!lesson-nav] Sentry · 3 of 6
+> [[Sentry Scopes and Issue Grouping|← Previous]] · [[_Sentry|Topic map]] · [[Sentry What Is New|Next → What Is New]]

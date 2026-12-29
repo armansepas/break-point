@@ -4,12 +4,12 @@ title: "Scaling Saffron Redis and Slow Reads"
 description: "Measure a slow read and reproduce a stale Redis result without overselling."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale redis]]", "[[src 2026-12-29 scale redisclient]]", "[[src 2026-12-29 scale pgindex]]", "[[src 2026-12-29 testing vitest]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale redis]]", "[[src 2026-12-29 scale redisclient]]", "[[src 2026-12-29 scale pgindex]]", "[[src 2026-12-29 testing vitest]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -305,6 +305,74 @@ The cache service stops responding and all purchases fail even though the databa
 > Bound the cache wait and limit concurrent fallback work to protect the store. Verify the fallback under load. A cache outage must never bypass the authoritative stock check.
 >
 > [[Scaling Saffron Redis and Slow Reads#Lose Redis without losing lunch|Review the reasoning]].
+
+## A connected cache returns nonsense
+
+A cashier sees zero stock when twelve bowls remain. One possibility is a perfectly formed but outdated count. Another is an empty string. In `createApi` the menu uses [[Programming Fundamentals Conversion and Coercion#Conversion|numeric conversion]] on every cached value except a missing entry. Empty text becomes zero. Test the two explanations independently.
+
+In a fresh [[_Scaling Saffron#Run the failure drills|test copy]], temporarily replace `tests/integration/menu.test.ts` with the block below. Run `npm run test:integration`. Keep only one test using this cache key at a time. Separate PostgreSQL schemas do not isolate keys inside one Redis process.
+
+```ts
+import { createClient } from 'redis'
+import { expect } from 'vitest'
+import { createApi } from '../../api/app.ts'
+import { test } from './shop.ts'
+
+test('distinguish corrupt stock from missing stock', async ({ shop }) => {
+  const url = process.env.TEST_REDIS_URL
+  if (!url || !/^redis:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Use the disposable Redis service')
+  const cache = createClient({ url })
+  await cache.connect()
+  const key = 'saffron:v1:dish:7:stock'
+  try {
+    const app = createApi(shop, cache)
+    for (const [text, expected] of [['0', 0], ['unknown', null], ['', 0], ['-1', -1]] as const) {
+      await cache.set(key, text)
+      expect(await (await app.request('/menu')).json()).toEqual({source: 'cache', remaining: expected})
+    }
+  } finally {
+    await cache.del(key)
+    cache.destroy()
+  }
+})
+```
+
+The test records existing behavior, including the defect. The string “0” represents a plausible empty kitchen. “unknown” becomes an unusable number displayed as null in the JSON response. An empty string becomes zero. The negative value survives unchanged. The last three results cannot serve as trustworthy counts.
+
+#level/senior
+
+Repair the read boundary in your own copy. Accept the chosen decimal representation of nonnegative whole counts, check the allowed range and fall through to the database for invalid values. Count rejected entries without logging the raw payload. With twelve in storage, change the last three expectations to database results of twelve. Preserve the first valid zero. Continue to use the guarded write even when a valid-looking value is available. A cache can be stale without containing malformed data.
+
+For a product catalogue, a missing optional thumbnail can use a placeholder while the original is repaired. A missing stock count should remain unknown if the database is down. A fabricated zero makes an outage look like a sellout.[^drill]
+
+### Repair the reader and repeat the test
+
+An empty cache string should now read twelve from the database, while a real zero should still come from cache. In the new test change the expected results for `unknown`, empty text and `-1` to 12. Replace the expected `source: 'cache'` with `source: text === '0' ? 'cache' : 'database'`. Read that choice as “cache for the exact string zero, database for the other three examples”. Run the suite before changing the handler. The first malformed value still returns a cached null.
+
+In the scratch `api/app.ts`, replace the early return beginning with `if (hit !== null)` with the following block. Leave the existing database query directly below it.
+
+```ts
+    if (hit !== null && /^(0|[1-9][0-9]*)$/.test(hit)) {
+      const n = Number(hit)
+      if (Number.isSafeInteger(n) && n <= 2147483647) {
+        return c.json({ remaining: n, source: 'cache' })
+      }
+    }
+```
+
+The [[JavaScript Regular Expressions#Design and behavior|text pattern]] checks the whole value from `^` to `$`. Accept a literal zero or a first digit from 1 through 9 followed by zero or more digits. The star permits that empty tail, so “7” passes. The [[Programming Fundamentals Precision and BigInt#Safe integer|safe integer check]] and this lab’s upper bound of 2,147,483,647 limit the converted count. A malformed value falls through to the existing query, which can also replace the damaged cache entry. Run `npm run test:integration` again. All four cases now meet their changed expectations. A valid cached zero still cannot establish actual stock.[^drill]
+
+A new formatter writes “12 portions”. Describe the immediate containment and a safe transition for clients still expecting decimal counts.
+
+> [!tip]- Hint
+> Inspect the value as stored. Which clients share this key, and which understand the new representation?
+
+> [!success]- Check your decision
+> Disable the incompatible writer or revert it, bypass invalid entries and restore canonical numeric strings. Keep presentation text in the interface or publish a separate versioned key. Parsing just the numeric prefix can silently accept more malformed input.
+>
+> [[Scaling Saffron Redis and Slow Reads#A connected cache returns nonsense|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Database and failures]].
 
 ## Check yourself
 

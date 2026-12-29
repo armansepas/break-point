@@ -400,6 +400,9 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Scaling Saffron
 
+- `scaling-saffron/interview/operating-olive` · Draft added — Scaling Saffron Interview - Operating Olive · Independent review pending.
+- `scaling-saffron/interview/index` · Draft added — _Scaling Saffron Interview · Independent review pending.
+
 - `scaling-saffron/lunch-rush` · Applied practice — A fast retry that hid a slow checkout
 - `scaling-saffron/checkout` · Applied practice — Resolve a retry while stock is zero
 - `scaling-saffron/deploy` · Applied practice — Do not confuse starting with serving
@@ -503,6 +506,14 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `sql/index` · Map links added
 
 ## PostgreSQL
+
+- `postgresql/interview/production-workflows` · Draft added — PostgreSQL Interview - Production Workflows · Independent review pending.
+- `postgresql/copy-and-staging-tables` · Draft added — PostgreSQL Copy and Staging Tables · Independent review pending.
+- `postgresql/first-cluster-and-schemas` · Draft added — PostgreSQL First Cluster and Schemas · Independent review pending.
+- `postgresql/functions-and-triggers` · Draft added — PostgreSQL Functions and Triggers · Independent review pending.
+- `postgresql/listen-notify-and-outbox` · Draft added — PostgreSQL Listen Notify and Outbox · Independent review pending.
+- `postgresql/scenario-restore-a-dropped-schema` · Draft added — PostgreSQL Scenario - Restore a Dropped Schema · Independent review pending.
+- `postgresql/types-and-time-zones` · Draft added — PostgreSQL Types and Time Zones · Independent review pending.
 
 - `postgresql/interview/interview-access-paths` · Unread
 - `postgresql/interview/interview-concurrent-decisions` · Unread
@@ -802,6 +813,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## LangChain
 
+- `langchain/tool-middleware` · Draft added — LangChain Tool Middleware · Independent review pending.
+
 - `langchain/interview/conversation-design` · Unread
 - `langchain/interview/interview-retrieval-and-evidence` · Unread
 - `langchain/interview/saffron-support` · Unread
@@ -823,6 +836,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `langchain/index` · Map links added
 
 ## LangGraph
+
+- `langgraph/review-interrupts` · Draft added — LangGraph Review Interrupts · Independent review pending.
 
 - `langgraph/interview/interview-parallel-agent-workflows` · Unread
 - `langgraph/interview/index` · Unread
@@ -964,6 +979,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `drizzle-orm/index` · Map links added
 
 ## AI SDK
+
+- `ai-sdk/provider-adapters` · Draft added — AI SDK Provider Adapters · Independent review pending.
 
 - `ai-sdk/evaluation-and-release` · Applied practice — Reject a silent release
 - `ai-sdk/first-offline-reply` · Applied practice — Catch a disconnected prompt
@@ -1178,3 +1195,70 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `nuqs/scenario/empty-soup-menu` · Draft added — nuqs Scenario - The Empty Soup Menu · Independent review pending.
 - `nuqs/what-is-new` · Draft added — nuqs What Is New · Independent review pending.
 - `nuqs/writing-shareable-links` · Draft added — nuqs Writing Shareable Links · Independent review pending.
+
+## Better Auth
+
+- `better-auth/capstone-olive-desk` · Draft added — Better Auth Capstone - Olive Desk · Independent review pending.
+- `better-auth/kitchen-membership` · Draft added — Better Auth Kitchen Membership · Independent review pending.
+- `better-auth/registration-and-receipts` · Draft added — Better Auth Registration and Receipts · Independent review pending.
+- `better-auth/scenario-shared-counter` · Draft added — Better Auth Scenario - Shared Counter · Independent review pending.
+- `better-auth/sign-out-and-password-recovery` · Draft added — Better Auth Sign Out and Password Recovery · Independent review pending.
+- `better-auth/what-is-new` · Draft added — Better Auth What Is New · Independent review pending.
+- `better-auth/interview/accounts-and-recovery` · Draft added — Better Auth Interview - Accounts and Recovery · Independent review pending.
+- `better-auth/interview/kitchen-access` · Draft added — Better Auth Interview - Kitchen Access · Independent review pending.
+- `better-auth/interview/index` · Draft added — _Better Auth Interview · Independent review pending.
+- `better-auth/index` · Draft added — _Better Auth · Independent review pending.
+
+
+## OpenTelemetry
+
+- `opentelemetry/interview/measurements-and-delivery` · Draft added — OpenTelemetry Interview - Measurements and Delivery · Independent review pending.
+- `opentelemetry/interview/trace-relationships` · Draft added — OpenTelemetry Interview - Trace Relationships · Independent review pending.
+- `opentelemetry/interview/index` · Draft added — _OpenTelemetry Interview · Independent review pending.
+- `opentelemetry/capstone-kitchen-flight-recorder` · Draft added — OpenTelemetry Capstone - Kitchen Flight Recorder · Independent review pending.
+- `opentelemetry/checkout-traces` · Draft added — OpenTelemetry Checkout Traces · Independent review pending.
+- `opentelemetry/counts-and-kitchen-logs` · Draft added — OpenTelemetry Counts and Kitchen Logs · Independent review pending.
+- `opentelemetry/export-during-outages` · Draft added — OpenTelemetry Export During Outages · Independent review pending.
+- `opentelemetry/scenario-split-checkout` · Draft added — OpenTelemetry Scenario - Split Checkout · Independent review pending.
+- `opentelemetry/what-is-new` · Draft added — OpenTelemetry What Is New · Independent review pending.
+- `opentelemetry/index` · Draft added — _OpenTelemetry · Independent review pending.
+
+
+## Sentry
+
+- `sentry/interview/events` · Draft added — Sentry Interview - Events and Context · Independent review pending.
+- `sentry/interview/monitoring` · Draft added — Sentry Interview - Tracing and Monitoring · Independent review pending.
+- `sentry/interview/index` · Draft added — _Sentry Interview · Independent review pending.
+- `sentry/capstone-checkout-recovery` · Draft added — Sentry Capstone - Checkout Recovery · Independent review pending.
+- `sentry/capture` · Draft added — Sentry Capture and Delivery · Independent review pending.
+- `sentry/scenario-wrong-station` · Draft added — Sentry Scenario - The Wrong Station · Independent review pending.
+- `sentry/scopes` · Draft added — Sentry Scopes and Issue Grouping · Independent review pending.
+- `sentry/traces` · Draft added — Sentry Traces and Job Monitoring · Independent review pending.
+- `sentry/what-is-new` · Draft added — Sentry What Is New · Independent review pending.
+- `sentry/index` · Draft added — _Sentry · Independent review pending.
+
+
+## Zustand
+
+- `zustand/interview/store-decisions` · Draft added — Zustand Interview - Store Decisions · Independent review pending.
+- `zustand/interview/index` · Draft added — _Zustand Interview · Independent review pending.
+- `zustand/capstone/receipt` · Draft added — Zustand Capstone - A Receipt That Recalculates · Independent review pending.
+- `zustand/saving-and-restoring-state` · Draft added — Zustand Saving and Restoring State · Independent review pending.
+- `zustand/scenario/late-search-result` · Draft added — Zustand Scenario - The Late Search Result · Independent review pending.
+- `zustand/selectors-and-subscriptions` · Draft added — Zustand Selectors and Subscriptions · Independent review pending.
+- `zustand/stores-and-actions` · Draft added — Zustand Stores and Actions · Independent review pending.
+- `zustand/what-is-new` · Draft added — Zustand What Is New · Independent review pending.
+- `zustand/index` · Draft added — _Zustand · Independent review pending.
+
+
+## shadcn ui
+
+- `shadcn-ui/interview/index` · Draft added — _shadcn ui Interview · Independent review pending.
+- `shadcn-ui/interview/components-and-delivery` · Draft added — shadcn ui Interview - Components and Delivery · Independent review pending.
+- `shadcn-ui/index` · Draft added — _shadcn ui · Independent review pending.
+- `shadcn-ui/meeting-point` · Draft added — shadcn ui Capstone - Meeting Point · Independent review pending.
+- `shadcn-ui/delivery-dialogs` · Draft added — shadcn ui Delivery Dialogs · Independent review pending.
+- `shadcn-ui/local-components` · Draft added — shadcn ui Local Components · Independent review pending.
+- `shadcn-ui/registry` · Draft added — shadcn ui Registry Distribution · Independent review pending.
+- `shadcn-ui/wrong-import` · Draft added — shadcn ui Scenario - The Wrong Import · Independent review pending.
+- `shadcn-ui/what-is-new` · Draft added — shadcn ui What Is New · Independent review pending.

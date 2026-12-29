@@ -80,6 +80,32 @@ Three documents match a search, but only two are currently available. Ranking al
 >
 > Revisit [[PostgreSQL Full Text Search#Separate matching from ranking|Separate matching from ranking]], then [[Elasticsearch Text Analysis#Compare analyzer output|compare analyzer output]].
 
+## Catch a high scoring rejection
+
+A recipe mentioning peanuts is excluded by the query even if its title has the strongest rice match. Show both the eligibility test and the score before changing the body of recipe 2.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+SELECT title,doc @@ websearch_to_tsquery('english','rice -peanut') AS eligible,
+       ts_rank(doc,plainto_tsquery('english','rice')) AS score
+FROM dishes ORDER BY id;
+UPDATE dishes SET body='rice peanut' WHERE id=2;
+SELECT id FROM dishes WHERE doc @@ websearch_to_tsquery('english','rice -peanut')
+ORDER BY id;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Rows 1 and 3 both scored about 0.608 for rice. Row 3 failed the combined search. Row 2 initially passed with about 0.061. Changing its body updated the generated document and left only 1 eligible. Limiting to high scores before filtering could lose valid lower results.
+
+**Change the requirement.** Recipe 1 now has no ingredient description. Does absence of the word peanut prove it is safe? Give a test for a safety-sensitive menu.
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL JSONB and GIN#Tell absent keys from null]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Require a separate verified allergen field and reject or flag unknown values. Test an empty description and a verified prohibition against the same query. Word search only reports matches in indexed text. It cannot establish absence from a meal.
+
 ## Check yourself
 
 > [!question]- What does a tsvector contain?
@@ -98,5 +124,5 @@ Three documents match a search, but only two are currently available. Ranking al
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 12 of 21
+> [!lesson-nav] PostgreSQL · 17 of 27
 > [[PostgreSQL JSONB and GIN|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Roles and Row Security|Next → Roles and Row Security]]

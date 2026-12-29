@@ -1,0 +1,109 @@
+---
+id: opentelemetry/counts-and-kitchen-logs
+title: "OpenTelemetry Counts and Kitchen Logs"
+description: "Count repeated attempts, read a latency distribution and correlate individual events."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 opentelemetry javascript signals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [opentelemetry, enriched, howto]
+---
+
+# OpenTelemetry Counts and Kitchen Logs
+
+## 80/20
+
+Olive sees two accepted reservations and one refusal. The manager asks how often the kitchen refuses work. The cook asks which attempt failed. A metric summarizes measurements. A log records an individual event. A [[OpenTelemetry Checkout Traces#Draw one attempt|trace]] can place that event inside one customer journey.[^focus]
+
+## Count a decision
+
+A counter adds nonnegative amounts. Adding one for each of accepted, sold_out and accepted gives two accepted attempts and one refusal. The attribute called outcome separates the two totals.[^focus]
+
+Use [[OpenTelemetry Checkout Traces#Build a local recorder|the pinned installation]]. Save `count.mts` beside the first file. A meter creates measuring instruments. Our local reader asks for their accumulated values once. The two empty [[Programming Fundamentals First Words#Method|methods]] tell the reader it has no external work to flush or close. The logger sends event bodies to a separate in-memory list.
+
+
+```ts
+import { LoggerProvider, SimpleLogRecordProcessor,
+  InMemoryLogRecordExporter } from "@opentelemetry/sdk-logs"
+import { MeterProvider, MetricReader } from "@opentelemetry/sdk-metrics"
+import { resourceFromAttributes } from "@opentelemetry/resources"
+
+const resource = resourceFromAttributes({ "service.name": "olive" })
+const logs = new InMemoryLogRecordExporter()
+const loggerProvider = new LoggerProvider({ resource,
+  processors: [new SimpleLogRecordProcessor({ exporter: logs })] })
+const logger = loggerProvider.getLogger("orders")
+class LocalReader extends MetricReader {
+  async onForceFlush() {}
+  async onShutdown() {}
+}
+const reader = new LocalReader({})
+const meters = new MeterProvider({ resource, readers: [reader] })
+const meter = meters.getMeter("orders")
+const attempts = meter.createCounter("kitchen.attempts")
+const wait = meter.createHistogram("kitchen.wait", { unit: "ms" })
+
+function order(ms: number, available: boolean) {
+  const outcome = available ? "accepted" : "sold_out"
+  attempts.add(1, { outcome })
+  wait.record(ms)
+  logger.emit({ body: outcome })
+}
+order(10, true)
+order(20, false)
+order(90, true)
+await loggerProvider.forceFlush()
+console.log(logs.getFinishedLogRecords().map(log => log.body))
+const result = await reader.collect()
+for (const scope of result.resourceMetrics.scopeMetrics) {
+  for (const metric of scope.metrics) {
+    for (const p of metric.dataPoints) console.log(metric.descriptor.name, p.attributes, p.value)
+  }
+}
+await Promise.all([meters.shutdown(), loggerProvider.shutdown()])
+```
+
+Run `node count.mts`. Run the same strict check as before with `count.mts` as the filename. Restart to reset both stores.
+
+> [!ai] Verified
+> Node 24.22.3 and strict TypeScript 7.1.2 with SDK 3.2.0 returned the three event bodies in order, accepted 2, sold_out 1 and wait count 3, sum 120, min 10, max 90.
+
+Read the loops from outside in. One resource identifies Olive. Within it a scope identifies the measuring code, orders. Each metric has a name. Each point pairs its attribute set with its value. The empty set on wait pools both outcomes. You cannot recover which outcome took 90 from that summary alone.
+
+Suppose a customer retries the refused request and succeeds. Insert `order(30, true)` before flushing. Refusals fall from one in three attempts to one in four. No previous failure vanished. Counting distinct customers would require separate customer records. To measure waiting customers, track arrivals and departures with a quantity that can decrease. An arrivals counter would only grow.
+
+## Read the buckets
+
+A histogram counts observations in ranges called buckets. A millisecond is one thousandth of a second. For 10, 20 and 90 milliseconds, the sum is 120 and the mean is 40. One customer still waited more than 75.[^focus]
+
+#level/mid
+
+Look at boundaries and counts together. The range above 5 through 10 includes 10. The next range through 25 gets 20. The range above 75 through 100 gets 90. Replace 90 with 75. It moves down one bucket and the number strictly over 75 becomes zero. The upper edge belongs to its bucket. Repeat with 76 and the breach returns.
+
+For a pharmacy promise of at most 80 milliseconds, an observation in the last occupied range could be 76 or 90. Even the same summary can hide a different answer. Compare 76, 78, 90, 99 with 76, 82, 86, 99. Both sum to 343, have the same extremes and occupy the same bucket. Two versus three exceed 80. Add an edge at the promised limit or count breaches directly. See [[System Design Observability#Count slow requests hidden by the average]].
+
+## Keep a useful event
+
+A log body describes what happened, such as sold_out. A span reference can connect that record to one reservation. In this first file the logger receives only a body. Two accepted records look alike.[^focus]
+
+#level/senior
+
+A library has 20 branches and two outcomes. Grouping counts by branch and outcome permits 40 combinations. Adding a distinct borrowing ID for each of 10,000 loans can create 10,000 groups for those events. This number of distinct combinations is called cardinality. Each separate group needs bookkeeping. Keep bounded attributes for totals. For individual investigations attach the operation context as in [[OpenTelemetry Capstone - Kitchen Flight Recorder#Chapter 2 · Join the evidence]]. Omit borrower names and raw request bodies. Decide who may inspect logs and for how long before exporting them.
+
+## Check yourself
+
+A lab reports two sold-out events after the same customer retries, then one success. Give the attempt refusal fraction, the final customer result and a check for accidental double counting.
+
+> [!success]- Answer
+> Two of three attempts failed. One customer eventually succeeded. Run one attempt with a known result and check its group increases by one. If it rises by two, inspect both the wrapper and the worker for duplicate recording before blaming retries.
+
+[^focus]: [[src 2026-12-29 opentelemetry javascript signals]]
+
+> [!lesson-nav] OpenTelemetry · 2 of 6
+> [[OpenTelemetry Checkout Traces|← Previous]] · [[_OpenTelemetry|Topic map]] · [[OpenTelemetry Export During Outages|Next → Export During Outages]]

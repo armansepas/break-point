@@ -4,12 +4,12 @@ title: "Scaling Saffron Checkout Under Contention"
 description: "Make simultaneous retries safe and prove who gets the last bowl."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 scale pgupdate]]", "[[src 2026-12-29 scale drizzletx]]", "[[src 2026-12-29 scale drizzleinsert]]", "[[src 2026-12-29 scale hono]]", "[[src 2026-12-29 testing vitest]]"]
+sources: ["[[src 2026-12-29 olive failure drills]]", "[[src 2026-12-29 scale pg]]", "[[src 2026-12-29 scale pgupdate]]", "[[src 2026-12-29 scale drizzletx]]", "[[src 2026-12-29 scale drizzleinsert]]", "[[src 2026-12-29 scale hono]]", "[[src 2026-12-29 testing vitest]]"]
 created: 2026-12-29
 updated: 2026-12-29
 verified:
 review_after: 2027-01-29
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "GPT-6 · unknown · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [scaling-saffron, startup]
@@ -384,6 +384,71 @@ Both A and B see sold out on retry. Which step is probably happening too early?
 > Testing availability before recognizing the existing purchase rejects a legitimate replay. Resolve the scoped attempt and payload first. Keep the new purchase path safe under concurrent writes.
 >
 > [[Scaling Saffron Checkout Under Contention#Try the same request with three meanings|Review the reasoning]].
+
+## Refill between two attempts
+
+Mina wants two bowls when only one is left. Her request fails. A cook brings the stock count up to two and Mina retries. A network delay then sends another identical copy to a different API instance. Decide whether each submission should earn a new receipt before looking at the result.
+
+The key question is what survived the first refusal. `reserve` first inserts a provisional order. A failed stock check throws inside the [[Scaling Saffron PostgreSQL and Drizzle#Read the first change like a receipt|database transaction]]. The whole change rolls back, freeing the attempt. After a successful purchase the attempt persists, so the next copy finds the old receipt before checking remaining stock.
+
+Create `tests/integration/cross.test.ts` in a [[_Scaling Saffron#Run the failure drills|finished copy]]. Run `npm run test:integration`. Here A and B are separate request handlers with separate counters sharing the same database pool. The test represents a refill by setting the new total to two.
+
+```ts
+import { expect } from 'vitest'
+import { test } from './shop.ts'
+import { createApi } from '../../api/app.ts'
+
+test('a failed request, a refill and a replay through another copy', async ({ shop }) => {
+  const a = createApi(shop), b = createApi(shop)
+  const attempt = crypto.randomUUID()
+  const send = (app: typeof a, quantity: number) => app.request('/orders', {
+    method: 'POST', body: JSON.stringify({ attempt, quantity })
+  })
+  await shop.query('UPDATE stock SET remaining=1')
+  expect((await send(a, 2)).status).toBe(409)
+  expect((await shop.query('TABLE orders')).rowCount).toBe(0)
+  await shop.query('UPDATE stock SET remaining=2')
+  const first = await send(b, 2)
+  expect(first.status).toBe(201)
+  const retry = await send(a, 2)
+  expect(retry.status).toBe(200)
+  expect(await retry.json()).toEqual(await first.json())
+  expect((await send(b, 1)).status).toBe(409)
+  expect((await shop.query('TABLE orders')).rowCount).toBe(1)
+  expect((await shop.query('SELECT remaining FROM stock')).rows).toEqual([{remaining: 0}])
+  const metricsA = await (await a.request('/metrics')).text()
+  const metricsB = await (await b.request('/metrics')).text()
+  expect(metricsA).toContain('code="200"} 1')
+  expect(metricsA).not.toContain('code="201"')
+  expect(metricsB).toContain('code="201"} 1')
+  for (const m of [metricsA, metricsB]) expect(m).toContain('code="409"} 1')
+})
+```
+
+Read each status alongside remaining stock.
+
+| Handler and quantity | Result | Stock | Stored orders |
+| --- | --- | --- | --- |
+| A requests two | 409, insufficient | 1 | 0 |
+| B requests two after refill | 201, created | 0 | 1 |
+| A requests two again | 200, replay | 0 | 1 |
+| B requests one with the same identifier | 409, changed quantity | 0 | 1 |
+
+The two refusals need different explanations. The first concerns stock. The last concerns identity even if more food arrives. Trace [[Scaling Saffron Logs Metrics and Grafana#Two counters tell different stories|which counter recorded each]]. #level/senior
+
+A concert lottery may require a final refusal to remain final after the draw. That policy needs a durable negative decision with the draw identifier, submitted choices and result. A rollback that forgets every refusal would let the same application enter again after a seat opens. Reconsider the cost of storing refused attempts and their retention period before adopting that policy for ordinary lunches.[^drill]
+
+A browser silently resends a refused order tomorrow after a restock. State what the lab would permit and design a control if customers must reconfirm tomorrow’s price.
+
+> [!tip]- Hint
+> Which record would distinguish yesterday’s refusal from an unseen request? Which deadline belongs to the quoted price?
+
+> [!success]- Check your decision
+> After a refusal with no receipt the same attempt may buy food tomorrow. Require a current offer with an expiry and explicit confirmation for new purchases. Look up already accepted attempts first so an old valid receipt remains retrievable after expiry.
+>
+> [[Scaling Saffron Checkout Under Contention#Refill between two attempts|Return to the worked case]].
+
+[^drill]: [[src 2026-12-29 olive failure drills#Database and failures]].
 
 ## Check yourself
 

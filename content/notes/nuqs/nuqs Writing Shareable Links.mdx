@@ -75,6 +75,33 @@ A report pinned to 10 rows must stay at 10 when next year's default becomes 25. 
 
 A short public link can include a few filters. For a playlist of hundreds of tracks, try copying the longest link through the actual sharing channel and comparing the last track at the receiver. A truncated but still readable list can hide the loss. A stored playlist identifier makes the address shorter but requires another lookup and a decision about whether later edits should change the shared view. Preserve an immutable revision when the exact list matters. An old empty link cannot reveal whether the sender meant 10 or the current default. Keep a legacy route with its original interpretation if that distinction matters.
 
+## Short names on both sides
+
+A map uses `latitude` inside the program but publishes `lat`. The spelling map belongs to the writer and the reader. A perfectly readable `?lat=42` gives an empty latitude to a reader looking only for the long name.[^focus]
+
+Save this as `keys.ts`. Run `npx tsx keys.ts` from the project folder. Each run starts with fresh in-memory data.
+
+```ts
+import { createLoader, createSerializer, parseAsFloat } from 'nuqs/server'
+const model = { latitude: parseAsFloat, longitude: parseAsFloat }
+const urlKeys = { latitude: 'lat', longitude: 'lng' }
+const write = createSerializer(model, {
+  urlKeys, processUrlSearchParams: params => { params.sort(); return params }
+})
+const query = write('?z=3', { latitude: 42, longitude: 12 })
+console.log(query, createLoader(model)(query), createLoader(model, { urlKeys })(query))
+```
+
+> [!ai] Verified
+> Strict TypeScript 5.9.3 and tsx 4.23.16 on Node 24.22.3 with nuqs 2.10.3. The records and failures are invented for this exercise.
+
+The writer starts with zoom 3 and appends two coordinates. The processing function sorts names after the changes, producing `?lat=42&lng=12&z=3`. The first reader prints two null values. The second prints 42 and 12. Sorting helps compare otherwise identical links, but it cannot translate names. Apply the same naming policy in the hook that edits this map.
+
+In a published catalogue, changing `page` to `p` has a different cost. A reader opening `?page=4` with only the new mapping sees a missing value. Keep a legacy reader for the old spelling. For mixed links such as `?p=2&page=4` choose a rule first. If the new key wins, read 2 and remove the old field when producing the next link. A serializer that knows only p will otherwise preserve the unwanted page field as unrelated data.
+
+> [!question]- The raw address shows lat 42 and lng 12 but both controls show defaults. What two checks separate naming from number conversion?
+> Run the same reader on `?latitude=42&longitude=12`. If it succeeds, test the short link again with the shared mapping. If both fail, inspect the parser inputs before changing the URL writer.
+
 ## Check yourself
 
 Starting at `/books?p=7&q=old#top`, produce a link for the literal words `A & B` at page one. What survives?

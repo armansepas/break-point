@@ -1,0 +1,145 @@
+---
+id: opentelemetry/checkout-traces
+title: "OpenTelemetry Checkout Traces"
+description: "Follow one checkout into a kitchen worker and separate missing parent links from missing recordings."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 opentelemetry javascript signals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [opentelemetry, enriched, howto]
+---
+
+# OpenTelemetry Checkout Traces
+
+## 80/20
+
+Mina taps Place order in [[_Saffron]]. Checkout asks Olive to reserve a bowl. Three attempts later a cook reports one refusal. Which checkout received it? Recording “sold out” alone leaves three candidates. OpenTelemetry supplies tools to record and connect observations about running software. These observations are called telemetry.[^focus]
+
+## Draw one attempt
+
+A trace groups work for one attempt. A span describes one timed operation inside it. Imagine checkout A starts at 0 milliseconds and ends at 40. Its child, reserve B, starts at 5 and ends at 30. Both carry trace ID T. B records A as its parent.[^focus]
+
+Draw A as a line 40 squares long. Draw B below squares 5 through 30. B used 25 milliseconds inside those 40. Adding 40 and 25 would count the overlap twice. If an address check runs from 10 to 35 too, the two children occupy 30 distinct milliseconds together. Subtracting both durations would suggest negative time outside the children.
+
+A different customer can order the same bowl at millisecond 6. Matching by food or nearest timestamp can attach B to that customer. Match trace identity and parent instead. For an independent example, two exam uploads share a course and a filename. A scanner should inherit the submitting request's context even if the later upload finishes first. See [[System Design Observability#Follow an OpenTelemetry trace|a second service boundary]].
+
+**Check.** Two children share T but have different span IDs. Is one a retry? They could be two different tasks. Inspect the operations and attempt evidence before deciding.
+
+## Build a local recorder
+
+A tracer creates spans. The software development kit, or SDK, implements recording. A provider creates the tracer, a processor reacts when work ends and an exporter delivers the result. This exporter keeps a list in the program so you can inspect six finished spans without a dashboard.[^focus]
+
+Use Node 24.22.3 and npm. In a terminal create an empty folder and enter it. The first package supplies the application programming interface, abbreviated API. The others supply the implementation and checking tools. The final two SDK packages prepare for the next lesson.
+
+```sh
+mkdir olive-signals
+cd olive-signals
+npm init -y
+npm install --save-exact @opentelemetry/api@1.10.0 @opentelemetry/core@3.2.0 @opentelemetry/resources@3.2.0 @opentelemetry/sdk-trace@3.2.0 @opentelemetry/sdk-logs@3.2.0 @opentelemetry/sdk-metrics@3.2.0
+npm install -D --save-exact typescript@7.1.2 @types/node@26.6.12
+```
+
+Save this as `trace.mts`, a TypeScript module. Read `order(10, true)` as call the [[Programming Fundamentals First Words#Function|function]] with a sample wait and the [[Programming Fundamentals First Words#Boolean|yes or no value]] for availability. The wait is reserved for the metrics lesson. It never delays the program. Actual span durations describe local code execution.
+
+
+```ts
+import { ROOT_CONTEXT, trace, SpanStatusCode } from "@opentelemetry/api"
+import { W3CTraceContextPropagator } from "@opentelemetry/core"
+import { TracerProvider, SimpleSpanProcessor, InMemorySpanExporter,
+  AlwaysOffSampler, AlwaysOnSampler } from "@opentelemetry/sdk-trace"
+import { resourceFromAttributes } from "@opentelemetry/resources"
+
+const resource = resourceFromAttributes({ "service.name": "olive" })
+const spans = new InMemorySpanExporter()
+const provider = new TracerProvider({ resource,
+  sampler: process.argv.includes("off") ? new AlwaysOffSampler() : new AlwaysOnSampler(),
+  spanProcessors: [new SimpleSpanProcessor({ exporter: spans })] })
+const tracer = provider.getTracer("orders")
+const wire = new W3CTraceContextPropagator()
+function order(ms: number, available: boolean) {
+  const root = tracer.startSpan("checkout", {}, ROOT_CONTEXT)
+  const headers: Record<string, string> = {}
+  wire.inject(trace.setSpan(ROOT_CONTEXT, root), headers, {
+    set: (h, k, v) => { h[k] = v }
+  })
+  // Simulate a receiving worker with only the delivered headers.
+  if (process.argv.includes("lose")) delete headers.traceparent
+  const parent = wire.extract(ROOT_CONTEXT, headers, {
+    keys: Object.keys, get: (h, k) => h[k]
+  })
+  const child = tracer.startSpan("reserve", {}, parent)
+  const outcome = available ? "accepted" : "sold_out"
+  try {
+    child.setAttribute("outcome", outcome)
+    if (!available) child.setStatus({ code: SpanStatusCode.ERROR })
+    console.log(outcome, child.spanContext().traceId === root.spanContext().traceId)
+  } finally {
+    child.end()
+    root.end()
+  }
+}
+
+order(10, true)
+order(20, false)
+order(90, true)
+await provider.forceFlush()
+const finished = spans.getFinishedSpans()
+console.log("spans", finished.length)
+console.log("linked", finished.filter(s => s.name === "reserve" &&
+  finished.some(p => p.name === "checkout" &&
+    p.spanContext().spanId === s.parentSpanContext?.spanId)).length)
+await provider.shutdown()
+```
+
+```sh
+npx tsc --strict --types node --skipLibCheck --module nodenext --target es2023 --noEmit trace.mts
+node trace.mts
+node trace.mts lose
+node trace.mts off
+```
+
+The checker examines your file without writing new files. Every run starts with an empty list. The resource describes the producer, Olive. The tracer name identifies the part of the program doing the recording. The attribute `outcome` describes one reservation. The lab treats refusal as an error for the reservation operation. A stock enquiry that correctly reports zero could reasonably finish normally.
+
+## Carry the parent
+
+Context carries information about the current work. Injection writes a representation into outgoing message fields called headers. Extraction reads those fields on arrival. With `traceparent` present, reserve can name checkout as its parent.[^focus]
+
+#level/mid
+
+1. `ROOT_CONTEXT` starts with no caller. `trace.setSpan` returns a context containing checkout. The example passes it explicitly.
+2. `Record<string, string>` describes an [[Programming Fundamentals First Words#Object|object]] whose names and values are text. The setter writes a field, for example `headers["traceparent"]`. The getter reads it. The receiver begins with empty context so it cannot accidentally inherit the sender's local state.
+3. The conditional expression after `available` picks accepted for true and sold_out otherwise. The equality check compares trace IDs. The `finally` block ends both operations even when the protected code throws.
+4. After requesting a flush of pending work, count finished records. For each reservation, `some` asks whether any checkout has the exact parent ID it recorded. Inspect the list before shutting down the provider.
+
+Predict the second run. Removing one header leaves both operations executable. Each receiver now starts a new trace. All three comparisons become false, yet six finished spans remain. Restore the header and expect three matching parents. A shared trace ID alone would also fit siblings. The parent test distinguishes them.
+
+**Transfer.** A print service sends two jobs to a [[Programming Fundamentals First Words#Queue|queue]]. Both workers start later. Copy the context into each job separately. If one shared variable holds the latest parent, both jobs can appear under job two. Test reversed completion and assert the exact expected parent for each job. A trace identifier supplies no permission to read the printed file.
+
+## Choose what to record
+
+Sampling decides which work to record or export. Here `off` selects a sampler that drops every span. IDs still travel, so the three comparisons are true while the finished list is empty.[^focus]
+
+#level/senior
+
+> [!ai] Verified
+> Node 24.22.3, strict TypeScript 7.1.2, API 1.10.0 and SDK 3.2.0 produced six spans and three links normally, six and zero with lose, zero and zero with off. Normal outcomes were accepted, sold_out, accepted.
+
+At a ticket office assume 100 attempts, one failure and a budget for ten detailed histories. Choosing the first ten before results arrive can miss failure 97. Choosing after completion could retain it, but someone must hold enough data until the result arrives. A later collector cannot recover spans dropped at the start. Keep a separate [[OpenTelemetry Counts and Kitchen Logs#Count a decision|attempt count]] for the denominator.
+
+## Check yourself
+
+Build a fourth call with unavailable stock. Diagnose four true comparisons and an empty list. Would adding more header fields help?
+
+> [!success]- Answer
+> Add `order(15, false)` before the flush. Expect eight spans and four parent matches under normal recording. Check the sampler first with the off control, then processor wiring and export completion. Extra fields cannot make a dropped span appear.
+
+[^focus]: [[src 2026-12-29 opentelemetry javascript signals]]
+
+> [!lesson-nav] OpenTelemetry · 1 of 6
+> [[_OpenTelemetry|← Previous]] · [[_OpenTelemetry|Topic map]] · [[OpenTelemetry Counts and Kitchen Logs|Next → Counts and Kitchen Logs]]

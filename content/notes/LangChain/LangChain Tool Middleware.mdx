@@ -1,0 +1,147 @@
+---
+id: langchain/tool-middleware
+title: "LangChain Tool Middleware"
+description: "Distinguish denied reads from failed lookups and unsupported replies."
+type: concept
+sources: ["[[src 2026-12-29 langchain handler control]]"]
+status: draft
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+aliases: []
+levels: [junior, mid, senior]
+tags: [langchain, enriched]
+---
+
+# LangChain Tool Middleware
+
+Mina sees **Preparing** on Saffron. The assistant says **Delivered**. Ali asks for her order and gets the same sentence. We need two pieces of evidence. Did the assistant read a record it should never have seen? Did it ignore a record it was allowed to see?
+
+## 80/20
+
+Middleware is code placed around another operation. A tool is a function the assistant can ask to run. For order 7 we can call the function once for Mina and zero times for Ali, then compare the proposed sentence with the actual reply. LangChain calls this control point `wrap_tool_call`.[^focus]
+
+## Count the reads
+
+A handler performs the next step. Calling `handler(request)` here runs the lookup. Returning an answer directly skips it. The [[LangChain Saffron Support Tools#Bind the caller once|account supplied by the application]] stays outside the model’s proposed arguments. The model can suggest 7 but cannot sign in as Mina.[^focus]
+
+Try the simplest design on paper. Read 7, then replace the answer with Unknown for Ali. Ali sees Unknown, but a record of reads contains 7. Move the check ahead of the lookup. Now the screen is identical and the record is empty. If a downstream service records every read, only the second design prevents disclosure to that service.
+
+```mermaid
+flowchart LR
+  A["Request a"] --> B{"Mina and order 7?"}
+  B -->|Yes| C["Read once"]
+  B -->|No| D["Unknown for a"]
+  C -->|Timeout| D
+  C -->|Success| E["Preparing for a"]
+```
+
+The wrapper chooses whether to enter the handler. The account rule and timeout response belong to this exercise.[^focus]
+
+## Run a scripted conversation
+
+A script supplies the same deliberately wrong final sentence every time. That lets us change the caller alone. Start in an empty directory on Python 3.12. Save the next Python block as `gate.py`. Run the last command again to reset all records.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6
+.venv/bin/python gate.py
+```
+
+Read `@tool` as “expose the function below as a tool.” The inner functions retain the values from this particular call to `run`. Each run starts with an empty list. `append` adds one entry even when the lookup later fails. `assert` stops the test on a false prediction. The [[LangChain Agents and Tool Messages#Trace one read request|call ID]] joins request a to reply a.[^focus]
+
+```python
+from langchain.agents import create_agent
+from langchain.agents.middleware import wrap_tool_call
+from langchain.tools import tool
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage, ToolMessage
+
+class Script(FakeMessagesListChatModel):
+    def bind_tools(self, tools, **options):
+        return self  # Calls are already written below.
+
+def run(account, number, online=True):
+    reads = []
+
+    @tool
+    def status(number: str) -> str:
+        """Read the current stage of an allowed order."""
+        reads.append(number)
+        if not online:
+            raise TimeoutError
+        return "Preparing"
+
+    @wrap_tool_call
+    def guard(request, handler):
+        call = request.tool_call
+        if (account, call["args"].get("number")) == ("Mina", "7"):
+            try:
+                return handler(request)
+            except TimeoutError:
+                pass
+        return ToolMessage(content="Unknown", tool_call_id=call["id"])
+
+    model = Script(responses=[
+        AIMessage(content="", tool_calls=[
+            {"name": "status", "args": {"number": number}, "id": "a"}
+        ]),
+        AIMessage(content="Delivered")
+    ])
+    agent = create_agent(model, tools=[status], middleware=[guard])
+    messages = agent.invoke({"messages": [
+        {"role": "user", "content": "Where is my order?"}
+    ]})["messages"]
+    result = messages[-2]
+    assert isinstance(result, ToolMessage) and result.tool_call_id == "a"
+    assert messages[-1].content == "Delivered"
+    return reads, result.content
+
+assert run("Mina", "7") == (["7"], "Preparing")
+assert run("Ali", "7") == ([], "Unknown")
+assert run("Mina", "8") == ([], "Unknown")
+assert run("Mina", "7", False) == (["7"], "Unknown")
+print("four paths passed")
+```
+
+> [!ai] Verified on Python 3.12.10 with the versions above
+> The script printed `four paths passed`. The order, identity and outage are synthetic. Saffron’s actual stage names come from `stages` in `apps/docs/src/app/saffron/order.ts`. The local model cycles through our messages. It cannot measure how often a model chooses the right tool.
+
+## Read the evidence before showing text
+
+The last message is a proposal. The previous message in this fixed four-message exchange contains the tool result. For Mina the sequence is question, request a, Preparing for a, Delivered. Python counts backwards from the end with `-1` and `-2`. Returning the final message would fail all four cases. Present the controlled stage directly. In a longer conversation match replies by call ID and order, since a second tool can move the first reply away from position `-2`.[^focus]
+
+#level/mid
+
+Change just `online` to false. The handler records 7 and raises a timeout. The wrapper leaves the exception branch and returns Unknown. A denied request produces the same display with no read. Check the count before debugging the connection. Keep the reason in restricted service diagnostics so the public answer need not reveal which records exist.
+
+For a single tracking button, call an owner-scoped lookup directly. It needs one check and no generated sentence. A support conversation that can choose between policy search and tracking benefits from intercepting proposed calls. Adding policy search changes the rule. Dispatch by tool name first and give each tool its own allowed inputs. A check on the number alone could admit an unrelated operation on 7. Keep enforcement inside the service too, since a direct caller can skip agent middleware.
+
+## When a retry changes the result
+
+A retry calls the handler again. A library catalogue may tolerate two reads after a timeout. A reservation desk may issue two holds. The difference is what remains after the first attempt.[^focus]
+
+#level/senior
+
+A catalogue lookup sees a timeout then “available.” The counter goes from zero to one to two. With a budget of two attempts, stop there. Now suppose the first call reserved the last copy and lost its reply. The second sees “unavailable.” Telling the patron they failed loses a real reservation. Store one operation reference with the hold, look it up before repeating and return the recorded outcome. If the desk cannot check, show pending and reconcile manually. See [[LangGraph Persistence and Recovery#Resume after a ticket was already printed|a lost acknowledgement]].
+
+Ordering matters even for reads. Put a saved-answer lookup outside the permission check and a hit for 7 can skip the check entirely. On paper warm the saved answer with Mina, then ask as Ali. A key of 7 alone returns Preparing with zero new reads. Check permission before reuse, include the allowed account and record version in the key, and discard entries after access changes. Repeat both callers and check the text as well as the count.
+
+## Check yourself
+
+A help desk adds a second allowed pair, Ali and 9. Build a rule that admits both owners and rejects the two swapped pairs. Then diagnose a trace where Ali sees Preparing for 7 with zero reads. Decide whether to retry a timed-out change of address.
+
+> [!tip]- Hints
+> Write the four account and number combinations. Then ask which paths can produce text without entering the handler.
+
+> [!success]- Worked answer
+> Replace the equality in [[LangChain Tool Middleware#Count the reads|the gate]] with `(account, call["args"].get("number")) in {("Mina", "7"), ("Ali", "9")}`. Both valid pairs should return their own one-element list and Preparing. The swaps must return an empty list and Unknown. Two separate membership tests admit all four combinations.
+>
+> Compare the actual tool reply to the display. Unknown followed by Preparing points to the renderer or generated sentence. Preparing inside the reply with no read suggests a reused answer. Clear saved answers, move the check ahead of reuse and rerun both orders. For an address change, check the saved operation and current address before any repeat. [[LangChain Tool Middleware#When a retry changes the result|Repeated writes]] can outlive the first failed response.
+
+[^focus]: [[src 2026-12-29 langchain handler control#Evidence|LangChain 1.7.1 and langchain-core 1.9.8]]
+
+> [!lesson-nav] LangChain · 14 of 15
+> [[LangChain Choosing a Chain or Agent|← Previous]] · [[_LangChain|Topic map]] · [[LangChain What Is New|Next → What Is New]]

@@ -1,0 +1,118 @@
+---
+id: postgresql/first-cluster-and-schemas
+title: "PostgreSQL First Cluster and Schemas"
+description: "Find the server, database, schema and effective role behind a query. Run the same lookup under two identities and explain why the visible answer changes."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 postgresql production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [postgresql, enriched, howto]
+---
+
+# PostgreSQL First Cluster and Schemas
+
+## 80/20
+
+Find the server, database, schema and effective role behind a query. Run the same lookup under two identities and explain why the visible answer changes.[^focus] [Check yourself](#check-yourself)
+
+A kitchen printer receives a sample allergy label for a real meal. Support pastes exactly the same query into an administrator console and sees a different label. Nobody changed the meal. Before blaming replication, find out what each query actually named.
+
+## Start a private server
+
+PostgreSQL is a server that accepts requests from clients. The program `psql` is a client. A database cluster in PostgreSQL terminology is the collection of databases managed by a server instance. A single test server can therefore have a cluster without any replicas.[^focus]
+
+Use a terminal with [[Saffron Docker Services|Docker]] and OpenSSL. The command generates a temporary bootstrap password, publishes no host ports and disables the container’s external network. The packaged client runs inside the same container through its local socket. Use only this isolated fixture. Its bootstrap account has administrative powers.
+
+```sh
+docker run --rm -d --name bp-pg --network none \
+  -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" postgres:19.0
+docker exec bp-pg pg_isready -U postgres
+docker exec -it bp-pg psql -X -U postgres -d postgres
+```
+
+Wait for startup and repeat the readiness check if necessary. If the client exits during first initialization, wait for the final server startup in `docker logs bp-pg` and reconnect. In the client run `\conninfo`, then `SELECT version();`. A backslash command is interpreted by psql. SQL ends in a semicolon and is sent to the server. The `-X` flag ignores personal psql initialization files for reproducibility.
+
+A connection chooses one database. Within that database, a schema groups named objects. The same table name can exist once under live and once under training. A role is a named identity or set of privileges. Its permissions influence which objects a command can resolve and use. Review [[SQL Tables and Keys#Keep names separate from identity]] before treating two equal row IDs as the same customer record.
+
+## Make the wrong label appear
+
+The search path is an ordered list of schemas for unqualified names. With training before live, `meal` can mean `training.meal`. A qualified name such as `live.meal` specifies the namespace directly. Predict the text from each SELECT before running this transaction.
+
+
+```sql
+SELECT current_database(), current_user, current_schema();
+SHOW search_path;
+BEGIN;
+CREATE SCHEMA live;
+CREATE SCHEMA training;
+CREATE TABLE live.meal(id integer PRIMARY KEY, label text NOT NULL);
+CREATE TABLE training.meal(LIKE live.meal INCLUDING ALL);
+INSERT INTO live.meal VALUES(7,'allergy checked');
+INSERT INTO training.meal VALUES(7,'sample');
+SET LOCAL search_path=training,live;
+SELECT label FROM meal WHERE id=7;
+SELECT label FROM live.meal WHERE id=7;
+SELECT current_schemas(true);
+CREATE ROLE bp_printer NOLOGIN;
+GRANT USAGE ON SCHEMA live TO bp_printer;
+GRANT SELECT ON live.meal TO bp_printer;
+SET LOCAL ROLE bp_printer;
+SELECT session_user,current_user,current_schema();
+SELECT label FROM meal;
+SELECT has_table_privilege(current_user,'live.meal','UPDATE');
+ROLLBACK;
+SELECT to_regclass('live.meal');
+```
+
+
+Read the trace in layers.
+
+1. In a new lab the database and login are postgres. The usual path contains a per-user entry and public. A missing schema for the role is skipped.
+2. The two tables both contain row 7. The unqualified lookup under the local path returns **sample**. The qualified lookup returns **allergy checked**. Both are correct results for different objects. The implicit system catalogue also appears in the effective path.
+3. The temporary printer role has usage on live and select on its table. It lacks usage on training. The original login stays postgres while the current role changes. With the same configured path, live is now its first usable schema. The query returns **allergy checked**. The update privilege check is false.
+4. ROLLBACK removes the lab schemas and role, restores session settings and undoes inserted rows. The final lookup returns NULL for the absent table. If you interrupt the script, issue ROLLBACK before trying again.
+
+Type `\q` to leave psql. When you finish the chapter, run `docker stop bp-pg` in your terminal. The container and disposable data are removed. To keep exploring, start a fresh server and replay the setup rather than pointing these scripts at an existing database.
+
+## Decide which checks belong together
+
+#level/mid
+
+A reporting service can connect successfully yet fail at `SELECT * FROM live.meal`. Permission to enter a database, permission to use a schema and permission to read a table are separate. For a clean negative test, repeat the transaction without granting SELECT. The role can now resolve the schema but a read fails with a permission error. Roll back before issuing further ordinary statements. Restore SELECT and change only the row policy in [[PostgreSQL Roles and Row Security#Test as the application role]]. A successful query returning zero rows is a new symptom.
+
+A warehouse loader creates a replacement table each night. The report can read yesterday’s table but receives permission denied after the swap. Compare the owner and privileges on the two object identities. A grant on an existing table cannot guarantee future tables have it. Default privileges govern future objects created by the relevant role. Apply them for the identity that actually creates those objects and repair earlier objects separately. Verify using a restricted login and a test object created by the real migration role.
+
+## Investigate a pooled connection
+
+#level/senior
+
+A pool lends one server session to multiple requests. A session-level search path left by request A can affect request B. The lab used SET LOCAL inside a transaction so the setting ends at that transaction boundary. Test a pair of different tenants on the **same** backend, then repeat on separate backends. Capture the effective identity and object before each access.
+
+```sql
+SELECT pg_backend_pid(),current_database(),session_user,current_user,
+       current_schemas(true),to_regclass('meal');
+```
+
+For a fixed safety-critical object use an explicit schema and restrict who can create objects there. Allowing untrusted writers in a searched schema grants influence over lookup of names including functions. Qualifying a table alone does not review every other name in a privileged routine. See [[PostgreSQL Functions and Triggers#Choose who runs the code]] and [[PostgreSQL Connection Pools and Session State#Budget backends across the fleet]].
+
+## Check yourself
+
+1. Repeat the example with live first. Then remove schema usage while keeping the table grant. Predict the qualified and unqualified behavior for the printer.
+2. A developer says a wrong label proves replica lag. Specify an observation that would falsify that claim. What if the same fully qualified object and user still return different answers?
+
+> [!tip]- Hint
+> Compare the server session, role, object and transaction snapshot in that order. A grant on a table cannot supply missing namespace access.
+
+> [!success]- Worked solution
+> With both grants, live first resolves to the real label for both users. Without usage, the printer cannot use live. Direct access is denied and unqualified lookup cannot find either lab table. Capture both object identities on one server with stable data. If changing only the path changes the selected object, replication is unnecessary to explain the incident. If object and identity agree, inspect [[PostgreSQL MVCC and Snapshots#Why a second read changed]] before comparing standby replay.
+
+[^focus]: [[src 2026-12-29 postgresql production workflows#Cluster]]
+
+> [!lesson-nav] PostgreSQL · 1 of 27
+> [[_PostgreSQL|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Types and Time Zones|Next → Types and Time Zones]]

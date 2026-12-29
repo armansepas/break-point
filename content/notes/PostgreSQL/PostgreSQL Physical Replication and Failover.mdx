@@ -76,6 +76,31 @@ A primary confirms order 12 while an asynchronous standby has replayed only thro
 >
 > Revisit [[PostgreSQL Physical Replication and Failover#Choose what commit must wait for|Choose what commit must wait for]], then [[PostgreSQL WAL and Point in Time Recovery#Find the missing recovery segment|find the missing recovery segment]].
 
+## Find the largest gap
+
+A sender has four positions for one history. A log position names a byte location. Its digits here are hexadecimal, so 0/100 represents 256 bytes and 0/F0 represents 240. Simulate the sample without a second server.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+WITH sample(sent,written,flushed,replayed) AS (
+ VALUES ('0/100'::pg_lsn,'0/F0'::pg_lsn,'0/E0'::pg_lsn,'0/A0'::pg_lsn)
+)
+SELECT pg_wal_lsn_diff(sent,written),pg_wal_lsn_diff(written,flushed),
+       pg_wal_lsn_diff(flushed,replayed) FROM sample;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The differences were 16, 16 and 64 bytes. Most of this gap is between durable flush and replay. A network upgrade alone would leave the already received work waiting to be applied.
+
+**Change the requirement.** A receipt committed at 0/D0. Which evidence supports durability and which supports visibility?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Standby Reads and WAIT#Verify the stale read]] to test the missing assumption.
+
+> [!success]- Worked answer
+> The reported flush at 0/E0 is past the requested 0/D0 on this history, but replay at 0/A0 is short. A customer can still see an older result. Wait for replay on the chosen reader or route to an authoritative server. The arithmetic does not test a real promotion.
+
 ## Check yourself
 
 > [!question]- What does a physical standby receive?
@@ -94,5 +119,5 @@ A primary confirms order 12 while an asynchronous standby has replayed only thro
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 18 of 21
+> [!lesson-nav] PostgreSQL · 23 of 27
 > [[PostgreSQL WAL and Point in Time Recovery|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Standby Reads and WAIT|Next → Standby Reads and WAIT]]

@@ -1,0 +1,202 @@
+---
+id: opentelemetry/interview/trace-relationships
+title: "OpenTelemetry Interview - Trace Relationships"
+description: "Twelve worked interview questions about trace relationships."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 opentelemetry javascript signals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+questions: 12
+aliases: []
+tags: [opentelemetry, enriched, interview]
+---
+
+# OpenTelemetry Interview - Trace Relationships
+
+Give a prediction and the evidence you would check before opening each answer.[^focus]
+
+[^focus]: [[src 2026-12-29 opentelemetry javascript signals]]
+
+## Easy
+
+### Q1 · easy · One checkout starts one reservation inside it. How many traces and spans describe this connected attempt?
+
+> [!tip]- Hint
+> Count customer attempts, then timed operations.
+
+> [!success]- Answer
+> **Short answer:** One trace with two spans.
+>
+> **Why:** Checkout and reservation have separate operation identities but belong to one history.
+>
+> **Common wrong answer:** Two operations require two traces. That loses their shared history.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Draw one attempt]]
+
+### Q2 · easy · Checkout A starts reserve B. Which identifier belongs in B’s parent field?
+
+> [!tip]- Hint
+> Find the operation that directly started B. Which ID names just that operation?
+
+> [!success]- Answer
+> **Short answer:** Use A’s span ID.
+>
+> **Why:** The trace ID groups the whole attempt. The span ID identifies the caller inside it.
+>
+> **Common wrong answer:** Use the order number. It can survive several attempts.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Draw one attempt]]
+
+### Q3 · easy · A local exporter keeps six finished spans in memory. What survives a fresh process in this lab?
+
+> [!tip]- Hint
+> Locate the list. Is anything written to disk?
+
+> [!success]- Answer
+> **Short answer:** The new process starts empty.
+>
+> **Why:** Each run constructs a new in-memory exporter. Its later six records are new observations.
+>
+> **Common wrong answer:** Expect twelve. That assumes persistent storage.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Build a local recorder]]
+
+## Medium
+
+### Q4 · medium · Checkout takes 40 ms and its only child runs from 5 to 30 ms inside it. How long does the customer wait for checkout? #level/mid
+
+> [!tip]- Hint
+> Draw the outer interval. Where do the 25 child milliseconds fall?
+
+> [!success]- Answer
+> **Short answer:** Checkout lasts 40 ms.
+>
+> **Why:** The child occupies 25 of those milliseconds. The other 15 lie outside the child.
+>
+> **Common wrong answer:** Add the durations to get 65. This counts the child twice.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Draw one attempt]]
+
+### Q5 · medium · A worker receives only message headers. Which actions let it continue the sender’s trace? #level/mid
+
+> [!tip]- Hint
+> Inspect the outgoing fields. Then find the parent supplied when work starts.
+
+> [!success]- Answer
+> **Short answer:** Inject the sender context, extract it on receipt and pass it to the worker span.
+>
+> **Why:** The receiver begins with no caller. The delivered field carries the relationship across that gap.
+>
+> **Common wrong answer:** Use the same operation name. Many requests share it.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Carry the parent]]
+
+### Q6 · medium · Two spans share one trace ID. What additional evidence establishes a direct parent relationship? #level/mid
+
+> [!tip]- Hint
+> Consider two siblings. Which value would distinguish them from parent and child?
+
+> [!success]- Answer
+> **Short answer:** Compare the child’s recorded parent ID with the proposed parent’s span ID.
+>
+> **Why:** Siblings also share the trace but refer to their common parent.
+>
+> **Common wrong answer:** Trace equality proves direct descent. It proves only grouping.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Carry the parent]]
+
+### Q7 · medium · Olive records an accepted reservation. Where should the service name and individual outcome go? #level/mid
+
+> [!tip]- Hint
+> Which value stays fixed across a refusal? Which changes per operation?
+
+> [!success]- Answer
+> **Short answer:** Put Olive on the resource and the outcome on the reservation span.
+>
+> **Why:** The resource describes the emitting service. Each operation has its own result.
+>
+> **Common wrong answer:** Set the service name to accepted. That splits one service by result.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Build a local recorder]]
+
+## Hard
+
+### Q8 · hard · Three checkouts yield six spans but no matching parents after a forwarding change. Which comparison locates a stripped header? #level/senior
+
+> [!tip]- Hint
+> Compare the same message on both sides. What field carries the relationship?
+
+> [!success]- Answer
+> **Short answer:** Inspect traceparent at sender exit and receiver entry.
+>
+> **Why:** Present before forwarding and absent afterward isolates that hop. Restore it and expect three parent matches.
+>
+> **Common wrong answer:** Increase the recording rate. All six operations already arrived.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Carry the parent]]
+
+### Q9 · hard · All three local trace ID comparisons pass but the exporter is empty under AlwaysOffSampler. Why? #level/senior
+
+> [!tip]- Hint
+> Separate carrying an identity from retaining a record. Which did the comparison test?
+
+> [!success]- Answer
+> **Short answer:** The sampler dropped recordings while context still travelled.
+>
+> **Why:** The lab compares live IDs before examining finished spans. Turn recording back on to check the exporter.
+>
+> **Common wrong answer:** The worker must have lost the header. That would break equality in this fixture.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Choose what to record]]
+
+### Q10 · hard · SDK 3.2.0 reports that the exporter property is missing when passed an exporter directly. How do you repair and verify it? #level/senior
+
+> [!tip]- Hint
+> Read the expected argument type. Then check actual records after compilation.
+
+> [!success]- Answer
+> **Short answer:** Pass an options object with an exporter property to SimpleSpanProcessor.
+>
+> **Why:** The old positional value lacks the required field. Compile and confirm six spans and three parent matches.
+>
+> **Common wrong answer:** Cast away the diagnostic. That leaves the wrong runtime shape.
+>
+> **Learn it:** [[OpenTelemetry What Is New#Repair a constructor]]
+
+## Expert
+
+### Q11 · expert · A budget permits ten of 100 histories. Failure 97 is discovered only at completion. Can saving the first ten guarantee its retention? #level/senior
+
+> [!tip]- Hint
+> Mark when the outcome becomes known. What evidence has already been discarded?
+
+> [!success]- Answer
+> **Short answer:** No. Choose after completion if retaining failures matters and budget for pending data.
+>
+> **Why:** A later decision needs earlier spans available. Keep separate attempt counters when limiting histories.
+>
+> **Common wrong answer:** Recover discarded spans downstream. They were never exported.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Choose what to record]]
+
+### Q12 · expert · Two print jobs finish in reverse order and both point to the second submitter. What should change and how would you test it? #level/senior
+
+> [!tip]- Hint
+> Locate shared mutable state. Compare the expected parent for each message independently.
+
+> [!success]- Answer
+> **Short answer:** Carry a separate context with each job and assert the precise parent on reversed completion.
+>
+> **Why:** The latest shared parent can overwrite the first. A mere count of two valid links can still pass.
+>
+> **Common wrong answer:** Force sequential processing. That hides the defect and sacrifices concurrency.
+>
+> **Learn it:** [[OpenTelemetry Checkout Traces#Carry the parent]]
+
+> [!lesson-nav] OpenTelemetry Interview · 1 of 2
+> [[_OpenTelemetry Interview|← Previous]] · [[_OpenTelemetry Interview|Interview map]] · [[OpenTelemetry Interview - Measurements and Delivery|Next → Measurements and Delivery]]

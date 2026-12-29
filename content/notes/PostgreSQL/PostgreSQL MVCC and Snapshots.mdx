@@ -91,6 +91,31 @@ A report counts eight orders. A new order commits between that count and a separ
 >
 > Revisit [[PostgreSQL MVCC and Snapshots#Why a second read changed|Why a second read changed]], then [[PostgreSQL Standby Reads and WAIT#Wait on the reader that matters|wait on the reader that matters]].
 
+## Choose a report boundary
+
+An auditor needs a stable count, while a live arrivals board should show the latest arrival. Run the same two reads at both isolation levels before choosing.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. In session A first run `CREATE TABLE report_probe(id int PRIMARY KEY);` outside a transaction. Use a second connection B to the same database. In A run this block one line at a time. After the first count run `INSERT INTO report_probe VALUES(1);` in B with automatic commit. Finish A. Run `TRUNCATE report_probe;` in A and repeat with READ COMMITTED in place of REPEATABLE READ. Finish with `DROP TABLE report_probe;`.
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM report_probe;
+SELECT count(*) FROM report_probe;
+COMMIT;
+SELECT count(*) FROM report_probe;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Repeatable Read returned 0, 0, 1. The new arrival stayed outside the first snapshot until commit. Read Committed returned 0, 1, 1 because the second statement took a fresh snapshot. No row was lost in either run.
+
+**Change the requirement.** What happens if B commits after A begins but before its first read? Choose a design for each display.
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Serializable Transactions and Retries#Reproduce write skew]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Both first reads now see one. For a consistent audit keep related queries in one bounded stable snapshot. For live arrivals use fresh reads. A snapshot cannot by itself enforce a cross-row rule when two readers later act on their earlier observations.
+
 ## Check yourself
 
 > [!question]- What does an MVCC snapshot decide?
@@ -109,5 +134,5 @@ A report counts eight orders. A new order commits between that count and a separ
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 1 of 21
-> [[_PostgreSQL|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Serializable Transactions and Retries|Next → Serializable Transactions and Retries]]
+> [!lesson-nav] PostgreSQL · 6 of 27
+> [[PostgreSQL Listen Notify and Outbox|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Serializable Transactions and Retries|Next → Serializable Transactions and Retries]]

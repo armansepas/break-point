@@ -97,6 +97,29 @@ A planned rewrite needs a second 40 GB copy, but the volume has only 25 GB free.
 >
 > Revisit [[PostgreSQL What Is New#Reclaim space during writes|Reclaim space during writes]], then [[PostgreSQL Online Schema Changes#Enforce before validating history|enforce before validating history]].
 
+## Verify the survivor set
+
+A rewrite reports ten surviving IDs. Test both the expected range and the missing members, rather than relying on the count.
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Insert this before DROP TABLE in the rewrite example.
+
+```sql
+SELECT count(*),min(id),max(id),sum(id) FROM sb_repack;
+SELECT id FROM generate_series(91,100) AS expected(id)
+EXCEPT SELECT id FROM sb_repack;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> The report gave ten, minimum 91, maximum 100 and sum 955. EXCEPT returned no missing expected IDs. Combined with the primary key and count this establishes the exact surviving set in this fixture.
+
+**Change the requirement.** Suppose ID 95 was replaced by 105. What would each check report? Does that cover non-key data?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Scenario - Restore a Dropped Schema#Repair without charging again]] to test the missing assumption.
+
+> [!success]- Worked answer
+> The count stays ten. Maximum becomes 105, sum becomes 965 and the missing set contains 95. For a real table compare the payload by key too. Offsetting mistakes can preserve a total.
+
 ## Check yourself
 
 > [!question]- A table lost most of its rows and will refill tomorrow. Must you rewrite it tonight?
@@ -118,5 +141,5 @@ Compare [stable releases](https://www.postgresql.org/docs/current/release.html) 
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 21 of 21
-> [[PostgreSQL Logical Replication and Cutovers|← Previous]] · [[_PostgreSQL|Topic map]] · [[_PostgreSQL Interview|Next → PostgreSQL Interview]]
+> [!lesson-nav] PostgreSQL · 27 of 27
+> [[PostgreSQL Scenario - Restore a Dropped Schema|← Previous]] · [[_PostgreSQL|Topic map]] · [[_PostgreSQL Interview|Next → PostgreSQL Interview]]

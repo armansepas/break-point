@@ -75,6 +75,33 @@ A base backup precedes log segments A, B and C. The desired recovery point lies 
 >
 > Revisit [[PostgreSQL WAL and Point in Time Recovery#Prove a recovery target is reachable|Prove a recovery target is reachable]], then [[SQLite Readers Writers and Backups#Schedule a second writer|schedule a second writer]].
 
+## Watch an aborted write leave a log position
+
+A transaction creates a table and records an insert position. Roll it back. Should the server move its log address backward as the table disappears?
+
+Use a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|private PostgreSQL 19 server]]. Run the first SQL example in this chapter, then continue in that same session.
+
+```sql
+BEGIN;
+CREATE TABLE recovery_probe(id integer);
+INSERT INTO recovery_probe VALUES (1);
+SELECT pg_current_wal_insert_lsn() AS before_abort \gset
+ROLLBACK;
+SELECT to_regclass('recovery_probe') IS NULL AS gone,
+       pg_current_wal_insert_lsn() >= :'before_abort'::pg_lsn AS did_not_rewind;
+```
+
+> [!ai] Verified on PostgreSQL 19.0
+> Both checks returned true. The name vanished from the current schema and the insert position did not rewind. The psql command stores the address in a client variable so it outlives the transaction. A log position alone cannot certify a business commit.
+
+**Change the requirement.** A support ticket contains only a rising log address and a missing payment. Which evidence should come next?
+
+> [!tip]- Hint
+> Compare the result with the original requirement. Use [[PostgreSQL Scenario - Restore a Dropped Schema#Repair without charging again]] to test the missing assumption.
+
+> [!success]- Worked answer
+> Find the stable receipt reference, commit outcome and the endpoint serving the read. Unrelated transactions also move the address. Compare authoritative data before retrying. If a restore is necessary, inspect the recovered rows in isolation.
+
 ## Check yourself
 
 > [!question]- What makes logging write-ahead?
@@ -93,5 +120,5 @@ A base backup precedes log segments A, B and C. The desired recovery point lies 
 
 [^transfercase]: [[src 2026-12-15 postgresql server and operations]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] PostgreSQL · 17 of 21
+> [!lesson-nav] PostgreSQL · 22 of 27
 > [[PostgreSQL Online Schema Changes|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Physical Replication and Failover|Next → Physical Replication and Failover]]

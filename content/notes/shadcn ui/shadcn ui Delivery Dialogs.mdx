@@ -1,0 +1,141 @@
+---
+id: shadcn-ui/delivery-dialogs
+title: "shadcn ui Delivery Dialogs"
+description: "Mina types Desk, presses Escape and reopens the editor. If Desk replaced Lobby, the screen saved a change she never approved."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 shadcn-ui field guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [shadcn-ui, enriched]
+---
+
+# shadcn ui Delivery Dialogs
+
+## 80/20
+
+Mina types Desk, presses Escape and reopens the editor. If Desk replaced Lobby, the screen saved a change she never approved.[^focus]
+
+## Run the editor
+
+A dialog is a window over the page. Here the underlying receipt stays visible but unavailable until the window closes. The trigger is the control that opens it. The title names it and the description explains its purpose. The application owns the meeting point. The dialog controls the interaction around it.[^1]
+
+Use [[shadcn ui Local Components#Install one local button|the Vite project and generated files]]. Replace `src/main.tsx` with this complete entry. In [[React State and Rendering#Preparing a new screen|React state]], a pair such as `[saved, setSaved]` means the value on this render and a function requesting the next value. Read the code first from the receipt down to the form, then follow each handler when it runs.
+
+```tsx
+import { createRoot } from "react-dom/client"
+import { useState } from "react"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Dialog, DialogTrigger, DialogContent, DialogTitle,
+  DialogDescription, DialogClose } from "@/components/ui/dialog"
+import "./index.css"
+
+function Delivery() {
+  const [open, setOpen] = useState(false)
+  const [saved, setSaved] = useState("Lobby")
+  const [draft, setDraft] = useState("")
+  const [error, setError] = useState("")
+  return <main className="grid gap-4 p-4">
+    <p id="receipt">Deliver to {saved}</p>
+    <a className={buttonVariants({ variant: "link" })} href="#receipt">
+      Read receipt
+    </a>
+    <Dialog open={open} onOpenChange={next => {
+      if (next) { setDraft(saved); setError("") }
+      setOpen(next)
+    }}>
+      <DialogTrigger render={<Button />}>Edit drop-off</DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Delivery instructions</DialogTitle>
+        <DialogDescription>Choose a meeting point.</DialogDescription>
+        <form className="grid gap-3" onSubmit={event => {
+          event.preventDefault()
+          const value = draft.trim()
+          if (!value) { setError("Enter a meeting point"); return }
+          setSaved(value)
+          setOpen(false)
+        }}>
+          <label htmlFor="place">Meeting point</label>
+          <Input id="place" value={draft}
+            onChange={e => { setDraft(e.target.value); setError("") }}
+            aria-invalid={!!error} aria-describedby={error ? "issue" : undefined} />
+          {error && <p id="issue" role="alert">{error}</p>}
+          <DialogClose render={<Button type="button" variant="outline" />}>
+            Cancel
+          </DialogClose>
+          <Button type="submit">Save</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </main>
+}
+createRoot(document.getElementById("root")!).render(<Delivery />)
+```
+
+Run `npx tsc -b` to check the generated project's TypeScript, `npx vite build` to produce the browser files and `npx vite preview` to serve those files. Open the printed address. Stop with Ctrl+C and repeat the build after changes. Reload to start again at Lobby. No data is written to a server.
+
+## Separate a draft from a commitment
+
+A draft is a proposed value. A saved value is the last one accepted by this screen. When saved is Lobby and the user types Desk, the input should show Desk and the receipt should still say Lobby. This requires two places to remember text.
+
+```mermaid
+flowchart LR
+  A[Saved Lobby] --> B[Open with Lobby]
+  B --> C[Draft Desk]
+  C -->|Escape| A
+  C -->|Submit valid text| D[Saved Desk]
+```
+
+These are application decisions inside the dialog's open and close callbacks.[^1]
+
+The `open` prop makes visibility controlled. React supplies the current answer. `onOpenChange` receives a proposed next answer. On opening, copy saved into draft and clear old errors. A close request sets visibility to false. The old draft can remain in memory while closed because the next open replaces it. Removing the copy step breaks even an untouched first opening because draft starts empty.
+
+Type Desk and press Escape. Focus should return to Edit drop-off. Reopen and check Lobby. Now insert `setSaved(e.target.value)` alongside `setDraft(e.target.value)` in the input handler. Rebuild. The same test produced Desk on reopening. Look at the receipt **before** reopening. If it already says Desk the edit leaked into saved. If it still says Lobby but the field says Desk, inspect initialization instead. Remove the extra write and run the test again.
+
+#level/mid
+
+An audio mixer has the opposite requirement. Turning a volume control should update the sound immediately. A single current value is appropriate if Close promises only to leave the panel. To offer Cancel with live preview, capture the original volume on open, play the changing draft and restore the original on every dismissal other than Save. Test the sequence 40, 75, Escape, reopen. Hearing 75 after the field returns to 40 reveals that the separate audio system also needs restoration. A receipt draft never needed to change the real order in the first place.
+
+## Reject an empty instruction
+
+A form groups fields into one submission. In this editor the submit handler receives Enter from the input or activation of Save. `preventDefault()` keeps the browser from navigating. `trim()` removes spaces at the ends. Three spaces become the empty string, which makes `!value` true and returns before either saving or closing.
+
+The label's `htmlFor` and the field's `id` both say `place`. That association gives the input its name. The two exclamation marks turn the error string into a boolean. On failure `aria-invalid` exposes an invalid field, `aria-describedby` points to the explanation with id `issue`, and the alert supplies the text. On editing, the handler clears that text and drops the association. Enter ` Gate ` and press Enter. The receipt becomes “Deliver to Gate”. Reopen, type A and choose Cancel. Reopening should still give Gate.[^1]
+
+A quantity field changes the rule. The text `"0"` survives trimming. A required meeting name check would accept it, while a positive item count must reject it. Keep validation with the operation that understands the units. A secret access code may even treat surrounding spaces as meaningful. Decide before normalizing.
+
+## Keep one focus target
+
+Composition combines behaviors on one element. In this Base UI version `render={<Button />}` lets the trigger use the styled button as its visible control. Inspect the result and count one Edit button. A second nested button creates competing interactive controls. The generated file imports `@base-ui/react/dialog`. Check that import before copying examples from another base.[^1]
+
+#level/senior
+
+The generated `DialogContent` uses a [[React Events and Portals#Follow a click through a portal|portal]], which places the popup elsewhere in the document. If a shop sets its brand only on the receipt section, inspect the popup's actual ancestors. A button inside the popup may inherit root colors even while the opener is branded. Apply shared tokens to a common ancestor or set the pair on the popup. Test the trigger and Save independently. Two shops open in different parts of one document cannot safely compete for a single global theme value.
+
+Test Tab and Shift+Tab while open, Escape from the field and touch at 360 pixels. Keep a way to close without a keyboard. The explicit Cancel has `type="button"` so it cannot submit the form. The submit button stays outside DialogClose because validation can fail. If the opener disappears when a list refreshes, choose and test another logical focus destination. Never infer that from the stable-opener test.
+
+## Check yourself
+
+A blank form closes on Save but stays open on Enter. Which path should you inspect before changing the validation rule?
+
+> [!tip]- Hint
+> Find what only a click activates. Look for an unconditional close around Save.
+
+> [!success]- Answer
+> Remove any close wrapper from Save. Keep the close in the successful submit branch so both routes validate first. Check blank, corrected and cancelled submissions. Continue with [[shadcn ui Capstone - Meeting Point#Survive a rejected save|a rejection after validation]].
+
+> [!ai] Verified
+> shadcn CLI 4.24.1 with Base UI · A fresh Vite scaffold passed tsc -b, build and Chromium at 1280 and touch-enabled 360. Escape returned focus, spaces exposed an alert, Enter saved Gate and Cancel kept it. A deliberate write on change reproduced Desk instead of Lobby. The audio, portal branding and removed-opener variations are design exercises.
+
+[^focus]: [[src 2026-12-29 shadcn-ui field guide]]
+
+[^1]: [[src 2026-12-29 shadcn-ui field guide]]
+
+> [!lesson-nav] shadcn ui · 2 of 6
+> [[shadcn ui Local Components|← Previous]] · [[_shadcn ui|Topic map]] · [[shadcn ui Registry Distribution|Next → Registry Distribution]]

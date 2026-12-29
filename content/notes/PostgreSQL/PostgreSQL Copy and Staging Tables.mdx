@@ -1,0 +1,118 @@
+---
+id: postgresql/copy-and-staging-tables
+title: "PostgreSQL Copy and Staging Tables"
+description: "Load seven supplier rows, preserve five distinct failures and prove that a corrected file can be replayed without changing good prices twice."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 postgresql production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [postgresql, enriched, howto]
+---
+
+# PostgreSQL Copy and Staging Tables
+
+## 80/20
+
+Load seven supplier rows, preserve five distinct failures and prove that a corrected file can be replayed without changing good prices twice.[^focus] [Check yourself](#check-yourself)
+
+At six each morning a supplier sends a CSV file. A blank price can mean “unknown,” while zero means a promotional item. Two rows disagree about the price of A. The old importer takes the last row it sees and replaces the catalogue. The first question is which differences can be recovered after parsing.
+
+## Keep the original evidence
+
+A staging table holds incoming rows before they become authoritative. CSV means comma-separated values. In PostgreSQL's default CSV mode, two adjacent separators indicate a missing field value when the unquoted value is empty. A quoted empty field represents an empty string. Keep that distinction until a business rule chooses what to do with it.[^focus]
+
+Start a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|disposable server and psql session]]. Run the blocks in order. The final rollback undoes the fixture. Use the cleanup command in that lesson to discard the server. Run this as a psql script. Paste the whole block including the end marker on its own line. Alternatively save the code as `load.sql` and run `docker exec -i bp-pg psql -X -v ON_ERROR_STOP=1 -U postgres < load.sql` in the host terminal. The last rollback keeps the exercise repeatable.
+
+
+```sql
+BEGIN;
+CREATE TEMP TABLE inbox(line_id bigint GENERATED ALWAYS AS IDENTITY, sku text, cents text);
+COPY inbox (sku,cents) FROM STDIN WITH (FORMAT csv, HEADER MATCH);
+sku,cents
+A,250
+B,""
+A,300
+C,
+D,09x
+E,400
+F,0
+\.
+CREATE TEMP VIEW ranked AS
+ SELECT *,count(*) OVER (PARTITION BY sku) AS copies FROM inbox;
+CREATE TEMP VIEW classified AS
+ SELECT *,CASE
+   WHEN sku IS NULL OR btrim(sku)='' THEN 'unknown sku'
+   WHEN copies>1 THEN 'repeated sku'
+   WHEN cents IS NULL THEN 'missing amount'
+   WHEN cents='' THEN 'blank amount'
+   WHEN cents !~ '^[0-9]{1,8}$' THEN 'invalid cents'
+ END AS reason FROM ranked;
+SELECT line_id,sku,coalesce(reason,'ready') FROM classified ORDER BY line_id;
+CREATE TEMP TABLE catalog(sku text PRIMARY KEY,cents integer NOT NULL CHECK(cents>=0));
+INSERT INTO catalog VALUES('E',310);
+INSERT INTO catalog AS c SELECT sku,cents::integer FROM classified WHERE reason IS NULL
+ ON CONFLICT(sku) DO UPDATE SET cents=excluded.cents WHERE c.cents IS DISTINCT FROM excluded.cents
+ RETURNING sku,cents;
+SELECT count(*) AS failed FROM classified WHERE reason IS NOT NULL;
+SELECT * FROM catalog ORDER BY sku;
+ROLLBACK;
+```
+
+
+The first line after COPY names the input fields. HEADER MATCH checks their names and order against the selected columns. The generated line ID gives each input row a local identity, including both competing A prices. The source file can contain quoted multiline values, so this counter identifies logical rows in this clean session. It need not equal a physical line number in an arbitrary file.
+
+The window count repeats a group size beside every member of the same SKU, the supplier's product code. Unlike a grouped summary it keeps both original A rows visible. The CASE expression chooses the first matching rejection reason. A production audit needing every failed rule might store a separate set of violations per line. See [[SQL Window Functions]].
+
+| Row | Value | Disposition |
+| --- | --- | --- |
+| 1 and 3 | A at 250 and 300 | Both quarantined until a revision rule resolves them |
+| 2 | Quoted empty B | Explicit blank |
+| 4 | Unquoted empty C | Missing |
+| 5 | D at 09x | Fails the digit pattern |
+| 6 | E at 400 | Revises the existing 310 |
+| 7 | F at 0 | Valid new price |
+
+The result is five rejected logical rows and two accepted. E and F appear with 400 and 0. Zero must survive. An importer testing for truthiness can discard it. The regular expression accepts one to eight decimal digits, deliberately keeping accepted values within the integer range. In a system accepting signed adjustments or larger totals, change both validation and storage together.
+
+## Determine who opens the file
+
+#level/mid
+
+`COPY ... FROM STDIN` receives data through the client connection. `COPY ... FROM '/path'` makes the server read a server-side path with separate operating-system and database privileges. In psql the backslash command `\copy` reads a client-side file and streams the contents to the server. Here psql itself runs inside a container. A laptop downloads directory is outside that client's filesystem unless explicitly mounted or streamed.
+
+A partner's file arrives on a locked-down application host. A successful local read and a server “file not found” can both be true. Prefer a client copy stream if the application owns the file. A database-local bulk archive under an administrator's control can use server-side COPY. Granting broad server filesystem access just to fix a path mismatch enlarges the trust boundary.
+
+PostgreSQL 19 can stop, ignore input conversion errors or replace offending fields with null under supported COPY options. For a raw text inbox, `09x` already fits text and therefore requires explicit classification. A malformed CSV quote can break parsing before a row exists. A uniqueness violation is also different from a field conversion error. Test one failure of each kind. Keep the source bytes and batch identity when a parser cannot finish. A silent conversion to NULL would conflate D's invalid amount and C’s deliberately absent one.
+
+## Make the second import safe
+
+#level/senior
+
+Repeat the INSERT with its conflict clause before rollback. A second execution returns no changed rows. The existing E and F match the same values, so the update predicate is false. Remove the predicate and a same-value update can still create a new row version and fire update triggers. Compare [[PostgreSQL Functions and Triggers#Make an audit follow a write]].
+
+If both A lines reach one UPSERT that tries to modify the same row twice, PostgreSQL can reject the command as a cardinality violation. An order-dependent last-wins rule is also unsafe when delivery order changes. For a supplier with trustworthy monotonically increasing revisions, rank within SKU by revision, quarantine equal revisions carrying different amounts and apply only a strictly newer accepted value. Preserve the previous revision so a delayed earlier file cannot reverse a correction. This workshop demonstrates same-file replay only.
+
+> [!ai] Deployment exercise
+> The temporary tables vanish at rollback or session end. For a resumable nightly import, persist batch identity, original file location, row number, validation version and reasons. Commit a validated batch and its applied marker together. After a crash, inspect that marker before retrying. For a one-time load into an empty table compare building indexes after copying with maintaining them during the load. For a live catalogue preserve its correctness constraints and measure lock time, replication lag and plan estimates after updating statistics.
+
+## Check yourself
+
+1. Swap the two A records and run the fixture again. Then replace both prices by 250. Which policy still rejects them and how would you support identical duplicates?
+2. A support engineer sees seven parsed rows, two returned changes and five rejections on day one. A repeat produces no changes. What evidence distinguishes successful replay from an empty input?
+
+> [!tip]- Hint
+> A repeated product count does not inspect its price. Count accepted proposals and actual modifications separately.
+
+> [!success]- Worked solution
+> Both variations still have two rows for A. To allow exact repeats compare all authoritative fields, preserve both input records and choose a single representative only when they agree. Verify seven parsed, five rejected and two accepted, then compare E and F against the catalogue and the batch identity. An empty input cannot supply that evidence. Revisit [[PostgreSQL Copy and Staging Tables#Keep the original evidence]].
+
+[^focus]: [[src 2026-12-29 postgresql production workflows#Loading]]
+
+> [!lesson-nav] PostgreSQL · 3 of 27
+> [[PostgreSQL Types and Time Zones|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Functions and Triggers|Next → Functions and Triggers]]

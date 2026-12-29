@@ -1,0 +1,107 @@
+---
+id: postgresql/functions-and-triggers
+title: "PostgreSQL Functions and Triggers"
+description: "Run one stock reservation through a SQL function and an audit trigger, then show which writes disappear together after a failed operation."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 postgresql production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [postgresql, enriched, howto]
+---
+
+# PostgreSQL Functions and Triggers
+
+## 80/20
+
+Run one stock reservation through a SQL function and an audit trigger, then show which writes disappear together after a failed operation.[^focus] [Check yourself](#check-yourself)
+
+A restaurant has three rice portions. Two mobile clients each ask for two. A manager also wants an audit of real quantity changes, including a nightly stock import that bypasses the mobile application. These requirements have different owners. The reservation has a result the caller needs. The audit must follow every applicable write path.
+
+## Make an audit follow a write
+
+A function packages a calculation or operation behind a name and parameters. A trigger asks PostgreSQL to call a function automatically when a specified table event happens. Reserving two of three leaves one. The desired audit record is therefore rice, three, one.[^focus]
+
+Start a fresh [[PostgreSQL First Cluster and Schemas#Start a private server|disposable server and psql session]]. Run the blocks in order. The final rollback undoes the fixture. Use the cleanup command in that lesson to discard the server.
+
+```sql
+BEGIN;
+CREATE SCHEMA bakery;
+CREATE TABLE bakery.stock(sku text PRIMARY KEY,qty integer NOT NULL CHECK(qty>=0));
+CREATE TABLE bakery.audit(sku text,before_qty integer,after_qty integer);
+INSERT INTO bakery.stock VALUES('rice',3),('tea',4);
+CREATE FUNCTION bakery.reserve(p_sku text,p_qty integer)
+RETURNS integer LANGUAGE sql AS $$
+  UPDATE bakery.stock SET qty=qty-p_qty
+  WHERE sku=p_sku AND p_qty>0 AND qty>=p_qty RETURNING qty
+$$;
+CREATE FUNCTION bakery.record_qty() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO bakery.audit VALUES(NEW.sku, OLD.qty, NEW.qty);
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER qty_changed AFTER UPDATE OF qty ON bakery.stock
+FOR EACH ROW WHEN (OLD.qty IS DISTINCT FROM NEW.qty)
+EXECUTE FUNCTION bakery.record_qty();
+SELECT bakery.reserve('rice',2);
+SELECT bakery.reserve('rice',2) IS NULL AS second_rejected;
+UPDATE bakery.stock SET qty=qty;
+SELECT * FROM bakery.audit;
+SAVEPOINT delivery;
+UPDATE bakery.stock SET qty=qty+10;
+SELECT count(*) FROM bakery.audit;
+ROLLBACK TO delivery;
+SELECT * FROM bakery.stock ORDER BY sku;
+SELECT count(*) FROM bakery.audit;
+ROLLBACK;
+```
+
+
+The dollar signs delimit the function body, so its internal semicolons belong to the function. The SQL function returns a single integer. Its one conditional UPDATE changes a row only if the product exists, the request is positive and enough remains. The first call returns 1. On the second call the final query produces no row, so this scalar function returns NULL. The test for rejection returns true. A missing product produces the same NULL. If clients need different explanations, design an explicit result contract rather than inferring a reason from the number alone.
+
+The audit function uses PL/pgSQL, PostgreSQL’s procedural language. OLD and NEW hold the before and after row for an update. The trigger names the quantity column, but even `SET qty=qty` can target that column. The WHEN test compares the values and suppresses unchanged pairs. The command reports two rows updated while the audit still contains only the original 3 to 1 change.
+
+The savepoint marks a point inside the transaction. The delivery updates two products, temporarily taking the audit count from one to three. ROLLBACK TO removes both audit entries and both stock additions. The remaining counts are one rice and four tea. ROLLBACK at the end removes the entire exercise. An audit inside the transaction captures committed changes. It cannot independently record failed attempts that roll back.
+
+## Choose the moment and unit
+
+#level/mid
+
+A BEFORE row trigger can change NEW and return the row to proceed, or return NULL to skip that row. The return value of an AFTER row trigger is ignored. Copying the lab’s `RETURN NULL` into a BEFORE trigger can therefore suppress the very write being audited. In either case an uncaught error can still abort the operation.[^focus]
+
+Try a fresh transaction with the trigger changed from AFTER to BEFORE. Predict the audit, result and stored quantity separately. The function can insert its audit row and then suppress the stock update. The proposed 3 to 1 change appears in audit while stock remains three. Restore AFTER for recording accepted updates. A regular data constraint is simpler for prohibiting negative quantities. It applies even when a particular function is bypassed.
+
+A second application imports 50,000 sensor readings in one statement. A row trigger can create 50,000 detailed changes. If the only required evidence is one summary per statement, a statement-level trigger with transition tables can process affected rows as sets where supported. A statement that matches zero rows can still invoke a statement-level trigger. Specify whether an empty operation deserves a summary. Test zero, one and many rows and inspect both total and row count. Multiple triggers of the same kind fire in name order. Avoid making correctness depend on an undocumented naming convention.
+
+## Choose who runs the code
+
+#level/senior
+
+The default invoker model executes with the caller's privileges. A cashier allowed to update stock but forbidden to insert into the audit table can trigger a failure that rolls the stock change back. Test with the actual restricted identity using [[PostgreSQL First Cluster and Schemas#Make the wrong label appear]]. A successful administrator run masks missing privileges.
+
+A carefully constrained SECURITY DEFINER function runs under its owner’s privileges. Give the owner only what it needs, qualify referenced objects, fix the search path to trusted schemas with the temporary schema placed last, and revoke broad execution before granting the intended role in the same transaction. Validate inputs and test both an allowed reservation and denied access to another tenant’s stock. A definer function can change row-security behavior. Revisit [[PostgreSQL Roles and Row Security#Test as the application role]] before relying on caller visibility.
+
+A function used inside a SELECT participates in the caller's transaction. A procedure invoked with CALL can support transaction control in permitted call contexts, with restrictions such as definer procedures. That distinction matters for a maintenance job that commits batches. For a customer sale that must include receipt, stock and audit together, keep one transaction boundary. A trigger that calls an external printer cannot undo the physical print when the caller rolls back. Record a durable pending action instead using [[PostgreSQL Listen Notify and Outbox#Separate the signal from the work]].
+
+## Check yourself
+
+1. Set rice quantity to its current value, then deliver five more portions to each product. How many additional audit entries should exist before and after rolling back the delivery?
+2. The catalogue import updates stock but the mobile audit is empty. Compare an application-only audit, the supplied trigger and a rejected-attempt log. Which can meet each requirement?
+
+> [!tip]- Hint
+> A named column can appear in a statement without changing its value. A transactional audit shares the fate of its parent statement.
+
+> [!success]- Worked solution
+> The no-op contributes none. Two real changes contribute two until rollback, then none of those two survive. Application-only logic can miss the import. The AFTER trigger covers matching changes through either route. A failed-attempt log needs a separate deliberate path with its own privacy and durability policy. Test each with one successful write, one rollback and one caller lacking required privileges in [[PostgreSQL Functions and Triggers#Choose who runs the code]].
+
+[^focus]: [[src 2026-12-29 postgresql production workflows#Routines]]
+
+> [!lesson-nav] PostgreSQL · 4 of 27
+> [[PostgreSQL Copy and Staging Tables|← Previous]] · [[_PostgreSQL|Topic map]] · [[PostgreSQL Listen Notify and Outbox|Next → Listen Notify and Outbox]]
