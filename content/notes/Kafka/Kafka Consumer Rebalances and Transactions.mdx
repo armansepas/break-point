@@ -1,0 +1,104 @@
+---
+id: kafka/consumer-rebalances-and-transactions
+title: "Kafka Consumer Rebalances and Transactions"
+description: "When work moves between readers, commit only a finished prefix. A Kafka transaction can publish derived records and advance the input together."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 kafka production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched, howto]
+---
+
+# Kafka Consumer Rebalances and Transactions
+
+## 80/20
+
+When work moves between readers, commit only a finished prefix. A Kafka transaction can publish derived records and advance the input together.[^focus] [Check yourself](#check-yourself)
+
+Two workers transform paid tickets into dispatch requests. One worker stops responding for a minute. Its replacement starts at offset 9. Then the old worker wakes and completes an expensive call. Which actions may already have happened twice?
+
+## Draw the holes
+
+A [[Kafka Consumer Groups and Offsets#Inspect the next position|committed offset]] of 9 means a replacement should start at 9. Polling records 9, 10 and 11 can move the reader to 12 while the business still has three unfinished tasks.[^focus]
+
+| Completed so far | Lowest unfinished record | Safe restart position |
+| --- | --- | --- |
+| 10 | 9 | 9 |
+| 10 and 9 | 11 | 11 |
+| All three | None in this batch | 12 |
+
+A worker pool needs to report completions back to the polling thread. Keep the Java consumer on its owning thread. Track each partition independently and disable automatic commits when the application decides completion. Here is an executable model for one ordered batch.
+
+```python
+def resume(delivered, finished, next_position):
+    return next((n for n in delivered if n not in finished), next_position)
+
+assert resume([9, 10, 11], {10}, 12) == 9
+assert resume([9, 10, 11], {9, 10}, 12) == 11
+assert resume([9, 13], {9}, 14) == 13
+```
+
+The last line uses a gap. Removed records and transaction markers can leave gaps in visible offsets. Walk what was delivered. The final position is the known continuation for this partition, with all earlier outstanding batches accounted for. Processing 10 before 9 may itself violate a customer’s ordering requirement even when restart positions are correct. Serialize dependent work separately.
+
+## Move ownership safely
+
+#level/mid
+
+A **rebalance** changes who can read which partition for a group. Moving partition 1 from Ada to Bo lets Bo recover the saved position. It cannot cancel an external email that Ada already queued.[^focus]
+
+1. Ada polls two partitions and hands off bounded units of work. When partition 1 fills its local queue she pauses that partition and continues polling.
+2. On revocation stop accepting new work for the affected partitions. Drain only within a bounded interval and try to commit the safe frontier while still owner.
+3. Once ownership is lost, discard stale completion signals for checkpointing. A task stamped with the previous assignment must never move a later owner's checkpoint.
+4. Bo starts from the last successful commit. A repeated completed task is possible. Verify the application’s [[Kafka Replay and Delivery Guarantees#Compare two identifiers|event identity]] before repeating a side effect.
+
+Heartbeat messages tell a coordinator the member is reachable. The maximum polling interval bounds how long it can stop calling poll while processing. A slow dependency can breach that second bound despite a live process. Compare time between polls with processing duration per batch. Smaller `max.poll.records` can help serial work. It does not cap the total bytes a client can fetch and cache.
+
+The classic protocol and the newer `group.protocol=consumer` use different controls. The newer protocol moves heartbeat and session timing to broker group settings and uses incremental assignment. Do not copy the classic client's heartbeat knob and assume it took effect. Check protocol support across the deployment and exercise rolling joins, failures and recovery. Static membership may defer reassignment until session expiry when a member misses its poll interval. Measure that availability cost.
+
+## Commit a derived record and its input
+
+#level/senior
+
+A Kafka transaction makes a set of writes succeed or abort together. Input 9 yields one dispatch record and a group position of 10. The application wants both changes visible after success and neither after abort.[^send]
+
+```text
+startup: give this logical producer a stable exclusive transactional.id
+         initialize transactions once
+poll on the consumer thread with auto commit disabled
+begin transaction
+  transform the complete returned batch
+  send the output records using this transactional producer
+  sendOffsetsToTransaction(batch.nextOffsets(), consumer.groupMetadata())
+commit transaction
+```
+
+This is a protocol sketch. It assumes every input in the batch finished, one active instance per transactional identity and no separate consumer offset commit. A retriable processing failure can require aborting and repositioning the consumer to the committed input or recreating it. Aborting the producer transaction alone does not roll the local consumer back. A fenced producer has lost authority to a newer owner of its identity. Stop it. Follow each Java method’s error contract, especially when the commit result is uncertain. A commit timeout may require retrying the same commit, never blindly switching to abort.
+
+Consumers of the output select `read_committed` to skip aborted data. Imagine committed records through 19, an open transaction starting at 20 and an ordinary write at 21. A committed reader can be held before 20, even though the later write is present. If the transaction aborts, 21 can become visible while 20 is skipped. Investigate transaction duration before adding readers to a group whose partitions are all assigned.[^focus]
+
+> [!ai] Added context, not from a source
+> A loyalty ledger in Kafka fits the transaction boundary. A payment provider does not participate in this transaction. For a provider call, persist the intent, use its supported idempotency contract and reconcile an uncertain reply using the original operation ID. A second charge cannot be undone by an aborted Kafka write.
+
+## Check yourself
+
+1. Partition A returns 6 and 7, B returns 20 and 21. Only A7, B20 and B21 finish. Write the next positions, then explain the consequence if A is revoked immediately.
+2. A dispatch reader sees nothing even though a debugging tool shows new writes. Give a test that distinguishes an unfinished transaction from a stalled polling loop without exposing uncommitted data to dispatch.
+
+> [!tip]- Hint
+> List the earliest unfinished input per partition. Compare two isolated read-only probes at the same partition and starting offset.
+
+> [!success]- Worked solution
+> Keep A at 6 and advance B to 22 assuming consecutive offsets. If the handoff succeeds, the new owner can repeat A7. Protect that effect. For dispatch compare diagnostic readers with different isolation levels, poll timing and transaction state. If the committed probe waits at an open transaction while the other advances, investigate the writer. If both probes advance, inspect the actual reader's assignments, pause state and time since poll. Switching production isolation would expose records the producer may abort.
+
+[^send]: [[src 2026-12-29 kafka production workflows#Sending]]
+
+[^focus]: [[src 2026-12-29 kafka production workflows#Ownership]]
+
+> [!lesson-nav] Kafka · 8 of 14
+> [[Kafka Producer Batches and Deadlines|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Connect Pipelines|Next → Connect Pipelines]]

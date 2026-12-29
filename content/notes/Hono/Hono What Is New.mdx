@@ -1,0 +1,122 @@
+---
+id: hono/what-is-new
+title: "Hono What Is New"
+description: "Move a middleware stack to Hono 5 using behavior-focused upgrade checks and a reversible rollout."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+An upgrade can leave a health endpoint green while old sessions disappear, guarded paths change or a response starts throwing. Compare a recorded request matrix on the old and candidate versions. The examples target Hono 5.0.6 and the official v4-to-v5 migration guide.[^focus] [Check yourself](#check-yourself)
+
+## Separate a major change from a patch
+
+A release number has components. Moving from version 4 to 5 crosses a major boundary. Moving within 5 to 5.0.6 picks up a particular set of fixes. The [5.0.6 release](https://github.com/honojs/hono/releases/tag/v5.0.6) includes a client fix preserving error status when error JSON is invalid, JSX rendering fixes and a proxy body-lifetime fix. A server returning malformed JSON is still a server error worth repairing. Add a client test that records status separately from a parsing failure.
+
+Start with the actual runtime image. The v5 package ships ES modules and requires Node 22.12 or newer on Node. A local current runtime can hide an old production image. Verify `node --version` and `npm ls hono` in the built artifact. TypeScript projects using legacy module resolution can fail to resolve package subpaths. Match the compiler to the runtime, using a bundler-aware setup for bundlers or NodeNext for Node projects.[^focus]
+
+Runtime adapters moved to separate packages. For example the Bun static file adapter is imported from `@hono/bun`. The retired Cloudflare Pages adapter has no direct replacement in this guide. Plan the platform change independently. Test one real existing static asset, a missing asset, MIME type and intended authorization boundary. A successful `app.request` on a JSON path does not exercise file access or server startup.
+
+## Test exception and body changes
+
+A handler throws a string. The v5 dispatcher wraps it as an Error with the original value in `cause`. A custom handler should return a safe public response and keep internal detail private. Another handler tries to return `undefined` as JSON. That now throws instead of yielding an empty body. #level/mid
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+const app = new Hono()
+const errors = []
+app.onError((err, c) => {
+  errors.push(err)
+  return c.json({ error: 'failed' }, 500)
+})
+app.get('/old', () => { throw 'old adapter' })
+app.get('/empty', c => c.json(undefined))
+app.get('/fixed', c => c.body(null, 204))
+app.post('/snapshot', async c => {
+  const one = await c.req.json()
+  const two = await c.req.json()
+  return c.json({ same: one === two })
+})
+assert.equal((await app.request('/old')).status, 500)
+assert.equal(errors[0].cause, 'old adapter')
+assert.equal((await app.request('/empty')).status, 500)
+assert.ok(errors[1] instanceof TypeError)
+assert.equal((await app.request('/fixed')).status, 204)
+const result = await app.request('/snapshot', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"n":1}'
+})
+assert.deepEqual(await result.json(), { same: false })
+```
+
+> [!conflict] [[src 2026-12-29 hono middleware guide#Reference pages|The v5 migration guide]] says “c.req.json() returns the same object every time.” The [[src 2026-12-29 hono middleware guide#Version and method|5.0.6 package]] instead calls `JSON.parse` on cached text in `dist/request.js` each time. This local two-read test observed different objects with the same data. These sources were checked together. The guide does not identify a patch for this statement.
+
+A middleware that mutates its first parsed object and expects another read to carry the edit therefore fails in this build. Construct a separate approved value and consume it via [[Hono Payloads and Deadlines#Validate the value the handler will use|validated request data]]. TypeScript now treats untyped parsed JSON as unknown and missing query values as potentially undefined. Supplying a type argument does not validate an incoming payload. Send the wrong type as an acceptance test.
+
+The guide also describes a single underlying body source. A reconstructed request may drop Content-Length when re-encoding changes byte length. Test byte-sensitive routes against a real raw body and the deployed adapter. Do not assume a later reserialization reproduces the original bytes.
+
+## Check route coverage before shifting traffic
+
+A wildcard at the end of a segment can match an empty suffix. A whole wildcard segment between fixed segments needs a nonempty match. A star inside a segment is a different case. These distinctions decide whether a guard and its target cover the same paths. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+const app = new Hono()
+app.get('/x*/y', c => c.text('suffix'))
+app.get('/wild/*/card', c => c.text('middle'))
+for (const [path, status] of [
+  ['/x/y',200], ['/xz/y',200], ['/x/z/y',404],
+  ['/wild/a/card',200], ['/wild//card',404]
+]) assert.equal((await app.request(path)).status, status)
+```
+
+Replace a wildcard followed immediately by an optional parameter with explicitly tested routes. For mounted services migrate the old app method to [[Hono Route Composition#Connect another application|the mount middleware]]. Compare the child's observed paths before and after migration. Use `matchedRoutes(c)` and `routePath(c)` from `hono/route` for diagnostics. A route template helps avoid logging sensitive path parameters.
+
+## Plan a session transition
+
+An existing signed cookie issued under v4 fails the v5 verification contract because the cookie name is now part of the signed data. An application may see a wave of apparent anonymous visitors after deployment. Inspect counts of missing versus rejected sessions and which server build handled the request. Reproduce with authorized test users on the old and new versions before changing unrelated CORS settings. #level/senior
+
+Arrange a supported reauthentication and reissue flow. Keep account ownership and saved work independent from a temporary cookie. Plan how users encounter both versions during a rolling deployment and rollback. A reverted server binary does not automatically restore previously replaced cookies. Avoid interpreting an unavailable session as a brand-new account or silently overwriting stored state. A canary should measure successful reauthentication and access to the original account as well as HTTP status.
+
+## Audit smaller removals
+
+| Existing integration | Migration action | Evidence to retain |
+| --- | --- | --- |
+| Custom bearer errors | Move messages into `noAuthenticationHeader.message`, `invalidAuthenticationHeader.message` and `invalidToken.message` | Three distinct invalid request responses and challenges |
+| Basic or bearer custom comparison callback | Check the new string input and nullable string return contract | Type check and known valid and invalid fixtures |
+| Static assets | Remove unused `pathResolve` | Actual served bytes and misses |
+| Service worker startup | Use `fire(app)` from `@hono/service-worker` | Worker installation and first request |
+| Static site generation | Supply hooks as plugins and include `defaultPlugin()` if non-200 output must still be skipped | Compare generated files for a deliberate 404 |
+| JSX element props | Narrow potential signal values before using string methods | Render literal and reactive inputs |
+
+## Check yourself
+
+1. A newly deployed API returns 500 for previously empty results. Which local test distinguishes serialization failure from a missing route?
+2. Login succeeds but the correct user disappears on alternate requests. Name competing explanations and a way to separate them.
+3. A TypeScript migration compiles after adding a body type argument. What request would make you reject the migration?
+
+> [!tip]- Hint
+> Associate each failure with the phase that owns it. Mark the version that served each test response.
+
+> [!success]- Answer
+> Record handler entry and the exception type. A reached `c.json(undefined)` yields a serialization error, while an unmatched route normally gives 404. Compare cookie acceptance across server versions and inspect whether the browser actually sends the cookie on the same origin and path. Mixed cookie contracts and a browser policy failure leave different evidence. Send valid JSON with a wrong field type and confirm rejection before business work. A successful compile cannot provide that runtime guarantee.
+
+Return to [[_Hono]] for the chapter and regression-test map.
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Migrating to v5, HTTPException, Mount Middleware, Bearer Auth Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 11 of 11
+> [[Hono Capstone - Two Doors to One Kitchen|← Previous]] · [[_Hono|Topic map]] · [[_Hono Interview|Next → Hono Interview]]

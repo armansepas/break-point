@@ -1,0 +1,163 @@
+---
+id: hono/browser-boundaries
+title: "Hono Browser Boundaries"
+description: "Separate browser permission to read, permission to submit a form, and policy on the returned document."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+Opening a calendar in a browser raises three questions. Can another website read the calendar API response? May this form change the calendar using an existing login? What can the returned page load? Hono has a different middleware for each question. Test them with a write counter as well as response headers.[^focus] [Check yourself](#check-yourself)
+
+## Read a browser exchange
+
+An origin is the scheme, hostname and port of a web address. `https://planner.example` and `https://api.example` are different origins. Cross-origin resource sharing (CORS) tells a browser which origins may read a response. The browser may first run a [[Web Platform CORS and Preflight#1. Simple vs preflighted|preflight]], an OPTIONS request asking whether a planned request is allowed.
+
+Suppose an app sends JSON with an `X-Calendar` header. The browser can ask about POST and that header before sending the payload. Hono's `cors` answers OPTIONS directly. A 204 just means an empty response. Inspect `Access-Control-Allow-Origin`, allowed methods and allowed request headers. For the real response, `exposeHeaders` makes selected response headers readable to browser code. These are separate lists.[^focus]
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { cors } from 'hono/cors'
+import { csrf } from 'hono/csrf'
+import { secureHeaders } from 'hono/secure-headers'
+const app = new Hono()
+const planner = 'https://planner.example'
+const elsewhere = 'https://outside.example'
+let writes = 0
+app.use(secureHeaders({ xFrameOptions: 'DENY' }))
+app.use('/calendar/*', cors({
+  origin: [planner], credentials: true, allowMethods: ['POST'],
+  allowHeaders: ['Content-Type', 'X-Calendar'],
+  exposeHeaders: ['X-Revision'], maxAge: 60
+}))
+app.use('/calendar/*', csrf({ origin: planner }))
+app.post('/calendar/events', c => {
+  c.header('X-Revision', String(++writes))
+  return c.text('saved', 201)
+})
+const send = (origin, method, headers = {}) => app.request('/calendar/events', {
+  method, headers: { Origin: origin, ...headers }
+})
+for (const origin of [planner, elsewhere]) {
+  const pre = await send(origin, 'OPTIONS', {
+    'Access-Control-Request-Method': 'POST',
+    'Access-Control-Request-Headers': 'Content-Type,X-Calendar'
+  })
+  assert.equal(pre.status, 204)
+  assert.equal(pre.headers.get('Access-Control-Allow-Origin'),
+    origin === planner ? planner : null)
+  assert.equal(pre.headers.get('X-Frame-Options'), 'DENY')
+}
+assert.equal(writes, 0)
+const form = { 'Content-Type': 'application/x-www-form-urlencoded' }
+assert.equal((await send(elsewhere, 'POST', form)).status, 403)
+assert.equal(writes, 0)
+const ok = await send(planner, 'POST', form)
+assert.equal(ok.status, 201)
+assert.equal(ok.headers.get('X-Revision'), '1')
+const direct = await send(elsewhere, 'POST', { 'Content-Type': 'application/json' })
+assert.equal(direct.status, 201)
+assert.equal(direct.headers.get('Access-Control-Allow-Origin'), null)
+assert.equal(writes, 2)
+```
+
+The last line is the point of this deliberately incomplete server. The local client sends a request directly. No browser checks the preflight. A missing allow-origin header cannot reverse an executed write. Add [[Hono Identity and Access#Verify a caller and then check ownership|authentication and a calendar ownership check]] before a real write. Keep the direct-client test and expect denial without credentials.
+
+## Choose what to share
+
+An open transit schedule can use `origin: '*'` if it has no private variants. A calendar tied to a cookie needs an explicit trusted origin and `credentials: true` when intentionally shared with that site. Even a correct header cannot make a browser send a cookie its own privacy policy withholds. #level/mid
+
+| Need | Configuration | Change one input |
+| --- | --- | --- |
+| Two known dashboards | Exact origin array | A lookalike hostname gets no matching grant |
+| Different tenants | Resolve an approved origin in the origin callback using trusted configuration | Unknown tenant gets no grant |
+| Different methods per origin | `allowMethods` callback returning a method list | Verify the actual handler independently refuses a prohibited write |
+| Fewer repeat preflights | `maxAge` in seconds | Check policy changes against a browser with cached permission |
+| Clients read a revision | `exposeHeaders: ['X-Revision']` | Check browser JavaScript can read it, separately from developer tools |
+
+With an empty allow-headers list the middleware can echo requested header names. Set a deliberate list for a constrained API. For origin-dependent replies preserve `Vary: Origin` through [[Hono Caching and Compression#Choose a cache identity|shared cache handling]]. Otherwise the first origin's response headers may be reused for the next. Place CORS before a guard that would reject credential-free preflight. For the actual route, inspect rejected responses too.
+
+## Protect cookie actions
+
+A browser may attach a stored [[Programming Fundamentals First Words#Session|session]] cookie to a form submission without the page knowing its value. Cross-site request forgery (CSRF) is an unwanted action using that ambient authority. `csrf()` examines selected write requests before the handler.[^focus] #level/mid
+
+The default accepts a matching request origin **or** a `Sec-Fetch-Site` of `same-origin`. In this release GET, HEAD and OPTIONS skip the check. Form-encoded, multipart, plain text and `text/ping` write requests enter it. Missing content type is treated like plain text. JSON is outside the check. A route accepting multiple formats needs deliberate handling of every accepted format.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { csrf } from 'hono/csrf'
+const app = new Hono()
+app.use(csrf())
+app.post('/', c => c.text('accepted'))
+for (const [headers, status] of [
+  [{}, 403],
+  [{ Origin: 'http://localhost' }, 200],
+  [{ 'Sec-Fetch-Site': 'same-origin' }, 200],
+  [{ 'Sec-Fetch-Site': 'same-site' }, 403],
+  [{ 'Content-Type': 'application/json' }, 200]
+]) assert.equal((await app.request('/', { method: 'POST', headers })).status, status)
+```
+
+`same-site` can include sibling applications whose operators you do not trust. Before allowing it via `secFetchSite` list who controls each sibling. A configured `origin` list replaces the default origin comparison. To require **both** checks, write an explicit additional guard and test clients missing either header. Do not mutate state on GET. Document a separate authentication strategy for machine clients that have no browser metadata.
+
+## Set a response policy
+
+An outer `secureHeaders` changes the returned response, including a 204 produced early by CORS. Move it after CORS and it never enters the OPTIONS chain. This is the [[Hono Request Lifecycle#Watch the chain unwind|same return path]] as an attendance counter. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { secureHeaders, NONCE } from 'hono/secure-headers'
+const app = new Hono()
+app.use(secureHeaders({
+  contentSecurityPolicy: {
+    defaultSrc: ["'self'"], scriptSrc: ["'self'", NONCE], frameAncestors: ["'none'"]
+  },
+  xFrameOptions: 'DENY'
+}))
+app.get('/', c => c.html('<script nonce="' + c.get('secureHeadersNonce') +
+  '">document.title="Calendar"</script>'))
+const a = await app.request('/')
+const b = await app.request('/')
+const csp = a.headers.get('Content-Security-Policy')
+const nonce = (await a.text()).match(/nonce="([^"]+)"/)[1]
+assert.ok(csp.includes("'nonce-" + nonce + "'"))
+assert.notEqual(csp, b.headers.get('Content-Security-Policy'))
+```
+
+A content security policy (CSP) tells the browser which resources may run. A nonce is a fresh value shared by one response's policy and its permitted script. The code puts the generated value in both places. Never interpolate arbitrary user content into a permitted script. Avoid a shared cache of nonce-bearing HTML. A separately cached body and newly generated header can disagree.
+
+Start a restrictive migration with `contentSecurityPolicyReportOnly` and a configured reporting destination, review legitimate blocked assets, then enforce `contentSecurityPolicy`. `permissionsPolicy` restricts capabilities such as camera access. Frame restrictions can break payment embeds. Cross-origin resource and opener policies can affect shared assets and sign-in popups. Test those flows before rollout. Review the default strict transport policy across subdomains before enabling it in a mixed estate. `overwrite: false` preserves existing headers. The default also removes `X-Powered-By`. Inspect the final wire response after any proxy changes.
+
+## Check yourself
+
+1. The browser reports a CORS failure but the calendar contains two appointments. What evidence would distinguish a preflight denial from a duplicate submission?
+2. Move `secureHeaders` inside CORS. Which assertion fails first?
+3. Add a guard for an API that only accepts JSON. What must still be checked?
+
+> [!tip]- Hint
+> Separate OPTIONS and POST in the access log. Inspect the write count and final response headers.
+
+> [!success]- Answer
+> A denied preflight without an actual POST cannot directly insert a row. Correlate the POST request IDs, committed appointment IDs and retries, then make submissions idempotent. The first OPTIONS loses the frame header when the policy is inside CORS. A JSON-only route should reject other media types with 415, parse and validate the body, then check identity and access to the requested calendar. Repeat with a direct client. Successful preflight proves none of those checks.
+
+Try the combined deployment in [[Hono Capstone - Two Doors to One Kitchen]].
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • CORS Middleware, CSRF Protection, Secure Headers Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 3 of 11
+> [[Hono Route Composition|← Previous]] · [[_Hono|Topic map]] · [[Hono Identity and Access|Next → Identity and Access]]

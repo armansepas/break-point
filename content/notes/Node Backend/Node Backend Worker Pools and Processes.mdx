@@ -1,0 +1,182 @@
+---
+id: node-backend/worker-pools-and-processes
+title: "Node Backend Worker Pools and Processes"
+description: "Implement a bounded worker queue, recover after a crash and decide when a process boundary earns its cost."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend Worker Pools and Processes
+
+## 80/20
+
+Reuse workers for repeated CPU work. Give every accepted job a completion path, cap the waiting line and handle a worker exit even when there is no result. Separate processes are useful when you need a different executable or independent process lifecycle.[^focus]
+
+The price simulator normally returns in time. A damaged input kills the worker. The next order hangs forever even though the server is alive. Draw the outstanding promises before looking at the code.
+
+## Name the owner of a job
+
+A pool is a set of reusable workers with an admission rule. In a pool of one with one waiting slot, A runs, B waits and C gets an immediate refusal. This tiny arrangement is enough to expose most ownership mistakes.
+
+Start with [[Node Backend Worker Threads#Send a copy|an ordinary message copy]]. An accepted job needs its input, an identifier and the functions that resolve or reject its [[Programming Fundamentals First Words#Promise|promise]]. Keep those functions on the submitting side. The worker receives plain data. One slot owns one active job. A result must match the slot's worker and the job ID. Only the owner may settle it and release capacity.
+
+If there is no waiting slot, refuse before copying a large payload. If there are many callers, decide whether a single customer may fill the entire queue. A bounded queue protects memory. Fairness requires a second rule such as per-customer quotas or rotating between customer queues.
+
+## Replace a failed worker
+
+The first input deliberately throws, the second succeeds on a replacement and the third never enters the queue. Run `node pool.mjs` on Node 24.22.3. Doubling a small number is a transparent stand-in for expensive scoring, far too little to justify a worker by itself.[^ref]
+
+```js
+import { Worker, isMainThread, parentPort } from 'node:worker_threads'
+import assert from 'node:assert/strict'
+if (!isMainThread) {
+  parentPort.on('message', ({ id, cents }) => {
+    if (cents < 0) throw new Error('negative')
+    parentPort.postMessage({ id, total: cents * 2 })
+  })
+} else {
+  let worker, active, sequence = 0, closed = false
+  const waiting = []
+  function pump() {
+    if (closed || active || !waiting.length) return
+    if (!worker) {
+      const w = worker = new Worker(new URL(import.meta.url))
+      let cause
+      w.on('error', error => { cause = error })
+      w.on('exit', code => {
+        if (w !== worker) return
+        worker = undefined
+        active?.reject(cause ?? new Error('exit ' + code))
+        active = undefined
+        pump()
+      })
+      w.on('message', ({ id, total }) => {
+        if (w !== worker || id !== active?.id) return
+        active.resolve(total)
+        active = undefined
+        pump()
+      })
+    }
+    active = waiting.shift()
+    worker.postMessage({ id: active.id, cents: active.cents })
+  }
+  function submit(cents) {
+    if (!Number.isSafeInteger(cents)) return Promise.reject(new Error('invalid'))
+    if (closed || waiting.length >= 1) return Promise.reject(new Error('busy'))
+    return new Promise((resolve, reject) => {
+      waiting.push({ id: ++sequence, cents, resolve, reject })
+      pump()
+    })
+  }
+  try {
+    const results = await Promise.allSettled([submit(-1), submit(7), submit(8)])
+    assert.match(results[0].reason.message, /negative/)
+    assert.equal(results[1].value, 14)
+    assert.match(results[2].reason.message, /busy/)
+    console.log(results.map(r => r.value ?? r.reason.message))
+  } finally {
+    closed = true
+    await worker?.terminate()
+  }
+}
+```
+
+Expect `['negative', 14, 'busy']`. All three submissions occur synchronously before any worker message can reach the parent. The error listener retains the cause. Exit retires the slot and rejects the active job even if there was no error event. The pending 7 starts on a new worker. Successful workers stay available until the final shutdown.
+
+Change the negative branch to `process.exit(0)` in the worker. The first rejection changes to `exit 0`. Adapt the assertion accordingly. Exit code zero alone never supplied a price. Then change all three inputs to 1, 2 and 3. Expect 2, 4 and a refusal. A useful test counts worker starts to prove successful reuse.
+
+## Size a waiting line
+
+A FIFO queue serves the oldest waiting job first. Four identical workers taking 100 ms per job can finish about 40 jobs per second under ideal steady conditions. Forty more jobs already waiting ahead imply roughly another second of queue work, even before this job runs.
+
+#level/mid
+
+This is capacity arithmetic for an illustration. Measure the distribution of actual work and available CPU under the deployment limits. A long report can occupy a slot needed by many short interactive quotes. Try separate pools or weighted admission. Compare queue age and completion percentiles for each customer class, along with total throughput. Increasing worker count can increase scheduling and copying costs.
+
+For ordinary arrays, structured cloning gives independent values. Transferring a dedicated ArrayBuffer instead gives up the sender's access to that storage and affects its other views. A pooled Buffer may share its backing store with unrelated data. Check [[Node Backend Buffers and Text Boundaries#Choose who owns the bytes|ownership]] first. SharedArrayBuffer permits shared state and demands a synchronization protocol. Start with copies until a measurement justifies more complexity.[^ref]
+
+## Choose the isolation boundary
+
+A child process has its own process identity and memory space. A worker thread runs another JavaScript execution environment inside this process. A worker failure can be handled locally, but a process-wide fatal failure still takes every thread down.[^ref]
+
+#level/senior
+
+| Task | First approach | Boundary you must handle |
+| --- | --- | --- |
+| Wait for a partner response | Async fetch | Deadline, response size and cancellation |
+| Score thousands of local options | Reusable Worker | Copy cost, queue and termination |
+| Run an installed report converter | `spawn` with argument array and no shell | Drain both output pipes, deadline and exit status |
+| Collect a small fixed command result | `execFile` with output limit | Buffered bytes and nonzero exit |
+| Exchange jobs with another Node process | `fork` and messages | Disconnect, child lifecycle and protocol |
+| Share a listening port among Node processes | Cluster under a primary process | Per-process caches, sessions and restart policy |
+
+Run a local process boundary check with `node --input-type=module` and standard input.
+
+```js
+import { spawn } from 'node:child_process'
+const child = spawn(process.execPath, ['-e', 'console.log(process.pid)'],
+  { stdio: ['ignore', 'pipe', 'inherit'], shell: false })
+child.on('error', e => console.error(e.code))
+child.stdout.pipe(process.stdout)
+child.on('close', (code, signal) => console.log('closed', code, signal))
+console.log('parent', process.pid)
+```
+
+The two process IDs differ. Observe close after the output stream finishes. A child can block if its pipe fills and the parent never reads. An argument array avoids shell parsing but does not validate a converter's own options. Select the executable on the server, validate inputs and keep an explicit environment. Cluster workers do not share an in-memory login store. A connection can remain on one worker while a reconnect lands on another.[^ref]
+
+## Separate startup from execution
+
+In the repository's `apps/game/src/seedbot/run.ts`, `execute` starts a browser Worker. Its readiness message replaces a 45-second runtime download timer with a 10-second execution timer. An error stops the task, while a normal run collects one result per case and then terminates the worker. These are application choices in a browser. The Node pool above uses different APIs and keeps successful workers alive.
+
+Imagine three cases with expected outputs 5, 8 and 13. A progress message says ready, then two genuine outputs arrive, then the worker exits. Counting every message as a result would declare success with ready, 5 and 8. The missing 13 only becomes visible when the protocol distinguishes readiness from a result and tracks which cases completed.
+
+Try this pure state check as `node protocol.mjs`. The test uses IDs so out-of-order completion is legal and duplicates cannot fill a missing position.
+
+```js
+import assert from 'node:assert/strict'
+const answers = new Map()
+const expected = new Set([0, 1, 2])
+function observe(message) {
+  if (message.kind !== 'result' || !expected.has(message.id)) return
+  if (answers.has(message.id)) throw new Error('duplicate result')
+  answers.set(message.id, message.value)
+}
+observe({ kind: 'ready' })
+observe({ kind: 'result', id: 1, value: 8 })
+observe({ kind: 'result', id: 0, value: 5 })
+assert.throws(() => observe({ kind: 'result', id: 0, value: 5 }), /duplicate/)
+assert.equal(answers.size, 2)
+observe({ kind: 'result', id: 2, value: 13 })
+assert.deepEqual([...expected].map(id => answers.get(id)), [5, 8, 13])
+console.log('three distinct results')
+```
+
+On a warm pool, startup timing belongs to worker creation. Per-job deadlines still start independently, and the time a caller spent in the queue counts toward the caller's budget. A 900 ms queue wait consumes most of a one-second deadline even if the worker's 200 ms computation is normally fast. Refuse stale work before starting it. The Node [parseJSAsync example](https://nodejs.org/docs/v24.22.3/api/worker_threads.html) illustrates the cost of creating a new worker per call and recommends AsyncResource for tracking a pool's tasks. Restore [[Node Backend Events and Request Context#Bind a completion to its submitter|the context]] on completion.
+
+## Close the gaps before deployment
+
+A worker that loops forever produces neither exit nor result. The sample deliberately waits for all jobs before closing and has no watchdog. How would you avoid a stuck slot?
+
+> [!success]- Add two deadlines
+> Give waiting jobs an absolute expiry and discard expired work before dispatch. For an active timeout, record the timed-out job ID, reject once, retire that worker and wait for exit before replacing it. Cancel the timer on normal completion. A delayed timer for A must never terminate B. Limit restarts and stop admitting work when replacements repeatedly fail.
+
+A worker charged a card and died before sending its answer. Should the replacement automatically retry?
+
+> [!success]- Separate compute from effects
+> Repeating a pure calculation is usually safe. A missing payment reply leaves an unknown outcome. Reconcile by a stable order key with the effect owner before any repeat. See [[Node Backend Capstone - One Ticket After a Retry#Interrupt checkout|the interrupted checkout]]. A shutdown also needs a policy for waiting requests and a final deadline, as in [[Node Backend Graceful Shutdown#Drain a checkout before closing its database|the drain sequence]].
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Isolation]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Isolation]]
+
+> [!lesson-nav] Node Backend · 18 of 25
+> [[Node Backend Diagnostics and Profiling|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend HTTPS and HTTP2|Next → HTTPS and HTTP2]]

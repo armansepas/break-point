@@ -1,0 +1,256 @@
+---
+id: rabbitmq/interview/production-workflows
+title: "RabbitMQ Interview - Production Workflows"
+description: "Trace production symptoms through application and broker boundaries, then defend the recovery decision."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 rabbitmq production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, enriched, interview]
+questions: 16
+---
+
+# RabbitMQ Interview - Production Workflows
+
+These incidents use synthetic records. State what you know, what remains uncertain and the smallest test that would change your answer.
+
+## Easy
+
+### Q1 · easy · A mandatory publication gets returned, then acknowledged by the broker. What should checkout record?
+
+> [!tip]- Hint
+> The two replies describe different properties.
+
+> [!success]- Answer
+> **Short answer:** Keep the event pending for routing repair.
+>
+> **Why:** The broker processed an unroutable message. Check the exchange binding before resending to the correct store.
+>
+> **Common wrong answer:** Marking it printed confuses three different stages.
+>
+> **Learn it:** [[RabbitMQ Publisher Confirms and Returns#Observe both replies]]
+
+### Q2 · easy · A sensor sends two readings. Reader A acknowledges both from a stream. Reader B asks for first while both are retained. What appears?
+
+> [!tip]- Hint
+> A stream reader chooses a position.
+
+> [!success]- Answer
+> **Short answer:** Both readings can appear again.
+>
+> **Why:** Reader A advanced its own delivery conversation. The stream still retains the history.
+>
+> **Common wrong answer:** Applying ordinary work-queue removal semantics predicts an empty result.
+>
+> **Learn it:** [[RabbitMQ Quorum Queues and Streams#Compare two readers]]
+
+### Q3 · easy · An employee account can publish but a read closes the channel with 403. Which distinction matters?
+
+> [!tip]- Hint
+> A connection existed before the operation.
+
+> [!success]- Answer
+> **Short answer:** Authentication succeeded and the read operation was denied.
+>
+> **Why:** Inspect permissions for the selected virtual host and resource. Use a fresh channel for allowed work.
+>
+> **Common wrong answer:** Changing a valid password cannot grant queue read access.
+>
+> **Learn it:** [[RabbitMQ Connections and Access Boundaries#Run the negative test]]
+
+### Q4 · easy · A queue shows 70 ready and 30 held. Ten ready jobs move to workers without an acknowledgement. How many remain outstanding?
+
+> [!tip]- Hint
+> Move ten jobs between the two buckets.
+
+> [!success]- Answer
+> **Short answer:** One hundred.
+>
+> **Why:** There are 60 ready and 40 held. No work has retired.
+>
+> **Common wrong answer:** Counting only ready jobs understates the backlog.
+>
+> **Learn it:** [[RabbitMQ Scenario - Recover a Backlog#Reconstruct work in flight]]
+
+## Medium
+
+### Q5 · medium · An audit queue and a billing queue share a route. Only the audit binding survives. Will mandatory publication detect the missing bill?
+
+> [!tip]- Hint
+> Ask how many routes still match.
+
+> [!success]- Answer
+> **Short answer:** No. At least one queue matches.
+>
+> **Why:** Verify the expected destination set or reconcile the billing receipt separately.
+>
+> **Common wrong answer:** A successful route to any queue cannot certify every recipient.
+>
+> **Learn it:** [[RabbitMQ Publisher Confirms and Returns#Change one boundary at a time]]
+
+### Q6 · medium · A 4.4 quorum consumer repeatedly releases a bad job with basic.nack and requeue. What grows and what may never trigger?
+
+> [!tip]- Hint
+> Acquisition and failure use different counters.
+
+> [!success]- Answer
+> **Short answer:** Acquisitions can grow without exhausting the delivery limit.
+>
+> **Why:** A release need not count as a failed delivery. Reject a permanent error without requeue into a tested review route.
+>
+> **Common wrong answer:** Assuming the 4.2 counting behavior can leave an endless loop.
+>
+> **Learn it:** [[RabbitMQ Poison Messages and Dead Letters#Watch two counters diverge]]
+
+### Q7 · medium · A three-member quorum queue has two replicas in one rack. Which single failure can defeat it?
+
+> [!tip]- Hint
+> Count surviving votes after losing each rack.
+
+> [!success]- Answer
+> **Short answer:** Loss of the two-member rack leaves only one vote.
+>
+> **Why:** A majority requires two. Spread members across independent failure domains and test actual membership.
+>
+> **Common wrong answer:** Counting three machines ignores correlated outages.
+>
+> **Learn it:** [[RabbitMQ Quorum Queues and Streams#Place replicas deliberately]]
+
+### Q8 · medium · A backlog has 300 tickets. Fifteen arrive per second and twenty finish. How long to clear it under steady traffic?
+
+> [!tip]- Hint
+> Calculate the spare completion rate.
+
+> [!success]- Answer
+> **Short answer:** Sixty seconds.
+>
+> **Why:** Five slots per second clear older work. Dividing 300 by five yields sixty.
+>
+> **Common wrong answer:** Dividing by twenty ignores continuing arrivals.
+>
+> **Learn it:** [[RabbitMQ Scenario - Recover a Backlog#Estimate recovery under new traffic]]
+
+## Hard
+
+### Q9 · hard · A printer worker sends a retry copy then dies before acknowledging the original. How many live copies can exist and how do you protect the device?
+
+> [!tip]- Hint
+> The retry handoff has two independently durable steps.
+
+> [!success]- Answer
+> **Short answer:** Two copies may exist. Preserve one operation identity across both.
+>
+> **Why:** Resolve routing and confirmation before acknowledgement, then deduplicate at the effect boundary and reconcile uncertain device outcomes.
+>
+> **Common wrong answer:** Adding a new event identity for each attempt hides duplicates.
+>
+> **Learn it:** [[RabbitMQ Poison Messages and Dead Letters#Separate delay from failure]]
+
+### Q10 · hard · A delayed queue holds a sixty-second item followed immediately by a five-second item. Why can the second miss its scheduled retry?
+
+> [!tip]- Hint
+> The second item may expire behind an earlier head.
+
+> [!success]- Answer
+> **Short answer:** Dead-letter transfer can wait for the queue head.
+>
+> **Why:** Use separate fixed-delay queues or a scheduler with an indexed due time. Test mixed durations in both orders.
+>
+> **Common wrong answer:** An expiry timestamp is not an execution appointment.
+>
+> **Learn it:** [[RabbitMQ Poison Messages and Dead Letters#Separate delay from failure]]
+
+### Q11 · hard · A stream export last applied 99. Its oldest available record is now 120. Give a safe response.
+
+> [!tip]- Hint
+> Compare the required continuation with retained evidence.
+
+> [!success]- Answer
+> **Short answer:** Report the gap and restore a consistent snapshot or archive.
+>
+> **Why:** The reader needs 100 onward. Verify the replacement snapshot boundary before resuming retained changes.
+>
+> **Common wrong answer:** Starting at first silently skips history.
+>
+> **Learn it:** [[RabbitMQ Quorum Queues and Streams#Budget retention and progress]]
+
+### Q12 · hard · A slow worker loses its connection while publishing also stalls across hosts. How do you separate heartbeat starvation and a broker alarm?
+
+> [!tip]- Hint
+> Compare the scope of symptoms and the last completed action.
+
+> [!success]- Answer
+> **Short answer:** Check broker alarms and blocked notifications alongside callback duration and connection logs.
+>
+> **Why:** Shared publishing stalls can indicate resource pressure. Long local callbacks can prevent heartbeat service. Keep consumers able to drain.
+>
+> **Common wrong answer:** Raising every timeout can hide an overloaded dependency.
+>
+> **Learn it:** [[RabbitMQ Connections and Access Boundaries#Separate silence from overload]]
+
+## Expert
+
+### Q13 · expert · A Shovel confirms a destination publish then loses the link before source acknowledgement. What outcome must the receiver tolerate?
+
+> [!tip]- Hint
+> The source has no proof of settlement yet.
+
+> [!success]- Answer
+> **Short answer:** A repeated transfer with the same business identity.
+>
+> **Why:** The source can redeliver after link failure. Verify durable destination receipts and a matching route before moving the remaining jobs.
+>
+> **Common wrong answer:** Destination confirmation does not atomically remove source work.
+>
+> **Learn it:** [[RabbitMQ Scenario - Recover a Backlog#Transfer work across regions]]
+
+### Q14 · expert · A queue drops by 40 without incoming jobs. Device receipts grow by only 25. What proves recovery?
+
+> [!tip]- Hint
+> Fifteen original jobs need an owner.
+
+> [!success]- Answer
+> **Short answer:** Reconcile each original ID to one completion or a named outstanding route.
+>
+> **Why:** Inspect retries, review queues, transfers and premature acknowledgements. Pause rollout while any ID is unknown.
+>
+> **Common wrong answer:** Matching aggregate totals can hide both a duplicate and a missing job.
+>
+> **Learn it:** [[RabbitMQ Scenario - Recover a Backlog#Make the decision]]
+
+### Q15 · expert · An application needs strict order when switching a classic queue to quorum. How would you prevent overlapping processing?
+
+> [!tip]- Hint
+> The new queue has a distinct identity.
+
+> [!success]- Answer
+> **Short answer:** Fence new input, drain the old path, verify the boundary and then switch.
+>
+> **Why:** Stage the new route with a canary before cutover. Preserve both inventories until all jobs reconcile. If a pause is impossible, add explicit sequencing and deduplication.
+>
+> **Common wrong answer:** Two live bindings can produce duplicate and reordered work.
+>
+> **Learn it:** [[RabbitMQ Quorum Queues and Streams#Place replicas deliberately]]
+
+### Q16 · expert · A publisher loses its connection after a batch of ten. Six were confirmed and four are unresolved. Which records need attention and what can still go wrong?
+
+> [!tip]- Hint
+> The channel lifetime ends before every outcome arrives.
+
+> [!success]- Answer
+> **Short answer:** Reconcile or retry the four uncertain operations with stable identities and retain any returned jobs separately.
+>
+> **Why:** A lost response can hide a completed publication. Track confirms by channel lifetime and verify consumer effects independently.
+>
+> **Common wrong answer:** Reusing an old sequence number on a new channel can settle the wrong job.
+>
+> **Learn it:** [[RabbitMQ Publisher Confirms and Returns#Preserve uncertainty across a crash]]
+
+> [!lesson-nav] RabbitMQ Interview · 2 of 2
+> [[RabbitMQ Interview - Kitchen Work|← Previous]] · [[_RabbitMQ Interview|Interview map]] · [[_Kafka|Next → Kafka]]

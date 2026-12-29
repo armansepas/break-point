@@ -1,0 +1,87 @@
+---
+id: kafka/controllers-and-storage
+title: "Kafka Controllers and Storage"
+description: "A healthy catalogue and a readable partition answer different questions. Check quorum, partition copies and retained bytes independently before a restart."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 kafka production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched, howto]
+---
+
+# Kafka Controllers and Storage
+
+## 80/20
+
+A healthy catalogue and a readable partition answer different questions. Check quorum, partition copies and retained bytes independently before a restart.[^focus] [Check yourself](#check-yourself)
+
+A ticket dashboard is still receiving orders, but creating the next day's topic times out. In another incident administration is fast while one partition never returns its older records. Restarting all servers would erase useful evidence and risk both paths.
+
+## Count the right voters
+
+Kafka’s KRaft controllers agree on cluster metadata, the catalogue containing topics, assignments and leadership. A partition leader and its replicas hold the actual order records. A cluster can place both roles on the same development server. Their safety conditions are still separate.[^focus]
+
+For three controller voters, two can agree without the third. For five, three must remain. An observer reading the log does not add a vote. On a three-controller installation take one down for maintenance and the other two can still elect a leader. If another is already unreachable, stop the maintenance. Some existing data paths can continue during metadata trouble. Avoid promising that every write fails immediately or that a successful read proves a healthy control plane.
+
+Contrast a topic with three copies and [[Kafka Replication and Acknowledgements#Predict a write|minimum in-sync replicas]] of two. If only one replica remains in sync, all-acknowledged production is blocked even with all controllers healthy. Conversely, enough in-sync copies cannot form a controller majority. Check actual voting and replica sets per operation. Eligible leader replicas can affect which candidates are safe after failures. Check cluster feature level, especially for upgraded clusters, before inferring eligibility from an old rule about the in-sync list.
+
+## Inspect an actual cluster
+
+Reuse the disposable broker and populated receipts topic from [[Kafka Connect Pipelines#Load a real plugin]]. Stop the worker first. Enter the broker shell in `/opt/kafka/bin`. These commands inspect state.
+
+```sh
+b=localhost:9092
+./kafka-metadata-quorum.sh --bootstrap-server "$b" describe --status
+./kafka-topics.sh --bootstrap-server "$b" --describe --topic receipts
+./kafka-log-dirs.sh --bootstrap-server "$b" --describe --topic-list receipts
+./kafka-consumer-groups.sh --bootstrap-server "$b" --describe --group audit
+```
+
+The workshop showed leader 1, one voter, and receipts-0 in a directory with no error. Audit had reached 3 of 3. The metadata high watermark differed from 3. That is expected because it measures a different log.[^run] A single-voter result with zero follower lag provides no evidence of redundancy. Finish with [[Kafka Replay and Delivery Guarantees#Clean up the workshop]].
+
+A lagging group at 2 of 3 has one position left in this simple input. A replica offset lag in the directory tool measures a replica’s copying progress instead. To distinguish them, compare group offsets, topic leader and in-sync membership, broker disk errors and replication metrics. Adding consumer threads cannot make a failed replica disk writable.
+
+## Inspect the cost of history
+
+#level/mid
+
+A log is divided into segment files. An offset identifies a position, while a byte offset identifies a place in a file. A lookup locates a segment and can use an index to get near the right batch before scanning. Record number 100 need not start at byte 100. Compression and variable-size records defeat that shortcut.[^focus]
+
+For a steady compressed write rate of 2 MiB per second **per partition**, six partitions accumulate 12 MiB per second. One day produces 1,036,800 MiB, about 1,012.5 GiB before extra overhead. With three copies this is 3,037.5 GiB. A 48-hour outage on a 24-hour retention target risks a gap even if all replicas remain healthy. Test recovery against the oldest readable position, not the configured target alone.
+
+On a delete-policy topic old segments become candidates for cleanup as units. A time limit does not delete an individual record on its birthday. A size limit applies per partition. Doubling partition count at the same per-partition cap doubles the nominal total, and a hot partition can lose useful history much sooner than a quiet one. For a current-state cache compare [[Kafka Compaction and Tombstones#Rebuild a board|compaction]]. For a financial audit that requires each transition, compacting repeated keys destroys needed evidence.
+
+Tiered storage adds a remote tier for eligible older segments when a suitable storage implementation is configured. Local retention controls the fast local history. Overall retention limits total history. If the local horizon is six hours and the full horizon is three days, a one-day replay may depend on remote storage. Test cold reads, access failures, restore rate and cost before shrinking local capacity. Remote history alone is no independent disaster-recovery plan.
+
+## Protect a maintenance window
+
+#level/senior
+
+An operator sees two under-replicated partitions, zero under the configured minimum and healthy traffic. Taking another broker away could turn a warning into rejected writes. Identify exactly which partitions rely on it. Compare their in-sync sets after the proposed removal with their minimums and check the controller count separately.
+
+> [!ai] Added context, not from a source
+> Freeze simultaneous moves, repair the lagging replica, and require a stable catch-up interval. Before a version migration inventory broker and client versions, protocol support, disk formats, feature levels and the authoritative upgrade path. Upgrade one supported unit at a time. Repeat a canary write, read, metadata query and cold lookup after each change. Stop on rising errors or disappearing replicas. Evaluate binary rollback before changing feature levels. If a feature change makes the previous version incompatible, reinstalling an older image is unsafe. Never format an existing data directory to repair a membership error.
+
+## Check yourself
+
+1. Three controllers are A, B, C. One partition has in-sync copies B and D and a minimum of two. Can B be stopped while preserving both conditions?
+2. Recent reads succeed and old reads fail after reducing local retention. Give two explanations and the first safe tests.
+
+> [!tip]- Hint
+> Count the survivors of each role. A missing record and an unavailable copy require different evidence.
+
+> [!success]- Worked solution
+> A and C still form a controller majority, but only D remains for the partition. Restore another in-sync copy before stopping B. For old reads inspect the earliest retained offset and compare a known cold position with a hot one. If the position is retained, check remote access, remote read errors and retrieval latency. If it has expired, restore from an independent archive or report the missing history. A consumer reset cannot re-create bytes. See [[Kafka Scenario - Recover a Stalled Pipeline#Reconcile the recovery boundary]].
+
+[^run]: [[src 2026-12-29 kafka production workflows#Local evidence]]
+
+[^focus]: [[src 2026-12-29 kafka production workflows#Operations]]
+
+> [!lesson-nav] Kafka · 11 of 14
+> [[Kafka Streams Windows and State|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Listeners and Access Control|Next → Listeners and Access Control]]

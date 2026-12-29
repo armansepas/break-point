@@ -1,0 +1,102 @@
+---
+id: rabbitmq/quorum-queues-and-streams
+title: "RabbitMQ Quorum Queues and Streams"
+description: "A worker finishing one print job and a new analyst rereading last night\u2019s orders need different storage guarantees. Test both readers before choosing a queue type."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 rabbitmq production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, enriched, howto]
+---
+
+# RabbitMQ Quorum Queues and Streams
+
+## 80/20
+
+A worker finishing one print job and a new analyst rereading last night’s orders need different storage guarantees. Test both readers before choosing a queue type.[^focus] [Check yourself](#check-yourself)
+
+One bakery wants to stop two printers from working on the same ticket. Another team wants every analyst to inspect the same afternoon, even if they join tomorrow. Both ask for durable messaging. Write down what a successful acknowledgement should leave behind.
+
+## Compare two readers
+
+A queue distributes work. Once a consumer successfully [[RabbitMQ Acknowledgements and Retries#Close the channel before acknowledging|acknowledges a queue delivery]], another consumer cannot request that finished item as historical data. A stream retains an ordered log. Each reader can ask to begin at a retained offset, a position in that log.[^focus]
+
+On paper publish `placed` then `ready`. Let reader A consume and acknowledge both before B starts. For a fresh ordinary queue B receives nothing. To verify that control, repeat the [[RabbitMQ First Kitchen Ticket#Send and receive|one-ticket lab]], acknowledge with `ch.basic_ack(method.delivery_tag)` and call `ch.basic_get("olive")` again. With no intervening writes, the first member of the returned triple is now `None`. Reset that broker before this second experiment.
+
+Start a fresh [[RabbitMQ First Kitchen Ticket#Start a local experiment|local workshop broker and Pika environment]]. Use a terminal in that directory, save the block to `experiment.py` and run `.venv/bin/python experiment.py`. These tests use the deprecated synchronous adapter in Pika 1.5.2 to expose individual replies. Keep the default account on loopback. Run `docker stop study-broker` after the exercise to discard the lab data.
+
+```python
+import pika
+c = pika.BlockingConnection(pika.ConnectionParameters("127.0.0.1", 5672))
+ch = c.channel()
+ch.queue_declare("journal", durable=True, arguments={"x-queue-type":"stream"})
+ch.confirm_delivery()
+for value in [b"placed", b"ready"]:
+    ch.basic_publish("", "journal", value, mandatory=True)
+def read_two():
+    reader = c.channel()
+    reader.basic_qos(prefetch_count=2)
+    values = []
+    for m,p,b in reader.consume("journal", arguments={"x-stream-offset":"first"},
+                                inactivity_timeout=5):
+        if m is None:
+            break
+        values.append((p.headers["x-stream-offset"], b))
+        reader.basic_ack(m.delivery_tag)
+        if len(values) == 2:
+            break
+    reader.close()
+    return values
+print(read_two())
+print(read_two())
+c.close()
+```
+
+Both calls printed `[(0, b'placed'), (1, b'ready')]` in the fresh 4.4.2 lab.[^run] A subscription receives pushes. The prefetch of two grants room for outstanding deliveries. Acknowledging them lets the reader continue. A new channel asks to begin at `first` each time, so completion of the first pass does not erase history.
+
+Remove the offset argument and start after publication. By default the subscription waits for new writes. Without further input the inactivity timeout ends this experiment with an empty result. Restore `first` to distinguish that mistake from lost data. The queue polling operation `basic.get` cannot replace a stream subscription.
+
+## Budget retention and progress
+
+#level/mid
+
+A reader storing “last applied 47” can ask to resume at 48. If the oldest retained record is now 80, a complete reconstruction from 48 is impossible from that stream alone. Detect the gap and obtain a consistent snapshot with an associated replay boundary.
+
+Assume a teaching workload of 100 messages per second averaging 500 bytes. One day produces 4,320,000,000 body bytes. Three complete copies would hold about 12.96 decimal GB before headers, indexes, segment overhead or spare space. If an audit export runs every 24 hours and can fail for another 12, a one-day target is inadequate. At this rate 36 hours already require 6.48 GB of bodies per copy. Recalculate at peak rate and measure the actual oldest available record.
+
+Stream age and byte limits operate on segment files. The last nonempty segment remains. Avoid promising deletion at an exact second. A timestamp start can include earlier messages in the same chunk. Filter by the event timestamp if the report requires a strict business boundary. Starting at `last` can return a whole last chunk. For a live-only display choose `next`. For a rebuild select a known retained position and a deduplication rule.
+
+## Place replicas deliberately
+
+#level/senior
+
+A quorum queue replicates its state among voting members. With three members, two form a majority. With four, three are needed. Both groups tolerate one unavailable member. Five need three and can tolerate two. Count actual members per queue and failure domain, not just machines in the cluster.[^focus]
+
+A three-member queue places two members in rack A and one in rack B. Losing A leaves only one live vote. Moving one member to an independent rack C makes a single rack loss survivable under the stated assumptions. A durable classic queue on a single node has no such replica majority. It can fit reconstructable short-lived work where losing the host is acceptable. For payments, inspect actual queue membership and successful publisher confirmations, then test consumer recovery after leader movement. For independent replay use a stream even if a queue has many replicas. Copy count does not change what acknowledgements mean.
+
+> [!ai] Added context, not from a source
+> A migration from a classic print queue to a quorum queue needs a new name. Deploy the new route and a paused receiver, test sample IDs, then switch publishers at a recorded boundary. Drain the old queue. If both bindings overlap, deduplicate by business event. If strict ordering matters, stop incoming writes during handoff and finish the old work first. Keep the old queue intact until both inventories reconcile. Reverting only the publisher leaves work stranded on the new route.
+
+## Check yourself
+
+1. An auditor requires 48 hours at 200 messages per second of 250 bytes each. Compute the body-only storage for three copies. What happens if the byte cap removes the requested start first?
+2. Two printers must share the work. Two investigators each need the full record. Choose the routes and prove that one failed investigator does not delay the other.
+
+> [!tip]- Hint
+> Keep a separate account for useful history and unfinished work. Check the oldest retained offset before interpreting an empty read.
+
+> [!success]- Worked solution
+> Each second contributes 50,000 bytes. Multiply by 172,800 and then three for 25.92 decimal GB. Add overhead and spare capacity. If the requested history is gone, restore a snapshot or report an incomplete audit. Bind a work queue for the competing printers and a stream for independent investigators. Stop one reader, verify the other advances, then resume from the stopped reader's own checkpoint. Check both destinations separately as in [[RabbitMQ Publisher Confirms and Returns#Change one boundary at a time]].
+
+[^run]: [[src 2026-12-29 rabbitmq production workflows#Local evidence]]
+
+[^focus]: [[src 2026-12-29 rabbitmq production workflows#Storage]]
+
+> [!lesson-nav] RabbitMQ · 7 of 10
+> [[RabbitMQ Poison Messages and Dead Letters|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ Connections and Access Boundaries|Next → Connections and Access Boundaries]]

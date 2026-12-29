@@ -4,13 +4,13 @@ title: "Node Backend Middleware"
 description: "Every dishes request needs timing and an account check. Which step should run first?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-29 request execution]]", "[[src 2026-11-29 node-backend docs]]"]
+sources: ["[[src 2026-12-29 middleware experiments]]", "[[src 2026-12-29 request execution]]", "[[src 2026-11-29 node-backend docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [middleware, middleware pattern, onion model, next(), compose, error middleware]
 tags: [node, backend, http, middleware, pattern]
 ---
@@ -227,7 +227,7 @@ const stack: Middleware[] = [
 
 | If you swap… | What breaks |
 |---|---|
-| `errorHandler` before `accessLog` | the client gets the right 404, but the log line says **200**: the log ran while the error was still in flight |
+| `errorHandler` before `accessLog` | a logger in a finally block can see the default 200 before mapping. A logger only after the rejected wait skips that line entirely |
 | `jsonBody` before `errorHandler` | invalid JSON escapes the error handler: the client gets an empty **500** instead of a 400 JSON error |
 | an auth check after the router | the route has already answered: the check is useless |
 | `/dishes/:id` before `/dishes/export.ndjson` in the router | `:id` swallows `export.ndjson` → 404 |
@@ -246,7 +246,8 @@ Two styles, same idea: something that sees errors thrown by everything after it.
 
 | Style | Looks like | Where it goes |
 |---|---|---|
-| **Onion** (Koa, Hono, ours) | an ordinary middleware with `try { await next() } catch` | **early** in the list (outer layer) |
+| **Onion** (Koa and our hand-built stack) | an ordinary middleware with `try { await next() } catch` | **early** in the list (outer layer) |
+| **Hono** | register `app.onError` to turn downstream errors into responses | on the app[^5] |
 | **Callback chain** (Express) | a 4-argument function `(err, req, res, next)` | **last**, after all routes[^4] |
 
 **In Saffron’s API** (`src/middleware/error-handler.ts`):
@@ -274,7 +275,7 @@ Hono goes one step further: it catches errors itself and routes them to `app.onE
 | | Express (`req, res, next`) | Koa / Hono / ours (`ctx, next`) |
 |---|---|---|
 | `next()` returns | nothing useful (callback style) | a promise: `await next()` waits for downstream |
-| "after the handler" code | needs `res.on('finish')` | just code after `await next()` |
+| "after the handler" code | needs `res.on('finish')` | code after `await next()` observes dispatch, before transport completion |
 | errors | `next(err)` or a rejected promise (Express 5) → error handler[^3][^4] | Our stack and Koa allow an outer catch. Hono handles downstream errors before returning to the caller.[^run] |
 | forgotten `next()` | "the request will be left hanging"[^3] | the chain stops; outer layers still finish |
 
@@ -332,6 +333,335 @@ A downstream failure bypasses the catch even though the guard allowed it and the
 >
 > [[Node Backend Middleware#5. Error middleware|Review the reasoning]].
 
+## Which clock are we measuring
+
+A price request can finish three times. A supplier returns 42, a framework selects a 200 response, and the server hands bytes to the operating system. Even the third event cannot tell us whether the customer saw 42.[^contracts]
+
+Imagine an ice cream stand. A cashier passes the ticket to a colleague. The cashier can immediately take another order, wait for the scoop to come back, or watch the counter until the customer collects it. These produce three different measurements. Name the event before choosing the clock.
+
+| Question | Evidence | False inference |
+|---|---|---|
+| Did an account reach pricing? | Count entries to the pricing function | Counting requests includes denials |
+| What status did the framework choose? | Inspect the response after the error mapper returns | An early default 200 proves success |
+| Did Node finish writing locally? | Observe response finish and premature close | The client received the entire body |
+| Did the customer save the quote? | A separate, durable acknowledgement of this quote | The server finished writing, so the customer saved it |
+
+Follow the [[Node Backend HTTP Server#3. Read the body|incoming bytes]] and the [[Node Backend HTTP Server#4. Write the response (res: a ServerResponse)|outgoing response]] separately. The server can reject an oversized upload while the client still has more to send. A single duration called “request time” conceals which side was waiting.
+
+> [!question]- A metric says 200 for a quote that never appeared. What can we conclude?
+> First find where the measurement was taken. Before dispatch it might be the default. After dispatch it could describe a valid response whose stream later failed. Even a local finish leaves the client outcome open. Look for a matching client event before claiming delivery.
+
+## Price a ticket in three frameworks
+
+A quote is a proposed price. In this teaching service the only successful result is the text `42`. A refused visitor gets 403 before any pricing work. An unavailable supplier fails after a pause and should produce 503. Predict where `returned` will appear relative to `priced`.[^contracts]
+
+In an empty directory use Node 24.22.3 and save the next listing as `compare.mjs`. The extension lets Node load the imports. Both listening servers bind to your machine only. Port zero asks the operating system for an available number. Hono's test helper runs the request inside this process. That checks dispatch without measuring network transmission.
+
+```sh
+npm init -y
+npm install --save-exact express@5.3.0 koa@3.3.1 hono@5.0.6
+node compare.mjs
+```
+
+The shared `quote` function deliberately waits one turn. An [[Programming Fundamentals Requests and Waiting#Promise|unfinished result]] makes the difference visible. Each `push` appends one observation to a list. The test clears it between requests and compares the entire list with its prediction. A single extra call fails the test. The sample maps every failure inside pricing to a supplier outage because the fixture has one failure. A real mapper must distinguish known supplier errors from defects.
+
+```js
+import express from 'express'
+import Koa from 'koa'
+import { Hono } from 'hono'
+import { once } from 'node:events'
+import { setImmediate as turn } from 'node:timers/promises'
+import assert from 'node:assert/strict'
+
+// One request at a time in this experiment only.
+const trace = []
+async function quote(path) {
+  trace.push('entered')
+  await turn()
+  if (path === '/down') throw new Error('supplier unavailable')
+  trace.push('priced')
+  return '42'
+}
+
+const e = express()
+e.use((req, res, next) => {
+  res.once('finish', () => trace.push('sent-' + res.statusCode))
+  if (req.path === '/deny') return res.sendStatus(403)
+  next()
+  trace.push('returned')
+})
+e.get(['/', '/down'], async (req, res) => res.send(await quote(req.path)))
+e.use((err, req, res, next) => {
+  if (res.headersSent) return next(err)
+  trace.push('mapped')
+  res.sendStatus(503)
+})
+
+const k = new Koa()
+k.use(async (ctx, next) => {
+  await next()
+  trace.push('out-' + ctx.status)
+})
+k.use(async (ctx, next) => {
+  try { await next() }
+  catch { trace.push('mapped'); ctx.status = 503 }
+})
+k.use(async ctx => {
+  if (ctx.path === '/deny') { ctx.status = 403; return }
+  ctx.body = await quote(ctx.path)
+})
+
+const h = new Hono()
+h.use('*', async (c, next) => {
+  await next()
+  trace.push('out-' + c.res.status)
+})
+h.onError((err, c) => {
+  trace.push('mapped')
+  return c.text('unavailable', 503)
+})
+h.get('*', async c => {
+  if (c.req.path === '/deny') return c.text('denied', 403)
+  return c.text(await quote(c.req.path))
+})
+
+async function cases(name, send) {
+  for (const [path, status] of [['/', 200], ['/deny', 403], ['/down', 503]]) {
+    trace.length = 0
+    const response = await send(path)
+    const body = await response.text()
+    assert.equal(response.status, status)
+    if (status === 200) assert.equal(body, '42')
+    const steps = status === 403 ? [] : ['entered']
+    if (name === 'express' && status !== 403) steps.push('returned')
+    if (status === 200) steps.push('priced')
+    if (status === 503) steps.push('mapped')
+    steps.push((name === 'express' ? 'sent-' : 'out-') + status)
+    assert.deepEqual(trace, steps)
+    console.log(name, path, trace.join(' '))
+  }
+}
+
+for (const [name, app] of [['express', e], ['koa', k]]) {
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port
+    await cases(name, path => fetch(base + path))
+  } finally { server.close() }
+}
+await cases('hono', path => h.request(path))
+```
+
+### Read the trace in both directions
+
+The word `returned` means the caller regained control. In the first line the price still does not exist at that instant. Run the file again to reset all state.
+
+```text
+express / entered returned priced sent-200
+express /deny sent-403
+express /down entered returned mapped sent-503
+koa / entered priced out-200
+koa /deny out-403
+koa /down entered mapped out-503
+hono / entered priced out-200
+hono /deny out-403
+hono /down entered mapped out-503
+```
+
+- **Express.** Read the first line left to right. Pricing begins, yields, and the call to `next()` returns. Express 5 forwards the eventual rejection of the returned async handler to the four-argument error handler. Replace the handler with one that launches work and returns nothing and the framework loses that promise. Keep ownership by returning or awaiting the work. A callback API needs an explicit error handoff.
+- **Koa.** Start at `entered` in the outage. The rejection travels out to the inner catch. It chooses 503. The outer observer resumes after the catch completed. Reverse these two registrations and the observer's line after the wait is skipped on rejection. A `finally` there would execute before mapping. Neither observation gives the final mapped outcome.
+- **Hono.** The registered error mapper supplies the response. The outer observer can inspect it after the wait. Putting a counter in a surrounding catch would miss the handled outage. Put the cause counter in `onError` and the status counter outside the route. Compare the [[Hono Request Lifecycle#Watch the chain unwind|Hono dispatch trace]].
+
+> [!ai] Experiment
+> Add `await` before Express's `next()` in an async observer. A wait for a non-promise can postpone the next line, but provides no dependency on pricing. Keep the deliberate turn in the supplier and test the order again. Remove that pause next. A different timing coincidence cannot establish a guarantee.
+
+### Choose the scope before choosing the framework
+
+A school publishes a timetable but restricts each student's attendance history. A guard covering every route hides the timetable. A guard attached only to the HTML page leaves the JSON history without a check. Identify every path to the protected operation, including exports and jobs.
+
+> [!ai] Design exercise
+> In this model a trusted session lookup has already returned the student's identity. Use one rule in the application and an adapter at each entry point. Moving the check to a shared service makes the same rule available to the nightly export. A browser session has no place in the export job. Give the job a separate, explicitly authorized operation and audit its scope.
+
+```js
+import assert from 'node:assert/strict'
+
+const rows = [{ school: 1, student: 7, days: 3 },
+              { school: 2, student: 7, days: 9 }]
+function attendance(viewer, requested) {
+  if (!viewer) return { status: 401 }
+  if (viewer.student !== requested) return { status: 403 }
+  const row = rows.find(r => r.school === viewer.school && r.student === requested)
+  return row ? { status: 200, days: row.days } : { status: 404 }
+}
+const ada = { school: 1, student: 7 }
+assert.equal(attendance(null, 7).status, 401)
+assert.equal(attendance(ada, 8).status, 403)
+assert.equal(attendance(ada, 7).days, 3)
+assert.equal(attendance({ ...ada, school: 2 }, 7).days, 9)
+```
+
+Save this as `school.mjs` and run `node school.mjs`. Silence means every assertion passed. Remove the school comparison. The last assertion now gets 3 instead of 9. A browser guard could be perfect and still return the wrong data. Repair the lookup and carry the same dimensions into any cache key. Never derive the viewer from an untrusted student field. In a real service constrain the database query too.
+
+> [!question]- Is it safe to put a shared cache in front of this check when every reader is signed in?
+> No. Both viewers are signed in and both ask for student 7. This fixture alone demonstrates a collision. Start without shared caching. If a measured need appears, authorize each lookup first, isolate school and student, and define when a change in permissions or attendance invalidates entries.
+
+## Keep a receipt intact across middleware #level/mid
+
+A webhook is an HTTP call one system sends to another when an event occurs. Here an order service receives the bytes for `{ "order": 7 }`. Parsing those bytes and printing the object again can produce `{"order":7}`. A human sees the same order. A receiver checking the exact original input sees two different messages.[^body]
+
+A second problem arrives under load. Receipt 1 pauses while receipt 2 finishes first. A global variable holding the “current request” now points to 2. The test below deliberately makes this happen in reverse completion order. A third route interrupts its own reply so we can check the access log.
+
+### Read the test before the implementation
+
+The test uses two gates. `entered` opens when request 1 arrives. Only then does the test send request 2. The second request opens `release`, letting the first continue. This gives a repeatable ordering without guessing how long a computer will sleep.
+
+Each request has a separate store, an object containing its number. `scope.run` makes that object available to work started within the callback. The event listeners also close over a local `id` so their correctness does not depend on which context emits an event. Compare [[Node Backend Structured Logging#2. A request id for every line|a request id for every line]].[^contracts]
+
+Save as `orders.mjs` beside the first experiment. The raw parser here accepts uncompressed JSON fixture bytes. Equality to a test string demonstrates preservation only. For a real provider use its verification library, original input, required headers and server-held secret before accepting the event. Do not deploy this comparison as authentication.[^body]
+
+```js
+import express from 'express'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+
+const scope = new AsyncLocalStorage()
+const app = express()
+let sequence = 0
+const outcomes = []
+app.use((req, res, next) => {
+  const id = ++sequence
+  res.set('X-Request-Id', String(id))
+  let recorded = false
+  function record(event) {
+    if (recorded) return
+    recorded = true
+    outcomes.push([id, event, res.headersSent ? res.statusCode : null])
+  }
+  res.once('finish', () => record('finished'))
+  res.once('close', () => record('closed early'))
+  scope.run({ id }, next)
+})
+
+const expected = Buffer.from('{ "order": 7 }')
+const parse = express.json()
+if (process.env.EARLY === '1') app.use(parse)
+app.post('/events', express.raw({ type: 'application/json', limit: 128 }),
+  (req, res) => {
+    if (!Buffer.isBuffer(req.body)) return res.sendStatus(415)
+    // Exact fixture comparison only. Never use this to authenticate a sender.
+    if (!req.body.equals(expected)) return res.sendStatus(400)
+    const event = JSON.parse(req.body.toString('utf8'))
+    res.json({ accepted: event.order })
+  })
+app.use(parse)
+
+const entered = Promise.withResolvers()
+const release = Promise.withResolvers()
+app.get('/first', async (req, res) => {
+  entered.resolve()
+  await release.promise
+  res.json(scope.getStore())
+})
+app.get('/second', (req, res) => {
+  release.resolve()
+  res.json(scope.getStore())
+})
+app.get('/broken', (req, res) => {
+  res.write('partial')
+  res.destroy()
+})
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err)
+  res.sendStatus(err.status === 413 ? 413 : 500)
+})
+
+const server = app.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const base = 'http://127.0.0.1:' + server.address().port
+try {
+  const first = fetch(base + '/first',{ signal: AbortSignal.timeout(3000) })
+  await Promise.race([entered.promise, first])
+  const second = await fetch(base + '/second')
+  for (const response of [await first, second]) {
+    assert.equal((await response.json()).id, Number(response.headers.get('x-request-id')))
+  }
+  for (const [body, status] of [[expected, 200], ['{"order":7}', 400], [' '.repeat(129), 413]]) {
+    const response = await fetch(base + '/events', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body
+    })
+    assert.equal(response.status, status)
+    await response.text()
+  }
+  await assert.rejects(async () => (await fetch(base + '/broken')).text())
+  await new Promise(resolve => server.close(resolve))
+  console.log(outcomes)
+  assert.equal(outcomes.length, 6)
+  assert.equal(outcomes.filter(row => row[1] === 'closed early').length, 1)
+} finally { release.resolve(); if (server.listening) server.close() }
+```
+
+### Diagnose three incidents from one run
+
+Run `node orders.mjs`. Read the tuples as request number, local observation and selected status. The order of independent event callbacks is not part of the test contract. An observed run gave these rows.
+
+```text
+2 finished 200
+1 finished 200
+3 finished 200
+4 finished 400
+5 finished 413
+6 closed early 200
+```
+
+**A customer reports the wrong receipt number.** Compare the number in the response header with the body. The header was attached at entry. The body reads the store after the pause. Replace the store lookup with a shared variable updated on entry. Request 1 can now report 2 in its body while the header remains 1. Restore the store, or explicitly pass an immutable request object to every function. Prefer explicit arguments for business inputs like the customer account. Context can be convenient for correlation across a deep logging stack. A queued job in another process needs its own explicit correlation field.
+
+**A partner reports rejection after a refactor.** Run `EARLY=1 node orders.mjs` in a POSIX shell. The first fixture fails with 415 instead of 200. The earlier JSON parser has already turned the input into an object. The raw route's type check rejects that object. Neither a retry nor printing the object again recovers the original formatting. Scope the raw reader to this route before the general parser. Rerun without the variable. Distinguish that regression from input 4, which is still bytes but differs from the fixture, and input 5, which exceeds the limit before business logic. The 415 and 400 are fixture choices. Adapt them to the provider's actual contract.
+
+**A dashboard counts six complete responses.** The broken route selects 200, starts a body and destroys the response. Depending on transport timing the caller can fail while obtaining headers or while reading the body. The assertion covers both. Count the terminal event once because a normal close can follow a finish. Record the selected status separately. Split dashboards by outcome before investigating whether slow upstream work, a disconnected caller or an intentional destroy caused an interruption. The event alone cannot tell you which.
+
+> [!question]- Should the payment system retry every closed connection with another charge?
+> First check whether the order committed. Record the original operation identity and reconcile it with durable state. A failed response can follow a successful write. Follow [[System Design Idempotency and Rate Limiting#2. Idempotency keys|how a repeated operation finds its earlier result]].
+
+## Audit the actual checkout service #level/senior
+
+Open `createApi` in `labs/scale/api/app.ts`. The checkout observer matches `/orders`. It stores a start time, waits, increments a bucket by status and generates a UUID for the log. The global body limit follows it. The error handler selects 503. Only the status buckets appear at `/metrics`.[^lab]
+
+| Change one fact | Predict the evidence before running | What to inspect |
+|---|---|---|
+| Send malformed JSON to the order handler | The handler can turn the parse failure into a missing quantity response | The local catch and the subsequent 400 branch |
+| Supply a known content length above 1024 bytes to orders | The limiter can answer 413 without reservation work | Compare the 413 bucket before and after |
+| Send the same oversized input to the quote path | The global limit still applies, but the checkout observer has a narrower path | Compare the response with unchanged checkout counters |
+| Request readiness without a pool | A 503 can appear without any checkout failure | Read the readiness handler and observer path together |
+| Restart one process | Its in-memory map starts empty | Inspect the lifetime of `counts` inside the factory |
+
+> [!ai] Review the design
+> A team wants to match database errors with the final checkout log. Generating an identifier only after the wait is too late for earlier work to use it. Generate the identifier before dispatch, attach it to the request context, and pass it to the database logger. Keep the order's durable attempt key separate. Two retries should produce two request traces and one intended purchase. Avoid logging credentials or complete request bodies. See [[Node Backend Structured Logging#6. What not to log|sensitive fields]].
+
+### A browser reports failure while the server looks healthy
+
+A kiosk runs on a different origin from checkout. Its browser can ask permission with an OPTIONS request before sending a JSON POST. The kiosk reports a network error and no new order appears. Look for the [[Web Platform CORS and Preflight#1. Simple vs preflighted|permission request]] and the actual POST as two distinct exchanges.[^body]
+
+> [!ai] Incident drill
+> First capture the method, path and status on both sides. If OPTIONS receives a login prompt and POST never arrives, put the browser policy for allowed origins, methods and headers before the session requirement for the actual operation. If POST arrived and committed but the browser could not read its response, investigate the response headers on errors and successes. Look up the attempt before retrying. If a command-line client succeeds, that tells you about the service path. It cannot establish what a browser will expose.
+
+### Roll out a policy without losing evidence
+
+A rollout changes who may export a report. A dry run computes what the new rule would decide while keeping the old enforced decision. For ten allowed reads, suppose two would newly fail. That count alone cannot distinguish a legitimate restriction from accidentally omitting one school.
+
+> [!ai] Independent design task
+> School 2 has withdrawn permission. School 1 still requires access. An export worker and an HTTP route both read the records. Supply a test matrix, a safe transition and a rollback condition. The audit trail must exclude report contents.
+
+> [!tip]- Look for the bypass
+> Count calls to the data reader. Look for a second entry point that never runs the web stack. Compare decisions by school and caller type.
+
+> [!success]- Worked decision
+> Run both entry points against both schools. Expect one read each for authorized school 1 calls and zero for school 2. Add absent identity and cross-school cases with zero reads. Put the shared rule before the read in both adapters and retain the query constraint. Compare decisions with an approved fixture. For an urgent revocation, block access immediately while checking the replacement. If school 1 disappears, restore the known safe path while retaining the revocation. Rolling back to a version that grants school 2 access would violate the requirement. Recheck exports already generated separately.
+
+> [!ai] Local verification on 2026-12-29
+> The three framework runs passed all nine trace assertions. The receipt service passed the overlapping requests, three body cases and interruption check. Moving JSON parsing earlier reproduced the 415 failure. These are disposable teaching experiments. The checkout table is a code reading exercise.
+
 ## Check yourself
 
 > [!question]- Where must the error middleware sit in an onion stack, and why?
@@ -359,7 +689,13 @@ A downstream failure bypasses the catch even though the guard allowed it and the
 
 [^run]: [[src 2026-12-29 request execution#Observing the result]]
 
+[^contracts]: [[src 2026-12-29 middleware experiments#Framework contracts]]
+
+[^body]: [[src 2026-12-29 middleware experiments#Body readers]]
+
+[^lab]: [[src 2026-12-29 middleware experiments#Checkout source]]
+
 [^focus]: [[src 2026-11-29 node-backend docs]]
 
-> [!lesson-nav] Node Backend · 6 of 14
+> [!lesson-nav] Node Backend · 6 of 25
 > [[Node Backend HTTP Server|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Error Handling|Next → Error Handling]]

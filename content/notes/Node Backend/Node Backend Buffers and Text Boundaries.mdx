@@ -1,0 +1,151 @@
+---
+id: node-backend/buffers-and-text-boundaries
+title: "Node Backend Buffers and Text Boundaries"
+description: "Trace one dish name from a JavaScript string into a binary record, through a split packet and back."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend Buffers and Text Boundaries
+
+## 80/20
+
+A Buffer holds bytes. The label `A🍜B` occupies six bytes in UTF-8. Count those bytes when framing a message, preserve incomplete characters across reads and copy any slice that must outlive its owner.[^focus]
+
+A label printer reads two bytes for the length, then exactly that many bytes for the name. The first sticker prints a replacement symbol. Every sticker after it is garbage. Why would a single unfamiliar character damage the next order too?
+
+## Read a frame by hand
+
+A frame is a message with a recognizable boundary. In `00 06 41 f0 9f 8d 9c 42`, the first two bytes tell the receiver to take six more. The next header starts immediately after `42`. The length convention is our own example protocol.
+
+A byte has 256 possible values. We write it with two hexadecimal digits, each worth 0 through 15, using a through f for 10 through 15. So `41` means four groups of sixteen plus one, or 65. In [[Programming Fundamentals Text and Bytes#UTF-8|UTF-8]], 65 encodes A. A bowl takes four bytes here. B takes one. In a JavaScript [[Programming Fundamentals First Words#String|string]], the bowl occupies two UTF-16 code units, the pieces counted by `.length`. That gives four units in total. Try adding a second bowl. Predict six units and ten bytes, then check with `Buffer.byteLength('A🍜🍜B')`.[^ref]
+
+The header is an unsigned 16-bit integer, a whole number from 0 to 65,535. Big-endian puts the more significant byte first. Decode `01 02` as 1 × 256 + 2 = 258. Reversing it gives 513. The two sides must agree on byte order and whether the count includes the header. Here it excludes it.
+
+Write 4 into the header by mistake. The receiver takes `41 f0 9f 8d`, leaving the last byte of the bowl and B. Its next length becomes `9c 42`, or 40,002. A wait for more input can therefore be evidence of a bad earlier length. Log the declared size and the number available before blaming the network.
+
+## Split every possible boundary
+
+One read might stop after `f0`. A decoder that remembers this prefix can combine it with the next three bytes. Calling `.toString()` independently commits to a result too soon.[^ref]
+
+Save as `frame.mjs` and run `node frame.mjs` with Node 24.22.3. A failed [[Programming Fundamentals First Words#Assertion|assertion]] stops the program. A successful run prints the header and payload together, then the three bad cut positions.
+
+```js
+import assert from 'node:assert/strict'
+import { StringDecoder } from 'node:string_decoder'
+
+const text = 'A🍜B'
+const body = Buffer.from(text)
+const frame = Buffer.alloc(2 + body.length)
+frame.writeUInt16BE(body.length, 0)
+body.copy(frame, 2)
+console.log(text.length, frame.toString('hex'))
+
+const view = frame.subarray(2)
+const copy = Buffer.from(view)
+view[0] = 90
+assert.equal(frame[2], 90)
+assert.equal(copy[0], 65)
+
+for (let cut = 0; cut <= copy.length; cut++) {
+  const a = copy.subarray(0, cut)
+  const b = copy.subarray(cut)
+  const decoder = new StringDecoder('utf8')
+  assert.equal(decoder.write(a) + decoder.end(b), text)
+  if (a.toString() + b.toString() !== text) console.log('bad split', cut)
+}
+assert.throws(() => new TextDecoder('utf-8', { fatal: true })
+  .decode(copy.subarray(0, 3)), TypeError)
+```
+
+The first line is `4 000641f09f8d9c42`. Cut 1 ends just after A. Cuts 2, 3 and 4 land inside the bowl. Cut 5 completes the bowl. The loop also exercises an empty first read and an empty last read. A different decoder is created for every independent experiment. Reusing one across customers could combine one person's unfinished character with another's input.
+
+`StringDecoder.end()` flushes pending data, replacing incomplete text if necessary. A dashboard may accept replacement for a damaged description. For a product identifier, reject malformed input before using the identifier as a key. The final assertion uses strict decoding and expects the truncated input to throw. For strict streaming, call the same TextDecoder with `{ stream: true }` on each chunk, then call `decode()` once with no input to check the end.[^ref]
+
+## Choose who owns the bytes
+
+A view is another way to access the same storage. Changing `view[0]` to 90 changes the parent frame's A to Z. A new `Buffer.from(view)` copies the visible bytes and preserves A.[^ref]
+
+#level/mid
+
+Imagine a camera upload where each image has a 16-byte identifier. A short-lived checksum reader can use a view while it owns the image. A queue keeping only the identifier for tomorrow should copy it. A tiny view can otherwise keep the entire image allocation reachable. Check `view.byteLength`, `view.byteOffset` and `view.buffer.byteLength` on a small sample. Sending the entire underlying allocation can expose unrelated bytes. Preserve the offset and length when constructing a typed view.
+
+Another trap is assuming every `slice()` copies. Node Buffer's historical slice shares storage. Prefer `subarray()` when deliberately sharing. For a new reply choose `Buffer.alloc(size)` to start with zeroes. With `allocUnsafe`, every transmitted byte must first be initialized, including any tail left by a short read. A fast path with a rare short read can leak old data.[^ref]
+
+## Keep a receiver bounded
+
+A receiver with a 1,024-byte policy can reject `04 01` as soon as the header arrives. It need not allocate or wait for the 1,025 promised bytes.
+
+#level/senior
+
+1. Accumulate exactly two header bytes, possibly over two reads. Decode and check the maximum. Specify whether a zero-length record is allowed.
+2. Consume only the declared payload. Track bytes remaining and an overall completion deadline. A peer sending one byte per interval can defeat an idle timeout alone.
+3. Validate the completed record before dispatch. Continue with any bytes left in the current read. Termination halfway through a header or body is truncation.
+4. Bound complete records awaiting work too. Pause at capacity and resume when the consumer catches up, as in [[Node Backend Streams#Pause an export without duplicating a row|the paused export]]. Concatenating every growing prefix repeatedly also copies the old bytes again on each read.
+
+For [[Node Backend HTTP Server#Read a request split across boundaries|an HTTP request]], HTTP already supplies framing. Apply the application size limit to the bytes actually consumed and give a JSON parser one complete text. A binary camera body stays binary. A line-based feed needs a separate rule for where a line ends.
+
+## Read a meter that sends multiple records
+
+A meter sends one-byte samples A and B inside the same two-byte framing scheme. A serial adapter delivers `00`, then `01 41 00 01`, then `42`. The first read is too short to identify a length. The second completes A and includes the next header. The third completes B.
+
+The [Node 24 StringDecoder example](https://nodejs.org/docs/v24.22.3/api/string_decoder.html) demonstrates the three bytes of a euro sign. Apply it to a second device whose label is € and whose header says three. Keep the wire bytes until the full frame arrives. Decode exactly one payload with a fresh strict decoder. This time a corrupt label should reject the report. Save as `meter.mjs` and run `node meter.mjs`.
+
+```js
+import assert from 'node:assert/strict'
+function read(chunks) {
+  let pending = Buffer.alloc(0)
+  const records = []
+  for (const hex of chunks) {
+    pending = Buffer.concat([pending, Buffer.from(hex, 'hex')])
+    while (pending.length >= 2) {
+      const size = pending.readUInt16BE()
+      if (size > 1024) throw new Error('oversize')
+      if (pending.length < 2 + size) break
+      const bytes = pending.subarray(2, 2 + size)
+      records.push(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+      pending = pending.subarray(2 + size)
+    }
+  }
+  if (pending.length) throw new Error('truncated')
+  return records
+}
+assert.deepEqual(read(['00', '01410001', '42']), ['A', 'B'])
+assert.deepEqual(read(['0003e2', '82', 'ac']), ['€'])
+assert.throws(() => read(['0003e282']), /truncated/)
+assert.throws(() => read(['0002e282']), TypeError)
+assert.throws(() => read(['0401']), /oversize/)
+console.log('five framing checks passed')
+```
+
+The last two euro failures require different repairs. The three-byte declaration with only two bytes available signals an incomplete transfer. The two-byte declaration is a complete frame carrying invalid text. Retrying the same malformed record unchanged will fail again. The routine returns the whole batch only when complete. If partial progress must survive, call a consumer as each valid frame finishes and carry a sequence number for restart.
+
+This tiny fixture accepts controlled hexadecimal strings and copies each pending prefix. A high-volume reader should cap incoming chunks, avoid repeated concatenation and bound the number of completed records it holds. For binary measurements omit text decoding entirely. A perfectly valid raw 255 sample is invalid as a standalone UTF-8 byte.
+
+## Break the printer twice
+
+Try replacing `body.length` with `text.length`. Then restore it and change `Buffer.from(view)` to `view.subarray()`. Which failures does this program catch?
+
+> [!success]- Check the wire and the owner
+> The first edit changes the prefix to `0004` but the test skips the header when taking the view. Add `assert.equal(frame.readUInt16BE(0), frame.length - 2)` for this single-frame fixture. The second edit makes the saved copy change too, so the assertion expecting 65 fails. A decoder test cannot prove ownership or framing.
+
+Now accept two records in one read, `00 01 41 00 01 42`, then read the same six bytes one at a time. What must remain identical?
+
+> [!success]- Check the state between reads
+> Both sequences emit A and B once each and end waiting for a new header. Remove the last byte and the first record still succeeds. At end of input the second is one byte short. A parser that silently drops it will lose orders whenever a connection ends mid-record.
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Byte boundaries]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Byte boundaries]]
+
+> [!lesson-nav] Node Backend · 14 of 25
+> [[Node Backend Worker Threads|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Files and Atomic Publication|Next → Files and Atomic Publication]]

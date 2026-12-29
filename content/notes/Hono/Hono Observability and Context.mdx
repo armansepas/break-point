@@ -1,0 +1,164 @@
+---
+id: hono/observability-and-context
+title: "Hono Observability and Context"
+description: "Trace concurrent calls with request IDs, scoped context, safe logs and measured server phases."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+Two searches start together and the second finishes first. A request ID connects each start to the correct finish. An elapsed time tells you where to look next. Neither proves which person was logged in. Keep identity, correlation and timing separate.[^focus] [Check yourself](#check-yourself)
+
+## Pair log lines with a request
+
+A log records an event. Hono's `logger()` normally prints a line before the handler and another with the status and elapsed time afterward. By itself the path cannot separate two identical simultaneous searches. Use `requestId` to put a correlation value in [[Hono Request Lifecycle#One request has one context|the context for this request]] and the response.
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { logger } from 'hono/logger'
+import { requestId } from 'hono/request-id'
+const app = new Hono()
+const lines = [], completed = []
+let n = 0
+app.use(requestId({ limitLength: 8, generator: () => 'local-' + ++n }))
+app.use(logger(line => lines.push(line)))
+app.use(async (c, next) => {
+  await next()
+  completed.push({ id: c.get('requestId'), status: c.res.status })
+})
+app.get('/search', c => c.text('results'))
+for (const [sent, returned] of [
+  ['front-7', 'front-7'], ['too-long-for-us', 'local-1'], ['a b', 'local-2']
+]) {
+  const res = await app.request('/search?topic=trains', {
+    headers: { 'X-Request-Id': sent }
+  })
+  assert.equal(res.headers.get('X-Request-Id'), returned)
+}
+assert.equal(lines.length, 6)
+assert.match(lines[0], /topic=trains/)
+assert.deepEqual(completed.map(x => x.id), ['front-7', 'local-1', 'local-2'])
+```
+
+The default generator uses a random UUID. In this implementation a supplied value up to 255 characters using word characters, hyphen or equals can be reused. `headerName` selects the header and `limitLength` changes the incoming cap. The generator above is deterministic for testing. A process counter resets on restart and collides across replicas. Never use it as a globally unique production identifier.
+
+A trusted gateway can supply the same ID across services. A public caller can send the same accepted value twice. If uniqueness matters, generate a separate server ID and store the external correlation field only after validation. Setting `headerName: ''` disables both reading and writing the header in the pinned implementation. Add a separate explicit response header if support staff must see the server-generated value.[^focus]
+
+## Decide what to log
+
+The first captured line contains `topic=trains`. Replace that with a patient's name and ordinary request logging becomes a privacy problem. The logger takes a print function, but that function receives a formatted string. Building a limited structured record from the context can be simpler than trying to remove every sensitive field from complete URLs. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { requestId } from 'hono/request-id'
+const app = new Hono()
+const records = []
+app.use(requestId({ headerName: '' }))
+app.use(async (c, next) => {
+  await next()
+  records.push({ operation: 'appointment-search', method: c.req.method,
+    status: c.res.status, request: c.get('requestId') })
+})
+app.get('/appointments', c => c.text('login required', 401))
+await app.request('/appointments?patient=sample-name')
+assert.equal(records[0].status, 401)
+assert.equal(JSON.stringify(records).includes('sample-name'), false)
+```
+
+The operation name here is fixed for a single-purpose service. On a larger router attach a stable operation label per group, with a safe default for unmatched paths. Keep sensitive values out of URLs and verify downstream proxy logging too. A denied request still generates a record because the observer runs first. Test the denial before using the records to count access failures. See [[Node Backend Structured Logging#6. What not to log|fields to exclude]].
+
+## Keep concurrent work separate
+
+A search helper three functions below a handler may need the correlation ID. Passing it explicitly makes dependencies visible. `contextStorage` is an alternative when many intermediate functions would only forward it. It uses AsyncLocalStorage, which tracks a value across asynchronous work in a compatible runtime. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { contextStorage, getContext, tryGetContext } from 'hono/context-storage'
+import { requestId } from 'hono/request-id'
+const app = new Hono()
+const started = Promise.withResolvers()
+const release = Promise.withResolvers()
+const identify = () => getContext().get('requestId')
+app.use(requestId())
+app.use(contextStorage())
+app.get('/', async c => {
+  if (identify() === 'slow') {
+    started.resolve()
+    await release.promise
+  }
+  return c.text(identify())
+})
+const read = async id => (await app.request('/', {
+  headers: { 'X-Request-Id': id }
+})).text()
+const slow = read('slow')
+await started.promise
+assert.equal(await read('fast'), 'fast')
+release.resolve()
+assert.equal(await slow, 'slow')
+assert.equal(tryGetContext(), undefined)
+assert.throws(() => getContext(), /not available/)
+```
+
+The slow request yields at the gate and the fast one finishes before release. A module-level `currentId` overwritten by the fast request would produce `fast` twice. Both values here survive the forced interleaving. Outside a provider `tryGetContext` can return undefined and `getContext` throws. An ordinary queue worker running in another process cannot recover a prior HTTP context. Put a minimal correlation value in the job itself. If a runtime lacks AsyncLocalStorage support, pass an explicit object and repeat the same interleaving test.
+
+## Measure phases without promising a latency
+
+A search feels slow. The database may be slow, or the database may finish quickly while rendering or delivery takes time. `timing` adds a Server-Timing header with named measurements. Measure phases, compare identical inputs and avoid treating one sample as a benchmark.[^focus] #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { timing, startTime, endTime, wrapTime, setMetric } from 'hono/timing'
+const app = new Hono()
+app.use(timing({ enabled: c => c.req.path === '/lab', autoEnd: false }))
+app.get('*', async c => {
+  startTime(c, 'prepare')
+  const query = 'TRAINS'.toLowerCase()
+  endTime(c, 'prepare')
+  const rows = await wrapTime(c, 'lookup', Promise.resolve([query]))
+  setMetric(c, 'source', 'local fixture')
+  return c.json(rows)
+})
+const metrics = (await app.request('/lab')).headers.get('Server-Timing')
+for (const key of ['prepare', 'lookup', 'total', 'source']) assert.ok(metrics.includes(key))
+assert.equal((await app.request('/public')).headers.has('Server-Timing'), false)
+```
+
+A named timer occupies one map entry. Starting the same name again can overwrite the earlier start. Use distinct labels for overlapping work. `wrapTime` receives a promise and ends its timer even on rejection. Work already completed before creating the timer cannot be measured retroactively. `setMetric` can record a supplied duration or a description. Avoid user input in both names and descriptions.
+
+`total` normally measures the wrapped chain. `totalDescription` changes its label. With `autoEnd` enabled, forgotten timers can run to the end and overstate a phase. With it disabled a missing end can erase that phase. `enabled` gates output and `crossOrigin` controls Timing-Allow-Origin. Limit diagnostic exposure. A client's time can include connection setup, transfer and painting absent from a server measurement. Runtime timer precision can also be limited.
+
+## Check yourself
+
+1. Build a request ID policy for a public API receiving the same upstream ID twice. Prove both internal IDs differ.
+2. Your logs contain two starts and one end. How do you distinguish a hung handler from a missing log record?
+3. A trace shows parallel branches of 40 and 60 milliseconds inside a 65-millisecond total. Is the total impossible?
+
+> [!tip]- Hint
+> Look for independent evidence from the client or proxy. Draw the intervals on a common clock.
+
+> [!success]- Answer
+> Generate a fresh internal ID independently of the supplied header, return it under a documented name and compare two responses. Match proxy completion and handler counters to the same ID. A completed response with a missing end record points toward the log path, while an active dependency and no completion suggest a waiting handler. Parallel work can overlap for 40 milliseconds, leaving 60 milliseconds of elapsed work plus five of overhead. Summing both phases double-counts that overlap.
+
+Practice separating elapsed time from committed effects in [[Hono Scenario - The Slow Partner Import]].
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Logger Middleware, Request ID Middleware, Context Storage Middleware, Server-Timing Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 7 of 11
+> [[Hono Caching and Compression|← Previous]] · [[_Hono|Topic map]] · [[Hono Rendering and Language|Next → Rendering and Language]]

@@ -1,0 +1,105 @@
+---
+id: kafka/producer-batches-and-deadlines
+title: "Kafka Producer Batches and Deadlines"
+description: "A fast return from send can leave an order waiting in memory. Measure admission, delivery and the caller\u2019s patience separately before tuning retries."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 kafka production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched, howto]
+---
+
+# Kafka Producer Batches and Deadlines
+
+## 80/20
+
+A fast return from send can leave an order waiting in memory. Measure admission, delivery and the caller’s patience separately before tuning retries.[^focus] [Check yourself](#check-yourself)
+
+A mobile checkout waits 300 milliseconds. The till receives a timeout, the kitchen starts preparing food, then a retry creates another ticket. The first question is which clock expired.
+
+## Trace one send
+
+A producer hands Kafka a [[Kafka First Order Stream#Separate the key from the value|key and value]]. The Java producer's `send` can return a handle to a future result while the record is still in a local buffer. A later successful result carries a partition and an offset when acknowledgements are enabled.[^focus]
+
+```java
+// Inside a method with a configured KafkaProducer<String, String> producer
+var receipt = new ProducerRecord<String, String>("orders", "42", "paid:e17");
+var pending = producer.send(receipt);
+var position = pending.get();
+System.out.println(position.partition() + "/" + position.offset());
+```
+
+Read this in order. Construct a record. Submit it. Wait for a result. Print where it landed. Waiting inside every loop makes the next submission depend on the previous round trip. Submit several first and collect their results, or attach callbacks that record successes and failures quickly. Bound outstanding work so a slow broker cannot turn an input burst into unlimited application memory. Check both immediate exceptions during submission and later delivery failures. A callback that blocks the client’s network thread can delay unrelated orders.
+
+What does position `2/91` say about the pizza? Only that the producer obtained a location in partition 2. [[Kafka Replication and Acknowledgements#Count the copies|The acknowledgement policy]] specifies what replies the broker had to collect. The oven runs on another timeline.
+
+## Run a batching model
+
+#level/mid
+
+A batch groups records going to **one partition**. A request to a broker can carry several batches. Four one-unit records routed to one partition fill a four-unit batch. Four records sent to four partitions start four partial batches.[^focus]
+
+```python
+def model(events, capacity=4, wait=5):
+    pending, emitted = {}, []
+    for t, key in events:
+        for p, (start, n) in list(pending.items()):
+            if t >= start + wait:
+                emitted.append((start + wait, p, n))
+                del pending[p]
+        start, n = pending.get(key, (t, 0))
+        pending[key] = start, n + 1
+        if n + 1 == capacity:
+            emitted.append((t, key, capacity))
+            del pending[key]
+    return sorted(emitted + [(s + wait, p, n) for p, (s, n) in pending.items()])
+
+print(model(list(enumerate("AAAA"))))
+print(model(list(enumerate("ABAB"))))
+```
+
+Expect `[(3, 'A', 4)]` and `[(5, 'A', 2), (6, 'B', 2)]`. The first byte in A waits three time units in the first run. In the second run B starts at 1 and becomes eligible at 6. Insert an arrival at time 5 for A. The model closes the previous batch first.
+
+The real Apache producer uses bytes for `batch.size`. The default `linger.ms` in these client versions is 5 milliseconds. A full batch can leave earlier. Congestion can delay actual delivery far longer. Compression works on batches, so measure compressed bytes, CPU time, average batch size and tail latency together. This model omits scheduling, request packing, retries and broker load. It predicts grouping under its assumptions, never real throughput.
+
+## Budget the clocks
+
+#level/senior
+
+An unavailable metadata service can delay the call itself. A delayed broker reply consumes a different budget after submission. A web request can abandon either phase.[^focus]
+
+| Setting | Question to ask | Example value in ms |
+| --- | --- | --- |
+| `max.block.ms` | How long may metadata lookup and buffer allocation block submission? | 200 |
+| `linger.ms` | How long may the producer wait for a fuller batch? | 5 |
+| `request.timeout.ms` | How long to await a request response? | 500 |
+| `delivery.timeout.ms` | How long to report success or failure after submission returns? | 1200 |
+
+These values demonstrate arithmetic. Start at 0, return from submission at 160, send at 165, and lose the reply. The web caller gives up at 300. One request could still be awaiting a reply around 665. The upper bound from the successful submission in this example is around 1360. Earlier expiry of an existing batch, an unrecoverable error or exhausted retries can shorten it. User serializers and partitioners can also consume time outside the documented admission bound.
+
+Keep delivery timeout at least the request timeout plus linger. A high retry count cannot extend delivery indefinitely. With idempotence enabled, compatible settings include all acknowledgements, positive retries and at most five in-flight requests per connection. This protects a producer's own protocol retries. A second invocation under a new business request remains a second record. Disabling idempotence while allowing multiple outstanding requests can let a retried earlier batch arrive after a later one.
+
+> [!ai] Added context, not from a source
+> For a nightly export, stage a bounded number of requests and reconcile failed IDs before marking the run complete. For mobile checkout, persist one order and pending publication in the same database transaction, return its stable reference, then publish in the background. A lost acknowledgement may still cause another publication. The kitchen must recognize the same event ID. See [[Node Backend Capstone - One Ticket After a Retry#Interrupt the publisher]].
+
+## Check yourself
+
+1. Change the model to `capacity=2` for ABAB. Predict both departure times and explain whether using one constant key is a safe optimization.
+2. The web response fails after 300 ms. A callback succeeds after 470 ms. Support sees two business tickets with different order IDs. Choose where to investigate first and name the evidence that would change your conclusion.
+
+> [!tip]- Hint
+> The second A arrives at 2. For the incident, compare how many times the application accepted an order with how many retries one producer performed.
+
+> [!success]- Worked solution
+> A leaves at 2 and B at 3. A constant key concentrates load on one partition and may sacrifice parallel work. Keep the [[Kafka Keys and Partitions#Decide which events must travel together|business ordering boundary]]. Trace the two accepted request IDs, timestamps and stored orders. A late success is consistent with an impatient caller. If there is one order and one event but two printouts, switch to consumer recovery and printer deduplication. A lower linger alone explains neither pair of side effects.
+
+[^focus]: [[src 2026-12-29 kafka production workflows#Sending]]
+
+> [!lesson-nav] Kafka · 7 of 14
+> [[Kafka Compaction and Tombstones|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Consumer Rebalances and Transactions|Next → Consumer Rebalances and Transactions]]

@@ -1,0 +1,134 @@
+---
+id: node-backend/scenario-recover-a-live-kitchen
+title: "Node Backend Scenario - Recover a Live Kitchen"
+description: "Recover a checkout after a missing reply, replay a kitchen feed and distinguish a duplicate request from a second dinner."
+type: scenario
+level: senior
+topics: [Node Backend, SQLite]
+uses: ["[[_SQLite]]"]
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, scenario]
+---
+
+# Node Backend Scenario - Recover a Live Kitchen
+
+Mina submits order A for 700 cents. Her screen times out. The kitchen display reconnects and reports no new work. She taps Retry and later buys a second bowl for 900 cents with order B. The cook must prepare two bowls, one per intentional purchase. Should the first retry create a new ticket?
+
+> [!ai] Local incident exercise
+> The incident, order IDs and amounts are invented. The experiment uses a real in-memory database and controlled exceptions on Node 24.22.3. There are no live customers or payments. Choose a new process to reset the exercise.
+
+## Sort evidence before retrying
+
+The customer sees a missing reply in two very different cases. A failure before the database commit can leave no order. A failure immediately after commit can leave a complete order with no acknowledgement. A network timeout alone cannot distinguish the cases.
+
+Draw three columns headed client, tickets and feed. Give the client a stable operation key A before the first request. A key identifies an intention. Two people buying the same item at the same price still need different keys. A deliberate new purchase by the same person needs a new key too.
+
+| Observed records for A | What could have happened | Immediate action |
+| --- | --- | --- |
+| No ticket, no feed row | Failed before commit or request never arrived | Retry with A and identical input against the authoritative store |
+| Ticket 700, feed A | Reply lost or UI behind | Return A and replay the feed |
+| Ticket 700, no feed row | A previous writer failed between independent commits | Quarantine for reconciliation before repeating the purchase |
+| Ticket 700, retry asks for 900 | Key reused with a changed intention | Refuse the mismatch and preserve the original |
+
+Read from the database that owns the write. A lagging replica can show an empty result after a successful commit. If the owner is unreachable, display pending and reconcile. Generating another key under uncertainty risks two purchases.
+
+## Choose the smallest reliable boundary
+
+A transaction groups the ticket and its publication intent. Either both become visible after commit or neither survives rollback. A unique ticket key prevents accidental reuse. A separate ordered sequence lets a screen catch up.[^ref]
+
+Saving only in a process-local Map is fast and adequate for a disposable UI demo. Restarting loses its memory, and another process cannot see it. An external broker is useful for multiple independent consumers. Sending directly before committing can announce an order that rolls back. Sending directly afterwards can miss a committed order if the publisher dies between steps. Start with a local transactional feed and move to [[Node Backend Capstone - One Ticket After a Retry#Interrupt the publisher|a durable publisher]] when another system needs delivery.
+
+## Lose the reply twice
+
+The first fault fires between the two inserts. The second fires after commit. Run both against the same key. Save this single-file harness as `kitchen.mjs` and run `node kitchen.mjs`. The schema and test stay together so the entire experiment begins from a known empty state.
+
+```js
+import { DatabaseSync } from 'node:sqlite'
+import assert from 'node:assert/strict'
+const db = new DatabaseSync(':memory:')
+db.exec(`CREATE TABLE tickets(id TEXT PRIMARY KEY, cents INTEGER);
+         CREATE TABLE feed(seq INTEGER PRIMARY KEY, ticket TEXT UNIQUE)`)
+/** @param {string} id @param {number} cents @param {string} [fault] */
+function buy(id, cents, fault) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const prior = db.prepare('SELECT cents FROM tickets WHERE id=?').get(id)
+    if (prior && prior.cents !== cents) throw new Error('conflict')
+    if (!prior) {
+      db.prepare('INSERT INTO tickets VALUES(?,?)').run(id, cents)
+      if (fault === 'inside') throw new Error('before event')
+      db.prepare('INSERT INTO feed(ticket) VALUES(?)').run(id)
+    }
+    db.exec('COMMIT')
+  } catch (e) { db.exec('ROLLBACK'); throw e }
+  if (fault === 'after') throw new Error('no reply')
+  return id
+}
+/** @param {number} n */
+const since = n => db.prepare('SELECT * FROM feed WHERE seq>? ORDER BY seq').all(n)
+try {
+  assert.throws(() => buy('A', 700, 'inside'), /before event/)
+  assert.equal(since(0).length, 0)
+  assert.throws(() => buy('A', 700, 'after'), /no reply/)
+  assert.equal(buy('A', 700), 'A')
+  assert.throws(() => buy('A', 900), /conflict/)
+  buy('B', 900)
+  assert.deepEqual(since(0).map(x => x.ticket), ['A', 'B'])
+  console.log(since(1).map(x => x.ticket))
+} finally { db.close() }
+```
+
+> [!ai] Verified
+> On Node 24.22.3 with SQLite 3.54.1 the assertions passed and the replay printed `[ 'B' ]`. The JavaScript fixture also passed TypeScript strict checking with checkJs and Node 24 declarations. This simulates a lost reply within a process. Reopening an in-memory database after a real crash would lose the data.
+
+Trace the `?` placeholders. A binds to the ticket ID, 700 binds to cents, and the feed references the same A. On the first attempt the exception jumps to rollback before a feed insert. If a ticket had survived that rollback, the next attempt would find it, skip the insert and the final feed assertion would expose the missing A. On the second attempt both records commit before the error. The third call finds the same amount and returns A without allocating another feed position.
+
+## Replay only unapplied work
+
+The display stores the last applied sequence. Starting from zero it sees A at 1 and B at 2. Starting from 1 it sees just B. The strict greater-than test matters because a cursor here names work already applied.
+
+#level/mid
+
+Change the comparison to greater-than-or-equal. A cursor of 1 now repeats A. Add an assertion that `since(1).map(x => x.ticket)` is exactly `['B']`. The current demonstration prints that result for inspection. If a device crashes after cooking but before saving its cursor, replay can still redeliver work. A durable kitchen ledger keyed by ticket can suppress duplicate digital tickets. Automating a physical action requires an explicit acknowledgement or human reconciliation step.
+
+A browser dashboard might only need current state. In that case take a consistent snapshot plus its revision and reconnect after that point. A kitchen line needs every accepted, still-unfulfilled order. If history has expired, query the authoritative pending tickets before attaching a fresh stream. Compare [[Node Backend Live Updates and Reconnects#Turn the replay into a live feed|the gap between replay and subscription]].
+
+## Contain a live backlog
+
+A repeatable symptom in this exercise is an increasing gap between the last committed feed row and the display cursor. If both remain constant while checkout latency climbs, inspect the writer. If committed rows advance and the cursor stays still, inspect delivery and consumption.
+
+#level/senior
+
+Track accepted intentions, committed ticket count, oldest unapplied event time, reconnects and per-device progress. Use a correlation ID across logs while keeping it distinct from the business key. A slow health route alongside checkout suggests checking [[Node Backend Diagnostics and Profiling#Measure a second clock|loop delay]]. A healthy loop with repeated lock errors points to [[Node Backend SQLite Contention#Acquire the writer before deciding|writer admission]]. A responsive API with stale screens needs an independent feed test.
+
+Pause duplicate producers or reduce admission while retaining committed work. Roll back a faulty reader without deleting its saved cursor. Reconcile missing records against the authoritative ticket table. Resume a single reader, confirm the backlog shrinks and verify that the number of unique accepted tickets matches the kitchen ledger. Bound any replay batch so a recovery storm does not starve live checkout.
+
+## Defend a change in requirements
+
+A dispatcher now needs events for both placed and ready. Which database constraint breaks this requirement, and how can a retry stay safe?
+
+> [!success]- Separate order identity from transition identity
+> The unique ticket field in feed permits only one event per ticket. Introduce a unique event key for each intentional transition and keep the global replay sequence. For one transition of each kind, a unique pair of ticket and stage works. If an order can reopen and become ready twice, include an authoritative transition number. Test replay after the first ready, a repeated delivery and a genuine second ready. Keep the order key stable.
+
+Now two restaurants independently issue key A. A caller from restaurant two asks for the receipt from restaurant one. Does deduplication establish ownership?
+
+> [!success]- Scope the lookup
+> Authenticate the caller and identify the authorized restaurant on the server. Constrain keys and all lookups by that scope, and verify access to the particular receipt. Include the same boundary in replay and cursor storage. Test identical client keys for two restaurants and ensure each feed exposes only its own work.
+
+## Give the thirty-second answer
+
+A missing response leaves the outcome uncertain. Keep the original operation key, atomically store the ticket and publication intent, and return the prior receipt for an identical retry. Reject a different payload on the same key. Reconnect from the last applied sequence and deduplicate effects by ticket or transition identity. Verify failures before and after commit independently. A true restart still needs durable storage and a recovery rehearsal.
+
+
+[^ref]: [[src 2026-12-29 node runtime field labs#Database locks]]
+
+> [!lesson-nav] Node Backend · 24 of 25
+> [[Node Backend Packaging and Releases|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Capstone - One Ticket After a Retry|Next → Capstone - One Ticket After a Retry]]

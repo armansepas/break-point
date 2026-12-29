@@ -1,0 +1,342 @@
+---
+id: nextjs/post-requests-and-live-receipts
+title: "Next.js POST Requests and Live Receipts"
+description: "Run a local ticket office, trace cached and streamed reads, lose a POST response and recover one purchase."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 ticket office]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [nextjs, http, sqlite, react]
+---
+
+# Next.js POST Requests and Live Receipts
+
+## 80/20
+
+A ticket sale can be saved even if the browser never receives the receipt. Keep the attempt number through a retry, verify the saved result, then refresh what the buyer sees.[^focus]
+
+## Start at the button
+
+A buyer taps **Buy two**. One button press means one intended purchase. A POST is a request asking the receiver to process the supplied information. That might create a purchase, calculate a quote or search a timetable. Only the first operation should change the sold count. Read [[Web Platform Fetch API#2. Sending data|how a request body travels]] before running the desk.
+
+Start with a room that has sold no tickets. A sample attempt named `matinee` asks for two. The browser sends the text `{"id":"matinee","qty":2}`. The server turns it back into a record. The primary key is the value that may identify only one row. Here that is `id`. Another attempt can buy two more. Repeating `matinee` can only retrieve the original two. This is the [[System Design Idempotency and Rate Limiting#2. Idempotency keys|operation identity]] in this example.
+
+| Outcome | What happened to the record | What the buyer should do |
+| --- | --- | --- |
+| 201 and matching receipt | A new row was inserted | Keep the receipt |
+| 200 and matching receipt | A retry found the existing row | Keep the same receipt |
+| 409 | The same name was used with another quantity | Reconcile the first order before making a new decision |
+| 422 | The data parsed but failed the business rule | Correct the quantity |
+| No usable reply | The row may already exist | Check or retry the same attempt |
+
+These are this service's choices. The browser's [[Web Platform Fetch API#6. Errors you can tell apart|response check]] alone cannot establish that the body belongs to this purchase. Predict the count after a 201, a replay and a conflict. It stays at two.
+
+## Run a box office locally
+
+This disposable application uses two processes. The ticket office owns one SQLite file and listens on port 4191. Next.js serves the linked pages and a [[Next.js Route Handlers#One address for data|Route Handler]] on 4192. The browser needs only that second address. The separate origin lets us count real reads outside the framework. A public deployment would need authenticated customers, authorization, bounded input, durable attempt recovery, inventory constraints and a payment protocol. Use only local invented records.[^versions]
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant N as Next server
+  participant O as Ticket office
+  B->>N: Open tickets
+  N->>O: Read sales on a miss
+  N-->>B: Button and loading text
+  N-->>B: Completed counters
+  B->>N: POST attempt and quantity
+  N->>O: Insert or find receipt
+  O-->>N: Receipt
+  N-->>B: Receipt after marking path stale
+  B->>N: Refresh visible page
+```
+
+The diagram follows the local success path. Reads and rendering can overlap. A slow panel has its own [[Next.js Streaming a Menu#Put the wait in the right place|loading boundary]].[^read]
+
+Use a new empty folder with Node 24.22.3. The module setting lets the files use imports. The app deliberately uses App Router with the default configuration and **Cache Components disabled**. Do not copy cache conclusions into a different configuration without testing them.
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install --save-exact next@16.5.3 react@19.3.1 react-dom@19.3.1
+mkdir -p app/api/tickets app/tickets
+```
+
+### Give the write one owner
+
+Save as `origin.mjs`. A prepared statement is a reusable instruction with slots marked `?`. Binding `matinee` and 2 fills two separate slots. A conflict on the primary key makes the insert change zero rows. The following read therefore tells us what was already promised. The table in this exercise is append-only. There is no delete between those statements.[^sql]
+
+```js
+import { createServer } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
+const db = new DatabaseSync('tickets.db')
+db.exec('CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, qty INTEGER NOT NULL)')
+const find = db.prepare('SELECT qty FROM orders WHERE id=?')
+const add = db.prepare('INSERT INTO orders VALUES (?,?) ON CONFLICT(id) DO NOTHING')
+const count = db.prepare('SELECT coalesce(sum(qty),0) AS sold FROM orders')
+let reads = 0
+createServer(async (req, res) => {
+  function reply(status, data) {
+    res.writeHead(status, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(data))
+  }
+  if (req.method === 'GET') {
+    console.log('read', ++reads)
+    return reply(200, { ...count.get(), reads })
+  }
+  if (req.method !== 'POST') return reply(405, {})
+  let body = ''
+  req.setEncoding('utf8')
+  for await (const chunk of req) body += chunk
+  let order
+  try { order = JSON.parse(body) } catch { return reply(400, {}) }
+  const { id, qty } = order ?? {}
+  if (typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/.test(id)
+      || !Number.isInteger(qty) || qty < 1 || qty > 4) return reply(422, {})
+  const created = add.run(id, qty).changes === 1
+  const saved = find.get(id)
+  console.log('write', id, saved.qty, created)
+  if (saved.qty !== qty) return reply(409, { error: 'Different quantity' })
+  reply(created ? 201 : 200, { id, qty, created })
+}).listen(4191, '127.0.0.1')
+```
+
+Read the aggregate aloud. Sum all quantities. If an empty table gives no numeric total, substitute zero. The counter named `reads` instead belongs to the process and starts over when it restarts. A restart can therefore produce “sold 2, read 1”. One number counts tickets and the other counts observations.
+
+> [!question]- Why does a preliminary search followed by an unguarded insert make a poor substitute?
+> Two workers can each observe absence before either commits. The unique key enforces the final decision at the write. The lab has one synchronous connection and an immutable table. For mutable stock, join the conditional inventory change and receipt insertion in one transaction. See [[SQLite Reservations and Rollback]].
+
+### Check the request at the public address
+
+Save as `app/api/tickets/route.js`. One invalid body is the text `{`. Another is the valid object `{}`. The first fails parsing here. The second reaches the ticket office and fails its quantity check. Never assume a client used the button.[^route]
+
+```js
+import { revalidatePath } from 'next/cache'
+export async function POST(request) {
+  const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (type !== 'application/json') return Response.json({ error: 'Send JSON' }, { status: 415 })
+  let order
+  try { order = await request.json() }
+  catch { return Response.json({ error: 'Malformed JSON' }, { status: 400 }) }
+  try {
+    const upstream = await fetch('http://127.0.0.1:4191', {
+      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(3000),
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(order)
+    })
+    const result = await upstream.json()
+    if (upstream.ok) revalidatePath('/tickets')
+    return Response.json(result, { status: upstream.status })
+  } catch {
+    return Response.json({ error: 'Outcome unknown' }, { status: 502 })
+  }
+}
+```
+
+The request body can be consumed once. Here the route parses it and deliberately creates a new JSON representation. That works because the service cares about values. Compare [[Node Backend Middleware#Keep a receipt intact across middleware|an integration where the original bytes matter]]. The upstream URL is fixed by the server. The user cannot select a destination.
+
+The timeout ends our wait. A delayed upstream may still commit. The catch returns a deliberately inconclusive result. A failure reading the receipt or marking the path stale can also occur after insertion. Replaying the same request runs the invalidation again even on a 200. This allows a later success to repair a missed refresh.
+
+### Link to a screen that can arrive in parts
+
+Save these two files in order. The layout supplies the HTML document. The home page gives the user a [[Next.js Routes and Links#Offer a real link|normal destination]]. Disabling prefetch on this link removes a possible early navigation request from the experiment.[^read]
+
+**app/layout.js**
+
+```jsx
+export default function Layout({ children }) {
+  return <html lang="en"><body>{children}</body></html>
+}
+```
+
+**app/page.js**
+
+```jsx
+import Link from 'next/link'
+export default function Home() {
+  return <Link href="/tickets" prefetch={false}>Open tickets</Link>
+}
+```
+
+Save the page below as `app/tickets/page.js`. Calling `connection()` waits for an actual request before continuing the render. Each panel can start without waiting for the other. The live panel intentionally waits **after** the read. Seeing a value later does not make the sample newer.[^read]
+
+```jsx
+import { Suspense } from 'react'
+import { connection } from 'next/server'
+import Link from 'next/link'
+import Buy from './buy'
+
+async function Total({ live }) {
+  const result = await fetch('http://127.0.0.1:4191', live
+    ? { cache: 'no-store' } : { next: { revalidate: 300 } })
+  if (!result.ok) throw new Error('Counter unavailable')
+  const { sold, reads } = await result.json()
+  if (live) await new Promise(resolve => setTimeout(resolve, 900))
+  return <p>{live ? 'Live' : 'Board'} sold {sold} (read {reads})</p>
+}
+
+export default async function Tickets() {
+  await connection()
+  return <main>
+    <Link href="/">Home</Link>
+    <h1>Ticket desk</h1>
+    <Buy />
+    <Suspense fallback={<p>Loading board</p>}><Total live={false} /></Suspense>
+    <Suspense fallback={<p>Checking sales</p>}><Total live /></Suspense>
+  </main>
+}
+```
+
+The board allows reuse for 300 seconds. The live panel asks for an uncached read. The 900 milliseconds simulate rendering work. They provide no guarantee that a browser will paint the fallback for exactly that long. Compare [[Next.js Caching and Revalidation#Give a copy an identity|the identity of a stored result]] with [[Next.js Streaming a Menu#Find the accidental wait|an early wait that blocks siblings]].
+
+### Protect one attempt through uncertainty
+
+Save as `app/tickets/buy.js`. The browser needs an event handler, so this file starts with `'use client'`. A ref is a box retained by this mounted component. `??=` assigns a fresh object only when the box is empty. `busy` controls the button. The durable guarantee comes from the ticket table.[^route]
+
+```jsx
+'use client'
+import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+export default function Buy() {
+  const router = useRouter()
+  const attempt = useRef(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  async function buy() {
+    if (busy) return
+    setBusy(true)
+    attempt.current ??= { id: crypto.randomUUID(), qty: 2 }
+    try {
+      const reply = await fetch('/api/tickets', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(attempt.current), signal: AbortSignal.timeout(5000)
+      })
+      const data = await reply.json()
+      if (!reply.ok) {
+        setMessage(reply.status === 502 ? 'Check or retry this attempt' : 'Review ' + reply.status)
+        return
+      }
+      if (data.id !== attempt.current.id || data.qty !== 2) throw new Error('Bad receipt')
+      setMessage('Confirmed ' + data.id)
+      attempt.current = null
+      router.refresh()
+    } catch {
+      setMessage('Check or retry this attempt')
+    } finally { setBusy(false) }
+  }
+  return <><button disabled={busy} onClick={buy}>Buy two</button>
+    <output aria-live="polite">{message}</output></>
+}
+```
+
+The first click creates a random identifier. A failure leaves it in the box. A matching receipt clears it so the next deliberate purchase can create another order. A 409 needs human reconciliation in this simplified UI. It does not silently switch to a fresh key. A full reload, navigation that unmounts the component or a second tab can lose this local protection. A real account should be able to recover an outstanding attempt from durable state.
+
+Run `node origin.mjs` in terminal one. In terminal two run these commands in the same directory. Visit `http://127.0.0.1:4192` and follow **Open tickets**. Check the browser network panel and the first terminal together. Stop both with Ctrl+C. For a completely cold repeat use a new folder with the same sources, no previous build or database, and reinstall. For a restart exercise keep the database.
+
+```sh
+npx next build --webpack
+npx next start -H 127.0.0.1 -p 4192
+```
+
+## Separate four kinds of reuse #level/mid
+
+A reused value can mean two components shared work in one render, the server reused a stored result between requests, the browser restored an earlier navigation, or an HTTP cache supplied a response. The first clue is the last place that saw new work.[^read]
+
+| Probe | Screen in a clean local run | Evidence at the origin |
+| --- | --- | --- |
+| Open via Link | Board 0 read 1, live 0 read 1 | One read for this render |
+| Reload before expiry | Board 0 read 1, live 0 read 2 | One additional read |
+| Lose a receipt then retry and refresh | Both 2 read 3 | Two write attempts, one insert, one additional read |
+| Follow Home and go Back | Both 2 read 3 | No new read in this run |
+| Submit one new ticket twice concurrently and reload | Both 3 read 4 | Exactly one additional ticket |
+
+The exact read numbers are observations of one build. Test for the invariant that only distinct confirmed purchases add tickets. Do not couple production correctness to which overlapping fetch begins first. For a stronger demonstration change the live URL to `http://127.0.0.1:4191/?view=live`. The origin ignores the query but the request identities now differ. Compare counts again after a clean build.
+
+1. **During a render**, identical GET work can be memoized. Look for two components but one new read. This cannot explain an old read number surviving a later reload by itself.
+2. **Across renders**, the board can reuse data. To isolate this layer, temporarily remove the call to `revalidatePath` and keep the browser refresh. A new render can still see a stored board. A positive revalidation interval is a reuse policy, not a commitment that a particular viewer always sees fresh inventory.
+3. **At navigation**, the client can reuse the previously visited screen. The Route Handler marks the path for revalidation on a subsequent visit. The button calls `router.refresh()` to request the current view again. Refresh alone does not purge persistent server data. A different open tab does not receive a push notification from either call.[^invalidate]
+4. **At the HTTP boundary**, inspect the actual URL and response headers. The browser receives the page and the receipt. It never sends the server's internal GET to 4191. Disabling the browser's network cache cannot by itself empty a server data cache.
+
+> [!ai] Transfer the rule
+> A museum can reuse the public exhibition description. A private account balance must be read in an authorized context. Split those data sources. Test two accounts and a fresh session with different balances. Even a perfect five-minute invalidation schedule would fail to isolate two people sharing a wrongly keyed response.
+
+## Reproduce a lost receipt #level/senior
+
+A connection can disappear **after** the ticket office has saved an order. The buyer sees a retry prompt. The server already counts two. The following exercise deliberately discards a successful result. Run it with a fresh database before using the button. Save as `probe.mjs` and run `node probe.mjs` while both processes run.
+
+```js
+import assert from 'node:assert/strict'
+async function send(id, qty) {
+  const r = await fetch('http://127.0.0.1:4192/api/tickets', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, qty })
+  })
+  return [r.status, await r.json()]
+}
+await send('matinee', 2) // Deliberately ignore the first receipt.
+assert.deepEqual(await send('matinee', 2), [200, { id: 'matinee', qty: 2, created: false }])
+assert.equal((await send('matinee', 3))[0], 409)
+const pair = await Promise.all([send('night', 1), send('night', 1)])
+assert.deepEqual(pair.map(r => r[0]).sort(), [200, 201])
+console.log(await (await fetch('http://127.0.0.1:4191')).json()) // sold 3
+```
+
+The exercise simulates losing information at the caller. To see the same path in the UI, temporarily throw an error just after the first successful `await reply.json()` in the button, conditional on `data.created`. Rebuild and restart the Next process. The first receipt is hidden. The replay returns `created: false`, passes the check and clears the attempt. Undo the change before continuing.
+
+> [!question]- Can two independent tabs both buy two?
+> Yes. Each mounted component can create a different identifier. Both sales are valid under the fixture's rule. If the requirement is one purchase per account and show, enforce that business constraint on the server and test different keys for the same account. Also scope replay results to the authenticated owner. A globally guessable receipt name is inappropriate for private records.
+
+## Choose the route from the caller
+
+A server-rendered schedule, a website-only form and a phone client can all use the same ticket service. Their entry points change which code owns navigation and how errors reach the user.[^route]
+
+- **Read a timetable.** The Server Component can fetch the upstream schedule directly. Calling the application's own public endpoint from that component adds another HTTP hop, another possible failure and a base URL to manage. Keep a separate endpoint when another client actually needs the representation.
+- **Reserve through a web form.** Follow [[Next.js Forms and Server Actions#Follow a form submission|the form action]]. Read form fields as untrusted input. Carry one attempt across a resubmission. Call the same authoritative write and invalidate after it succeeds. Compare submitting before hydration with a button that requires JavaScript. Never call the write while merely rendering a page or prefetching a link.
+- **Support a phone and a browser.** Use the handler above. Test a phone submitting the identical JSON with no browser UI. The handler still needs authorization. A cross-origin browser application also needs the [[Web Platform CORS and Preflight#1. Simple vs preflighted|browser permission exchange]]. Server-to-server success does not prove browser access.
+- **Attach a receipt image.** A file and two text fields call for a multipart body. A JSON-only handler will respond 415. Use a separate upload route, parse the form, verify file size and type, and separate storage completion from sale confirmation. A failed attachment must never issue a second purchase. See [[Web Platform Fetch API#Choose the body the receiver can read|the body-format lab]].
+
+## Repair a stale board
+
+A buyer sees a confirmed receipt and the live panel reports two. The board still says zero. Give two possible causes and a test that separates them. The first operator proposes repeating the sale.
+
+> [!tip]- Collect evidence
+> Compare the receipt identity, the two read numbers, the route that was invalidated and the count on a fresh visit.
+
+> [!success]- Worked investigation
+> An old board read beside a new live read points to server reuse. Check the path passed to invalidation and whether the success branch ran. If neither number changes and there is no page request, inspect the client refresh and navigation. Compare a fresh browser and the origin log. Restore the invalidation and refresh paths, verify the original receipt, then reload. A second sale is a new business action and cannot repair a stale view.
+
+## Make the slow part optional
+
+The office now shows a sponsor message from a slow service. Keep purchases usable if that dependency fails. Give the placement of the wait, a timeout outcome and a test.
+
+> [!tip]- Draw the dependency
+> Which inputs does the write actually use? Does a sponsor result determine the price?
+
+> [!success]- Worked implementation
+> Put an independent sponsor component under its own Suspense boundary. Catch a known service failure inside that component and return a neutral placeholder. Use a bounded wait. Keep the purchase control outside the boundary. Delay the sponsor, then fail it entirely. In each case check the button still creates one row. If the service instead supplies a mandatory discount, require the authoritative quote before committing. The decision changes because a missing price changes the agreement.
+
+## Check yourself
+
+> [!question]- Does a successful POST update every open screen?
+> The response reaches its caller. The caller still needs to reconcile its view. Other viewers require a new navigation, refresh, polling or a deliberate push mechanism.
+
+> [!question]- Why keep both an identifier and a quantity?
+> The identifier groups retries. Comparing the quantity catches a different intention accidentally submitted under the old identifier.
+
+> [!ai] Verification
+> The production build ran on Node 24.22.3 and Next.js 16.5.3. A local Chromium test saw the loading state, reloaded, withheld the first 201 after the write, replayed the same identifier for 200, navigated home and back, checked 400, 409, 415 and 422, and sent concurrent copies. The table records that run. The private account, upload and sponsor designs are transfer exercises.
+
+[^focus]: [[src 2026-12-29 ticket office#Mutations and navigation]]
+[^versions]: [[src 2026-12-29 ticket office#Lab versions]]
+[^route]: [[src 2026-12-29 ticket office#Mutations and navigation]]
+[^read]: [[src 2026-12-29 ticket office#Reading and streaming]]
+[^invalidate]: [[src 2026-12-29 ticket office#Mutations and navigation]]
+[^sql]: [[src 2026-12-29 ticket office#Receipt storage]]
+
+> [!lesson-nav] Next.js · 8 of 12
+> [[Next.js Caching and Revalidation|← Previous]] · [[_Next.js|Topic map]] · [[Next.js Failure Recovery|Next → Failure Recovery]]

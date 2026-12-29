@@ -1,0 +1,200 @@
+---
+id: hono/identity-and-access
+title: "Hono Identity and Access"
+description: "Choose Basic, opaque bearer, JWT, JWK and network checks, then enforce object-level access independently."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+A receipt service must establish who is calling and whether that caller can read this particular receipt. Hono can verify several kinds of proof. Your application still owns the decision connecting a verified caller to receipt 42. Test the wrong owner with a perfectly valid credential.[^focus] [Check yourself](#check-yourself)
+
+## Verify a caller and then check ownership
+
+[[Programming Fundamentals First Words#Authentication|Authentication]] turns proof into an identity such as employee Ada. [[Programming Fundamentals First Words#Authorization|Authorization]] decides whether Ada can act on a particular record. Someone else's receipt must remain private even when Ada has the same job title as its owner. Compare [[Auth Concepts RBAC#Two managers with the same role|the two managers problem]].
+
+A bearer token is a value accepted from whoever presents it. Here each opaque value is meaningful only to our lookup table. The caller sends `Authorization: Bearer demo-a`. `verifyToken` looks up the owner and attaches it to [[Hono Request Lifecycle#One request has one context|this request's context]]. Store real credentials outside code, use protected transport and keep credential headers out of logs.[^focus]
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { bearerAuth } from 'hono/bearer-auth'
+const people = new Map([['demo-a','Ada'], ['demo-b','Bo']])
+const receipts = new Map([['42', { owner: 'Ada', cents: 1100 }]])
+const app = new Hono()
+let reads = 0
+app.use('/receipts/*', bearerAuth({
+  realm: 'receipts',
+  verifyToken: async (value, c) => {
+    const person = people.get(value)
+    if (!person) return false
+    c.set('person', person)
+    return true
+  }
+}))
+app.get('/receipts/:id', c => {
+  reads++
+  const row = receipts.get(c.req.param('id'))
+  if (!row || row.owner !== c.get('person')) return c.notFound()
+  return c.json({ cents: row.cents }, 200, { 'Cache-Control': 'private, no-store' })
+})
+for (const [value, status] of [
+  ['', 401], ['Something else', 400], ['Bearer unknown', 401],
+  ['Bearer demo-b', 404], ['Bearer demo-a', 200]
+]) {
+  const res = await app.request('/receipts/42', {
+    headers: value ? { Authorization: value } : {}
+  })
+  assert.equal(res.status, status)
+  if (status === 401) assert.ok(res.headers.has('WWW-Authenticate'))
+  if (res.ok) assert.deepEqual(await res.json(), { cents: 1100 })
+}
+assert.equal(reads, 2)
+```
+
+Only two requests got far enough to read a row. The wrong owner got the same visible status as a missing receipt by design. A collaboration tool where users already know a file exists might prefer an explicit 403. In a database, scope the lookup itself by account and receipt ID. For updates apply the same condition in the write, because ownership can change between a separate read and write.
+
+`token` accepts a single value or a list for cases needing only a shared gate. `verifyToken` can check revocation and produce a principal. `prefix` and `headerName` adapt a legacy contract. The options `noAuthenticationHeader`, `invalidAuthenticationHeader` and `invalidToken` let you format the three failures separately. Preserve a valid `WWW-Authenticate` challenge when translating errors into JSON. A failed account-store connection deserves a service error rather than falsely announcing a bad credential.
+
+## Basic authentication for a narrow tool
+
+Basic authentication packages a username and password into an encoded header. Anyone who can read it can recover the values. A protected diagnostic tool behind HTTPS might accept that trade. A public product needing logout, individual revocation and multi-factor login needs a more complete identity workflow. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { basicAuth } from 'hono/basic-auth'
+const app = new Hono()
+app.get('/queue', basicAuth({
+  realm: 'dispatch',
+  username: 'demo', password: 'local-only',
+  onAuthSuccess: (c, name) => c.set('operator', name),
+  invalidUserMessage: { error: 'login required' }
+}), c => c.text(c.get('operator')))
+const denied = await app.request('/queue')
+assert.equal(denied.status, 401)
+assert.match(denied.headers.get('WWW-Authenticate'), /dispatch/)
+const res = await app.request('/queue', {
+  headers: { Authorization: 'Basic ' + btoa('demo:local-only') }
+})
+assert.equal(await res.text(), 'demo')
+```
+
+The realm names the challenge scope. Additional static users can be passed as arguments. For an existing identity service use `verifyUser(username, password, c)` and delegate credential validation to that service. `onAuthSuccess` runs only after acceptance. The optional `hashFunction` customizes comparison for static credentials. It does not manage password storage, reset policy, auditing or rate limits. Test an invalid username and invalid password with the same public message.
+
+## Verify signed claims
+
+A JSON Web Token (JWT) can carry claims such as subject `sub`, issuing authority `iss`, intended recipient `aud` and expiration `exp`. Reading decoded text alone establishes no trust. Use the verification middleware with an explicitly configured algorithm and expected issuer and audience. Require application-specific fields before using them. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { jwt, sign } from 'hono/jwt'
+const app = new Hono()
+const secret = crypto.randomUUID() + crypto.randomUUID()
+const now = Math.floor(Date.now() / 1000)
+const expected = { iss: 'local-issuer', aud: 'receipts' }
+app.use(jwt({ secret, alg: 'HS256', verification: expected, realm: 'receipts' }))
+app.get('/', c => {
+  const p = c.get('jwtPayload')
+  if (typeof p.sub !== 'string' || !p.sub || !Number.isInteger(p.exp))
+    return c.text('missing claims', 403)
+  return c.text(p.sub)
+})
+for (const [changes, code] of [
+  [{}, 200], [{ aud: 'shipping' }, 401], [{ exp: now - 5 }, 401], [{ sub: '' }, 403]
+]) {
+  const token = await sign({ ...expected, sub: 'Ada', exp: now + 300, ...changes },
+    secret, 'HS256')
+  const res = await app.request('/', { headers: { Authorization: 'Bearer ' + token } })
+  assert.equal(res.status, code)
+}
+```
+
+A token issued for shipping can be authentic and still unacceptable here. A subject can be valid while its account has since been suspended. Decide whether a local verification is sufficient for each operation or whether sensitive writes require a fresh account lookup. Compare a revocable opaque value with a portable claim that can outlive a role change.
+
+`headerName` changes the credential header. With `cookie` configured, this version reads a cookie when the credential header is absent. A malformed present header fails first. Test both sources on one request and choose a single documented precedence. Cookies change the threat model. Revisit [[Hono Browser Boundaries#Protect cookie actions|browser-initiated actions]].
+
+## Separate issuer and verifier with JWK
+
+A JSON Web Key (JWK) describes a key. A collection, called a JWKS, can let several services verify claims without receiving the issuer's private signing key. The key identifier `kid` chooses a matching public key from a configured set. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { sign } from 'hono/jwt'
+import { jwk } from 'hono/jwk'
+const pair = await crypto.subtle.generateKey(
+  { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+const asKey = async key => ({
+  ...await crypto.subtle.exportKey('jwk', key), kid: 'local-1', alg: 'ES256'
+})
+const app = new Hono()
+app.use(jwk({
+  keys: [await asKey(pair.publicKey)], alg: ['ES256'],
+  verification: { iss: 'museum', aud: 'catalog' }, allow_anon: true
+}))
+app.get('/', c => c.text(c.get('jwtPayload')?.sub ?? 'visitor'))
+const token = await sign({
+  sub: 'Ada', iss: 'museum', aud: 'catalog', exp: Math.floor(Date.now()/1000) + 60
+}, await asKey(pair.privateKey), 'ES256')
+assert.equal(await (await app.request('/')).text(), 'visitor')
+const view = value => app.request('/', { headers: { Authorization: 'Bearer ' + value } })
+assert.equal(await (await view(token)).text(), 'Ada')
+assert.equal((await view('invalid')).status, 401)
+```
+
+`allow_anon` here deliberately permits a missing credential for a public catalog. A presented invalid token still fails. Keep private routes in a separate required-authentication chain. For an issuer-managed directory use a trusted `jwks_uri` or configured key resolver. Restrict algorithms, check audience and issuer, bound key-fetch time, and plan for overlapping keys during rotation. Simulate unavailable key service, unknown key ID and expired token separately. An infrastructure failure may surface as a server error. Never treat it as permission to continue anonymously.
+
+## Limit network origin
+
+A staff console accepts requests from `192.0.2.0/24`, the range sharing the first 24 bits of this example IPv4 address. One retired terminal inside that range must remain denied. `ipRestriction` gives the deny list precedence. A nonempty allow list rejects unmatched addresses. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { ipRestriction } from 'hono/ip-restriction'
+for (const [address, expected] of [
+  ['192.0.2.10', 200], ['192.0.2.77', 403], ['198.51.100.4', 403]
+]) {
+  const app = new Hono()
+  app.use(ipRestriction(() => address, {
+    allowList: ['192.0.2.0/24'], denyList: ['192.0.2.77']
+  }))
+  app.get('/', c => c.text('network accepted'))
+  assert.equal((await app.request('/')).status, expected)
+}
+```
+
+The callback substitutes a known connection address for a unit test. In production use the runtime's ConnInfo helper and document which hop it sees. A proxy can make everyone look like one machine. Establish a trusted proxy configuration before consuming forwarding metadata. Test IPv6, mapped addresses, a missing peer, the default unmatched behavior and any custom error callback. Network origin can narrow exposure, but a shared office address cannot tell Ada from Bo.
+
+## Check yourself
+
+1. Remove Ada from the token table between requests. Repeat using an already issued JWT. Which change becomes visible immediately?
+2. Give Bo a valid token and receipt 42. Can an access test using only unknown tokens detect the missing owner comparison?
+3. Design a rollout from a single JWK to a rotated pair without disrupting users.
+
+> [!tip]- Hint
+> Mark which decisions use fresh state, and which rely on a previously issued statement.
+
+> [!success]- Answer
+> A new lookup sees the removed opaque token immediately in this single process. A verifier that only checks a signed statement can still accept it during its validity window. An unknown token never reaches the owner comparison, so keep the wrong-owner row. Publish both valid public keys before issuing with the new identifier, verify both during the intended overlap, then remove the retired key after the old acceptance window. Track key lookup failures separately from user denials. A compromised key requires a separate emergency revocation policy.
+
+Apply both identity and object checks in [[Hono Capstone - Two Doors to One Kitchen]].
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Basic Auth Middleware, Bearer Auth Middleware, JWT Auth Middleware, JWK Auth Middleware, IP Restriction Middleware, JWT Authentication Helper, ConnInfo Helper. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 4 of 11
+> [[Hono Browser Boundaries|← Previous]] · [[_Hono|Topic map]] · [[Hono Payloads and Deadlines|Next → Payloads and Deadlines]]

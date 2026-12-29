@@ -1,0 +1,256 @@
+---
+id: kafka/interview/production-workflows
+title: "Kafka Interview - Production Workflows"
+description: "Trace production symptoms through application and broker boundaries, then defend the recovery decision."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 kafka production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched, interview]
+questions: 16
+---
+
+# Kafka Interview - Production Workflows
+
+These incidents use synthetic records. State what you know, what remains uncertain and the smallest test that would change your answer.
+
+## Easy
+
+### Q1 · easy · A producer gets a future back for order 17. Can the cashier promise the kitchen has received it?
+
+> [!tip]- Hint
+> The local call and the broker reply have different timestamps.
+
+> [!success]- Answer
+> **Short answer:** No. Observe the eventual result and a separate kitchen receipt.
+>
+> **Why:** The record may still be buffered. Even a broker acknowledgement describes storage under the selected policy.
+>
+> **Common wrong answer:** A future is a handle to an outcome, not proof of completion.
+>
+> **Learn it:** [[Kafka Producer Batches and Deadlines#Trace one send]]
+
+### Q2 · easy · A file importer is running but audit reads nothing. Which two statuses should you ask for first?
+
+> [!tip]- Hint
+> The process hosts smaller units of work.
+
+> [!success]- Answer
+> **Short answer:** Inspect the connector and every assigned task.
+>
+> **Why:** A task can fail conversion while the process remains healthy. Verify the source cursor and topic end next.
+>
+> **Common wrong answer:** Increasing consumer count cannot make a failed source emit records.
+>
+> **Learn it:** [[Kafka Connect Pipelines#Separate the moving parts]]
+
+### Q3 · easy · A five-minute tumbling window starts at noon. Which window owns exactly 12:05?
+
+> [!tip]- Hint
+> An event at the boundary must have one home.
+
+> [!success]- Answer
+> **Short answer:** The interval starting at 12:05.
+>
+> **Why:** The first interval includes its start and excludes its end. A timestamp just before 12:05 belongs to the earlier interval.
+>
+> **Common wrong answer:** Including both endpoints double-counts an event.
+>
+> **Learn it:** [[Kafka Streams Windows and State#Run a clock by hand]]
+
+### Q4 · easy · A three-voter controller group loses one member. How many votes remain and how many more may it lose safely?
+
+> [!tip]- Hint
+> A majority must exceed half of three.
+
+> [!success]- Answer
+> **Short answer:** Two remain and neither can be lost without losing the majority.
+>
+> **Why:** One more loss leaves one voter. A spare data replica does not add a vote.
+>
+> **Common wrong answer:** Counting all brokers can overstate controller availability.
+>
+> **Learn it:** [[Kafka Controllers and Storage#Count the right voters]]
+
+## Medium
+
+### Q5 · medium · At milliseconds 0 through 3 records alternate between two partitions. Batches take two equal records. When can each fill?
+
+> [!tip]- Hint
+> List arrival times separately per partition.
+
+> [!success]- Answer
+> **Short answer:** The first can fill at 2 and the second at 3, assuming no earlier flush.
+>
+> **Why:** Partition A gets 0 and 2 while B gets 1 and 3. Eligibility still leaves network scheduling.
+>
+> **Common wrong answer:** One global batch filling at 1 combines distinct partitions.
+>
+> **Learn it:** [[Kafka Producer Batches and Deadlines#Run a batching model]]
+
+### Q6 · medium · Offsets 50 and 52 are delivered in order. The first is finished. What is the safe next position before 52 completes?
+
+> [!tip]- Hint
+> The delivered data has a gap and earlier work is complete.
+
+> [!success]- Answer
+> **Short answer:** Resume at 52.
+>
+> **Why:** The next outstanding visible record is 52. Keep the ordered delivered list per partition.
+>
+> **Common wrong answer:** Committing 53 would pass work still running.
+>
+> **Learn it:** [[Kafka Consumer Rebalances and Transactions#Draw the holes]]
+
+### Q7 · medium · Two records timestamped minutes 4 and 6 arrive, then minute 3. A five-minute window has two minutes grace. What is the first count after all three?
+
+> [!tip]- Hint
+> Track the highest observed time, not the last arriving timestamp.
+
+> [!success]- Answer
+> **Short answer:** Two.
+>
+> **Why:** Minute 6 advances the clock but the first window closes at 7. Both 4 and 3 qualify.
+>
+> **Common wrong answer:** A fixed assumption of zero grace would drop 3.
+>
+> **Learn it:** [[Kafka Streams Windows and State#Run a clock by hand]]
+
+### Q8 · medium · A reader can fetch orders but cannot join a newly named group. What permission and behavioral change matter?
+
+> [!tip]- Hint
+> The group owns its own restart positions.
+
+> [!success]- Answer
+> **Short answer:** Check read access on the new group and its initial offsets.
+>
+> **Why:** The new identity coordinates independently. Inspect access rules and choose a start consistent with its purpose.
+>
+> **Common wrong answer:** Reusing a working group may split one report between two jobs.
+>
+> **Learn it:** [[Kafka Listeners and Access Control#Separate identity from permission]]
+
+## Hard
+
+### Q9 · hard · An auditor is current, but the sink database lacks its last row. Give the first independent checks.
+
+> [!tip]- Hint
+> Different readers can store different positions.
+
+> [!success]- Answer
+> **Short answer:** Check the sink task, its group and the database transaction.
+>
+> **Why:** An audit group may reach the end while a sink retries or rejects a row. Compare the exact receipt ID at each boundary.
+>
+> **Common wrong answer:** Using the auditor’s position to reset the sink risks skipping data.
+>
+> **Learn it:** [[Kafka Connect Pipelines#Replace the file with a live store]]
+
+### Q10 · hard · The leader of one partition is reachable only inside the cluster. Why can external bootstrap and some sends still succeed?
+
+> [!tip]- Hint
+> Inspect what clients learn after opening the first socket.
+
+> [!success]- Answer
+> **Short answer:** Metadata can direct clients to unreachable leader addresses.
+>
+> **Why:** Compare each advertised name from the client network and test certificates on every endpoint. Correct the external listener configuration.
+>
+> **Common wrong answer:** Adding more bootstrap hosts can return the same bad metadata.
+>
+> **Learn it:** [[Kafka Listeners and Access Control#Follow the returned address]]
+
+### Q11 · hard · A transaction beginning at offset 30 is open. An ordinary record exists at 31. Why might a committed reader stop before both?
+
+> [!tip]- Hint
+> An unfinished transaction limits the visible prefix.
+
+> [!success]- Answer
+> **Short answer:** The stable boundary can hold the reader before 30.
+>
+> **Why:** Compare isolated committed and uncommitted observations. Once the transaction aborts, 31 can become visible while 30 is skipped.
+>
+> **Common wrong answer:** More readers cannot settle an open transaction.
+>
+> **Learn it:** [[Kafka Consumer Rebalances and Transactions#Commit a derived record and its input]]
+
+### Q12 · hard · Two days of history exist but only six hours are local. Current reads work while one-day reads fail. What evidence matters?
+
+> [!tip]- Hint
+> A local miss can require another storage service.
+
+> [!success]- Answer
+> **Short answer:** Check the earliest retained offset and remote access errors.
+>
+> **Why:** Compare retained cold and hot records. A missing remote permission and expired history need different repairs.
+>
+> **Common wrong answer:** Resetting the group cannot reconstruct expired bytes.
+>
+> **Learn it:** [[Kafka Controllers and Storage#Inspect the cost of history]]
+
+## Expert
+
+### Q13 · expert · A worker loses partition ownership while an external payout is running. What can still prevent a double payment?
+
+> [!tip]- Hint
+> A group reassignment only controls Kafka ownership.
+
+> [!success]- Answer
+> **Short answer:** Use an enduring payout identity and reconcile against the provider before repeating it.
+>
+> **Why:** Stop stale checkpoint updates and hand the same operation identity to the successor. An uncertain result needs independent evidence.
+>
+> **Common wrong answer:** Aborting a Kafka transaction cannot reverse an outside payout.
+>
+> **Learn it:** [[Kafka Consumer Rebalances and Transactions#Move ownership safely]]
+
+### Q14 · expert · A replica region ends at 20 and the primary group position is 44. What should a cutover plan use?
+
+> [!tip]- Hint
+> An offset belongs to a particular partition history.
+
+> [!success]- Answer
+> **Short answer:** Use translated checkpoints and verify matching business IDs at the boundary.
+>
+> **Why:** Inspect replication freshness, fence writers and stop target readers before applying a validated start. Identify missing work independently.
+>
+> **Common wrong answer:** Copying 44 can start beyond all available target records.
+>
+> **Learn it:** [[Kafka Scenario - Recover a Stalled Pipeline#Reconcile the recovery boundary]]
+
+### Q15 · expert · A new application ID gives a healthy empty report after deployment. How would you distinguish this from slow state recovery?
+
+> [!tip]- Hint
+> A state store belongs to an application and assigned task.
+
+> [!success]- Answer
+> **Short answer:** Compare application identity, assigned inputs, internal topics and restoration progress.
+>
+> **Why:** The intended identity can restore a backed-up store. A new identity may start with different offsets and different state. Preserve the old state until output reconciles.
+>
+> **Common wrong answer:** Serving empty as zero creates misleading business data.
+>
+> **Learn it:** [[Kafka Streams Windows and State#Recover a lost local count]]
+
+### Q16 · expert · A transfer report has zero lag and the right total but two customers dispute their balances. Give a falsifiable check.
+
+> [!tip]- Hint
+> Swapping two amounts changes neither count nor sum.
+
+> [!success]- Answer
+> **Short answer:** Compare each immutable event ID and its account, amount and currency to the same ledger cutoff.
+>
+> **Why:** Inject a swap between two unequal amounts and require the test to fail. Preserve duplicate rows before indexing by key.
+>
+> **Common wrong answer:** Aggregate reconciliation can miss equal and opposite mistakes.
+>
+> **Learn it:** [[Kafka Scenario - Recover a Stalled Pipeline#Change the incident]]
+
+> [!lesson-nav] Kafka Interview · 2 of 2
+> [[Kafka Interview - Order Streams|← Previous]] · [[_Kafka Interview|Interview map]]

@@ -1,0 +1,256 @@
+---
+id: hono/interview/request-decisions
+title: "Hono Interview - Request Decisions"
+description: "Reason through dispatch, rewritten methods, browser checks and identity under changed conditions."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+questions: 16
+---
+
+Try each case aloud, predict an observable result and name a counterexample before opening the answer. All cases use [[_Hono|the Hono 5.0.6 track]].[^focus]
+
+## Easy
+
+### Q1 · easy · A guard returns 403 before the handler. Can the outer logger record it?
+
+> [!tip]- Hint
+> Write down which function already called next.
+
+> [!success]- Answer
+> **Short answer:** Yes. The waiting outer function resumes with a 403.
+>
+> **Why:** The guard stops later work. It cannot erase a logger that already entered and awaited the chain.
+>
+> **Common wrong answer:** “Early return skips every middleware” loses the return trip.
+>
+> **Learn it:** [[Hono Request Lifecycle#Watch the chain unwind]]
+
+### Q2 · easy · Two users share a process. Where should the verified user live?
+
+> [!tip]- Hint
+> Imagine request B starts while A waits.
+
+> [!success]- Answer
+> **Short answer:** Use the context belonging to the individual request.
+>
+> **Why:** A module variable overwritten by B can make A return the wrong user after a slow lookup. Context values are separate.
+>
+> **Common wrong answer:** A global current user stays safe just because JavaScript runs one callback at a time.
+>
+> **Learn it:** [[Hono Request Lifecycle#One request has one context]]
+
+### Q3 · easy · GET supports book 7. What distinguishes POST on that path from GET on missing book 8?
+
+> [!tip]- Hint
+> Compare route identity with resource existence.
+
+> [!success]- Answer
+> **Short answer:** With methodNotAllowed, POST can receive 405 and Allow. The missing book can remain 404.
+>
+> **Why:** The method middleware sees a known path with a different method in the first case. The second request used a supported method.
+>
+> **Common wrong answer:** Every failed lookup deserves a 405.
+>
+> **Learn it:** [[Hono Route Composition#Distinguish a missing book from a wrong method]]
+
+### Q4 · easy · OPTIONS returned 204. Can browser code definitely read the later reply?
+
+> [!tip]- Hint
+> Inspect the requested origin.
+
+> [!success]- Answer
+> **Short answer:** No. Compare the allow-origin, method and request-header grants, then inspect the actual response.
+>
+> **Why:** The preflight can be empty and still lack the matching allow-origin value. The browser enforces the grants.
+>
+> **Common wrong answer:** A 204 proves both authorization and browser access.
+>
+> **Learn it:** [[Hono Browser Boundaries#Read a browser exchange]]
+
+## Medium
+
+### Q5 · medium · Why does a valid alternative pass fail after the campus guard returns 401 inside some? #level/mid
+
+> [!tip]- Hint
+> Distinguish a false result from a Response.
+
+> [!success]- Answer
+> **Short answer:** A response ends the choice. Use a false predicate for a non-match and one final denial.
+>
+> **Why:** The first returned response already represents a decision. The pass candidate is never evaluated.
+>
+> **Common wrong answer:** Every 4xx automatically triggers the next candidate.
+>
+> **Learn it:** [[Hono Route Composition#Three ways to combine guards]]
+
+### Q6 · medium · One form submission creates POST and DELETE log entries. Were two requests sent by the browser? #level/mid
+
+> [!tip]- Hint
+> Look at the location of the method override.
+
+> [!success]- Answer
+> **Short answer:** One incoming POST can be dispatched again internally as DELETE.
+>
+> **Why:** The override reads the hint, removes it and invokes the target app. Earlier observers can run on both trips.
+>
+> **Common wrong answer:** Two access lines prove two user actions.
+>
+> **Learn it:** [[Hono Route Composition#Redispatch an old form]]
+
+### Q7 · medium · Why did the parent fallback vanish when the child returned a 404? #level/mid
+
+> [!tip]- Hint
+> Compare no return value with an actual response.
+
+> [!success]- Answer
+> **Short answer:** A child response ends the mount, including a 404.
+>
+> **Why:** The middleware calls next only when the mounted handler supplies no response. Return no result deliberately for parent fallback.
+>
+> **Common wrong answer:** A 404 always asks the parent router to continue.
+>
+> **Learn it:** [[Hono Route Composition#Connect another application]]
+
+### Q8 · medium · A JSON POST without Origin reaches the handler despite csrf. What should be investigated? #level/mid
+
+> [!tip]- Hint
+> Compare form and JSON media types.
+
+> [!success]- Answer
+> **Short answer:** This middleware checks selected form-like writes. Confirm the accepted media types and the route's authentication policy.
+>
+> **Why:** A plain-text write without either accepted signal can fail while a JSON request skips that particular check.
+>
+> **Common wrong answer:** The middleware verifies every possible state change.
+>
+> **Learn it:** [[Hono Browser Boundaries#Protect cookie actions]]
+
+### Q9 · medium · Why test a valid second account instead of only a broken credential? #level/mid
+
+> [!tip]- Hint
+> Identify the last function each request reaches.
+
+> [!success]- Answer
+> **Short answer:** A valid second account reaches the resource check. A rejected credential cannot exercise it.
+>
+> **Why:** Bo can present valid proof and still lack access to Ada's receipt. Verify the owner predicate against both accounts.
+>
+> **Common wrong answer:** One 401 proves row isolation.
+>
+> **Learn it:** [[Hono Identity and Access#Verify a caller and then check ownership]]
+
+## Hard
+
+### Q10 · hard · Why might a new script nonce break only warm page views? #level/senior
+
+> [!tip]- Hint
+> Compare the body token with the policy token.
+
+> [!success]- Answer
+> **Short answer:** A cached page and a fresh policy may have different nonce values.
+>
+> **Why:** The browser checks the script against the same response's policy. Compare cold and warm HTML and headers, then avoid shared nonce-bearing pages.
+>
+> **Common wrong answer:** Disable the policy because the source script is unchanged.
+>
+> **Learn it:** [[Hono Browser Boundaries#Set a response policy]]
+
+### Q11 · hard · Shipping and receipts trust the same issuer. Why can a shipping token still fail? #level/senior
+
+> [!tip]- Hint
+> Separate the issuing authority from the intended service.
+
+> [!success]- Answer
+> **Short answer:** The expected audience can differ even when the issuer is correct.
+>
+> **Why:** A receipts verifier requiring its own audience rejects a shipping-only statement. The receipt owner still needs checking after verification.
+>
+> **Common wrong answer:** Issuer verification alone authorizes every application.
+>
+> **Learn it:** [[Hono Identity and Access#Verify signed claims]]
+
+### Q12 · hard · How can a public catalog distinguish anonymous browsing from a failed credential? #level/senior
+
+> [!tip]- Hint
+> Use two requests with different credential presence.
+
+> [!success]- Answer
+> **Short answer:** Optional anonymous access can admit absence while rejecting an invalid presented token.
+>
+> **Why:** A missing token follows the anonymous path. Presented credentials trigger verification. Keep the separate private route strict.
+>
+> **Common wrong answer:** Any verification error should silently become anonymous.
+>
+> **Learn it:** [[Hono Identity and Access#Separate issuer and verifier with JWK]]
+
+### Q13 · hard · After adding a proxy every request looks internal. What evidence do you need? #level/senior
+
+> [!tip]- Hint
+> Locate the peer address at each hop.
+
+> [!success]- Answer
+> **Short answer:** Check which address the runtime's connection helper observes and what the proxy guarantees.
+>
+> **Why:** An origin may see only the proxy. Reproduce with controlled clients and verify trustworthy forwarding before relying on address ranges.
+>
+> **Common wrong answer:** Trust any client-supplied address label.
+>
+> **Learn it:** [[Hono Identity and Access#Limit network origin]]
+
+## Expert
+
+### Q14 · expert · A maintenance layer returns 503 after a billing handler. Why was the customer charged? #level/senior
+
+> [!tip]- Hint
+> Separate response ownership from side effects.
+
+> [!success]- Answer
+> **Short answer:** Changing a finished response cannot roll back billing. Decide closure before invoking the handler.
+>
+> **Why:** The continuation already ran. Even explicitly replacing the response leaves the earlier external effect intact.
+>
+> **Common wrong answer:** Returning a failure automatically rolls back external work.
+>
+> **Learn it:** [[Hono Request Lifecycle#Who owns the response]]
+
+### Q15 · expert · Why is an asynchronous predicate unsafe as an except condition in the pinned implementation? #level/senior
+
+> [!tip]- Hint
+> What does an async function return immediately?
+
+> [!success]- Answer
+> **Short answer:** The condition is inspected synchronously, so a promise can appear truthy before its answer exists.
+>
+> **Why:** A future false decision may already have skipped the guard. Await the decision in ordinary middleware and test a denied user.
+>
+> **Common wrong answer:** An async function is automatically awaited in every callback position.
+>
+> **Learn it:** [[Hono Route Composition#Three ways to combine guards]]
+
+### Q16 · expert · Should one middleware mutate parsed JSON for the next middleware to reread? #level/senior
+
+> [!tip]- Hint
+> Compare the migration guide and measured package behavior.
+
+> [!success]- Answer
+> **Short answer:** Use an explicit validated value. The 5.0.6 fixture observed distinct objects from two reads.
+>
+> **Why:** The installed code parses cached text again despite a different guide statement. A reference-equality test exposes the discrepancy.
+>
+> **Common wrong answer:** Caching request bytes guarantees shared JavaScript object identity.
+>
+> **Learn it:** [[Hono What Is New#Test exception and body changes]]
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Middleware, Combine Middleware, Method Override Middleware, CORS Middleware, CSRF Protection, Basic Auth Middleware, Bearer Auth Middleware, JWT Auth Middleware, JWK Auth Middleware, IP Restriction Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono Interview · 1 of 2
+> [[_Hono Interview|← Previous]] · [[_Hono Interview|Interview map]] · [[Hono Interview - Service Operations|Next → Service Operations]]

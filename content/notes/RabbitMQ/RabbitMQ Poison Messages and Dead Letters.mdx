@@ -1,0 +1,118 @@
+---
+id: rabbitmq/poison-messages-and-dead-letters
+title: "RabbitMQ Poison Messages and Dead Letters"
+description: "A failed delivery can return immediately, wait for another attempt, or leave the work queue permanently. Test the counter your retry policy actually uses."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 rabbitmq production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, enriched, howto]
+---
+
+# RabbitMQ Poison Messages and Dead Letters
+
+## 80/20
+
+A failed delivery can return immediately, wait for another attempt, or leave the work queue permanently. Test the counter your retry policy actually uses.[^focus] [Check yourself](#check-yourself)
+
+The label printer sees `quantity=blue`. Retrying it a thousand times cannot turn blue into a number. A valid label arriving during a printer outage looks equally unsuccessful to a dashboard. Decide which input or dependency must change before another attempt has value.
+
+## Watch two counters diverge
+
+A **dead letter** is a message the broker redirects after a condition such as rejection without requeue, expiry, queue overflow under an applicable policy or a quorum queue delivery limit. A dead-letter exchange routes the publication again. A target queue must actually match that route.[^focus]
+
+Start a fresh [[RabbitMQ First Kitchen Ticket#Start a local experiment|local workshop broker and Pika environment]]. Use a terminal in that directory, save the block to `experiment.py` and run `.venv/bin/python experiment.py`. These tests use the deprecated synchronous adapter in Pika 1.5.2 to expose individual replies. Keep the default account on loopback. Run `docker stop study-broker` after the exercise to discard the lab data.
+
+```python
+import pika, time
+c = pika.BlockingConnection(pika.ConnectionParameters("127.0.0.1", 5672))
+ch = c.channel()
+ch.confirm_delivery()
+ch.queue_declare("review", durable=True, arguments={"x-queue-type":"quorum"})
+ch.queue_declare("parse", durable=True, arguments={
+    "x-queue-type":"quorum",
+    "x-dead-letter-exchange":"",
+    "x-dead-letter-routing-key":"review"})
+ch.basic_publish("", "parse", b"quantity=blue", mandatory=True,
+    properties=pika.BasicProperties(message_id="T9", delivery_mode=2))
+for op in ["nack", "reject", "park"]:
+    m,p,b = ch.basic_get("parse", auto_ack=False)
+    assert m, "missing parse message"
+    print(op, p.headers, m.redelivered)
+    if op == "nack":
+        ch.basic_nack(m.delivery_tag, requeue=True)
+    else:
+        ch.basic_reject(m.delivery_tag, requeue=(op == "reject"))
+for _ in range(50):
+    m,p,b = ch.basic_get("review", auto_ack=False)
+    if m:
+        break
+    time.sleep(0.1)
+assert m, "inspect the dead-letter route"
+print(p.message_id, b, p.headers["x-death"][0]["reason"])
+ch.basic_ack(m.delivery_tag)
+c.close()
+```
+
+The unnamed default exchange has a route for each queue under its own name. The source queue points its dead letters to that exchange with key `review`. The first two operations send the same message back to `parse`. The third sends it away. The bounded polling loop allows the second publication to arrive. Here is the observed sequence on RabbitMQ 4.4.2.[^run]
+
+| Before operation | Acquired header | Delivery header | Redelivered |
+| --- | --- | --- | --- |
+| Negative acknowledgement | Absent | Absent | False |
+| Reject and requeue | 1 | Absent | True |
+| Reject permanently | 2 | 1 | True |
+
+The review queue delivered T9 with the original body and reason `rejected`. The program acknowledges review only after checking that evidence. A production reviewer would first persist the disposition. The delivery tag belongs to this channel and delivery. The business ID crosses queue boundaries.
+
+Starting in 4.3, quorum queues count acquisitions and failures separately. A `basic.nack` requeue may release a message without counting it as failed. A `basic.reject` requeue counts as a failure. The default quorum delivery limit of 20 since 4.0 therefore cannot bound an application that only releases with negative acknowledgements. A redelivered flag alone gives no exact attempt count. Check the broker version before applying this migration lesson to an older installation.[^focus]
+
+## Separate delay from failure
+
+#level/mid
+
+A downstream printer requests ten seconds of cooling time. Immediate requeue can exhaust capacity doing the same unsuccessful operation. A fixed-delay queue can hold each ticket until its time to live expires and route it back to work.
+
+```text
+work -> transient error -> wait.10s -> expires -> work
+work -> invalid request -> review
+work -> successful print -> acknowledge
+```
+
+For an application-managed retry, publish a copy with the same event ID, an incremented attempt count and a due time. Resolve [[RabbitMQ Publisher Confirms and Returns#Observe both replies|routing and confirmation]] before acknowledging the original. A crash in that gap permits two copies. Enforce one effect per event and a finite retry budget. For a printer disabled indefinitely, stop consuming and alert instead of cycling every ticket.
+
+An email service tries variable per-message expirations in one waiting queue. At time zero enqueue A for 60 seconds followed by B for 5. At second 6, B may already be expired but blocked behind A for dead-lettering. On a quorum queue expired messages are dead-lettered at the head. Prefer separate fixed-delay buckets when that delay matters. For thousands of distinct appointment times, compare a database scheduler indexed by due time. It can also support cancellation before an appointment. Neither expiry nor a polling schedule guarantees an exact wall-clock execution instant.
+
+## Protect the review path
+
+#level/senior
+
+Delete the review binding in a disposable topology. A rejected message can disappear because dead-lettering itself performs a publication. The original consumer's rejection only relinquishes its delivery. It gives no end-to-end guarantee that a reviewer can find it.[^focus]
+
+The sample hardcodes queue arguments to stay reproducible. In a managed deployment prefer policies for changeable dead-letter settings. Default dead-lettering may lose a message when the destination cannot accept it. A source quorum queue supports an at-least-once strategy with `dead-letter-strategy` set to `at-least-once`, overflow `reject-publish`, a dead-letter exchange and the required stream queue feature enabled. Check target bindings, permissions and available storage. Outstanding transfers consume source capacity while the destination is unavailable. Test recovery and duplicates before enabling it for a high-volume queue.
+
+> [!ai] Added context, not from a source
+> Treat review as work with an owner. Save original bytes and failure category under restricted access. Correct T9 to an approved quantity with a revision that names T9. Release one corrected job, observe its receipt, then release the rest of the same validated failure class. Replaying the entire queue into the unchanged parser would recreate the incident.
+
+## Check yourself
+
+1. Change both requeues to `basic.nack`. Predict the two headers on the third acquisition on 4.4.2. Give a check for a broken dead-letter route.
+2. A provider rejects every job with a temporary outage. Design containment for 5,000 valid jobs and one malformed address. Which metric would convince you to resume?
+
+> [!tip]- Hint
+> One header follows acquisition. The other follows failures. A provider outage is shared by many independent inputs.
+
+> [!success]- Worked solution
+> Expect acquired count 2 with no counted delivery failure so far. Keep the final rejection without requeue, then require the exact ID and rejection reason in review. An empty source alone cannot pass. Pause or sharply limit provider attempts, isolate the malformed address and keep valid backlog durable. Resume with a bounded probe showing provider acceptance and business receipts. Watch retry rate and backlog age as concurrency rises. Use [[RabbitMQ Worker Capacity and Recovery#Count work in two places]] to include in-flight jobs.
+
+[^run]: [[src 2026-12-29 rabbitmq production workflows#Local evidence]]
+
+[^focus]: [[src 2026-12-29 rabbitmq production workflows#Dead letters]]
+
+> [!lesson-nav] RabbitMQ · 6 of 10
+> [[RabbitMQ Publisher Confirms and Returns|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ Quorum Queues and Streams|Next → Quorum Queues and Streams]]

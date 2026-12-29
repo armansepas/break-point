@@ -1,0 +1,169 @@
+---
+id: node-backend/live-updates-and-reconnects
+title: "Node Backend Live Updates and Reconnects"
+description: "Recover missed updates with an event cursor and compare polling, server-sent events and WebSocket messages."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend Live Updates and Reconnects
+
+## 80/20
+
+Choose a transport by the direction and frequency of messages. Give the application its own recovery protocol. After a disconnect, an ordered event ID and retained history can repair the gap even when the old connection is gone.[^focus]
+
+Mina's order switches from paid to ready while her train enters a tunnel. The phone reconnects and shows paid forever. The socket is healthy again. What information does the server need to correct the screen?
+
+## Decide what the screen owes the user
+
+A snapshot answers “what is true now?” A change log answers “what happened since I looked?” If event 41 says paid and 42 says ready, a fresh status query can show ready even after history expires. An accountant reconciling both transitions needs more than today's final state.
+
+**Polling** repeats an ordinary [[Programming Fundamentals First Words#HTTP|HTTP]] request. For 600 screens polling every 15 seconds the average is 40 requests per second if evenly distributed. An update just after a poll waits almost 15 seconds plus network time. Add random offsets so every screen restarting at noon does not create a single burst. For an occasional report where a minute is acceptable, simple polling can be the cheapest system to operate.
+
+**Server-sent events**, or SSE, keep an HTTP response open and send text records to the browser. The browser's EventSource understands reconnects and event IDs. A human clicking cancel can still use a separate ordinary POST. **WebSocket** keeps a two-way message channel open. It suits a shared drawing tool where both ends send many small updates. It also leaves reconnect, resubscription and conflict handling to the application.[^ref]
+
+## Resume after event 41
+
+A cursor is a saved position in an ordered sequence. For cursor 41, return records strictly after 41. A replay from 40 includes both 41 and 42. A cursor older than retained history needs a recovery path.
+
+Read one SSE record below. The first line names the ID. The data line supplies the text. The empty line completes the event. Two data lines in one event are joined with a newline. A comment beginning with a colon can keep a connection active without delivering an application event. The stream is UTF-8. A network read can end in the middle of a character or contain several events.[^ref]
+
+```text
+id: 42
+data: {"id":42,"state":"ready"}
+
+```
+
+In a new disposable directory use Node 24.22.3, run `npm init -y` and `npm install --save-exact ws@8.23.4`. Save as `live.mjs` and run `node live.mjs`. The WebSocket client is built into this Node version. The server uses the pinned ws package. The HTTP response ends deliberately so a command-line reader can inspect one replay at a time. This closed local fixture has no identity or persistent storage.
+
+```js
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { WebSocketServer } from 'ws'
+import assert from 'node:assert/strict'
+
+const log = [{ id: 41, state: 'paid' }, { id: 42, state: 'ready' }]
+const server = createServer((req, res) => {
+  const cursor = req.headers['last-event-id'] ?? '40'
+  if (!['40', '41', '42'].includes(cursor)) {
+    res.writeHead(409).end('snapshot required')
+    return
+  }
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
+  for (const row of log) {
+    if (row.id > Number(cursor))
+      res.write('id: ' + row.id + '\ndata: ' + JSON.stringify(row) + '\n\n')
+  }
+  res.end()
+})
+const hub = new WebSocketServer({ server, path: '/control', maxPayload: 1024 })
+hub.on('connection', socket => {
+  socket.on('error', () => socket.terminate())
+  socket.on('message', (bytes, binary) => {
+    if (binary || bytes.toString() !== 'status') return socket.close(1008)
+    socket.send(JSON.stringify(log.at(-1)))
+  })
+})
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const host = '127.0.0.1:' + server.address().port
+const client = new WebSocket('ws://' + host + '/control')
+try {
+  const reply = once(client, 'message', { signal: AbortSignal.timeout(3000) })
+  client.addEventListener('open', () => client.send('status'))
+  const [event] = await reply
+  assert.equal(JSON.parse(event.data).id, 42)
+  for (const id of ['40', '41', '42', '12']) {
+    const r = await fetch('http://' + host, { headers: { 'Last-Event-ID': id } })
+    console.log(id, r.status, JSON.stringify(await r.text()))
+  }
+} finally {
+  client.close()
+  for (const peer of hub.clients) peer.terminate()
+  hub.close()
+  server.close()
+}
+```
+
+The WebSocket status assertion checks event 42. Cursor 40 prints two blocks, 41 prints one and 42 prints an empty body. Cursor 12 gets a 409 in this teaching protocol. No historical guess is safe. Fetch a fresh snapshot and its matching cursor, then resume. Re-run with `log.at(-1)` changed to `log[0]`. The socket assertion now catches stale data even though the connection succeeded.
+
+## Turn the replay into a live feed
+
+Suppose the replay query finishes at 42. Event 43 arrives just before a listener attaches. Neither the query nor the new listener sees 43. A heartbeat can make this incomplete feed look healthy.
+
+#level/mid
+
+One approach is to read a durable ordered log continuously from the last applied offset. Another is to subscribe first, buffer new events with a strict bound, fetch a snapshot at a known revision, then apply buffered entries after that revision in order. With a snapshot at 42 and a buffer of 42, 43 and 44, discard the first entry and apply 43 then 44. A buffer overflow calls for a fresh snapshot. A version gap proves loss only if this particular feed promises contiguous numbering. Filtered feeds often skip legitimate numbers.
+
+A browser EventSource can reconnect after a normal end of body and send its latest ID as Last-Event-ID. An HTTP 204 tells it to stop reconnecting. The finite fetch client above sets the header explicitly. Native EventSource does not expose an arbitrary error response body like fetch. To instruct it to reset, design a named reset event followed by application-controlled close and a snapshot request. On page reload, restore a cursor only alongside the state it represents.[^ref]
+
+An event received by the browser may still fail to render or persist. If the effect matters, record an application acknowledgement after applying it. A log entry with an ID is useful only if duplicates are recognized. In [[Node Backend Scenario - Recover a Live Kitchen#Lose the reply twice|the kitchen lab]], retrying a purchase is different from replaying a screen update.
+
+## Handle a slow collaborator
+
+A drawing client sends 100 pointer positions per second. On a slow network its outbound queue grows by 80 positions per second if only 20 can leave. After five seconds the tail trails by 400 positions. Old cursor positions can be replaced by the newest. Deleting a stroke is a durable command and needs a different rule.
+
+#level/senior
+
+Watch WebSocket `bufferedAmount`, a count of queued outbound bytes. Choose a high-water mark in bytes, coalesce ephemeral movements, and stop admitting more durable work or persist it in a bounded retry mechanism. A successful send alone does not prove application receipt. For SSE, pause after a false return from response.write and resume on drain while also handling close. See [[Node Backend Streams#Pause an export without duplicating a row|the export pause]]. Test a client that never reads and check memory and healthy-client delay.[^ref]
+
+The ws project's server examples separate authenticating an upgrade from accepting a socket. At a real boundary authenticate the session, validate allowed origins for browser use, authorize each subscription and command, limit payloads, and recheck access on reconnect and expiration. An ID supplied by the client never grants access to another person's log. Heartbeats can identify dead connections. Remove subscribers and timers on close. The lab's exact command allowlist is only a message parser.
+
+## Reconnect a collaborative editor
+
+Two designers share a canvas. A local drag generates ten pointer messages that can be replaced by the latest position. A delete instruction changes the document. A reconnect that preserves the last pointer while losing a delete can resurrect an object on another screen.
+
+The [ws 8.23.4 broadcast example](https://github.com/websockets/ws/tree/8.23.4#server-broadcast) shows how to send to connected clients. A disconnected tab is missing from that collection. Use a separate document revision for durable changes. The following model starts at revision 7 with circle and star. Run it with `node canvas.mjs`.
+
+```js
+import assert from 'node:assert/strict'
+const shapes = new Set(['circle', 'star'])
+let revision = 7
+function apply(event) {
+  if (event.rev <= revision) return 'duplicate'
+  if (event.rev !== revision + 1) return 'resync'
+  shapes.delete(event.remove)
+  revision = event.rev
+  return 'applied'
+}
+const eight = { rev: 8, remove: 'circle' }
+const nine = { rev: 9, remove: 'star' }
+assert.equal(apply(nine), 'resync')
+assert.equal(shapes.size, 2)
+assert.equal(apply(eight), 'applied')
+assert.equal(apply(eight), 'duplicate')
+assert.equal(apply(nine), 'applied')
+console.log(revision, shapes.size)
+```
+
+Receiving 9 first triggers recovery with both shapes untouched. Fetching 8 and replaying through 9 ends at revision 9 with zero shapes. A second 8 changes nothing. By contrast, pointer revision 9 can immediately replace pointer 7 because it is a full new position. This model assumes an authoritative editor issues one immutable payload per consecutive document revision. Revisions from different documents, concurrent offline edits and two conflicting payloads for one revision need separate conflict handling or a fresh trusted snapshot.
+
+Test restoration after a reload by saving document state and revision together. If revision 9 survives while both shapes reappear, the cursor has skipped the edits. Rebuild from a complete snapshot. Reconnecting the socket again with revision 9 cannot repair that state.
+
+## Recover a courier screen
+
+A device remembers event 42 but the screen's durable state is still at 41 after a crash. The log contains 41, 42 and 43. Which position should it request?
+
+> [!success]- Use the applied position
+> Resume from 41 and apply 42 and 43. Persist the resulting state and cursor together where possible. If only a received position was saved and the applied position is unknowable, restore a matching snapshot. Starting after 42 permanently skips the missing effect.
+
+A stock ticker can skip old prices. A trade ledger must preserve every accepted trade. Both have the same network delay. Implement the overload rule on a three-item buffer receiving items 1 through 5 with no reads.
+
+> [!success]- Compare the same five inputs
+> For one ticker symbol retain the latest price 5 and count four superseded observations. For the ledger, keep 1 through 3 only if 4 and 5 can be recovered from durable history or explicitly refused before acceptance. Pause the source or disconnect and resume from the last applied trade. Silently dropping the oldest accepted trade changes the record.
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Live delivery]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Live delivery]]
+
+> [!lesson-nav] Node Backend · 20 of 25
+> [[Node Backend HTTPS and HTTP2|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Permissions and Resource Budgets|Next → Permissions and Resource Budgets]]

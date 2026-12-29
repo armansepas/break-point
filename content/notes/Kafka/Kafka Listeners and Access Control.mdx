@@ -1,0 +1,97 @@
+---
+id: kafka/listeners-and-access-control
+title: "Kafka Listeners and Access Control"
+description: "Reaching a bootstrap address proves only the first hop. Follow returned broker names, certificate checks, authenticated identity and resource permissions to the failed operation."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 kafka production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched, howto]
+---
+
+# Kafka Listeners and Access Control
+
+## 80/20
+
+Reaching a bootstrap address proves only the first hop. Follow returned broker names, certificate checks, authenticated identity and resource permissions to the failed operation.[^focus] [Check yourself](#check-yourself)
+
+The order importer works from a terminal on the broker host. In a container, it connects to the bootstrap server and times out on the first write. A dashboard says the cluster is healthy. A second client can read individual records but cannot join its assigned group. Each failure can be located before changing policy.
+
+## Follow the returned address
+
+A listener is a server endpoint. A broker binds an address on its own machine and advertises an address for clients to use. A [[Kafka First Order Stream#Start an isolated broker|bootstrap address]] lets a client discover other brokers. If metadata points it back to `localhost`, the client may try to connect to itself.[^focus]
+
+Draw two boxes, broker and importer. The importer can reach `edge.example.test:9094`. Metadata describes the partition leader as `broker-1.internal:9092`. The importer cannot resolve that internal name. Changing only the bootstrap list still returns the same unreachable leader. If half the leaders advertise valid names, failures can appear to depend on the order key.
+
+Here is a partial design for one broker with two **client-facing** networks. It omits controller, inter-broker, certificate, credential and authorization configuration. Do not run it as a complete server file.
+
+```properties
+listeners=INSIDE://0.0.0.0:9092,OUTSIDE://0.0.0.0:9094
+advertised.listeners=INSIDE://broker-1.internal:9092,OUTSIDE://orders-1.example.test:9094
+listener.security.protocol.map=INSIDE:SSL,OUTSIDE:SASL_SSL
+```
+
+The wildcard means bind available interfaces. Clients need specific reachable names. Listener names choose security protocols, so a client using bare plaintext against a TLS endpoint fails before topic permissions matter. Every advertised broker must work from the intended client network. For a real rollout inventory each returned endpoint, route, port, protocol and certificate name from the affected application runtime. Verify all leaders with a controlled test topic. Seeing one successful partition is insufficient.
+
+## Separate identity from permission
+
+#level/mid
+
+Transport Layer Security, or TLS, protects the connection and lets a client check the server’s certificate against a trusted issuer and expected hostname. A certificate for an internal name does not automatically cover an external alias. SASL selects a mechanism for authenticating a client. In `SASL_SSL`, that exchange runs over TLS. Client certificates can also supply an identity with appropriately configured mutual TLS.[^focus]
+
+Use the following paper experiment. The named user is already authenticated. Assume the standard authorizer with default denial, no superuser rights or conflicting rules, and the required metadata access. An access control list, or ACL, records which principal can perform which operation on a resource.
+
+| Request | Relevant grant in this example | Observation |
+| --- | --- | --- |
+| Fetch orders | Read on topic orders | Allowed |
+| Coordinate as report-v1 | Read on group report-v1 | Allowed |
+| Coordinate as report-v2 | No matching group grant | Denied |
+| Produce to orders | No topic write grant | Denied |
+
+A new deployment changes the group ID to start an independent report. The old reader still works. Restore the previous ID only if the new process should share ownership and progress with the old report. Otherwise provision the new group grant deliberately and choose its initial position. Reusing a group as a permission workaround can divide records between two reports. See [[Kafka Consumer Groups and Offsets#Give each job its own group]].
+
+On an authorized test cluster with the standard Kafka tools and a locally provisioned administrative config file, inspect both resource types. The local workshop broker does not configure an authorizer.
+
+```sh
+./kafka-acls.sh --bootstrap-server "$BROKERS" --command-config "$ADMIN_CONFIG" \
+  --list --topic orders --resource-pattern-type match
+./kafka-acls.sh --bootstrap-server "$BROKERS" --command-config "$ADMIN_CONFIG" \
+  --list --group report-v2 --resource-pattern-type match
+```
+
+Check the actual mapped principal, host and matching literal, wildcard and prefixed patterns. Under the standard authorizer a matching denial can still prevent access even when an allow appears in the list. Keep administrative credentials out of the application and logs. Re-run a permitted operation and a neighboring operation that must remain denied.
+
+## Debug a partial rollout
+
+#level/senior
+
+A reporting job works until its first grouped count. It can read the source but fails creating or accessing a state topic. A Streams application may also depend on repartition and changelog topics and an application-specific group. A Connect worker has its own configuration, offset and status resources in distributed mode, plus the connector’s data access. A successful source read does not exercise those paths.[^focus]
+
+> [!ai] Added context, not from a source
+> In a disposable environment deploy a read-only report and a separately named aggregation on the same input. Record the first failed operation and resource under each identity. Provision internal resources deliberately or grant tightly scoped creation where required. Retest restoration with an empty local store, then verify the report still cannot write the source. If the failing step instead occurs during certificate rotation, verify the served chain and advertised name on every broker. Distribute overlapping trust before switching certificates and retire old trust after all clients reconnect. Disabling hostname verification removes the test that caught the mismatch.
+
+A client and broker also negotiate supported request versions. A failure reporting an unsupported API after transport setup merits a compatibility check. Compare the deployed client and broker capabilities and the feature being invoked. Permission changes cannot implement a missing request version.[^wire]
+
+## Check yourself
+
+1. From an application container, broker A is reachable. A request for partition 1 times out. Partition 0 works. Draw two possible failure paths and a check that separates them.
+2. A payroll report may read payroll events but cannot write to them. It needs a fresh group and a materialized count. Give the test plan before approving deployment.
+
+> [!tip]- Hint
+> Identify the leader for each partition and the point at which the client stops receiving replies. A derived table owns resources beyond the input stream.
+
+> [!success]- Worked solution
+> Compare metadata and certificate names from the container for both leaders. A failed connection to B points toward networking or TLS. Successful connections plus a missing leader or replica problems call for [[Kafka Controllers and Storage#Inspect an actual cluster]]. For payroll, test group coordination, input reads, internal state updates and state recovery. Require denial of input writes and unrelated group access. Keep report output separate from the source. A blanket topic grant violates the invariant even if the job starts.
+
+[^wire]: [[src 2026-12-29 kafka production workflows#Operations]]
+
+[^focus]: [[src 2026-12-29 kafka production workflows#Security]]
+
+> [!lesson-nav] Kafka · 12 of 14
+> [[Kafka Controllers and Storage|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Scenario - Recover a Stalled Pipeline|Next → Scenario - Recover a Stalled Pipeline]]

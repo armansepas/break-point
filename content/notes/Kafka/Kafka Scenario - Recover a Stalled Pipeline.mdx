@@ -1,0 +1,98 @@
+---
+id: kafka/scenario-recover-a-stalled-pipeline
+title: "Kafka Scenario - Recover a Stalled Pipeline"
+description: "Diagnose a stale report across a connector, a consumer group and a standby region without confusing a reachable broker with a complete recovery."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 kafka production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched, scenario]
+---
+
+# Kafka Scenario - Recover a Stalled Pipeline
+
+> [!ai] Teaching incident
+> A grocer imports receipts, builds hourly totals and mirrors events to a second region. The figures here are synthetic. The diagnostic commands link back to a real single-broker lab. The recovery decisions assume a separate production-like test environment, never a live customer system.
+
+## Start with three clocks
+
+At 12:10 customers have paid through receipt 108. The till retains an immutable ledger with IDs 101 through 108. The report shows only 101 through 104. Two operators disagree. One wants more consumers. The other wants to switch regions. You have ten minutes to restore an accurate report, may publish a clearly marked partial result and must never repeat a charge.
+
+For this exercise each receipt produces one visible record, in order, on one partition with no gaps. The region B importer stores local offsets independently of A. Each end position is the next number a write would occupy.
+
+| Evidence | 12:08 | 12:10 |
+| --- | --- | --- |
+| Highest till receipt | 106 | 108 |
+| Region A end | 45 | 45 |
+| Region A reporting group position | 44 | 44 |
+| Region B end | 20 | 20 |
+| Highest receipt verified in B | 104 | 104 |
+
+A diagnostic reader finds 105 at A offset 44. The source job status says running. Its only task has failed conversion for 106. The report's worker logged an invalid currency for 105. The report is a read model. A separate service already performs payments.
+
+Before opening the solution, draw each boundary, write the missing IDs beside it and choose the first public statement.
+
+> [!tip]- Hint
+> A topic end of 45 includes offset 44. A failed source task cannot explain a missing result for an input already in Kafka.
+
+> [!success]- Worked solution
+> The report is confirmed only through 104. A contains 105, but the reader has not finished it. Receipts 106 to 108 are absent from A. B independently lacks 105 to 108. Publish the verified cutoff and delay a final total. Inspect [[Kafka Connect Pipelines#Separate the moving parts]] and [[Kafka Consumer Rebalances and Transactions#Draw the holes]]. Adding a worker to the same group cannot divide this one partition or correct either invalid input.
+
+## Restore the primary path
+
+#level/mid
+
+Record the failing bytes, event IDs, versions, committed positions and business receipts under restricted access. Freeze automated resets. A failed currency lookup and an incompatible input encoding require separate repairs.
+
+1. Replay 105 in an isolated copy of the report with the correct currency reference. Compare the expected amount with the ledger. Assert one stored result after applying it twice. Leave the payment service disconnected from this reader.
+2. Fix the connector’s conversion rule for 106 using a fixture containing the previous and new formats. Test 106 alone, then 105 through 108. Confirm the connector’s saved cursor before restarting the failed task. Verify the original input is retained.
+3. Resume processing. Under the exercise assumptions 106, 107 and 108 now occupy 45, 46 and 47. The new end is 48. Report position 48 is necessary here, but verify one row per receipt and reconcile the amount and currency too.
+4. If the converter produces a wrong amount, stop that task again. Preserve the incorrect records, restore the compatible version for inputs it understands and publish authorized corrections with new identities. Rolling back code cannot retract previously consumed effects.
+
+An alternative when repair will take hours is a one-off read-only ledger export into a separate reconciliation table. It avoids waiting for the connector. It needs a consistent snapshot, an explicit cutoff and the same currency rules. Do not combine that table with live totals until overlapping IDs have been reconciled. For an urgent view of paid orders, a clearly labelled export can beat an uncertain regional cutover.
+
+## Reconcile the recovery boundary
+
+#level/senior
+
+MirrorMaker 2 copies selected topics between clusters using Connect. A source connector copies records and can produce offset mappings. A checkpoint connector provides translated group progress. A heartbeat connector provides evidence of a working path. A heartbeat says little about whether receipt 108 reached B. Automatic group offset synchronization is a separate setting, disabled by default, with restrictions including the target group being inactive.[^focus]
+
+Return to 12:10 and assume A is now unreachable. B has 104 at offset 19. Its end is 20. Copying A's numeric position 44 into B would point beyond the available log. A translated position is a starting proposal. Check its age against arrivals, actual retained records, replicated topic naming and group state. Establish one active writer or a clear partition of ownership before promoting a standby. Otherwise two sites may accept different changes for the same order.
+
+```python
+ledger = {101: 8, 102: 7, 103: 5, 104: 6, 105: 9, 106: 3, 107: 8, 108: 4}
+seen = {101: 8, 102: 7, 103: 5, 104: 6}
+missing = sorted(ledger.keys() - seen.keys())
+assert missing == [105, 106, 107, 108]
+assert sum(ledger[k] for k in missing) == 24
+assert all(seen[k] == ledger[k] for k in seen)
+```
+
+Those amounts are in one unit after conversion. The known subtotal is 26. The reconciled total is 50. A dictionary assumes unique keys. Before building it, detect repeated rows and conflicting amounts in the raw export. Otherwise a repeated 105 can overwrite evidence of a duplicate. Restore only missing business changes from an authoritative source. Keep new work separate until you can distinguish backfilled records from the mirror catching up later.
+
+For a planned migration stop or fence writers at a named cutoff, let replication catch up, verify business IDs, translate positions with target readers stopped, then start a canary consumer and verify outputs. For an unplanned outage record the last proven cutoff and the possible loss interval. If the only source of 106 to 108 is unavailable, no mirror configuration can prove their contents. Fail back only after identifying and reconciling changes accepted in the recovery region.
+
+## Change the incident
+
+The dashboard now shows zero group lag in both regions. Receipts 101 to 108 appear exactly once. Two have their amounts swapped. Give a query or calculation that catches the fault, then decide what to tell operations.
+
+> [!tip]- Hint
+> A swap preserves both cardinality and the sum.
+
+> [!success]- Worked solution
+> Compare each receipt ID, currency and amount against the ledger for the same cutoff. In the model swap 101 and 102 in seen. The final assertion fails although the subtotal stays 26. Mark the report inconsistent, preserve the faulty transformation and correct affected rows in a separate revision. Verify both totals and row identities before reopening. A [[Kafka Consumer Groups and Offsets#Inspect the next position|saved offset]] measures position alone.
+
+## Thirty-second answer
+
+I would announce the verified cutoff and separate ingestion, processing and replication. Here the source task stopped at 106 and the report stopped at 105. Repair each against the ledger, keep payments outside replay and verify exact rows as well as offsets. Promote the standby only with a proven data boundary, controlled writer ownership and a plan for missing and duplicate business events.
+
+[^focus]: [[src 2026-12-29 kafka production workflows#Operations]]
+
+> [!lesson-nav] Kafka · 13 of 14
+> [[Kafka Listeners and Access Control|← Previous]] · [[_Kafka|Topic map]] · [[Kafka What Is New|Next → What Is New]]

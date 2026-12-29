@@ -1,0 +1,190 @@
+---
+id: hono/capstone-two-doors-to-one-kitchen
+title: "Hono Capstone - Two Doors to One Kitchen"
+description: "Build and test public menu delivery and private receipt lookup in one Hono application with separate policies."
+type: capstone
+status: draft
+level: senior
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+Mina shares a menu link with Ali. Both should see the same prices in their chosen language. Sharing the receipt link should reveal nothing to Ali. Build these as two routes with different policy chains and prove the difference by changing one input at a time.[^focus]
+
+## Start with one receipt
+
+Use the fictional [[_Saffron|Olive Kitchen shop]]. Two bowls with tofu cost 2,000 cents and delivery is free. Removing one leaves 1,000 cents of food and 300 cents of delivery. The remaining receipt is worth 1,300 cents. The menu is public. Receipt 42 belongs to Mina. Work in cents so every test compares integers.
+
+| Journey | Input | Expected proof |
+| --- | --- | --- |
+| Visitor opens menu | `GET /menu/fr` | French title and the same 1,000-cent unit price |
+| Visitor reloads unchanged menu | Previous tag in If-None-Match | 304 with no body |
+| Mina opens receipt 42 | Valid Mina identity | 1,300 cents, private no-store |
+| Ali opens receipt 42 | Valid Ali identity | Same 404 as a missing receipt |
+| Visitor uses a private route | No identity | 401 with challenge and request ID |
+
+A single global authentication rule would reject public menu visitors. A single global public cache could deliver a saved private response before a guard. Put only genuinely universal behavior around the whole app. Trace [[Hono Request Lifecycle#Watch the chain unwind|the inward and outward trip]] before writing code.
+
+## Chapter one — choose the public representation
+
+The initial idea is a single `/menu` path with a language cookie. A shared link now displays different text depending on the previous visitor to a kiosk. Use `/menu/en` and `/menu/fr` so the selection travels with the link. Reject other paths explicitly because a [[Hono Rendering and Language#Decide which language wins|language detector can fall back]]. Disable its preference cookie.
+
+Configure a public cross-origin read, attach language metadata and compute an entity tag. Ask what happens if an editor changes the tofu price without changing the path. A tag based on the current body changes along with the price. A manually typed constant tag would give a stale 304. A client with a fresh cached copy can still wait until its freshness window expires, so choose a short window or require revalidation.
+
+## Chapter two — build a private boundary
+
+The first idea is to accept `owner=Mina` in a query. That lets any caller choose the owner. Resolve a local fixture token instead and compare the verified owner to the stored record. Keep [[Hono Identity and Access#Verify a caller and then check ownership|identity and record access]] separate. Apply the no-store policy outside authentication so a denial gets it too. #level/mid
+
+Mina's browser might need to ask about Authorization before making a cross-origin request. Put [[Hono Browser Boundaries#Read a browser exchange|the OPTIONS responder]] before authentication, scope it to the receipt client and confirm the preflight never increments a receipt lookup counter. A direct machine client is still subject to authentication and ownership checks regardless of its Origin.
+
+## Chapter three — run the complete app
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+The first function owns receipt calculation. The application builder owns route order and accepts a menu price for a changed-price test. Every invocation starts with fresh in-memory fixtures. The bottom of the same file acts as the client. No network, payment or real account is involved.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { cors } from 'hono/cors'
+import { etag } from 'hono/etag'
+import { languageDetector } from 'hono/language'
+import { bearerAuth } from 'hono/bearer-auth'
+import { requestId } from 'hono/request-id'
+import { secureHeaders } from 'hono/secure-headers'
+
+/** @param {number} count @param {number} price */
+function total(count, price) {
+  const food = count * price
+  return food + (food > 0 && food < 2000 ? 300 : 0)
+}
+function kitchen(menuPrice = 1000) {
+  /** @type {Hono<{Variables: {person: string}}>} */
+  const app = new Hono()
+  const readers = new Map([['demo-mina','Mina'], ['demo-ali','Ali']])
+  // A historical receipt retains its original price.
+  const receipts = new Map([['42', { owner: 'Mina', count: 1, price: 1000 }]])
+  const stats = { reads: 0 }
+  app.use(requestId())
+  app.use(secureHeaders())
+  app.use('/menu/*', cors({ origin: '*', exposeHeaders: ['ETag'] }))
+  app.get('/menu/:lang',
+    languageDetector({
+      order: ['path'], lookupFromPathIndex: 1,
+      supportedLanguages: ['en','fr'], caches: []
+    }),
+    etag(),
+    c => {
+      const lang = c.get('language')
+      if (c.req.param('lang') !== lang) return c.notFound()
+      c.header('Cache-Control', 'public, max-age=30')
+      c.header('Content-Language', lang)
+      return c.json({ title: lang === 'fr' ? 'Bol au tofu' : 'Tofu bowl',
+        cents: menuPrice })
+    })
+  app.use('/receipts/*', cors({
+    origin: ['https://shop.example'], allowMethods: ['GET'],
+    allowHeaders: ['Authorization'], exposeHeaders: ['X-Request-Id']
+  }))
+  app.use('/receipts/*', async (c, next) => {
+    await next()
+    c.header('Cache-Control', 'private, no-store')
+  })
+  app.use('/receipts/*', bearerAuth({ verifyToken: /** @param {string} token @param {import("hono").Context<{Variables: {person: string}}>} c */ (token, c) => {
+    const person = readers.get(token)
+    if (!person) return false
+    c.set('person', person)
+    return true
+  } }))
+  app.get('/receipts/:id', c => {
+    stats.reads++
+    const row = receipts.get(c.req.param('id'))
+    if (!row || row.owner !== c.get('person')) return c.notFound()
+    return c.json({ cents: total(row.count, row.price) })
+  })
+  return { app, stats }
+}
+
+assert.deepEqual([0,1,2].map(n => total(n,1000)), [0,1300,2000])
+const { app, stats } = kitchen()
+const first = await app.request('/menu/fr')
+assert.deepEqual(await first.json(), { title: 'Bol au tofu', cents: 1000 })
+assert.equal(first.headers.has('Set-Cookie'), false)
+const tag = first.headers.get('ETag')
+assert.ok(tag)
+const conditional = { headers: { 'If-None-Match': tag } }
+const same = await app.request('/menu/fr', conditional)
+assert.equal(same.status, 304)
+assert.equal(await same.text(), '')
+assert.equal((await app.request('/menu/en', conditional)).status, 200)
+assert.equal((await app.request('/menu/xx')).status, 404)
+const nextEdition = kitchen(1100).app
+assert.equal((await nextEdition.request('/menu/fr', conditional)).status, 200)
+
+const pre = await app.request('/receipts/42', { method: 'OPTIONS', headers: {
+  Origin: 'https://shop.example', 'Access-Control-Request-Method': 'GET',
+  'Access-Control-Request-Headers': 'Authorization'
+} })
+assert.equal(pre.status, 204)
+assert.equal(pre.headers.get('Access-Control-Allow-Origin'), 'https://shop.example')
+assert.equal(stats.reads, 0)
+/** @param {typeof app} server @param {string} id @param {string} token */
+const receipt = (server, id, token) => server.request('/receipts/' + id, {
+  headers: token ? { Authorization: 'Bearer ' + token } : {}
+})
+for (const [token, id, status] of [
+  ['', '42', 401], ['demo-ali','42',404], ['demo-mina','99',404], ['demo-mina','42',200]
+]) {
+  const res = await receipt(app, String(id), String(token))
+  assert.equal(res.status, status)
+  assert.equal(res.headers.get('Cache-Control'), 'private, no-store')
+  assert.ok(res.headers.get('X-Request-Id'))
+  if (status === 401) assert.ok(res.headers.has('WWW-Authenticate'))
+  if (res.ok) assert.deepEqual(await res.json(), { cents: 1300 })
+}
+assert.equal(stats.reads, 3)
+const historical = await receipt(nextEdition, '42', 'demo-mina')
+assert.deepEqual(await historical.json(), { cents: 1300 })
+```
+
+## Chapter four — break it on purpose
+
+Remove the owner comparison and rerun. The first wrong-owner row receives 200 instead of 404. A successful Mina-only test would have missed the leak. Restore it and move the authentication layer before receipt CORS. The OPTIONS request is now challenged before it can be answered. Restore the order and compare the response with a direct unauthenticated GET to see why the two must have different outcomes.
+
+Change `row.price` to `menuPrice` in the receipt calculation. All initial cases pass. The final assertion now reads 1,400 instead of 1,300. The current offer and the accepted historical order require different owners of state. Keep the accepted unit price and, in a production ledger, the original delivery charge and discounts too. Recomputing old fees under future pricing rules can silently rewrite history.
+
+## Chapter five — operate the boundary
+
+A support ticket says Ali sees Mina's total through the public deployment. The isolated wrong-owner test still passes. Compare public and origin responses, including cache status, Age, identity and request ID. Test both visit orders. A gateway cache serving a previous response may never reach the origin. A wrong application deployment may instead show fresh origin IDs and a failing ownership check. #level/senior
+
+Immediately disable shared receipt caching and restrict the affected route if isolation cannot be guaranteed. Preserve relevant access evidence under the incident policy. Purge affected entries and test both users through the deployment before reopening. A purge cannot revoke previously delivered data. Investigate the exposure separately. Keep any menu optimization independent so reverting it does not remove receipt protections.
+
+## Extend without following a recipe
+
+1. Add a new menu language with a different title. An existing French validator must never suppress its first representation.
+2. Allow a second trusted storefront. Prove the private denial carries appropriate CORS headers for that origin and no grant for a third site.
+3. Let a kitchen employee see an order's preparation state but never its payment details. Decide whether to reuse the receipt route.
+
+> [!tip]- Hint
+> List the fields each visitor should receive before touching the router. Compare two request sequences in opposite order.
+
+> [!success]- Answer
+> Add the locale to the supported list and explicit title data. Assert a 200 with its own title and tag, then a 304 only for its own unchanged variant. Add the second exact origin and test real GET denials as well as OPTIONS. Use a separate staff projection whose response includes preparation state only, scoped by verified kitchen membership and order. A response containing hidden payment fields is still a disclosure. Test a different kitchen and inspect the actual serialized body.
+
+> [!ai] Verified
+> Strict TypeScript checking of the JavaScript passed with `--allowJs --checkJs --strict --skipLibCheck`. The comments beginning with `/**` tell the checker which inputs and context keys each function expects.
+> The full program ran on Node 24.22.3 with Hono 5.0.6. The menu, credentials and receipt are fictional. Local Fetch assertions cover dispatch and serialized responses. They cannot certify browser enforcement, provider caching or persistence.
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • CORS Middleware, Secure Headers Middleware, ETag Middleware, Language Middleware, Bearer Auth Middleware, Request ID Middleware, Server-Timing Middleware, Testing. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 10 of 11
+> [[Hono Scenario - The Slow Partner Import|← Previous]] · [[_Hono|Topic map]] · [[Hono What Is New|Next → What Is New]]

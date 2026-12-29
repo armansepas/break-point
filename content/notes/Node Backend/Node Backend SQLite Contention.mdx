@@ -1,0 +1,161 @@
+---
+id: node-backend/sqlite-contention
+title: "Node Backend SQLite Contention"
+description: "Reproduce two SQLite lock failures deliberately and choose between a conditional write, a fresh retry and early writer admission."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend SQLite Contention
+
+## 80/20
+
+A read transaction can keep seeing yesterday’s snapshot after another connection commits. In WAL mode a stale reader must end its transaction and reconsider the decision. Waiting alone cannot turn that old view into the current one.[^focus]
+
+A shop has one bowl left. Two counters show one. Mina completes her purchase at counter B. Counter A still displays one, then its update fails. Did the stock change disappear?
+
+## Draw two independent connections
+
+A connection is one open conversation with a [[Programming Fundamentals First Words#Database|database]]. A [[Programming Fundamentals First Words#Transaction|transaction]] groups operations that should succeed or fail together. In SQLite write-ahead logging, or WAL, committed changes can live in a separate log while existing readers continue using their earlier view. Readers can coexist with a writer. There is still one writer at a time per database.[^ref]
+
+In the Break Point repository, `apps/game/scripts/compat.test.mjs` opens `new DatabaseSync(":memory:")` in the upgrade preservation test. A fresh private database is ideal for trying migrations without changing real players. Two independent private in-memory databases would never compete for one stock record. For this experiment open the same disposable file twice. See [[SQLite Readers Writers and Backups#Watch the two connections|the two-connection trace]].
+
+## Upgrade a stale reader
+
+A starts a deferred transaction and reads 1. B commits a change from 1 to 0. A still reads its snapshot of 1, then tries to write based on a view that could create a divergent history. SQLite rejects the upgrade with SQLITE_BUSY_SNAPSHOT.[^ref]
+
+Run `node counter.mjs` with Node 24.22.3 and its SQLite 3.54.1 on a local filesystem. The synchronous sequence fixes the order of operations, so there are no arbitrary timing sleeps. `?` is a parameter slot filled by the argument 7. The update checks remaining stock and subtracts inside one database operation.
+
+```js
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+
+const dir = mkdtempSync(join(tmpdir(), 'stock-'))
+const file = join(dir, 'stock.db')
+const a = new DatabaseSync(file, { timeout: 0 })
+const b = new DatabaseSync(file, { timeout: 0 })
+const read = db => db.prepare('SELECT left_to_sell FROM stock WHERE id=7').get().left_to_sell
+const claim = db => db.prepare(
+  'UPDATE stock SET left_to_sell=left_to_sell-1 WHERE id=? AND left_to_sell>0'
+).run(7).changes
+try {
+  assert.equal(a.prepare('PRAGMA journal_mode=WAL').get().journal_mode, 'wal')
+  a.exec('CREATE TABLE stock(id INTEGER PRIMARY KEY, left_to_sell INTEGER)')
+  a.exec('INSERT INTO stock VALUES(7, 1)')
+  a.exec('BEGIN')
+  console.log('A saw', read(a))
+  assert.equal(claim(b), 1)
+  console.log('A still sees', read(a), 'B sees', read(b))
+  assert.throws(() => claim(a), e => {
+    console.log(e.code, e.errcode)
+    return e.errcode === 517
+  })
+  a.exec('ROLLBACK')
+  console.log('fresh claim', claim(a))
+  a.exec('BEGIN IMMEDIATE')
+  assert.throws(() => b.exec('BEGIN IMMEDIATE'), e => e.errcode === 5)
+  a.exec('ROLLBACK')
+  b.exec('BEGIN IMMEDIATE; ROLLBACK')
+} finally {
+  b.close()
+  a.close()
+  rmSync(dir, { recursive: true, force: true })
+}
+```
+
+Expect A to see 1 twice and B to see 0. The laboratory build reports `ERR_SQLITE_ERROR 517`. This extended code corresponds to SQLITE_BUSY_SNAPSHOT. Verify the binding's error surface on the Node version you deploy. A fresh claim changes zero rows because the last bowl is gone. A missing row could also give zero changes. If the screen distinguishes missing from sold out, check current existence deliberately.[^ref]
+
+Change the initial stock to 2. A still cannot upgrade its stale snapshot, even though one bowl remains. After rollback, the fresh write changes one row. This separates contention from the business result. Catching every busy error and replying sold out would discard a valid sale.
+
+## Acquire the writer before deciding
+
+`BEGIN IMMEDIATE` requests write access at the start. With A holding that role, B's immediate transaction in the last part of the lab fails at entry with code 5, SQLITE_BUSY. After A releases it, B can begin successfully.[^ref]
+
+#level/mid
+
+| First observation | Cause compatible with it | Action |
+| --- | --- | --- |
+| Second writer cannot start | Another writer owns the slot | Retry admission within a bounded deadline |
+| A reader becomes stale before writing | Its snapshot predates another commit | Roll back, read again and recompute |
+| Conditional update completes with zero changes | No matching eligible row | Return the domain outcome or check existence |
+| Work committed but the client saw no reply | Lost acknowledgement | Look up the original operation key |
+
+For one stock decrement prefer the single statement in [[SQLite Reservations and Rollback#Make the condition part of the write|the reservation exercise]]. For a transfer between two balances, acquire write access, reread both accounts, apply the debit and credit and commit together. On an invalid debit, roll back both. If a remote risk check takes five seconds, holding the writer throughout ties up unrelated transfers. Perform preliminary work first and revalidate the relevant version inside a short transaction.
+
+## Place synchronous work deliberately
+
+A busy timeout lets SQLite wait for certain locks. DatabaseSync performs work on the calling thread. A long busy wait on the request thread can also delay an unrelated health endpoint.[^ref]
+
+#level/senior
+
+Suppose thread A owns the only connection that can release a lock and schedules its commit for a later timer. Another synchronous call on that same thread waits for that lock. The timer cannot fire while JavaScript is inside the call. More waiting can make progress less likely. Use a fail-fast policy and bounded, asynchronous retry outside the failed transaction, or serialize writes on a dedicated owner. A [[Node Backend Worker Pools and Processes#Replace a failed worker|worker queue]] may isolate loop delay while preserving the one-writer limit. Measure queue age as well as database time.
+
+A long reporting transaction can hold an old WAL snapshot and delay checkpoint progress, the process of copying log contents back to the main database. Track read duration, log size and checkpoint outcomes. A shorter paginated report releases resources sooner but may mix database versions across pages. If an exact point-in-time view matters, design a consistent export and test [[SQLite Readers Writers and Backups#Rehearse recovery|restoration]] separately. Copying only the main file while WAL holds recent data can omit committed changes.[^ref]
+
+## Transfer credits when the second account disappears
+
+A customer transfers 30 credits from account A with 70 to account B with 10. A conditional debit prevents overdraft. It cannot ensure the recipient exists. If the second statement affects zero rows, committing would make 30 credits disappear.
+
+The [Node DatabaseSync example](https://nodejs.org/docs/v24.22.3/api/sqlite.html) prepares and runs statements against a single connection. Run `node credit.mjs` to add a two-statement invariant. Here a private database is enough because the experiment concerns rollback rather than lock contention.
+
+```js
+import { DatabaseSync } from 'node:sqlite'
+import assert from 'node:assert/strict'
+const db = new DatabaseSync(':memory:')
+db.exec("CREATE TABLE wallet(id TEXT PRIMARY KEY, n INTEGER CHECK(n>=0)); INSERT INTO wallet VALUES('A',70),('B',10)")
+const balances = () => db.prepare('SELECT n FROM wallet ORDER BY id').all().map(r => r.n)
+function send(to, n) {
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Error('amount')
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const debit = db.prepare("UPDATE wallet SET n=n-? WHERE id='A' AND n>=?").run(n,n)
+    if (debit.changes !== 1) throw new Error('funds')
+    const credit = db.prepare('UPDATE wallet SET n=n+? WHERE id=?').run(n,to)
+    if (credit.changes !== 1) throw new Error('recipient')
+    db.exec('COMMIT')
+  } catch (e) { db.exec('ROLLBACK'); throw e }
+}
+try {
+  assert.throws(() => send('C', 30), /recipient/)
+  assert.deepEqual(balances(), [70,10])
+  send('B', 30)
+  assert.throws(() => send('B', 50), /funds/)
+  assert.deepEqual(balances(), [40,40])
+  console.log(balances())
+} finally { db.close() }
+```
+
+The first debit briefly changes A to 40 inside the transaction. C is missing, so rollback restores 70. The second attempt produces 40 and 40. The last attempted transfer fails before crediting B. Check both the 80-credit sum and the per-account balances. A transfer to the wrong person could preserve the sum. Add a third test that simulates an error after both writes and before commit. The original pair must survive.
+
+This fixture has no transfer key. Repeating a successful transfer for 30 again would produce 10 and 70. Durable retry handling needs a unique operation record and a comparison of the intended recipient and amount, as in [[Node Backend Scenario - Recover a Live Kitchen#Lose the reply twice|the missing response]].
+
+## Choose a recovery for two products
+
+One bowl remains in menu 7, and menu 8 has ten. A transaction reads both. Another connection sells one from menu 8. Can the first safely keep its snapshot and update menu 7?
+
+> [!success]- Follow the database snapshot
+> The snapshot can still be stale even if the intended row was untouched. Repeat the lab with a second row and B updating 8. End the failed read transaction and retry the decision against current state. If the operation depends only on 7, a standalone conditional statement avoids the preliminary read.
+
+A payment operation succeeds externally, then the local write fails busy. Should a fresh database attempt repeat the payment?
+
+> [!success]- Draw the two owners
+> A database rollback cannot cancel an effect owned by the payment service. Persist a stable operation identity, query the payment outcome and reconcile before repeating. First test a pure local transaction using [[Node Backend Scenario - Recover a Live Kitchen#Lose the reply twice|the replay lab]], then explicitly model the external boundary.
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Database locks]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Database locks]]
+
+> [!lesson-nav] Node Backend · 22 of 25
+> [[Node Backend Permissions and Resource Budgets|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Packaging and Releases|Next → Packaging and Releases]]

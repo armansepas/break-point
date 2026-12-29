@@ -4,7 +4,7 @@ title: "Kafka"
 description: "Apache Kafka stores sequences of events."
 type: map
 status: draft
-sources: ["[[src 2026-12-27 kafka saffron workshop]]"]
+sources: ["[[src 2026-12-27 kafka saffron workshop]]", "[[src 2026-12-29 kafka production workflows]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -29,7 +29,14 @@ Begin with [[Saffron Kafka Events#Read an event]] if these ideas are new. This w
 flowchart TD
 S0["Kafka First Order Stream"] --> S1["Kafka Keys and Partitions"] --> S2["Kafka Consumer Groups and Offsets"] --> S3["Kafka Replay and Delivery Guarantees"]
 S3 --> S4["Kafka Replication and Acknowledgements"] --> S5["Kafka Compaction and Tombstones"]
-  class S0,S1,S2,S3,S4,S5 internal-link
+S5 --> S6["Kafka Producer Batches and Deadlines"]
+S6 --> S7["Kafka Consumer Rebalances and Transactions"]
+S7 --> S8["Kafka Connect Pipelines"]
+S8 --> S9["Kafka Streams Windows and State"]
+S9 --> S10["Kafka Controllers and Storage"]
+S10 --> S11["Kafka Listeners and Access Control"]
+S11 --> S12["Kafka Scenario - Recover a Stalled Pipeline"]
+  class S0,S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S12 internal-link
 ```
 
 Follow one example from its first record to a failure you can reproduce.[^lab]
@@ -39,6 +46,13 @@ Follow one example from its first record to a failure you can reproduce.[^lab]
 | Decision | Study | Practice |
 | --- | --- | --- |
 | Restart two partitions | [[Kafka Consumer Groups and Offsets#Protect the unfinished prefix]] | [[Kafka Consumer Groups and Offsets#Restart two partitions]] |
+| Separate buffer delay from broker response and caller timeout. | [[Kafka Producer Batches and Deadlines#Budget the clocks]] | [[Kafka Producer Batches and Deadlines#Check yourself]] |
+| Compute a safe checkpoint under partial completion. | [[Kafka Consumer Rebalances and Transactions#Draw the holes]] | [[Kafka Consumer Rebalances and Transactions#Check yourself]] |
+| Repair plugin discovery and inspect the imported rows. | [[Kafka Connect Pipelines#Load a real plugin]] | [[Kafka Connect Pipelines#Check yourself]] |
+| Test late data and choose the business close rule. | [[Kafka Streams Windows and State#Run a clock by hand]] | [[Kafka Streams Windows and State#Check yourself]] |
+| Inspect metadata and data copies independently. | [[Kafka Controllers and Storage#Inspect an actual cluster]] | [[Kafka Controllers and Storage#Check yourself]] |
+| Separate discovery from authentication and permissions. | [[Kafka Listeners and Access Control#Follow the returned address]] | [[Kafka Listeners and Access Control#Check yourself]] |
+| Reconstruct missing receipts across two regions. | [[Kafka Scenario - Recover a Stalled Pipeline#Reconcile the recovery boundary]] | [[Kafka Scenario - Recover a Stalled Pipeline#Change the incident]] |
 
 | Step | Lesson | What you can do |
 | --- | --- | --- |
@@ -48,24 +62,20 @@ Follow one example from its first record to a failure you can reproduce.[^lab]
 | 4 | [[Kafka Replay and Delivery Guarantees]] | Plan a safe replay and explain which duplicate a producer setting cannot prevent. |
 | 5 | [[Kafka Replication and Acknowledgements]] | Compare the configured minimum with the actual number of copies. |
 | 6 | [[Kafka Compaction and Tombstones]] | Rebuild a screen and identify a missed deletion. |
-| 7 | [[Kafka What Is New]] | Compare the workshop broker with a newer release and choose a migration test. |
+| 7 | [[Kafka Producer Batches and Deadlines]] | Separate buffer delay from broker response and caller timeout. |
+| 8 | [[Kafka Consumer Rebalances and Transactions]] | Compute a safe checkpoint under partial completion. |
+| 9 | [[Kafka Connect Pipelines]] | Repair plugin discovery and inspect the imported rows. |
+| 10 | [[Kafka Streams Windows and State]] | Test late data and choose the business close rule. |
+| 11 | [[Kafka Controllers and Storage]] | Inspect metadata and data copies independently. |
+| 12 | [[Kafka Listeners and Access Control]] | Separate discovery from authentication and permissions. |
+| 13 | [[Kafka Scenario - Recover a Stalled Pipeline]] | Reconstruct missing receipts across two regions. |
+| 14 | [[Kafka What Is New]] | Compare the workshop broker with a newer release and choose a migration test. |
 
-### Where the workshop stops
+## Production evidence
 
-The [4.4 reference][kref] extends beyond this workshop. These tasks remain open. The two new labs use one disposable broker. Multi-broker failure and long-running cleanup still need live exercises.
+The [4.4 reference](https://kafka.apache.org/44/) governs current behavior. The 4.1.1 lab demonstrates one broker, a standalone Connect worker, positions and local storage. Stream time, transaction handoffs, production permissions and regional recovery use simulations or design cases. Live multi-broker election, remote storage failure, authenticated rollout, client transaction fencing, distributed Connect, full Streams restoration, protocol compatibility and migration tests remain open. The reference still extends to custom plugins, processors, share groups and additional configuration options.
 
-| Branch | Missing practice |
-| --- | --- |
-| Clients and configuration | Trace batching, retry deadlines, transactions and reassignment with a real producer and consumer. |
-| Operations | Recover a controller quorum, investigate a replica falling behind and verify a rolling upgrade. |
-| Security | Check which authenticated identities can read a topic or change group offsets in an isolated cluster. |
-| Connect | Restart an interrupted import and reconcile external rows with the connector’s saved position. |
-| Streams | Count events in time windows, introduce late data and restore local state after failure. |
-| Storage and protocol | Compare segment retention with compaction and trace a request across compatible client versions. |
-
-[kref]: https://kafka.apache.org/44/
-
-See [[src 2026-12-29 kafka copies and cleanup#Wider reference]].
+See [[src 2026-12-29 kafka production workflows#Local evidence]] for the tested boundaries.
 
 ## Practice
 
@@ -75,7 +85,7 @@ See [[src 2026-12-29 kafka copies and cleanup#Wider reference]].
 | Maintenance | [[Kafka Replication and Acknowledgements#Design a maintenance window]] | Keep enough replicas in sync. |
 | Recovery | [[Kafka Compaction and Tombstones#Recover a ghost ticket]] | Explain why the two tablets disagree. |
 | Capstone | [[Node Backend Capstone - One Ticket After a Retry#Interrupt the publisher]] | Send the same pending row twice. |
-| Interview | [[_Kafka Interview]] | Sixteen cases from easy to expert. |
+| Interview | [[_Kafka Interview]] | 32 cases from easy to expert. |
 | Compare | [[_RabbitMQ]] | Explain what a second reader can see after the first reader finishes. |
 
 [^lab]: [[src 2026-12-27 kafka saffron workshop]]
@@ -89,9 +99,17 @@ See [[src 2026-12-29 kafka copies and cleanup#Wider reference]].
 - [[Kafka Replication and Acknowledgements#Count availability across two partitions|Count availability across two partitions]] · Replication and Acknowledgements
 - [[Kafka Compaction and Tombstones#Rebuild from snapshots or changes|Rebuild from snapshots or changes]] · Compaction and Tombstones
 
+- [[Kafka Producer Batches and Deadlines#Budget the clocks|Budget the clocks]] · Producer Batches and Deadlines
+- [[Kafka Consumer Rebalances and Transactions#Draw the holes|Draw the holes]] · Consumer Rebalances and Transactions
+- [[Kafka Connect Pipelines#Load a real plugin|Load a real plugin]] · Connect Pipelines
+- [[Kafka Streams Windows and State#Run a clock by hand|Run a clock by hand]] · Streams Windows and State
+- [[Kafka Controllers and Storage#Inspect an actual cluster|Inspect an actual cluster]] · Controllers and Storage
+- [[Kafka Listeners and Access Control#Follow the returned address|Follow the returned address]] · Listeners and Access Control
+- [[Kafka Scenario - Recover a Stalled Pipeline#Reconcile the recovery boundary|Reconcile the recovery boundary]] · Scenario - Recover a Stalled Pipeline
+
 ### More practice paths
 
 - [[Kafka What Is New#Distinguish an upgrade check from a clean installation|Distinguish an upgrade check from a clean installation]] · What Is New
 
 > [!lesson-nav] Kafka
-> [[RabbitMQ Interview - Kitchen Work|← Previous]] · [[index|All topics]] · [[Kafka First Order Stream|Next → First Order Stream]]
+> [[RabbitMQ Interview - Production Workflows|← Previous]] · [[index|All topics]] · [[Kafka First Order Stream|Next → First Order Stream]]

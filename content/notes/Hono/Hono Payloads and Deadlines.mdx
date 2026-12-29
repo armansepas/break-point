@@ -1,0 +1,168 @@
+---
+id: hono/payloads-and-deadlines
+title: "Hono Payloads and Deadlines"
+description: "Bound bytes before parsing, validate the parsed shape, and distinguish response deadlines from cancellation."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+A parcel service receiving `{"count":2}` needs separate decisions about size, meaning and time. A small body can request a negative count. A valid order can arrive before a deadline and finish after it. Place each check where it can still prevent the relevant cost.[^focus] [Check yourself](#check-yourself)
+
+## Bound a body before reading it
+
+A body is the sequence of bytes accompanying a request. A byte is one unit of stored data. Under UTF-8 the letter `A` uses one byte and `é` uses two. A four-byte limit accepts `AAAA` or `éé`. A fifth byte changes the response to 413. Count bytes before turning a body into JavaScript objects.
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+const app = new Hono()
+let readers = 0
+app.post('/label', bodyLimit({
+  maxSize: 4, onError: c => c.json({ maxBytes: 4 }, 413)
+}), async c => {
+  readers++
+  return c.text(await c.req.text())
+})
+for (const [text, declare, expected] of [
+  ['AAAA', true, 200], ['AAAAA', true, 413],
+  ['éé', false, 200], ['ééA', false, 413]
+]) {
+  const bytes = new TextEncoder().encode(text)
+  const headers = declare ? { 'Content-Length': String(bytes.length) } : {}
+  const res = await app.request('/label', { method: 'POST', headers, body: bytes })
+  assert.equal(res.status, expected)
+  if (res.ok) assert.equal(await res.text(), text)
+  else assert.deepEqual(await res.json(), { maxBytes: 4 })
+}
+assert.equal(readers, 2)
+```
+
+In the published `bodyLimit` implementation a body with Content-Length and no Transfer-Encoding takes the declared-size branch. Otherwise it reads chunks, sums their lengths, stops when the sum exceeds `maxSize` and reconstructs the accepted body. A bodyless request proceeds. This is why the accepted no-length case still echoes the original text. It also means that this path buffers the accepted bytes. Check the actual network adapter's framing and enforcement independently.[^focus]
+
+Now a mobile scanner sends a photo as multipart data. A four-megabyte file can exceed a four-megabyte request limit because multipart also carries field labels and boundaries. Capture total received bytes and the file's separate size. Set a bounded envelope limit before parsing and a separate per-file rule afterward. At 100 simultaneous buffered four-megabyte requests the payloads alone can approach 400 megabytes, before parsing or copies. Direct uploads to object storage with a bounded authorization and separate metadata endpoint can avoid that application memory budget.
+
+## Validate the value the handler will use
+
+A validator turns a parsed value into an approved value. For a packing line the input must contain an integer from 1 through 10. Sending the string `"2"` instead of the number `2` changes the result. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { validator } from 'hono/validator'
+import { bodyLimit } from 'hono/body-limit'
+const app = new Hono()
+app.post('/pack', bodyLimit({ maxSize: 64 }),
+  async (c, next) => {
+    const type = c.req.header('Content-Type')?.split(';')[0].trim().toLowerCase()
+    if (type !== 'application/json') return c.text('JSON required', 415)
+    await next()
+  },
+  validator('json', (value, c) => {
+    const n = value?.count
+    if (!Number.isInteger(n) || n < 1 || n > 10) return c.text('bad count', 422)
+    return { count: n }
+  }),
+  c => c.json({ labels: c.req.valid('json').count }))
+for (const [body, type, code] of [
+  ['{"count":2}', 'application/json', 200],
+  ['{"count":"2"}', 'application/json', 422],
+  ['{"count":0}', 'application/json', 422],
+  ['{', 'application/json', 400],
+  ['{"count":2}', 'text/plain', 415],
+  ['x'.repeat(65), 'text/plain', 413]
+]) {
+  const res = await app.request('/pack', { method: 'POST', body,
+    headers: { 'Content-Type': type } })
+  assert.equal(res.status, code)
+  if (res.ok) assert.deepEqual(await res.json(), { labels: 2 })
+}
+```
+
+Predict the last row by reading registration order. Size rejects the request before the media-type check. Malformed JSON fails parsing before the validator callback. Correct JSON with type errors reaches the callback. Passing the normalized result from `c.req.valid('json')` prevents a second unvalidated interpretation. When several endpoints need nested rules, a third-party schema adapter may provide consistent error locations. Compare it against these same rows before changing the client contract. For a streaming import, validating a complete giant array defeats a memory bound. Validate bounded records and report which record failed.
+
+## Time the response and the work separately
+
+A [[Programming Fundamentals Requests and Waiting#Timeout|deadline]] bounds how long the caller waits. A cancellation signal asks cooperative work to stop. A timed-out operation can still complete. This matters whenever retrying could duplicate a write. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { timeout } from 'hono/timeout'
+const app = new Hono()
+const events = []
+const release = Promise.withResolvers()
+const finished = Promise.withResolvers()
+app.post('/print', timeout(10), async c => {
+  events.push('started')
+  await release.promise
+  events.push('printed')
+  finished.resolve()
+  return c.text('done')
+})
+const response = await app.request('/print', { method: 'POST' })
+assert.equal(response.status, 504)
+assert.deepEqual(events, ['started'])
+release.resolve()
+await finished.promise
+assert.deepEqual(events, ['started', 'printed'])
+```
+
+The gate makes the order repeatable. `Promise.withResolvers()` supplies a waiting promise and a `resolve` function to release it. Hono's `timeout` races the continuation against a timer, then clears the timer. The losing continuation still owns its references. A custom `HTTPException` or exception-producing function can change the error response. Neither change stops a printer already processing a job.[^focus]
+
+For a search request whose results become useless after 100 milliseconds, pass a shorter cancellation signal to the dependency. For a durable print job return a job identifier after a confirmed enqueue and let callers read its status. Compare the two choices by asking whether the result must survive a disconnected client.
+
+```js
+import assert from 'node:assert/strict'
+import { setTimeout as wait } from 'node:timers/promises'
+import { Hono } from 'hono'
+import { timeout } from 'hono/timeout'
+const app = new Hono()
+let completed = 0
+app.get('/suggest', timeout(500), async c => {
+  const signal = AbortSignal.timeout(10)
+  try {
+    await wait(1000, undefined, { signal })
+    completed++
+    return c.json(['label'])
+  } catch (error) {
+    if (error.name !== 'AbortError') throw error
+    return c.json({ suggestions: [], partial: true })
+  }
+})
+const res = await app.request('/suggest')
+assert.deepEqual(await res.json(), { suggestions: [], partial: true })
+assert.equal(completed, 0)
+```
+
+A timer cannot interrupt synchronous code occupying the same JavaScript thread. If both timer responses and unrelated health checks arrive late, compare event-loop delay with dependency timestamps. Bound CPU work or move it off the request thread. If only one remote operation lingers, inspect whether it received and honored the signal. A streaming response can also start within budget and continue transferring long after the handler returns.
+
+## Check yourself
+
+1. Add a request with count 11 and another with 10. Prove the boundary and the status of an invalid body that is also too large.
+2. A user reports a 413 with no request ID from the app. Identify two plausible causes and one experiment separating them.
+3. Retry the print after its 504. What fact would make the retry safe?
+
+> [!tip]- Hint
+> Distinguish where a rejection happened from which status appeared. Track the actual external effect.
+
+> [!success]- Answer
+> 11 gets 422, 10 gets 200 and an oversized malformed payload gets 413 first. A proxy can reject before Hono, or the request-ID middleware may be registered after the limit. Move ID generation first and compare an in-process request with a staging request through the proxy, recording accepted sizes. A retry needs a stable operation ID with durable deduplication at the effect boundary or reconciliation of the first job. An HTTP failure alone cannot establish whether printing occurred. Work the failure through [[Hono Scenario - The Slow Partner Import]].
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Body Limit Middleware, Timeout Middleware, Validation. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 5 of 11
+> [[Hono Identity and Access|← Previous]] · [[_Hono|Topic map]] · [[Hono Caching and Compression|Next → Caching and Compression]]

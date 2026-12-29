@@ -1,0 +1,148 @@
+---
+id: node-backend/packaging-and-releases
+title: "Node Backend Packaging and Releases"
+description: "Exercise package scripts, a configuration preload and the Node 24 single-executable preparation step under one reproducible release test."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend Packaging and Releases
+
+## 80/20
+
+Treat the launcher, package metadata and runtime version as inputs. Node’s script runner skips package-manager lifecycle hooks. Test the artifact in a clean directory before trusting the outcome of a development launch.[^focus]
+
+A printer works from a developer shell. The kiosk receives the program and a start command, then says the receipt template is missing. The script name is identical. Where could an invisible build step have gone?
+
+## Reconstruct the launch
+
+A package script is a named command in package.json. In `node --run print -- dish 7`, print selects the command. The second double dash separates the words to forward. A script that prints its arguments receives dish and 7. Node's runner intentionally omits automatic pre and post scripts and package-manager-specific environment variables.[^ref]
+
+Consider a release where preprint generates the file `today.json` and print reads it. On a machine with yesterday's file, skipping generation can produce a successful stale receipt. In an empty directory it fails. A successful exit alone cannot prove freshness. Make generation an explicit build step and verify the expected revision in the packaged output. If a team relies on lifecycle hooks, keep its established runner and exercise that exact path instead.
+
+A second input is module interpretation. With the nearest package declaring `"type": "module"`, the lab's `.js` file is an ES module. The `.cjs` suffix explicitly selects CommonJS and `.mjs` selects ES modules. Avoid relying on inference for ambiguous files. Losing package metadata or changing the entry filename can change which code loads on another host.[^ref]
+
+## Test an empty release directory
+
+The following harness launches the same Node executable as its parent. It writes package metadata, a deliberate broken pre-script, two configuration examples and a small distribution input into a temporary directory. A successful first assertion proves that this runner skipped the broken pre-script.
+
+Save as `release.mjs` and run `node release.mjs` under Node 24.22.3 with the same Node first on PATH. The command inside the package script resolves `node` from that environment. Use only the synthetic files here. The harness runs synchronously as a disposable build test.
+
+```js
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import assert from 'node:assert/strict'
+
+const cwd = await mkdtemp(join(tmpdir(), 'release-'))
+async function save(name, value) {
+  await writeFile(join(cwd, name), value)
+}
+function run(...args) {
+  const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(r.stderr)
+  return r.stdout.trim()
+}
+try {
+  await save('package.json', JSON.stringify({
+    type: 'module',
+    scripts: { preprint: 'node missing.cjs', print: 'node receipt.js' }
+  }))
+  await save('receipt.js', "import { argv } from 'node:process'; console.log(argv.slice(2).join(','))")
+  assert.equal(run('--run', 'print', '--', 'dish', '7'), 'dish,7')
+  await save('node.config.json', JSON.stringify({ nodeOptions: { import: ['./before.mjs'] } }))
+  await save('before.mjs', "globalThis.mode = 'kitchen'")
+  await save('check.mjs', "console.log(globalThis.mode ?? 'default')")
+  console.log(run('check.mjs'))
+  console.log(run('--experimental-default-config-file', 'check.mjs'))
+  await save('receipt.cjs', "console.log('dish', process.argv.slice(2))")
+  await save('sea.json', JSON.stringify({ main: 'receipt.cjs', output: 'receipt.blob' }))
+  run('--experimental-sea-config', 'sea.json')
+  console.log('prepared injection blob')
+} finally { await rm(cwd, { recursive: true, force: true }) }
+```
+
+The first print is default, the second kitchen. The configuration's import runs before the check module, setting a process-local value. The last line confirms successful preparation of a blob, an intermediate data file. The finally block removes everything it created. To prove a missing generation step, change print to `node missing.cjs`. The direct command now fails and the helper forwards its error output.
+
+## Explain a configuration that never loaded
+
+In this Node release, creating node.config.json alone does not activate this experiment. Passing `--experimental-default-config-file` asks Node to read it from the working directory. An explicit `--experimental-config-file=path` can select another file.[^ref]
+
+#level/mid
+
+An incident responder launches from a different working directory. The service sees default instead of kitchen. First print the working directory and resolved entry path in a safe local copy. Run the check with and without the config switch. If both return default, verify whether the imported setup runs. If Node exits before reaching check, inspect the option namespace and runtime schema.
+
+A real failed variant of this lab put `"no-warnings": true` in nodeOptions on 24.22.3. Startup reported an unknown or disallowed option for that namespace. Support on a command line does not imply support in a particular configuration namespace. Replace the file with the tested import example and rerun both branches. Keep configuration trusted. A preload runs code before the application gets to validate its settings.
+
+## Know which artifact you built
+
+A single executable application packages a Node runtime and an application entry for a target system. In the pinned 24.22.3 procedure, the blob generated here is input for injection into a copy of the matching executable. Running the blob as a program will fail. Node's current manual records built-in `--build-sea` generation starting in 25.5.0, a different workflow.[^ref]
+
+#level/senior
+
+For a repair utility that prints only built-in process information, a self-contained artifact can simplify distribution. For a server that dynamically loads templates, native dependencies and optional plugins, carrying the package layout can make updates easier. In the Node 24 injected entry, default require resolves built-ins. Bundle application dependencies deliberately or supply an explicit filesystem-loading design. Assets embedded by name must be read through the SEA asset interfaces. An ordinary relative file read still depends on the deployed filesystem.[^ref]
+
+A team deploying ten kiosks should pin the target runtime, architecture, operating system and entry format. Build on a controlled target, follow that version's injection and signing instructions, and smoke-test the actual executable in a fresh directory without the source tree. Check the arguments, bundled assets, missing external files and exit codes. Keep the last known-good artifact for rollback. A runtime security update requires rebuilding artifacts carrying that runtime. The local exercise stops at blob generation, so it proves nothing about signing or installation on another platform.
+
+## Launch the same command from two packages
+
+A build engineer runs a release command from a nested tools folder. A new package is added there and the same command suddenly prints a different target. The [Node CLI reference](https://nodejs.org/docs/v24.22.3/api/cli.html) describes the upward search for package.json. The script name alone is not a unique release identity.
+
+Run `node workspace.mjs` in an empty directory. Both scripts use the same tiny entry filename. Their working directories and printed identities differ.
+
+```js
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import assert from 'node:assert/strict'
+const root = mkdtempSync(join(tmpdir(), 'workspace-'))
+const tools = join(root, 'tools')
+function install(dir, name) {
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { target: 'node target.cjs' } }))
+  writeFileSync(join(dir, 'target.cjs'), 'console.log(' + JSON.stringify(name) + ')')
+}
+const run = cwd => execFileSync(process.execPath, ['--run','target'], { cwd, encoding: 'utf8' }).trim()
+try {
+  mkdirSync(tools)
+  install(root, 'site')
+  assert.equal(run(tools), 'site')
+  install(tools, 'converter')
+  assert.equal(run(tools), 'converter')
+  assert.equal(run(root), 'site')
+  console.log('two launch roots')
+} finally { rmSync(root, { recursive: true, force: true }) }
+```
+
+Before the nested package appears, the command finds the parent package and runs the site's script. Afterwards the nested package owns the command. Pin the working directory to the intended package, assert the artifact identity and fail if its version differs from the release request. Avoid inferring the target from whichever shell happens to start the build. This is a different failure from a skipped pre-script, so deleting generated files alone will not repair it.
+
+For a standalone executable there may be no nearby package script to search. The [24.22.3 hello example](https://nodejs.org/docs/v24.22.3/api/single-executable-applications.html) begins with one JavaScript entry. Make startup behavior explicit in the entry itself or in controlled build inputs, and test from a directory containing an unrelated package.
+
+## Find the hidden dependency
+
+The development host prints receipt 7. The deployed host prints receipt 6 with exit status zero. The package defines preprint to generate today's data, and an old file is present. How can you disprove the claim that the runner is broken?
+
+> [!success]- Make stale input observable
+> Repeat with the old file removed and then with an explicit generation step. Compare the file's embedded revision to the expected order. If explicit generation produces 7 and the clean direct run fails, the release depended on an omitted preparation step. Add an assertion on content, not only process exit.
+
+An offline repair team wants a single executable. The app reads customer-supplied reports and ships an immutable logo. Which data belongs inside?
+
+> [!success]- Change the update frequency
+> Embed the trusted logo if the target workflow supports it and read it through the asset interface. Keep incoming reports as explicit external inputs with limited file access. Test a missing report and a launch from another directory. If staff must replace the logo daily, move it to separately managed configuration and retest the [[Node Backend Permissions and Resource Budgets#Grant one file|file grant]].
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Distribution]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Distribution]]
+
+> [!lesson-nav] Node Backend · 23 of 25
+> [[Node Backend SQLite Contention|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Scenario - Recover a Live Kitchen|Next → Scenario - Recover a Live Kitchen]]

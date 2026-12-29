@@ -4,13 +4,13 @@ title: "Web Platform Fetch API"
 description: "The request finished but the server replied with a failure. Why did the page still try to draw a card?"
 type: concept
 status: draft
-sources: ["[[src 2026-11-29 web-platform docs]]"]
+sources: ["[[src 2026-12-29 ticket office]]", "[[src 2026-11-29 web-platform docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
 review_after: 2027-05-29
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior, mid]
+levels: [junior, mid, senior]
 aliases: [fetch, fetch(), Response.ok, AbortSignal.timeout, fetch credentials]
 tags: [web, http, javascript]
 ---
@@ -226,6 +226,161 @@ A 200 from a proxy contains an HTML error page. The team treats the parsing fail
 > The reply exists and its format differs from the expected JSON. Record the status and content type. Reproduce with a stubbed HTML body and separately with a rejected network request.
 >
 > [[Web Platform Fetch API#3. Read the body once|Review the reasoning]].
+
+## Choose the body the receiver can read
+
+A POST carries instructions to a receiver. The **body** holds the data. A **media type** tells the receiver how to interpret those bytes. Sending the text `{"qty":2}` without identifying it as JSON can reach the right address and still get a refusal. Compare [[Next.js POST Requests and Live Receipts#Check the request at the public address|an actual HTTP handler]].[^bodies]
+
+Imagine four screens in one theater. The booking desk receives a number, search receives filters, reminders accept several days, and an expense form receives a file. The button label can say Send on every screen. The receiving contract changes.
+
+| Screen | Body passed to Fetch | What to look for |
+| --- | --- | --- |
+| Buy two | JSON string and explicit media type | Numeric quantity and a new receipt |
+| Find seats | Same JSON string | A match count, no sale |
+| Pick reminder days | URLSearchParams with repeated fields | Both choices, including a literal plus sign |
+| Attach proof | FormData with text and a Blob | Generated separators, file name and bytes |
+| Dismiss a banner | No body | Success with nothing to decode |
+
+Save this as `bodies.mjs` and run `node bodies.mjs` on Node 24.22.3. The Request and Response objects are real. The in-memory dispatcher replaces the network and never contacts the example address. The exercise isolates encoding from connectivity, browser policy and storage. Its sale endpoint returns a teaching receipt without writing anything. For the full trip use [[Next.js POST Requests and Live Receipts#Run a box office locally|the local ticket service]].
+
+```js
+import assert from 'node:assert/strict'
+
+async function desk(request) {
+  const path = new URL(request.url).pathname
+  const type = request.headers.get('content-type')?.split(';')[0]
+  if (path === '/sale' || path === '/search') {
+    if (type !== 'application/json') return new Response(null, { status: 415 })
+    let body
+    try { body = await request.json() }
+    catch { return new Response(null, { status: 400 }) }
+    if (!Number.isInteger(body?.qty) || body.qty < 1)
+      return Response.json({ field: 'qty' }, { status: 422 })
+    return path === '/search' ? Response.json({ matches: body.qty <= 2 ? 1 : 0 })
+      : Response.json({ accepted: body.qty }, { status: 201 })
+  }
+  if (path === '/preferences') {
+    const data = await request.formData()
+    return Response.json(data.getAll('day'))
+  }
+  if (path === '/proof') {
+    let data
+    try { data = await request.formData() }
+    catch { return new Response(null, { status: 400 }) }
+    const file = data.get('receipt')
+    if (!(file instanceof File)) return new Response(null, { status: 422 })
+    return Response.json([data.get('ticket'), file.name, file.size])
+  }
+  return new Response(null, { status: 204 })
+}
+const post = (path, body, headers) =>
+  desk(new Request('https://example.test' + path, { method: 'POST', body, headers }))
+const json = { 'Content-Type': 'application/json' }
+const text = JSON.stringify({ qty: 2 })
+assert.equal((await post('/sale', text)).status, 415)
+assert.equal((await post('/sale', '{', json)).status, 400)
+assert.equal((await post('/sale', '{"qty":"2"}', json)).status, 422)
+const sale = await post('/sale', text, json)
+assert.equal(sale.status, 201)
+assert.deepEqual(await sale.json(), { accepted: 2 })
+await assert.rejects(sale.json(), TypeError)
+assert.deepEqual(await (await post('/search', text, json)).json(), { matches: 1 })
+
+const days = new URLSearchParams()
+days.append('day', 'Fri + Sat')
+days.append('day', 'Sun')
+console.log(days.toString())
+assert.deepEqual(await (await post('/preferences', days)).json(), ['Fri + Sat', 'Sun'])
+
+const proof = new FormData()
+proof.set('ticket', '7')
+proof.set('receipt', new Blob(['paid']), 'note.txt')
+assert.deepEqual(await (await post('/proof', proof)).json(), ['7', 'note.txt', 4])
+assert.equal((await post('/proof', proof, { 'Content-Type': 'multipart/form-data' })).status, 400)
+const empty = await post('/dismiss')
+assert.equal(empty.ok, true)
+await assert.rejects(empty.json(), SyntaxError)
+```
+
+### Find the first broken agreement
+
+The same apparent quantity can fail at three different stages. First the receiver chooses a reader. Then that reader tries to recover a value. Finally the application checks what the value means. Keep those failure messages separate.
+
+1. A string body alone gets a text type in the exercise. The receiver declines it with 415. Setting a JSON header tells it which reader to use. A header cannot turn an arbitrary string into JSON.
+2. The single character `{` starts an object and never closes it. The reader fails with 400. A retry of the same bytes cannot repair the structure.
+3. The quantity `"2"` is valid JSON text but the contract asks for a number. The result is 422. Convert deliberately at the input boundary, reject blank or invalid input, and validate again on the server.
+4. With numeric 2, both operations succeed. Search returns one matching show. Booking returns a receipt for two. A decision to retry should depend on the operation's actual effects. See [[Next.js POST Requests and Live Receipts#Reproduce a lost receipt|the uncertain write]].
+
+> [!question]- The screen displays “request failed” after dismissing a banner. Did the server refuse?
+> The test shows a successful 204 followed by a failing JSON parse. Treat a contractually empty response as complete before choosing a body reader. For a receipt that must contain an identifier, an empty 200 is an incomplete result. The status and the expected representation both matter.
+
+### Preserve repeated days and file boundaries
+
+The reminders example prints `day=Fri+%2B+Sat&day=Sun`. Spaces become plus signs. The literal plus becomes `%2B`. The ampersand starts another pair. Reading only the first field drops Sunday. Calling `set` twice instead of `append` replaces the earlier selection. Change those two lines and predict which assertion fails.
+
+A multipart upload puts several parts in one body. The generated boundary is the separator that tells the receiver where each part ends. Setting a bare multipart header removes the matching boundary information from the header. Compare the good and broken uploads. The same four bytes spelling `paid` reach a different outcome. Let the sender construct the header for FormData.[^bodies]
+
+> [!ai] Transfer task
+> A vendor imports one CSV file and a list of branch identifiers. Design a request that preserves multiple branches. The receiving service must detect missing data and let the user fix the upload without duplicating the import.
+
+> [!tip]- Inspect the structure
+> Which fields repeat? What identifies this import independently of the file name?
+
+> [!success]- Worked solution
+> Append each branch under the same field and read the complete list. Attach the file once. Include an import attempt identifier scoped to the authenticated vendor. Reject a missing file or empty branch list before scheduling work. Test two branches with the same file name and one retry after the response disappears. Verify one import with two targets. Inspect actual contents and bound the upload on the server. A browser-supplied name cannot establish file safety.
+
+## Read a report while it arrives #level/senior
+
+A report request sends filters with POST and returns a sequence of records. The report contract here says each complete JSON value ends in a newline. A network chunk can stop halfway through a letter or contain several rows. A chunk is one delivery of bytes, not an application record. Compare [[Node Backend Buffers and Text Boundaries|how a character crosses a byte boundary]].[^bodies]
+
+Save as `report.mjs` and run `node report.mjs`. This fixture splits the two bytes of the letter ü between chunks. The decoder keeps an unfinished character. The variable `carry` keeps the unfinished row. The two kinds of unfinished work are independent.
+
+```js
+import assert from 'node:assert/strict'
+
+async function* records(response) {
+  if (!response.ok || !response.body) throw new Error('No report')
+  let carry = ''
+  for await (const text of response.body.pipeThrough(new TextDecoderStream())) {
+    carry += text
+    const lines = carry.split('\n')
+    carry = lines.pop()
+    for (const line of lines) if (line.trim()) yield JSON.parse(line)
+    if (carry.length > 4096) throw new Error('Unfinished line too long')
+  }
+  if (carry.trim()) throw new Error('Incomplete report')
+}
+
+function report(end) {
+  const bytes = new TextEncoder().encode('{"city":"Zürich"}\n{"city":"Lima"}' + end)
+  return new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes.slice(0, 11))
+      controller.enqueue(bytes.slice(11))
+      controller.close()
+    }
+  }))
+}
+const cities = []
+for await (const row of records(report('\n'))) cities.push(row.city)
+assert.deepEqual(cities, ['Zürich', 'Lima'])
+await assert.rejects(async () => {
+  for await (const row of records(report(''))) console.log('provisional', row.city)
+}, /Incomplete report/)
+```
+
+In the complete run the first delivery contains no newline. Nothing can be displayed as a whole record yet. The next delivery completes Zürich and Lima. In the interrupted version only Zürich is emitted. The example prints `provisional Zürich` before detecting the missing terminator. Even though the remaining text looks like valid JSON, the agreed completion marker is absent. Another protocol could permit a final line without a newline. Make that choice explicit.
+
+> [!ai] Design change
+> A live scoreboard may show provisional rows and label an incomplete refresh. A payroll import should stage rows and publish only after final validation. If a connection can end cleanly at a row boundary, newlines alone cannot prove the entire report arrived. Require a final expected count or an explicit completion record. Bound total bytes and record sizes before allocating unbounded strings. The demonstration only checks unfinished text after a split.
+
+> [!question]- The report shows duplicate rows after reconnecting. Should the decoder be replaced?
+> First log the last accepted row identity and the first identity after reconnect. If the server replayed a completed row, keep a stable resume position and make row application repeatable. Corrupted characters instead point to decoding. Dropped row halves suggest the carry buffer was reset. Build one fixture for each symptom before changing the reader.
+
+> [!ai] Local verification
+> Both standalone files passed on Node 24.22.3. They check data representation in memory. The linked ticket service covers network reads and writes. Use a browser to test cookie and cross-origin behavior.
+
+[^bodies]: [[src 2026-12-29 ticket office#Browser bodies]]
 
 ## Check yourself
 

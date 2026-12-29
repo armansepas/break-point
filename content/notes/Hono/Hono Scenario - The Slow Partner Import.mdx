@@ -1,0 +1,170 @@
+---
+id: hono/scenario-the-slow-partner-import
+title: "Hono Scenario - The Slow Partner Import"
+description: "Investigate duplicate imports after a deadline and build a replay-safe in-process model."
+type: scenario
+status: draft
+level: senior
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+A partner imports two rows, sees a 504 and retries. Three seconds later both attempts appear successful in the audit trail. The response deadline says when Hono stopped waiting. To tell whether two imports happened, follow a stable operation key all the way to the write.[^focus]
+
+## Reconstruct the incident
+
+This is a fictional warehouse exercise. The starting stock is zero. Batch `A17` contains two units. One intended import should leave two units. The same partner can legitimately send a second identical quantity tomorrow, so comparing bodies alone cannot identify a retry.
+
+| Time in this exercise | Client observation | Service observation |
+| --- | --- | --- |
+| 0 | Send batch A17 | Request r1 enters the partner adapter |
+| 10 | Receive 504 | No result recorded yet |
+| 12 | Retry A17 | Request r2 reaches the adapter |
+| 20 | Still waiting | First process records an accepted job |
+| 21 | Receive success | Second process records an accepted job |
+
+Before reading on, decide which of these statements the table proves. Did the client make two requests? Did the service create two jobs? Did the warehouse add four units? The first two have recorded evidence. The last requires a stock ledger or downstream receipt. One worker may have rejected a duplicate job. Acknowledgment and physical effect are distinct.
+
+## Reproduce the race
+
+A [[Hono Observability and Context#Pair log lines with a request|request ID]] names one trip. An operation key names the user's intended change across trips. Give both attempts different request IDs and the same operation key. The following gate pauses both after acceptance so a timeout can be reproduced without guessing the speed of a database.
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { timeout } from 'hono/timeout'
+import { requestId } from 'hono/request-id'
+const app = new Hono()
+const release = Promise.withResolvers()
+const done = Promise.withResolvers()
+/** @type {{key: string | undefined, request: string, units: number}[]} */
+const ledger = []
+app.use(requestId())
+app.post('/import', timeout(10), async c => {
+  const key = c.req.header('Idempotency-Key')
+  const request = c.get('requestId')
+  await release.promise
+  ledger.push({ key, request, units: 2 })
+  if (ledger.length === 2) done.resolve(undefined)
+  return c.text('accepted')
+})
+for (const request of ['r1','r2']) {
+  const res = await app.request('/import', { method: 'POST',
+    headers: { 'Idempotency-Key': 'A17', 'X-Request-Id': request } })
+  assert.equal(res.status, 504)
+}
+assert.equal(ledger.length, 0)
+release.resolve(undefined)
+await done.promise
+assert.equal(ledger.reduce((n, row) => n + row.units, 0), 4)
+```
+
+The reproduction deliberately makes both callers time out. The ledger now isolates the duplicated effect even without a successful response. The [[Hono Payloads and Deadlines#Time the response and the work separately|timer stopped waiting]] and both continuations later resumed. Reducing the timer to one millisecond changes no ownership rule.
+
+## Choose a recovery contract
+
+For a read-only catalog preview, abandon slow work cooperatively and let the user try again. For a warehouse change the user wants one effect even after closing the browser. That changes the decision. #level/mid
+
+| Design | What a caller receives | Failure still to solve |
+| --- | --- | --- |
+| Longer synchronous wait | Final outcome when fast enough | A lost final response still causes uncertainty |
+| Retry with one stable operation key | The original job reference | Must reject different payloads under that same key |
+| Durable inbox and polling | Accepted job ID and later state | Workers need idempotent delivery and stuck-job recovery |
+| External managed import service | Provider receipt | Verify retention, duplicate semantics and reconciliation access |
+
+Use a durable inbox for a slow partner. Require the authenticated partner and its client-generated operation key together. Record the normalized input alongside the job so an accidental key reuse with different units receives 409. A new key for an identical intended second shipment must remain valid.
+
+## Build the contract locally
+
+The next program models only the acceptance step. A Map holds records until process exit. A single synchronous lookup and insertion models one decision with no yield in between. A real multi-process deployment needs storage-enforced uniqueness and a transaction for the job and acceptance record. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { bearerAuth } from 'hono/bearer-auth'
+import { bodyLimit } from 'hono/body-limit'
+/** @type {Hono<{Variables: {partner: string}}>} */
+const app = new Hono()
+const jobs = new Map()
+const partners = new Map([['demo-a','east'], ['demo-b','west']])
+app.use(bearerAuth({ verifyToken: /** @param {string} token @param {import("hono").Context<{Variables: {partner: string}}>} c */ (token, c) => {
+  const id = partners.get(token)
+  if (!id) return false
+  c.set('partner', id)
+  return true
+} }))
+app.post('/imports', bodyLimit({ maxSize: 256 }), async c => {
+  const key = c.req.header('Idempotency-Key')
+  if (!key || key.length > 64) return c.text('need key', 400)
+  let data
+  try { data = await c.req.json() } catch { return c.text('bad JSON', 400) }
+  const units = data && typeof data === "object" && "units" in data ? data.units : null
+  if (typeof units !== "number" || !Number.isSafeInteger(units) || units < 1) return c.text('bad units', 422)
+  const scope = JSON.stringify([c.get('partner'), key])
+  const prior = jobs.get(scope)
+  if (prior && prior.units !== units) return c.text('key conflict', 409)
+  // Keep this check and insertion together in this one-process fixture.
+  const job = prior ?? { id: crypto.randomUUID(), units, state: 'queued' }
+  if (!prior) jobs.set(scope, job)
+  return c.json(job, 202)
+})
+/** @param {string} token @param {string} key @param {number} units */
+const submit = (token, key, units) => app.request('/imports', {
+  method: 'POST', body: JSON.stringify({ units }), headers: {
+    Authorization: 'Bearer ' + token, 'Idempotency-Key': key,
+    'Content-Type': 'application/json'
+  }
+})
+const [a, b] = await Promise.all([submit('demo-a','A17',2), submit('demo-a','A17',2)])
+assert.equal(a.status, 202)
+assert.deepEqual(await a.json(), await b.json())
+assert.equal(jobs.size, 1)
+assert.equal((await submit('demo-a','A17',3)).status, 409)
+assert.equal((await submit('demo-b','A17',2)).status, 202)
+assert.equal((await submit('demo-a','A18',2)).status, 202)
+assert.equal(jobs.size, 3)
+```
+
+The two simultaneous promises both finish parsing before their own decision, yet neither can suspend halfway through its local Map check. Add an asynchronous storage call between lookup and insertion and the assumption fails. A unique database constraint on partner and key must choose the winner. A losing transaction can load the winner and compare normalized input. Return 202 only after durable acceptance. A status endpoint must also enforce [[Hono Identity and Access#Verify a caller and then check ownership|the same partner scope]].
+
+## Recover when the partner has already acted
+
+Suppose the worker sent job 88, the partner added two units, and the worker died before saving the acknowledgment. A local uniqueness check alone cannot settle that external effect. Reuse the same downstream operation key if supported. Otherwise query the provider by receipt or pause the uncertain job for reconciliation. Never issue an automatic compensating subtraction merely because two HTTP attempts exist.
+
+During the incident stop automated retries for uncertain writes, preserve request IDs and partner receipts, and reconcile the stock ledger. Restore processing first for provably new jobs. If the new acceptance path fails, roll back the worker while preserving recorded keys and queued jobs. Replaying all queued jobs blindly recreates the original risk.
+
+## Independent drills
+
+1. Add a status endpoint. A second partner must never see the first partner's job, even with its ID.
+2. Simulate a process restart by clearing the test Map. Predict what the next retry does.
+3. The new partner offers only a synchronous preview that has no side effects. Which parts can be removed?
+
+> [!tip]- Hint
+> Track which evidence survives a restart and which actor controls the final effect.
+
+> [!success]- Answer
+> Look up by verified partner and job ID together. Assert 200 for the owner and the same 404 for wrong owner and missing ID. Clearing the Map discards the acceptance record, so a retry creates a different job. Durable storage must survive that reset. For a cheap read-only preview, keep input limits, authentication, a deadline and cooperative cancellation. Remove the durable job machinery if neither delayed results nor survival across disconnection is required.
+
+## Thirty-second explanation
+
+The timeout bounds response latency. It leaves the warehouse outcome unresolved. Correlate each attempt, identify the business operation separately, accept one durable job per partner and key, reject conflicting input and reconcile unknown external effects. Prove the behavior with concurrent duplicates, lost acknowledgments and process restarts.
+
+> [!ai] Verified
+> Strict TypeScript checking of the JavaScript passed with `--allowJs --checkJs --strict --skipLibCheck`. The comments beginning with `/**` tell the checker which inputs and context keys each function expects.
+> Both JavaScript programs ran with Hono 5.0.6 on Node 24.22.3. The durable database and external warehouse are design exercises. The local Map makes no persistence guarantee.
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Timeout Middleware, Body Limit Middleware, Request ID Middleware, Testing. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 9 of 11
+> [[Hono Rendering and Language|← Previous]] · [[_Hono|Topic map]] · [[Hono Capstone - Two Doors to One Kitchen|Next → Capstone - Two Doors to One Kitchen]]

@@ -1,0 +1,104 @@
+---
+id: kafka/streams-windows-and-state
+title: "Kafka Streams Windows and State"
+description: "A running restaurant count is a sequence of updates. Trace the timestamp, key and state store before deciding when a number can be called final."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 kafka production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched, howto]
+---
+
+# Kafka Streams Windows and State
+
+## 80/20
+
+A running restaurant count is a sequence of updates. Trace the timestamp, key and state store before deciding when a number can be called final.[^focus] [Check yourself](#check-yourself)
+
+The kitchen board says one order arrived before 12:05. The billing report later says two. A busy tablet sent its 12:04 order after the register sent a 12:06 order. Both screens could have read the same input correctly at different moments. Decide whether a customer needs a moving estimate, a final decision or a correction.
+
+## Turn events into a table
+
+A stream is a history of events. A table holds the latest value per key. Two payments of 5 and 8 can mean a total of 13 if each is a new payment. If both are revisions of the same invoice, its latest amount is 8. The bytes alone cannot choose the interpretation.[^focus]
+
+In Kafka Streams, an application builds a graph of processing steps called a topology. A `KStream` represents events. A `KTable` represents keyed updates. Start with the official grouping and counting pattern adapted here. Assume a configured Java Streams application with string keys and values, one record per accepted order, shop ID as the key and event timestamps supplied by the input.
+
+```java
+KStream<String, String> orders = builder.stream(
+    "orders-by-shop", Consumed.with(Serdes.String(), Serdes.String()));
+KTable<Windowed<String>, Long> counts = orders
+    .groupByKey()
+    .windowedBy(TimeWindows.ofSizeAndGrace(
+        Duration.ofMinutes(5), Duration.ofMinutes(2)))
+    .count(Materialized.as("orders-per-window"));
+```
+
+A serde converts typed data to bytes and back. The grouped key chooses whose counter changes. The window adds which five-minute interval it belongs to. The store name gives the application a way to find that materialized result. A repeated order event adds another count. For “unique orders” first deduplicate by stable order identity with an explicit lifetime. For “currently open” derive changes from order status and subtract cancellations or completions. A count of incoming messages cannot answer both questions.
+
+## Run a clock by hand
+
+#level/mid
+
+A tumbling window places minute 4 in the interval starting at 0 and ending just before 5. Minute 5 starts the next interval. A grace period allows an older timestamp to update an earlier interval until stream time closes it. Stream time advances with observed event timestamps.[^focus]
+
+Run this small model in Python. It assumes a single input partition, one task, integer minutes from noon, valid timestamps and no caching. Each row prints event time, greatest time seen and either the new count or a late rejection.
+
+```python
+def replay(minutes, grace):
+    now, counts = -1, {}
+    for t in minutes:
+        now = max(t, now)
+        start = t // 5 * 5
+        if now >= start + 5 + grace:
+            print(t, now, "late")
+            continue
+        counts[start] = counts.get(start, 0) + 1
+        print(t, now, counts[start])
+    return counts
+
+assert replay([1, 6, 4, 7, 3], 2) == {0: 2, 5: 2}
+assert replay([1, 6, 4, 7, 3], 0) == {0: 1, 5: 2}
+```
+
+At time 6 the old interval still accepts 4 with grace two. At time 7 that interval closes, so 3 is too late. With zero grace both delayed records miss. Rerun with 70 instead of 7. An incorrectly future-dated input can close many windows. Validate timestamps and preserve suspicious records on a separate path. Waiting seven wall-clock minutes on an idle partition cannot by itself produce a new event timestamp.
+
+For an alert on the latest five minutes every minute, use overlapping hopping windows. An order at minute 4 contributes to intervals starting at 0, 1, 2, 3 and 4. Summing those counters would count it five times. A session window instead joins bursts separated by short inactivity. With a gap of five minutes, 0 and 8 initially form different sessions, but a still-eligible record at 4 bridges both. A dashboard must be prepared to replace earlier results.
+
+## Design the output contract
+
+#level/senior
+
+A board can replace the value for shop 7 and window 0 from one to two. A voucher email should usually go out once. Emitting each partial count as a new voucher creates two business actions.
+
+A table may buffer updates before forwarding them. Do not depend on observing every intermediate count. For one final result per closed window consider suppression until close, with a deliberate buffer strategy. More grace accepts more late input and can require more state and delay. An unbounded buffer can exhaust memory. If the application must send a preliminary result immediately, use a versioned replacement and a correction policy instead. Keep the sender idempotent even with Kafka’s `exactly_once_v2` processing guarantee. See [[Kafka Consumer Rebalances and Transactions#Commit a derived record and its input]].
+
+Now enrich each order with a store region. A stream-table join uses the available table state when processing that order under the usual unversioned-store model. If the region arrives later, the old output will not automatically be revised by that stream-table join. Use a left join with an explicit unknown result and reconciliation when missing metadata is acceptable. When both sides should revise historical output, model the current result as a table and test both update orders. Partition by the join key with compatible serialization and partition counts where co-partitioning is required. A key change can introduce an internal redistribution topic.
+
+## Recover a lost local count
+
+The count lives in a state store associated with a task. A backed-up store can restore changes from a Kafka changelog. If the task moves, the old host may answer nothing while the new owner restores. Locate the owner and inspect restoration progress before interpreting missing data as zero.[^focus]
+
+> [!ai] Added context, not from a source
+> Compare an empty store under a new application ID with a slow restore under the original ID. Inspect application ID, assigned input partitions, internal topics and restoration progress. Preserve the old identity and state until an isolated replay has reconciled output. For a repeatable regression use the official TopologyTestDriver to feed records at explicit timestamps, inspect the store after each step and force closure with a later input. Test a real broker handoff separately. A deterministic driver cannot prove recovery speed.
+
+## Check yourself
+
+1. Write the counts for minutes 2, 5, 4, 8, 1 under five-minute tumbling windows with grace three. Which arrival changes the result relative to zero grace?
+2. A bank needs a fraud alert as soon as a rolling threshold is crossed, while a department wants final monthly totals. Choose window and output policies, then describe a failed design.
+
+> [!tip]- Hint
+> Compare the highest time seen with the interval end plus grace. Distinguish how often a value changes from how often an action may be taken.
+
+> [!success]- Worked solution
+> The first interval has 2 and 4, the second 5 and 8. Time 8 closes the first, so 1 misses. Zero grace also rejects 4. For fraud use an overlapping or event-driven rolling calculation with a stable alert identity and a reset rule. For monthly reporting use actual calendar boundaries in the required timezone, a close policy and amendments. Fixed 30-day windows drift across calendar months. Test midnight and a delayed refund against [[Kafka Streams Windows and State#Run a clock by hand]].
+
+[^focus]: [[src 2026-12-29 kafka production workflows#Processing]]
+
+> [!lesson-nav] Kafka · 10 of 14
+> [[Kafka Connect Pipelines|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Controllers and Storage|Next → Controllers and Storage]]

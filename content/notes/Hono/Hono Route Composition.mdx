@@ -1,0 +1,168 @@
+---
+id: hono/route-composition
+title: "Hono Route Composition"
+description: "Predict dispatch through combined guards, method rewriting, mounted applications, slash redirects and 405 responses."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+A route is a method and a path together. A bookshop can support reading `GET /books/7` and reject `POST /books/7` with a 405. Before combining guards, decide which method, which path and which application are actually being checked.[^focus] [Check yourself](#check-yourself)
+
+## Three ways to combine guards
+
+Suppose students can read the library catalog on campus or with a pass. Downloading a book also requires a current subscription. An anonymous status page needs neither. This gives three different questions, handled by `some`, `every` and `except`.[^focus]
+
+First recall [[Hono Request Lifecycle#Watch the chain unwind|how an early response ends a chain]]. A predicate is a function that answers yes or no. In `some` a false predicate allows another candidate. A returned HTTP response, even 403, is an answer that stops the search. A thrown error before continuation can be caught as a failed candidate. This matters if the first candidate fails because its dependency is down.
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { some, every, except } from 'hono/combine'
+const app = new Hono()
+// Synthetic inputs for a truth table, never a production identity check.
+const campus = c => c.req.query('campus') === 'yes'
+const pass = c => c.req.query('pass') === 'yes'
+const deny = c => c.text('pass required', 401)
+const access = some(campus, pass, deny)
+const active = async (c, next) => {
+  if (c.req.query('active') !== 'yes') return c.text('expired', 403)
+  await next()
+}
+app.use(except('/health', access))
+app.get('/health', c => c.text('up'))
+app.get('/catalog', c => c.text('titles'))
+app.get('/download', every(active, async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  await next()
+}), c => c.text('book'))
+for (const [path, code] of [
+  ['/health', 200], ['/catalog', 401], ['/catalog?pass=yes', 200],
+  ['/download?campus=yes', 403], ['/download?active=yes', 401],
+  ['/download?active=yes&campus=yes', 200]
+]) assert.equal((await app.request(path)).status, code)
+```
+
+Read the final row. The path is outside the exception. Campus passes, so the pass check is skipped. The active check continues and the second nested function sets the cache policy. Reverse the last two middleware and even an expired subscription gets that header. Decide whether denials need the same policy.
+
+| Expression | What happens on failure | When to use it |
+| --- | --- | --- |
+| `some(A, B)` | False or an early throw can try B. Returning a response ends the choice | Explicitly interchangeable proofs |
+| `every(A, B)` | An early response stops the chain. A false predicate throws an unmet-condition error | Sequential checks with distinct denial responses |
+| `except('/health', A)` | Matches skip A regardless of method | A narrowly public path |
+| `except(c => ..., A)` | A synchronous true condition skips A | A method and exact path must both match |
+
+Do not use an asynchronous predicate as an `except` condition in this implementation. It checks the immediate return value, and a promise is truthy. If access depends on a lookup, explicitly await it in ordinary middleware. A false predicate in `every` is also a poor way to communicate an expected 403. Return the intended response. Test the all-false row of `some` and supply a last denial instead of leaving an implicit exception.
+
+## Distinguish a missing book from a wrong method
+
+A 404 can mean either no route or no book. `methodNotAllowed` can turn a path match with a disallowed method into a 405 with an `Allow` header describing available methods. An allowed GET that found no book remains a 404.[^focus] #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { methodNotAllowed } from 'hono/method-not-allowed'
+import { trimTrailingSlash } from 'hono/trailing-slash'
+const app = new Hono()
+app.use(trimTrailingSlash())
+app.use(methodNotAllowed({ app }))
+app.get('/books/:id', c => c.req.param('id') === '7'
+  ? c.text('available') : c.notFound())
+const wrong = await app.request('/books/7', { method: 'POST' })
+assert.equal(wrong.status, 405)
+assert.match(wrong.headers.get('Allow'), /GET/)
+assert.match(wrong.headers.get('Allow'), /HEAD/)
+assert.equal((await app.request('/books/8')).status, 404)
+assert.equal((await app.request('/unknown')).status, 404)
+const moved = await app.request('/books/7/?print=yes')
+assert.equal(moved.status, 301)
+assert.equal(moved.headers.get('Location'), 'http://localhost/books/7?print=yes')
+assert.equal((await app.request('/books/7/', { method: 'POST' })).status, 404)
+```
+
+The method layer examines a downstream 404 without an error, consulting routes on the supplied app. A GET contributes HEAD. A wildcard handler returning a blanket 200 can hide the very miss being diagnosed. If you customize `onMethodNotAllowed(c, methods)`, include `Allow: methods.join(', ')` yourself and test parameterized routes. Decide whether disclosing route methods is appropriate before an access check.
+
+## Normalize a path once
+
+A help site links to `/guide/` while the router registers `/guide`. By default `trimTrailingSlash` redirects GET and HEAD on a downstream 404. An explicitly successful slash route wins. With `alwaysRedirect: true` normalization runs first, even when the slash route would otherwise succeed. The query survives. #level/mid
+
+For the reverse policy use `appendTrailingSlash({ skip: path => path.endsWith('.css') })` to spare a stylesheet. With either policy a genuine miss can first become a redirect and then a miss. Test both hops and log the `Location`. An edge proxy appending a slash while the app trims it causes a loop. Assign one owner. For POST choose an explicit route or a client change. These middleware do not repair write requests.
+
+## Redispatch an old form
+
+A plain form submits POST while a modern route expects DELETE. `methodOverride` reads a method hint, removes it and sends a new request through the configured application. That second trip can run earlier middleware again.[^focus] #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { methodOverride } from 'hono/method-override'
+const app = new Hono()
+const seen = []
+app.use(async (c, next) => { seen.push(c.req.method); await next() })
+app.post('/preview/:id', methodOverride({ app }))
+app.delete('/preview/:id', async c => {
+  const form = await c.req.parseBody()
+  return c.json({ id: c.req.param('id'), keys: Object.keys(form) })
+})
+const result = await app.request('/preview/7', {
+  method: 'POST', body: new URLSearchParams({ _method: 'DELETE', note: 'old' })
+})
+assert.deepEqual(await result.json(), { id: '7', keys: ['note'] })
+assert.deepEqual(seen, ['POST', 'DELETE'])
+```
+
+The example previews a dispatch without deleting anything. A real deletion needs a narrowly permitted override, [[Hono Browser Boundaries#Protect cookie actions|protection of the original form]], a body limit before parsing and [[Hono Identity and Access#Verify a caller and then check ownership|authorization on the effective route]]. A general method hint can select an unexpected target. Prefer a dedicated POST action route calling the same deletion service if the only legacy client is one form.
+
+`form` changes the default `_method` name. `header` selects a header, while `query` accepts a URL parameter. Pick one source. Header mode wins if both header and query are configured. GET, HEAD and OPTIONS skip the middleware. When an override targets GET or HEAD the body is dropped. A multipart form must be rebuilt with the correct new boundary. Do not count a redispatched request as two sales.
+
+## Connect another application
+
+A mounted application accepts a Fetch request. Mounting at `/archive/*` normally gives the child `/books` for an incoming `/archive/books`. Routing internal Hono groups with `app.route` is simpler when both sides share a routing model. Use `mount` to cross a separate application boundary. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { mount } from 'hono/mount'
+const archive = (request, label) => {
+  const path = new URL(request.url).pathname
+  if (path === '/books') return new Response(label + path)
+}
+const app = new Hono()
+app.use('/archive/*', mount(archive, { optionHandler: () => ['legacy'] }))
+app.get('/archive/missing', c => c.text('parent fallback'))
+assert.equal(await (await app.request('/archive/books')).text(), 'legacy/books')
+assert.equal(await (await app.request('/archive/missing')).text(), 'parent fallback')
+```
+
+Return a 404 response from the child and the parent fallback disappears. A response is still a response. `replaceRequest: false` preserves the original URL if the child already knows the prefix. A custom replacement can rewrite a path, with care for query strings, method, headers and one-shot bodies. `optionHandler` chooses extra arguments instead of the default environment and execution context. Pass the minimum dependencies the child needs.
+
+## Check yourself
+
+1. Restrict the health exception to GET. Prove a POST cannot bypass the guard.
+2. Change the first candidate to return a 401 for non-campus users. Why does a valid pass now fail?
+3. Make the archive return a 404 with a body and explain which response the caller sees.
+
+> [!tip]- Hint
+> Trace an immediate response separately from a predicate result. Write down the effective path inside each application.
+
+> [!success]- Answer
+> Use `except(c => c.req.method === 'GET' && c.req.path === '/health', access)`. POST without proof should get 401. A 401 from the first candidate stops `some` before the pass predicate. Return false for a non-match and reserve a response for a final decision. The archive's explicit 404 is final at that mount. Return no response for deliberate parent fallback, then rerun both archive paths.
+
+Next see [[Hono Browser Boundaries]] for the special OPTIONS request a browser can send before a write.
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Combine Middleware, Method Not Allowed Middleware, Method Override Middleware, Mount Middleware, Trailing Slash Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 2 of 11
+> [[Hono Request Lifecycle|← Previous]] · [[_Hono|Topic map]] · [[Hono Browser Boundaries|Next → Browser Boundaries]]

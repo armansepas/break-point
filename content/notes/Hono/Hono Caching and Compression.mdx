@@ -1,0 +1,167 @@
+---
+id: hono/caching-and-compression
+title: "Hono Caching and Compression"
+description: "Separate response reuse, conditional requests and compression with counters, changed inputs and byte checks."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+A train timetable can avoid rebuilding an answer, avoid resending unchanged bytes, or send fewer bytes. Those are three distinct savings. Request the same timetable twice, count handler calls, inspect the second status and compare the decoded body before deciding which optimization worked.[^focus] [Check yourself](#check-yourself)
+
+## Choose a cache identity
+
+A cache remembers an earlier result under a key. If `/departures` returns different words in French and English, storing one result under just the path would show some travelers the wrong language. [[Caching Keys#4. Put every input of the answer in the key|Every input that changes the result]] must be accounted for. `Vary` describes the request headers that select the representation.
+
+Hono's `cache` uses a runtime Cache API. Without `globalThis.caches` it reports unavailability and passes the request through. A local handler can be correct while the intended optimization is completely absent. Use a small stand-in to observe lookup and insertion separately from actual provider eviction and expiry.[^focus]
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { cache } from 'hono/cache'
+const entries = new Map()
+globalThis.caches = { open: async name => ({
+  match: async key => entries.get(name + key)?.clone(),
+  put: async (key, value) => { entries.set(name + key, value.clone()) }
+}) }
+const app = new Hono()
+let builds = 0
+app.get('/departures', cache({
+  cacheName: 'departures-v1', wait: true,
+  cacheControl: 'public, max-age=30', vary: ['Accept-Language']
+}), c => {
+  builds++
+  return c.text(c.req.header('Accept-Language') === 'fr' ? 'voie 7' : 'track 7')
+})
+const read = async (language, extra = {}) => (await app.request('/departures', {
+  headers: { 'Accept-Language': language, ...extra }
+})).text()
+assert.equal(await read('en'), 'track 7')
+assert.equal(await read('en'), 'track 7')
+assert.equal(builds, 1)
+assert.equal(await read('fr'), 'voie 7')
+assert.equal(builds, 2)
+await read('fr', { Authorization: 'Bearer fixture' })
+assert.equal(builds, 3)
+assert.equal(entries.size, 2)
+```
+
+Remove `vary` and the first French assertion fails. The second request returns directly from storage, so the handler never sees the new language. Adding `Vary` only *after* a wrong hit cannot repair it. Restore the option, change the namespace to `departures-v2` and invalidate previously shared responses. The fixture stores clones because Fetch bodies are consumable. It ignores expiry. Test the real platform separately by changing the timetable and waiting through the stated freshness window.
+
+## When to bypass storage
+
+A seat reservation returns a private seat number for a session cookie. A shared timetable cache cannot safely sit in front of it. Even a response marked private is too late if a previous shared entry already matched. Scope caching to an explicitly public read path. Keep rule checks that must run on every request outside the cache. #level/senior
+
+In this version `cache` considers GET and QUERY, skips requests with Authorization, and normally stores only status 200. It skips storage on Set-Cookie, private, no-cache, no-store or an unaccounted response Vary field. Cookie-bearing requests do not enjoy the same automatic request bypass as Authorization. Never rely on headers added by later unwinding layers to make a stored entry private.[^focus]
+
+| Change | Visible risk | Test or decision |
+| --- | --- | --- |
+| `keyGenerator` removes a tracking query | It may also drop the station | Request two stations with the same language and compare bodies |
+| `cacheableStatusCodes` includes 404 | Newly opened station appears missing | Create it after a miss and test invalidation |
+| `wait: false`, the default | Insertion uses execution-context `waitUntil` | Supply real runtime support or use `wait: true` and measure added latency |
+| No Cache API | Every visit rebuilds | Count `onCacheNotAvailable` notifications and builds |
+| Different QUERY bodies at one URL | Wrong search results if body ignored | Compare two query bodies and repeat the first |
+
+QUERY is a read method that can carry a body. The pinned implementation includes method, body digest and representation metadata when constructing this key. Without Web Crypto or above `maxQueryBodySize`, by default 65,536 bytes, QUERY bypasses the cache. This leaves the handler free to do work. Set [[Hono Payloads and Deadlines#Bound a body before reading it|a separate input limit]]. An oversized search should follow its own acceptance policy.
+
+## Compare representations
+
+An entity tag, or ETag, labels a representation. A client that saved a timetable and its tag asks `If-None-Match` on the next visit. A 304 tells the client to reuse its saved body. That can save bandwidth while the handler still builds the entire answer. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { etag } from 'hono/etag'
+const app = new Hono()
+let platform = 7, builds = 0
+app.get('/', etag(), c => {
+  builds++
+  c.header('Cache-Control', 'no-cache')
+  return c.text('track ' + platform)
+})
+const first = await app.request('/')
+const tag = first.headers.get('ETag')
+assert.ok(tag)
+const check = () => app.request('/', { headers: { 'If-None-Match': tag } })
+const repeat = await check()
+assert.equal(repeat.status, 304)
+assert.equal(await repeat.text(), '')
+assert.equal(builds, 2)
+platform = 8
+const changed = await check()
+assert.equal(changed.status, 200)
+assert.equal(await changed.text(), 'track 8')
+assert.notEqual(changed.headers.get('ETag'), tag)
+```
+
+Compare with the first lab. Two identical reads there cost one build. Here they cost two because `etag` awaits downstream and may compute a tag from a cloned body. For a large export whose storage already maintains a version, a correct precomputed tag can avoid body hashing. Ensure changes to language, permission-dependent projections and formatting are reflected. Test both unchanged and changed representations.
+
+A strong validator identifies identical representation bytes. A weak one, prefixed with `W/`, allows semantic equivalence. `weak: true` requests a weak generated tag. `retainedHeaders` controls headers surviving a 304, replacing the default list. Preserve needed cache metadata and test conditional responses after CORS runs. `generateDigest` lets a runtime supply its digest function. Event streams cannot finish for an ordinary full-body digest. The pinned implementation skips automatic generation for event-stream content.
+
+## Compress an eligible response
+
+A bookstore exports repeated text. A client advertises `Accept-Encoding: gzip`. `compress` can transform the body and describe the encoding in the reply. Decompress the result before comparing business content. A 200 alone would also pass if compression never ran. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { gunzipSync } from 'node:zlib'
+import { Hono } from 'hono'
+import { compress } from 'hono/compress'
+const app = new Hono()
+const text = 'chapter '.repeat(500)
+app.use(compress({ threshold: 1024 }))
+app.get('/', c => {
+  c.header('Content-Length', String(text.length))
+  c.header('ETag', '"edition-1"')
+  return c.text(text)
+})
+const get = encoding => app.request('/', { headers: { 'Accept-Encoding': encoding } })
+const zipped = await get('gzip')
+assert.equal(zipped.headers.get('Content-Encoding'), 'gzip')
+assert.equal(zipped.headers.get('Content-Length'), null)
+assert.equal(zipped.headers.get('ETag'), 'W/"edition-1"')
+assert.match(zipped.headers.get('Vary'), /Accept-Encoding/i)
+assert.equal(gunzipSync(new Uint8Array(await zipped.arrayBuffer())).toString(), text)
+assert.equal((await get('gzip;q=0')).headers.get('Content-Encoding'), null)
+```
+
+The string here is ASCII, so its length equals the number of encoded bytes. For arbitrary text use `new TextEncoder().encode(text).length`. The default 1,024-byte threshold can skip a known smaller length. When length is absent this version does not buffer first to measure it. Try `threshold: 5000` with and without the length header. The assumption that every small response is skipped fails on the second run.
+
+`encoding` narrows gzip or deflate negotiation and `contentTypeFilter` can narrow eligible content. Existing encodings, partial content, transfer encoding and `Cache-Control: no-transform` can prevent transformation. If the platform already compresses, test at the public endpoint before adding a second compressor. An archive download and a text export need different policies.
+
+## Diagnose an order-dependent failure
+
+A reader reports unreadable data only after another reader enables gzip. One possibility is a cached compressed body delivered without a matching encoding. Another is that the origin returned the wrong language. Capture Content-Encoding and Vary and compare decoded text, then repeat with a cold cache and both visit orders. #level/senior
+
+Register compression outside a cache if storage should hold a single original body and compression should run per delivery. If storing compressed variants intentionally, include Accept-Encoding in cache selection and test all encodings. Put conditional handling outside a stored 200 when it must evaluate every client's validator. An early cache hit skips inner middleware. Put per-visit IDs outside storage too. Disable the affected shared route, invalidate incorrect variants and verify both cold and warm responses before restoring it.
+
+## Check yourself
+
+1. Add German to the timetable and predict builds for `fr, de, de, fr` starting empty.
+2. The second response is 304 and the database counter doubled. Which middleware is working?
+3. A new service promises fresh private tickets and cheap public schedules. Draw separate registration orders.
+
+> [!tip]- Hint
+> Identify which responses can be shared at all, then mark the points where work stops.
+
+> [!success]- Answer
+> Two distinct language keys should produce two builds. Test the actual German text as well, since distinct keys alone could still store English twice. A 304 proves conditional handling, while the counter shows the handler still ran. Keep tickets behind ownership checks with private no-store responses. For schedules try outer request ID, conditional check, shared cache and handler, adding compression with a tested validator and Vary strategy. Test two users and both visit orders.
+
+Continue with [[Hono Observability and Context]] to tell a cache hit from a fast handler.
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Cache Middleware, ETag Middleware, Compress Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 6 of 11
+> [[Hono Payloads and Deadlines|← Previous]] · [[_Hono|Topic map]] · [[Hono Observability and Context|Next → Observability and Context]]

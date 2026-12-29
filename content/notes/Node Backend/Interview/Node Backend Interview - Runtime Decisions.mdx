@@ -1,0 +1,312 @@
+---
+id: node-backend/interview/runtime-decisions
+title: "Node Backend Interview - Runtime Decisions"
+description: "Twenty standalone cases on byte boundaries, jobs, locks, transport failures and delivery guarantees."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+questions: 20
+aliases: []
+tags: [node, backend, interview]
+---
+
+# Node Backend Interview - Runtime Decisions
+
+Each case supplies its own input. State your prediction, name the observation that would disprove it and then open the worked answer. The runtime assumptions come from [[src 2026-12-29 node runtime field labs]].
+
+## Easy
+
+### Q1 · easy · A wire header stores the UTF-8 byte count for A🍜B. Which number belongs in the header?
+
+> [!tip]- Hint
+> Count A, the bowl and B separately.
+
+> [!success]- Answer
+> **Short answer:** Six bytes.
+>
+> **Why:** The outer letters take one byte each. The middle character takes four. The frame header itself is excluded by this protocol.
+>
+> **Common wrong answer:** Four counts JavaScript UTF-16 units here, leaving two payload bytes to poison the next length.
+>
+> **Learn it:** [[Node Backend Buffers and Text Boundaries#Read a frame by hand]]
+
+### Q2 · easy · An open reader holds menu 1. A local POSIX rename replaces the name with menu 3. What does a fresh open see?
+
+> [!tip]- Hint
+> Distinguish a directory entry from an existing handle.
+
+> [!success]- Answer
+> **Short answer:** A fresh open sees 3. The existing reader can still read 1.
+>
+> **Why:** The name identifies a new file after publication. The original open handle continues to identify the old one.
+>
+> **Common wrong answer:** Assuming every open reader changes underneath the application confuses replacement with writing in place.
+>
+> **Learn it:** [[Node Backend Files and Atomic Publication#Follow a name and an open handle]]
+
+### Q3 · easy · An async event listener awaits a save. The emitter immediately returns true. What can you conclude?
+
+> [!tip]- Hint
+> Identify who owns the returned promise.
+
+> [!success]- Answer
+> **Short answer:** At least one listener existed. The save may be pending.
+>
+> **Why:** The emitter calls listeners synchronously but discards their return values. Await a separate required save before acknowledging.
+>
+> **Common wrong answer:** True cannot establish a successful commit.
+>
+> **Learn it:** [[Node Backend Events and Request Context#Trace an emission]]
+
+### Q4 · easy · A delay monitor reports 25000000 nanoseconds. How many milliseconds is that?
+
+> [!tip]- Hint
+> One millisecond contains a million nanoseconds.
+
+> [!success]- Answer
+> **Short answer:** 25 milliseconds.
+>
+> **Why:** Divide 25 million by one million. Compare against an idle baseline at the same sampling resolution.
+>
+> **Common wrong answer:** Treating the raw sample as milliseconds exaggerates delay by a factor of one million.
+>
+> **Learn it:** [[Node Backend Diagnostics and Profiling#Capture a local profile]]
+
+### Q5 · easy · A client reaches the correct IP. Does that prove it reached a trusted HTTPS service?
+
+> [!tip]- Hint
+> Which name was verified?
+
+> [!success]- Answer
+> **Short answer:** No. Check trust and service identity during TLS.
+>
+> **Why:** A host can serve several names. A certificate trusted for localhost can still fail a check against another name.
+>
+> **Common wrong answer:** Accepting any certificate at the expected address discards the identity check.
+>
+> **Learn it:** [[Node Backend HTTPS and HTTP2#Follow the handshake]]
+
+## Medium
+
+### Q6 · medium · A queue keeps a 16-byte view from each large upload. Why can memory remain high after processing? #level/mid
+
+> [!tip]- Hint
+> Ask what else shares the backing store.
+
+> [!success]- Answer
+> **Short answer:** A view can keep the original allocation reachable. Copy the small identifier if it must survive independently.
+>
+> **Why:** A subarray references existing storage. Compare external memory after identical batches using dedicated copies.
+>
+> **Common wrong answer:** The visible length alone cannot tell you how much storage remains reachable.
+>
+> **Learn it:** [[Node Backend Buffers and Text Boundaries#Choose who owns the bytes]]
+
+### Q7 · medium · A dispatcher invokes callbacks created by orders A and B. Both log dispatcher. How would you retain the order names? #level/mid
+
+> [!tip]- Hint
+> Compare registration time with invocation time.
+
+> [!success]- Answer
+> **Short answer:** Pass the order ID explicitly or bind the original async context.
+>
+> **Why:** Direct invocation reads the active dispatcher context. Binding the callback under A restores A during its execution. Reverse completion order to test isolation.
+>
+> **Common wrong answer:** A global current-order field can be overwritten by the next request.
+>
+> **Learn it:** [[Node Backend Events and Request Context#Bind a completion to its submitter]]
+
+### Q8 · medium · One worker runs A and has one waiting slot holding B. C arrives before any reply. A then crashes. Predict the three outcomes. #level/mid
+
+> [!tip]- Hint
+> Count accepted jobs before processing exit.
+
+> [!success]- Answer
+> **Short answer:** Refuse C, reject A and start B on a replacement.
+>
+> **Why:** C had no available capacity. A lost its execution owner, while B never began and can still run.
+>
+> **Common wrong answer:** Rejecting only on an error message leaves clean exits without a result unhandled.
+>
+> **Learn it:** [[Node Backend Worker Pools and Processes#Replace a failed worker]]
+
+### Q9 · medium · A display applied 41. The retained feed holds 41 and 42. What should a resume request return? #level/mid
+
+> [!tip]- Hint
+> Does the cursor name the next item or the last applied one?
+
+> [!success]- Answer
+> **Short answer:** Only 42 for a last-applied cursor.
+>
+> **Why:** Filter to IDs strictly greater than 41. The retained order permits a replay of the missing change.
+>
+> **Common wrong answer:** Sending 41 again can duplicate an effect unless consumers handle duplicates.
+>
+> **Learn it:** [[Node Backend Live Updates and Reconnects#Resume after event 41]]
+
+### Q10 · medium · The body cap is 1024 bytes. Three chunks arrive containing 400 bytes each. When should the reader refuse? #level/mid
+
+> [!tip]- Hint
+> Track the cumulative total.
+
+> [!success]- Answer
+> **Short answer:** When the third chunk would raise it to 1200 bytes.
+>
+> **Why:** After 400 and 800 the body fits. Check before retaining the third chunk and terminate the read safely.
+>
+> **Common wrong answer:** Accepting each individually small chunk permits an unbounded total.
+>
+> **Learn it:** [[Node Backend Permissions and Resource Budgets#Distinguish three kinds of refusal]]
+
+### Q11 · medium · A print script reads an old file despite a preprint generator. The launcher uses node --run. What should you check? #level/mid
+
+> [!tip]- Hint
+> Repeat from an empty directory.
+
+> [!success]- Answer
+> **Short answer:** Check whether generation was explicitly run. The Node runner omits automatic pre-scripts.
+>
+> **Why:** A stale file lets the direct command exit successfully. Remove it and assert the newly generated revision.
+>
+> **Common wrong answer:** An exit status of zero says nothing about the revision printed.
+>
+> **Learn it:** [[Node Backend Packaging and Releases#Reconstruct the launch]]
+
+## Hard
+
+### Q12 · hard · Checkout takes 900 ms while health is responsive and ten database connections are occupied. Which measurements separate waiting from a slow query? #level/senior
+
+> [!tip]- Hint
+> Place a timestamp on each side of checkout from the pool.
+
+> [!success]- Answer
+> **Short answer:** Measure entry, acquisition, query start and completion, then release.
+>
+> **Why:** An 895 ms acquisition delay and 5 ms query point toward contention. The reverse shifts attention to database work.
+>
+> **Common wrong answer:** Increasing the pool without measuring can move the queue into storage.
+>
+> **Learn it:** [[Node Backend Diagnostics and Profiling#Challenge a diagnosis]]
+
+### Q13 · hard · A proxy accepts twenty HTTP/2 sessions with ten streams each. Can a twenty-connection cap protect an upstream limited to thirty jobs? #level/senior
+
+> [!tip]- Hint
+> Count independent active requests.
+
+> [!success]- Answer
+> **Short answer:** No. Those sessions can carry 200 streams. Bound actual upstream work.
+>
+> **Why:** If each stream starts one job, the possible demand exceeds thirty. Add admission at the dependency and test noisy clients.
+>
+> **Common wrong answer:** A connection is a transport unit, not a unit of application work.
+>
+> **Learn it:** [[Node Backend HTTPS and HTTP2#Put termination in the right place]]
+
+### Q14 · hard · Three requests are allowed per minute. Why might six succeed within a second? #level/senior
+
+> [!tip]- Hint
+> Place a minute boundary between two groups of three.
+
+> [!success]- Answer
+> **Short answer:** A fixed-window counter resets at the boundary.
+>
+> **Why:** Spend three credits just before reset and three just afterwards. A capped token bucket replenishing one credit every twenty seconds changes that burst.
+>
+> **Common wrong answer:** A minute average alone never specifies the permitted burst.
+>
+> **Learn it:** [[Node Backend Permissions and Resource Budgets#Allocate a fair rate]]
+
+### Q15 · hard · A WAL reader sees two units. Another connection sells one. Why might the first write fail even with stock remaining? #level/senior
+
+> [!tip]- Hint
+> Separate write eligibility from the age of a snapshot.
+
+> [!success]- Answer
+> **Short answer:** The reader may be trying to upgrade a stale snapshot. End it and reconsider the decision.
+>
+> **Why:** An earlier view cannot become the new write history after another commit. A fresh conditional write can still claim the remaining unit.
+>
+> **Common wrong answer:** Reporting sold out for every lock error discards a valid sale.
+>
+> **Learn it:** [[Node Backend SQLite Contention#Upgrade a stale reader]]
+
+### Q16 · hard · Revision 10 is live. A stale publisher later renames a complete revision 9 over it. What guarantee was missing? #level/senior
+
+> [!tip]- Hint
+> Can a rename compare revision numbers?
+
+> [!success]- Answer
+> **Short answer:** The design lacked serialization or an authoritative revision check at commit.
+>
+> **Why:** Both publications can be atomic even as the latest visible revision regresses. Serialize and reject stale revisions or conditionally update a shared pointer.
+>
+> **Common wrong answer:** Checking the revision before an unguarded rename still leaves a race.
+>
+> **Learn it:** [[Node Backend Files and Atomic Publication#Survive a collision or restart]]
+
+### Q17 · hard · A replay ends at 42. A subscriber attaches after event 43. How can you close that gap? #level/senior
+
+> [!tip]- Hint
+> Put the subscription and snapshot in the opposite order.
+
+> [!success]- Answer
+> **Short answer:** Read continuously from a retained log or subscribe first and buffer while fetching a versioned snapshot.
+>
+> **Why:** With snapshot 42, apply buffered 43 and later changes. On overflow restart from a fresh snapshot.
+>
+> **Common wrong answer:** Sending heartbeats proves liveness while the missing 43 can remain lost.
+>
+> **Learn it:** [[Node Backend Live Updates and Reconnects#Turn the replay into a live feed]]
+
+## Expert
+
+### Q18 · expert · Job A times out. Its reply arrives after B is assigned to the slot. How should the dispatcher protect B? #level/senior
+
+> [!tip]- Hint
+> Check both worker identity and job identity.
+
+> [!success]- Answer
+> **Short answer:** Reject A once, retire its worker safely and match every reply and timer to its owner.
+>
+> **Why:** A late message or timer must never settle or terminate B. Free capacity only after the old execution no longer consumes it.
+>
+> **Common wrong answer:** Matching only a slot number accepts stale results after reuse.
+>
+> **Learn it:** [[Node Backend Worker Pools and Processes#Close the gaps before deployment]]
+
+### Q19 · expert · A synchronous busy wait blocks the same thread scheduled to release the lock. Will a longer timeout guarantee progress? #level/senior
+
+> [!tip]- Hint
+> Which thread runs the release timer?
+
+> [!success]- Answer
+> **Short answer:** No. The waiting call can keep that timer from running.
+>
+> **Why:** End the failed attempt, yield before a bounded retry or serialize through a dedicated owner. Measure health latency while forcing contention.
+>
+> **Common wrong answer:** A longer blocking wait may postpone the very release it needs.
+>
+> **Learn it:** [[Node Backend SQLite Contention#Place synchronous work deliberately]]
+
+### Q20 · expert · A kitchen feed permits one row per order. How can it record a second legitimate ready transition after reopening while suppressing delivery retries? #level/senior
+
+> [!tip]- Hint
+> Identify what should be unique at each boundary.
+
+> [!success]- Answer
+> **Short answer:** Keep order identity and assign a durable transition identity, such as an order and its authoritative revision.
+>
+> **Why:** A retry keeps the same transition ID. Reopening and becoming ready again creates a new one. Use an independent replay position and test both cases.
+>
+> **Common wrong answer:** A unique order and stage pair still rejects the second legitimate ready event.
+>
+> **Learn it:** [[Node Backend Scenario - Recover a Live Kitchen#Defend a change in requirements]]
+
+> [!lesson-nav] Node Backend Interview · 2 of 2
+> [[Node Backend Interview - Requests and Workers|← Previous]] · [[_Node Backend Interview|Interview map]] · [[_Hono|Next → Hono]]

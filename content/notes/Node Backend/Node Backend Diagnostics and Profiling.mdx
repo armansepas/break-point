@@ -1,0 +1,153 @@
+---
+id: node-backend/diagnostics-and-profiling
+title: "Node Backend Diagnostics and Profiling"
+description: "Separate waiting from CPU work with loop measurements, inspect sampled stacks and investigate memory safely."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend Diagnostics and Profiling
+
+## 80/20
+
+Measure the slow operation and an unrelated timer together. A late timer suggests the event loop could not service it. A CPU profile can identify running code while a dependency trace accounts for time spent waiting.[^focus]
+
+The receipt endpoint takes 150 milliseconds longer after a new menu scorer ships. The partner API also takes about 150 milliseconds. Both teams can reproduce the delay. What observation could tell their explanations apart?
+
+## Measure a second clock
+
+Elapsed time tells how long a caller waited. Event loop delay estimates how late work scheduled by a timer runs. A timer due during 150 milliseconds of uninterrupted JavaScript must wait until the [[Node Backend Event Loop#A two-second calculation delays a tiny reply|occupied thread]] gives control back. An asynchronous sleep lets the timer run during the wait.[^ref]
+
+Event loop utilization compares active and idle time in the loop. A delta measures one window. A value near one means almost no observed idle time in that window. A blocking system call can also keep the loop away from its idle wait. Utilization is different from the operating system's CPU percentage. A single saturated thread can coexist with mostly idle cores.[^ref]
+
+Before collecting anything, write a prediction. A partner wait should leave independent health requests responsive when the loop and connection capacity are free. A scoring loop should delay even a health route that never calls the partner. A shared database queue might delay only routes that need a connection. Test with the same input sizes and concurrent load, including an idle baseline.
+
+## Capture a local profile
+
+A CPU profile is a collection of sampled call stacks, the chain of functions running at sampled instants. Many samples in `score` support the calculation hypothesis. A missing short function might have finished between samples.[^ref]
+
+Save as `probe.mjs` and run `node probe.mjs` in a new private directory on Node 24.22.3. The inspector session stays inside this process. The example briefly blocks its own loop and refuses to overwrite an existing `kitchen.cpuprofile`.
+
+```js
+import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { writeFile } from 'node:fs/promises'
+import { Session } from 'node:inspector/promises'
+
+function score() {
+  const end = performance.now() + 150
+  let n = 0
+  while (performance.now() < end) n++
+  return n
+}
+async function probe(work) {
+  const delay = monitorEventLoopDelay({ resolution: 10 })
+  delay.enable()
+  try {
+    await sleep(30)
+    const start = performance.now()
+    const before = performance.eventLoopUtilization()
+    await work()
+    const busy = performance.eventLoopUtilization(before).utilization
+    const elapsed = performance.now() - start
+    await sleep(30)
+    console.log({ elapsed, busy, worstMs: delay.max / 1e6 })
+  } finally { delay.disable() }
+}
+const session = new Session()
+session.connect()
+try {
+  await session.post('Profiler.enable')
+  await session.post('Profiler.start')
+  await probe(() => sleep(150))
+  await probe(score)
+  const { profile } = await session.post('Profiler.stop')
+  await writeFile('kitchen.cpuprofile', JSON.stringify(profile), { flag: 'wx' })
+  console.log('score in tree', profile.nodes.some(n => n.callFrame.functionName === 'score'))
+} finally { session.disconnect() }
+```
+
+The first sleep lets the monitor schedule a timer. The last sleep lets a delayed sample arrive before disabling the monitor. Its numbers are nanoseconds, so dividing by a million gives milliseconds. Compare the two rows within the same run. On one local run both elapsed times were about 150 ms, maxima about 14 and 153 ms, and the scorer appeared in the tree. Scheduling noise and the sampling overhead change these values. The monitor itself has a 10 ms sampling interval. A maximum around that size is ordinary in this setup.
+
+Remove the final sleep and look for a falsely reassuring maximum. Replace the loop with several short pieces that yield between them and repeat. This can improve responsiveness while leaving total work similar. To test a worker alternative, measure queue wait, serialization, compute and reply separately using [[Node Backend Worker Pools and Processes#Size a waiting line|a bounded waiting line]].
+
+## Read a hot stack
+
+A stack like `route → priceMenu → score` assigns inclusive time to each ancestor. If 70 of 100 equally spaced samples include priceMenu and 55 end inside score under it, those 55 already belong to the 70.
+
+#level/mid
+
+Import the file into a profile viewer supporting V8 CPU profiles. Compare total samples beneath each function with samples ending there, often shown as total and self time. In an aggregated flame graph, a wide block represents more weight under that stack. Its horizontal position need not be when the work occurred. Use a chronological view to relate pauses to a particular request. Distinguish a wrapper with many expensive children from an expensive inner loop.[^ref]
+
+A second approach is `node --cpu-prof app.mjs` for a short-lived test that exits normally. That includes startup unless you narrow the interval. The programmatic session selects the operation. A production capture should have limited duration, protected storage and an exit plan. Never expose an inspector endpoint publicly. Profile files can disclose local paths and internal function names.
+
+## Investigate rising memory
+
+A JavaScript heap stores objects such as a Map of orders. A Buffer can also hold memory outside that heap. Repeatedly sampling `process.memoryUsage()` lets you compare heapUsed, external, arrayBuffers and resident set size, the physical memory currently resident for the process.[^ref]
+
+#level/senior
+
+| Observation after equivalent completed batches | Hypothesis | Discriminating change |
+| --- | --- | --- |
+| heapUsed rises and a subscriber count rises | Listeners retain closed responses | Remove on close and repeat an idle disconnect test |
+| arrayBuffers rises while heapUsed stays similar | Small views retain large uploads | Copy just the [[Node Backend Buffers and Text Boundaries#Choose who owns the bytes]] identifiers |
+| Memory tracks in-flight jobs and recedes on drain | Excess queueing | Bound admission and measure rejection plus memory |
+| Resident memory grows with flat JS counts | Allocator behavior or native allocations | Inspect process-level data and native dependencies separately |
+
+Array buffer bytes are included in external memory. Adding them again double counts. One high reading before garbage collection is weak evidence. Warm the app, exercise the same workload twice, let it drain and compare retained objects. A heap snapshot records an object graph. Follow retaining paths from a surviving response back to a long-lived owner. An allocation profile instead asks which code allocated memory.[^ref]
+
+A snapshot can pause the thread, temporarily double heap requirements and crash an already constrained process. Use an isolated disposable replica with synthetic data and enough headroom. Keep snapshots private because object contents can include credentials and personal information. Never start with the only overloaded production instance.[^ref]
+
+## Locate retained memory without taking a snapshot
+
+A photo importer empties its work queue after each batch. Process memory keeps growing. The two strongest hypotheses are that the queue retains full images or the audit table retains a small identifier that still points into every image. Test the second without copying real photographs.
+
+The [Node inspector profile example](https://nodejs.org/docs/v24.22.3/api/inspector.html) uses `Profiler.start` and `Profiler.stop` to account for active execution. Allocation lifetime is a different question. Use known object relationships first. Run `node photos.mjs` in a separate process.
+
+```js
+import assert from 'node:assert/strict'
+function retain(copy) {
+  const images = Array.from({ length: 8 }, (_, i) => Buffer.alloc(1024 * 1024, i))
+  const ids = images.map(image => {
+    const id = image.subarray(0, 16)
+    return copy ? Buffer.from(id) : id
+  })
+  const shared = ids.filter((id, i) => id.buffer === images[i].buffer).length
+  return { shared, visible: ids.reduce((n, id) => n + id.length, 0) }
+}
+assert.deepEqual(retain(false), { shared: 8, visible: 128 })
+assert.deepEqual(retain(true), { shared: 0, visible: 128 })
+console.log('128 visible bytes in each case')
+```
+
+Eight images occupy eight MiB of backing storage. Eight views report 128 visible bytes together. In the first run all eight backing stores remain reachable while the IDs live. In the second none of the original stores is retained by these IDs. The copied IDs may still occupy a shared allocation of their own. The experiment tests references rather than promising an exact resident-memory drop.
+
+If copying leaves production memory unchanged, check for another owner, a growing queue or allocator behavior. Compare retained references after an equivalent drained batch. Roll out the copy to one isolated worker, verify image IDs and throughput, and watch memory over multiple cycles. A snapshot from an overloaded sole instance is a poor first diagnostic.
+
+## Challenge a diagnosis
+
+The endpoint is slow. The delay monitor stays near baseline, CPU samples rarely contain the route, and a pool reports all ten connections busy. What would you time next?
+
+> [!success]- Separate queue time from service time
+> Timestamp entry to the pool, checkout, start and finish of the operation, and release. A 900 ms checkout wait followed by a 5 ms query directs attention to hold times, leaks or burst admission. A 5 ms checkout and a 900 ms query sends you toward the database plan or locks. Increasing pool size blindly can move contention downstream.
+
+A new implementation halves sampled scorer time, but users still see the same tail latency. Did profiling fail?
+
+> [!success]- Test the critical path
+> Compare matched request traces. The scorer may overlap a slower call or run on only a small fraction of slow requests. Check queueing and dependency waits at the same load. Report the local CPU reduction and the unchanged user outcome separately.
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Runtime evidence]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Runtime evidence]]
+
+> [!lesson-nav] Node Backend · 17 of 25
+> [[Node Backend Events and Request Context|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Worker Pools and Processes|Next → Worker Pools and Processes]]

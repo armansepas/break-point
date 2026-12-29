@@ -42,3 +42,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Added the remaining 124 lesson exercises with linked answers, bringing practice routes to all 604 concept and how-to pages across 42 subjects. Extended earlier data and AI cases with cross-lesson links.
 - [2026-12-29] enrich | Added paired practice with worked answers to 18 scenarios, 11 capstones, eight reference lists and ten starter lessons. Linked all 47 from subject maps.
 - [2026-12-29] maintain | Removed length-based teaching shortcuts from authoring and review skills. Updated the chapter template to require alternatives, working applications and diagnosis.
+- [2026-12-29] enrich | Hono, Node Backend, Kafka, RabbitMQ and Next.js gained 42 notes and 84 interview questions. Expanded middleware and Fetch with local framework, encoding, streaming and lost-receipt experiments. Updated curriculum inventory, links and journeys.

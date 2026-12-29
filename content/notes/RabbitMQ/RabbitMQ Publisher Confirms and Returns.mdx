@@ -1,0 +1,104 @@
+---
+id: rabbitmq/publisher-confirms-and-returns
+title: "RabbitMQ Publisher Confirms and Returns"
+description: "The broker can acknowledge a message that reached zero queues. Track routing, broker responsibility and business completion as three different outcomes."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 rabbitmq production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, enriched, howto]
+---
+
+# RabbitMQ Publisher Confirms and Returns
+
+## 80/20
+
+The broker can acknowledge a message that reached zero queues. Track routing, broker responsibility and business completion as three different outcomes.[^focus] [Check yourself](#check-yourself)
+
+At 12:02 a cafe accepts an order for shop 8. Checkout displays success. Shop 7 is printing normally. Shop 8 has no ticket, the publisher dashboard shows confirmations and the server reports no failures. Start with two competing explanations. The order may never have reached a queue, or the printer may have received it and stopped before paper came out.
+
+## Observe both replies
+
+A **confirm** is the broker’s response to the publisher. A **return** sends an unroutable mandatory publication back to the sender. For a publication sent to an existing [[RabbitMQ Exchanges and Routes#Test an unbound key|exchange with no matching route]], a return can precede a positive confirmation. These events answer different questions.[^focus]
+
+Start a fresh [[RabbitMQ First Kitchen Ticket#Start a local experiment|local workshop broker and Pika environment]]. Use a terminal in that directory, save the block to `experiment.py` and run `.venv/bin/python experiment.py`. These tests use the deprecated synchronous adapter in Pika 1.5.2 to expose individual replies. Keep the default account on loopback. Run `docker stop study-broker` after the exercise to discard the lab data.
+
+```python
+import pika
+c = pika.BlockingConnection(pika.ConnectionParameters("127.0.0.1", 5672))
+ch = c.channel()
+ch.exchange_declare("dispatch", "direct", durable=True)
+ch.queue_declare("print.7", durable=True)
+ch.queue_bind("print.7", "dispatch", "store.7")
+ch.confirm_delivery()
+
+def publish(key):
+    try:
+        ch.basic_publish("dispatch", key, b"order 42", mandatory=True,
+            properties=pika.BasicProperties(message_id="print:42:v1", delivery_mode=2))
+        print("confirmed and not returned", key)
+    except pika.exceptions.UnroutableError:
+        print("returned", key)
+    except pika.exceptions.NackError:
+        print("negative confirmation", key)
+
+publish("store.8")
+publish("store.7")
+print(ch.queue_declare("print.7", passive=True).method.message_count)
+c.close()
+```
+
+The exchange acts like a dispatcher. A direct exchange compares a routing label for equality. One binding connects `store.7` to `print.7`. The queue exists before either send. The message ID stays the same so we can follow it. Here we deliberately send the same sample to two routes. In a live cafe, changing the destination requires checking which cafe owns the order.
+
+```text
+returned store.8
+confirmed and not returned store.7
+1
+```
+
+This was the observed output.[^run] In confirmation mode the Pika adapter combines protocol events into an exception for the returned message. The passive declaration asks about the existing queue. Its count describes ready messages at that instant. If a fast printer is consuming, zero ready might mean either immediate delivery or no arrival. Read publisher results alongside [[RabbitMQ Worker Capacity and Recovery#Count work in two places|unacknowledged deliveries]] and the printer’s own receipt.
+
+## Change one boundary at a time
+
+#level/mid
+
+Remove `mandatory=True` and retry the unbound key in a fresh lab. The broker can discard it and confirm processing. The application prints its normal confirmation line. Restore mandatory routing, then remove the binding instead. Now both keys return, even though the queue exists. Verify your fix with one valid key and one deliberate miss rather than checking only the first.
+
+A missing exchange has a different signature. On a new channel publish to a nonexistent named exchange with confirmation mode enabled. Expect a channel exception, typically 404 for this case. Inspect the channel close reason before opening a replacement. A routing miss leaves the exchange available. Changing retries cannot create the missing exchange. Compare a permission denial in [[RabbitMQ Connections and Access Boundaries#Run the negative test]].
+
+A payment service sends an audit event to two destinations. The audit queue exists but the invoice queue binding was removed. Mandatory routing succeeds because one queue matched. The invariant here is **both named destinations**, stronger than **at least one**. Give each destination its own tracked handoff or reconcile expected event IDs against each receiver. An alternate exchange can collect otherwise unroutable traffic for inspection. If that fallback routes the message, mandatory returns alone no longer tell you the intended route failed. Alert on fallback arrivals.
+
+## Preserve uncertainty across a crash
+
+#level/senior
+
+Imagine sends 61, 62 and 63 on one channel. A cumulative confirmation through 62 settles the first two. The network closes before 63 is resolved. The broker may already hold it. A new channel has its own sequence numbers. Correlate sequence with channel lifetime and a stable application ID.[^focus]
+
+> [!ai] Added context, not from a source
+> In the order database store pending event `print:42:v1` alongside the accepted order. A publisher marks it delivered to messaging after successful routing and confirmation. On a return retain the payload, repair the binding and send to the correct shop. On an unknown outcome retry the same event ID. The printer records completion by this ID and distinguishes it from a deliberate reprint, which gets a new operation ID. If the device prints before its completion record is durable, reconciliation still needs device evidence or a person.
+
+Waiting one response at a time is easy to reason about. At a hypothetical ten milliseconds per reply, serial publication takes about one second for 100 tickets, ignoring other work. Keeping ten unresolved publications in flight can overlap waits. It requires bounded tracking of returns, positive and negative confirmations and connection loss. A single all-or-nothing batch retry repeats already accepted jobs. For a low-volume medical notification, a simpler synchronous path with durable pending records may justify the latency. For a telemetry feed, asynchronous confirmation and bounded memory are often worth the complexity.
+
+## Check yourself
+
+1. Add a second queue bound only to `store.7`. Predict both ready counts after the sample, then remove only the printer binding. What should the publisher report?
+2. The order database says pending, a printer receipt exists and the publisher crashed. Propose a recovery and a test that prevents a second physical print in the ordinary completed case. What remains unknowable?
+
+> [!tip]- Hint
+> A return reports a failure to route anywhere. A device receipt can describe physical work more precisely than a broker reply.
+
+> [!success]- Worked solution
+> In a fresh run each matching queue has one ready copy. On another fresh run with only the new queue bound the publisher still succeeds for shop 7, and the printer queue is empty. Reconcile expected recipients. For the crash case, correlate the printer’s durable receipt with the same operation, then complete the pending record or allow a deduplicated retry. Interrupt the publisher immediately after sending and check a single receipt survives both attempts. If the device loses its own acknowledgement after printing, the absence of a receipt proves little. See [[RabbitMQ Acknowledgements and Retries#Survive a second delivery]].
+
+[^run]: [[src 2026-12-29 rabbitmq production workflows#Local evidence]]
+
+[^focus]: [[src 2026-12-29 rabbitmq production workflows#Publishers]]
+
+> [!lesson-nav] RabbitMQ · 5 of 10
+> [[RabbitMQ Worker Capacity and Recovery|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ Poison Messages and Dead Letters|Next → Poison Messages and Dead Letters]]

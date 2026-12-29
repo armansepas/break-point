@@ -1,0 +1,156 @@
+---
+id: node-backend/https-and-http2
+title: "Node Backend HTTPS and HTTP2"
+description: "Negotiate two web protocols on one local TLS listener, trace trust failures and drain a multiplexed session."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend HTTPS and HTTP2
+
+## 80/20
+
+HTTPS protects HTTP with TLS. A certificate must be trusted and match the intended service name. One TLS listener can negotiate HTTP/2 or serve HTTP/1.1 when fallback is explicitly enabled.[^focus]
+
+A phone loads the menu. A legacy terminal cannot. Both point at the same host and port. Before editing a route, separate connecting to a machine, verifying the service and choosing the language used over that connection.
+
+## Follow the handshake
+
+A client can reach `127.0.0.1` and still expect the service named localhost. The IP selects a network destination. The intended name is what the client must check against the [[Networking TLS and Certificates#A certificate belongs to a name|certificate]]. A locally trusted certificate for localhost does not automatically cover an IP address.
+
+During TLS, the client can send the intended hostname through SNI, the server name indication, so one listener can select a certificate. ALPN, application-layer protocol negotiation, lets the endpoints select a supported protocol such as `h2`. These decisions answer different questions. Correct certificate selection does not guarantee a mutual application protocol.[^ref]
+
+After negotiation, HTTP/2 can carry several request and reply streams inside one session. Each has its own identifier. A slow application operation on one stream need not prevent replying on another. A lost TCP segment can still affect the shared connection. See [[Networking HTTP Versions#Two downloads share a lost packet|the two-download trace]].
+
+## Speak both protocols
+
+One server can use Node's compatibility request and response objects for both versions. Two paths on one HTTP/2 session return 2.0. A separate HTTPS client uses HTTP/1.1.[^ref]
+
+Create a private disposable directory on Linux. With OpenSSL 4.1.1 run these commands there. The private key is deliberately unencrypted for this short-lived local test. Keep it outside repositories, never reuse it and delete the directory afterwards.
+
+```bash
+umask 077
+openssl req -x509 -newkey rsa:2048 -noenc -days 1   -subj /CN=localhost -addext subjectAltName=DNS:localhost   -keyout key.pem -out cert.pem
+```
+
+Save the following as `transport.mjs` there and run `node transport.mjs` with Node 24.22.3. Port zero asks the operating system to choose an available port. The bind address keeps traffic on this computer. Both clients explicitly trust the test certificate and request localhost as the server name.
+
+```js
+import { readFileSync } from 'node:fs'
+import { createSecureServer, connect } from 'node:http2'
+import { get } from 'node:https'
+import { once } from 'node:events'
+import { text } from 'node:stream/consumers'
+
+const cert = readFileSync('cert.pem')
+const key = readFileSync('key.pem')
+const server = createSecureServer({ key, cert, allowHTTP1: true },
+  (req, res) => res.end(req.httpVersion + ' ' + req.url))
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const origin = 'https://127.0.0.1:' + server.address().port
+const session = connect(origin, { ca: cert, servername: 'localhost' })
+try {
+  await once(session, 'connect')
+  console.log(session.alpnProtocol)
+  const replies = ['/menu', '/stock'].map(path =>
+    text(session.request({ ':path': path }, { endStream: true })))
+  console.log(await Promise.all(replies))
+  const request = get(origin + '/legacy',
+    { ca: cert, servername: 'localhost', agent: false })
+  const [response] = await once(request, 'response')
+  console.log(await text(response))
+} finally {
+  session.destroy()
+  server.close()
+}
+```
+
+Expect `h2`, then `['2.0 /menu', '2.0 /stock']`, then `1.1 /legacy`. The two requests use a pseudo-header called `:path` to specify their targets. Promise.all preserves input order, so the printed order tells you nothing about which response arrived first. Consume or cancel every stream. The demo destroys the session only after both small bodies are consumed.
+
+## Diagnose by the last successful step
+
+A refusal before TLS suggests no reachable listener at the selected address and port. A name error after receiving the certificate means the client reached a TLS peer. A 404 came from an HTTP responder, so inspect routing and which responder handled the request.
+
+#level/mid
+
+| Change in the isolated lab | Evidence to collect | Repair |
+| --- | --- | --- |
+| Remove the local CA from the first client | Trust verification fails before a route runs | Configure the intended trust chain |
+| Set the first servername to `other.invalid` | Name verification fails despite local trust | Restore the intended name or provision the right certificate |
+| Turn off `allowHTTP1` | Compare the first two successful streams with the legacy client's failure | Offer compatible fallback or upgrade that client |
+| Change `/menu` to `/missing` | The path is echoed with success | Add a route decision if this should return 404 |
+
+Keep certificate verification enabled. Exact error wording varies with the TLS library and how a peer closes a connection. Record the failure phase, negotiated protocol and sanitized error code. The echo handler routes everything successfully by design. A working handshake cannot prove that an order endpoint exists.
+
+## Put termination in the right place
+
+TLS termination is where the protected connection ends. A proxy might speak HTTP/2 to a browser and HTTP/1.1 to this Node application. Observing 1.1 in Node says nothing definitive about the browser-facing leg.
+
+#level/senior
+
+At a proxy, central certificate renewal and connection policies can simplify many services. Restrict direct access to the upstream and accept forwarding metadata only from a trusted boundary. Decide whether that hop also needs TLS. At the application, direct termination gives access to session details and requires the app to manage keys, renewals and connection limits. Test fresh connections after a rotation as well as long-lived sessions.
+
+The compatibility API suits ordinary routes. For stream-level control use the native session and stream events, inspect stream errors and keep ownership clear. Avoid registering two independent responders for the same request. HTTP/2 forbids HTTP/1 connection-specific headers such as Connection. A reverse proxy translating protocols needs to handle those differences.[^ref]
+
+Limit simultaneous streams and total work separately. One connection can hold many operations. A peer's protocol limit does not reserve database capacity. On shutdown, stop new sessions, ask existing sessions to close gracefully and enforce a deadline for stragglers. A GOAWAY frame identifies a boundary for processing streams. A lost session can leave an accepted write without a reply. Reconcile writes by stable operation ID before retrying.[^ref]
+
+## Prove the service name check with a second client
+
+A desktop sync client and a printer reach the same IP. The desktop is configured with localhost and the printer with printer.invalid. Both trust the same local test certificate. Start from the [Node secure server example](https://nodejs.org/docs/v24.22.3/api/http2.html), then exercise a second TLS client before any HTTP request is possible.
+
+Save as `names.mjs` beside the private test certificate and run `node names.mjs` before discarding the directory. The local server and explicit CA are identical for both attempts. Only the name changes.
+
+```js
+import { createServer, connect } from 'node:tls'
+import { readFileSync } from 'node:fs'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+const cert = readFileSync('cert.pem')
+const server = createServer({ cert, key: readFileSync('key.pem') }, socket => socket.end())
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+async function check(servername) {
+  const socket = connect({ host: '127.0.0.1', port: server.address().port,
+    ca: cert, servername })
+  try {
+    await once(socket, 'secureConnect')
+    assert.equal(socket.authorized, true)
+  } finally { socket.destroy() }
+}
+try {
+  await check('localhost')
+  await assert.rejects(check('printer.invalid'), { code: 'ERR_TLS_CERT_ALTNAME_INVALID' })
+  console.log('one verified name, one rejected name')
+} finally { server.close() }
+```
+
+The printer fails even though the same certificate is trusted. Routing changes cannot help because no HTTP path has been sent. If the configured service really is localhost, correct the client's name. If the product has moved to another service name, provision the matching certificate first and check a fresh connection before switching clients. Retest the deliberately wrong name as a negative control. A fix that accepts both names without changing the certificate probably bypassed verification.
+
+## Separate protocol success from application success
+
+A customer sees successful `/menu` and a reset `/order` on the same session. Can the client infer that the order was never stored?
+
+> [!success]- Locate the commit
+> The menu proves that transport worked for that stream. The order may have committed before its stream reset. Look up the receipt under the original order identifier. Repeating an effect requires the protection exercised by [[Node Backend Capstone - One Ticket After a Retry#Interrupt checkout|the checkout lab]].
+
+A server admits twenty connections and expects at most twenty expensive operations. Where does the arithmetic fail?
+
+> [!success]- Count streams and work
+> If each of twenty sessions has ten active requests, there may be 200 operations. Even an HTTP/1 connection cap says little about multiple application tasks per request. Add a bounded job gate and test one noisy client alongside a small health request.
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Transport]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Transport]]
+
+> [!lesson-nav] Node Backend · 19 of 25
+> [[Node Backend Worker Pools and Processes|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Live Updates and Reconnects|Next → Live Updates and Reconnects]]

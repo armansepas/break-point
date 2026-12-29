@@ -1,0 +1,256 @@
+---
+id: hono/interview/service-operations
+title: "Hono Interview - Service Operations"
+description: "Diagnose payload, deadline, cache, correlation, rendering and rollout failures with measurable checks."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+questions: 16
+---
+
+Try each case aloud, predict an observable result and name a counterexample before opening the answer. All cases use [[_Hono|the Hono 5.0.6 track]].[^focus]
+
+## Easy
+
+### Q1 · easy · Does a four-byte limit accept three UTF-8 copies of é?
+
+> [!tip]- Hint
+> Count encoded bytes instead of visible characters.
+
+> [!success]- Answer
+> **Short answer:** No. These three letters use six bytes.
+>
+> **Why:** Two copies take exactly four bytes and pass. A third exceeds the limit and can produce 413.
+>
+> **Common wrong answer:** Three displayed characters always occupy three bytes.
+>
+> **Learn it:** [[Hono Payloads and Deadlines#Bound a body before reading it]]
+
+### Q2 · easy · A second GET gets 304. Was the database skipped?
+
+> [!tip]- Hint
+> Find the point where the tag is computed.
+
+> [!success]- Answer
+> **Short answer:** A 304 proves conditional reuse, not that origin work was skipped.
+>
+> **Why:** The example builds the result twice and then compares the tag. The second body is omitted despite two handler calls.
+>
+> **Common wrong answer:** Every 304 is a storage cache hit.
+>
+> **Learn it:** [[Hono Caching and Compression#Compare representations]]
+
+### Q3 · easy · Does an accepted X-Request-Id prove who signed in?
+
+> [!tip]- Hint
+> Try the same value on two requests.
+
+> [!success]- Answer
+> **Short answer:** No. The field correlates observations and may come from a caller.
+>
+> **Why:** Two callers can send the same syntactically valid ID. Establish identity separately.
+>
+> **Common wrong answer:** A UUID-shaped value authenticates a person.
+>
+> **Learn it:** [[Hono Observability and Context#Pair log lines with a request]]
+
+### Q4 · easy · With default order, a valid French query and a German cookie, which wins?
+
+> [!tip]- Hint
+> List the candidate sources in order.
+
+> [!success]- Answer
+> **Short answer:** French wins if supported.
+>
+> **Why:** The first successful detector stops the search. Change the query to an unsupported language and the cookie can win.
+>
+> **Common wrong answer:** The browser's header always overrides explicit preferences.
+>
+> **Learn it:** [[Hono Rendering and Language#Decide which language wins]]
+
+## Medium
+
+### Q5 · medium · The JSON body has count as a string. Which layer should reject it? #level/mid
+
+> [!tip]- Hint
+> Separate grammar from application meaning.
+
+> [!success]- Answer
+> **Short answer:** The shape validator rejects it after successful parsing.
+>
+> **Why:** The string is valid JSON. Integer validation prevents it from reaching the packing operation.
+>
+> **Common wrong answer:** A JSON parser enforces the business range.
+>
+> **Learn it:** [[Hono Payloads and Deadlines#Validate the value the handler will use]]
+
+### Q6 · medium · Why is a French request served English after a warm English visit? #level/mid
+
+> [!tip]- Hint
+> Count builds and inspect the selected key.
+
+> [!success]- Answer
+> **Short answer:** A shared key may omit the language input. Include the real selector and invalidate incorrect entries.
+>
+> **Why:** The second request can return before its language-aware handler runs. Repeat in both orders and inspect bodies.
+>
+> **Common wrong answer:** Changing the expiration time fixes a missing key dimension.
+>
+> **Learn it:** [[Hono Caching and Compression#Choose a cache identity]]
+
+### Q7 · medium · A helper works in a request but fails in a detached worker. What must cross the boundary? #level/mid
+
+> [!tip]- Hint
+> Locate where AsyncLocalStorage is installed.
+
+> [!success]- Answer
+> **Short answer:** Pass the minimal required metadata with the job.
+>
+> **Why:** The worker in another process has no prior HTTP context. Explicit correlation survives that transition.
+>
+> **Common wrong answer:** A globally imported helper can recover any user's last request.
+>
+> **Learn it:** [[Hono Observability and Context#Keep concurrent work separate]]
+
+### Q8 · medium · Why does a parameter with value false still enable formatted JSON? #level/mid
+
+> [!tip]- Hint
+> Compare a missing key with a nonempty string.
+
+> [!success]- Answer
+> **Short answer:** The literal string false is truthy. Remove the query key to disable it.
+>
+> **Why:** The middleware also accepts the empty switch. Try no parameter, an empty value and the literal false, comparing bytes.
+>
+> **Common wrong answer:** The query parser always converts strings to booleans.
+>
+> **Learn it:** [[Hono Rendering and Language#Format JSON deliberately]]
+
+### Q9 · medium · Why can a small text body still get compressed under a large threshold? #level/mid
+
+> [!tip]- Hint
+> Inspect the length available before transformation.
+
+> [!success]- Answer
+> **Short answer:** A missing Content-Length can prevent the early size check.
+>
+> **Why:** The implementation tests a known length without buffering the entire response merely to measure it. Add the exact byte length and compare.
+>
+> **Common wrong answer:** A threshold forces a full pre-scan.
+>
+> **Learn it:** [[Hono Caching and Compression#Compress an eligible response]]
+
+## Hard
+
+### Q10 · hard · A print request timed out. How can you prove the printer might still run? #level/senior
+
+> [!tip]- Hint
+> Hold the operation on a manually released promise.
+
+> [!success]- Answer
+> **Short answer:** Record the 504, release the pending operation and inspect the effect ledger.
+>
+> **Why:** The timer wins the response race while the continuation can still complete. A callback that honors cancellation behaves differently.
+>
+> **Common wrong answer:** A response timeout cancels every promise.
+>
+> **Learn it:** [[Hono Payloads and Deadlines#Time the response and the work separately]]
+
+### Q11 · hard · Two phase durations add to more than total. Is the timer wrong? #level/senior
+
+> [!tip]- Hint
+> Draw overlapping intervals.
+
+> [!success]- Answer
+> **Short answer:** Parallel phases can overlap. Compare start and end times before adding durations.
+>
+> **Why:** Two phases lasting 40 and 60 milliseconds can both fit in a 65-millisecond interval. Summing counts the overlap twice.
+>
+> **Common wrong answer:** Total elapsed time must always equal the sum of every measured branch.
+>
+> **Learn it:** [[Hono Observability and Context#Measure phases without promising a latency]]
+
+### Q12 · hard · A heading translates but its surrounding language attribute disappeared. What changed? #level/senior
+
+> [!tip]- Hint
+> Check whether a nested component renders the previous Layout.
+
+> [!success]- Answer
+> **Short answer:** The inner renderer may have replaced the outer document.
+>
+> **Why:** Nested content can render normally even when the parent shell is absent. Assert both the heading and the document language.
+>
+> **Common wrong answer:** A translated heading proves the whole document is correct.
+>
+> **Learn it:** [[Hono Rendering and Language#Render the selected page]]
+
+### Q13 · hard · Why does a single-process duplicate test miss a multi-replica race? #level/senior
+
+> [!tip]- Hint
+> Find the moment between the shared lookup and insertion.
+
+> [!success]- Answer
+> **Short answer:** Each process has its own memory. Use a shared storage constraint and transactional acceptance.
+>
+> **Why:** Two replicas can both observe absence and enqueue separate jobs. Exercise simultaneous submissions against the real persistence boundary.
+>
+> **Common wrong answer:** A local Map guarantees durable uniqueness.
+>
+> **Learn it:** [[Hono Scenario - The Slow Partner Import#Build the contract locally]]
+
+## Expert
+
+### Q14 · expert · Why can a private response header fail to prevent a previous shared hit? #level/senior
+
+> [!tip]- Hint
+> Follow the order between lookup and handler.
+
+> [!success]- Answer
+> **Short answer:** A warm cache can return before the private handler sets any header. Exclude private routes from shared lookup.
+>
+> **Why:** A previous public entry under a colliding key can answer immediately. Test cookie-bearing requests in both visit orders.
+>
+> **Common wrong answer:** Adding no-store inside the skipped handler always fixes existing hits.
+>
+> **Learn it:** [[Hono Caching and Compression#When to bypass storage]]
+
+### Q15 · expert · A streaming test reads complete HTML quickly. Does it prove earlier first paint? #level/senior
+
+> [!tip]- Hint
+> Identify what reading the entire response measures.
+
+> [!success]- Answer
+> **Short answer:** No. Measure chunk arrival and browser rendering through the actual proxy.
+>
+> **Why:** Buffered and streamed programs can finish with identical bytes. A middle layer can collect everything before delivery.
+>
+> **Common wrong answer:** A successful text comparison certifies progressive rendering.
+>
+> **Learn it:** [[Hono Rendering and Language#Choose a complete document or a stream]]
+
+### Q16 · expert · Why might users appear signed out throughout a v5 canary despite an unchanged secret? #level/senior
+
+> [!tip]- Hint
+> Compare old and new signed-cookie contracts.
+
+> [!success]- Answer
+> **Short answer:** The new contract also binds the cookie name. Existing signed values may require reauthentication and reissue.
+>
+> **Why:** Reproduce with authorized old sessions on both builds, preserve account identity and plan mixed-version handling.
+>
+> **Common wrong answer:** An unchanged signing secret guarantees identical cookie compatibility.
+>
+> **Learn it:** [[Hono What Is New#Plan a session transition]]
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Body Limit Middleware, Timeout Middleware, Cache Middleware, ETag Middleware, Compress Middleware, Request ID Middleware, Logger Middleware, Context Storage Middleware, Language Middleware, Server-Timing Middleware, JSX Renderer Middleware, Pretty JSON Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono Interview · 2 of 2
+> [[Hono Interview - Request Decisions|← Previous]] · [[_Hono Interview|Interview map]] · [[_Auth Concepts|Next → Auth Concepts]]

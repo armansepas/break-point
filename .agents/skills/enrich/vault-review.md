@@ -388,6 +388,19 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Node Backend
 
+- `node-backend/interview/runtime-decisions` · Draft added — Node Backend Interview - Runtime Decisions · see topic map for practice. Independent review pending.
+- `node-backend/buffers-and-text-boundaries` · Draft added — Node Backend Buffers and Text Boundaries · see topic map for practice. Independent review pending.
+- `node-backend/diagnostics-and-profiling` · Draft added — Node Backend Diagnostics and Profiling · see topic map for practice. Independent review pending.
+- `node-backend/events-and-request-context` · Draft added — Node Backend Events and Request Context · see topic map for practice. Independent review pending.
+- `node-backend/files-and-atomic-publication` · Draft added — Node Backend Files and Atomic Publication · see topic map for practice. Independent review pending.
+- `node-backend/https-and-http2` · Draft added — Node Backend HTTPS and HTTP2 · see topic map for practice. Independent review pending.
+- `node-backend/live-updates-and-reconnects` · Draft added — Node Backend Live Updates and Reconnects · see topic map for practice. Independent review pending.
+- `node-backend/packaging-and-releases` · Draft added — Node Backend Packaging and Releases · see topic map for practice. Independent review pending.
+- `node-backend/permissions-and-resource-budgets` · Draft added — Node Backend Permissions and Resource Budgets · see topic map for practice. Independent review pending.
+- `node-backend/sqlite-contention` · Draft added — Node Backend SQLite Contention · see topic map for practice. Independent review pending.
+- `node-backend/scenario-recover-a-live-kitchen` · Draft added — Node Backend Scenario - Recover a Live Kitchen · see topic map for practice. Independent review pending.
+- `node-backend/worker-pools-and-processes` · Draft added — Node Backend Worker Pools and Processes · see topic map for practice. Independent review pending.
+
 - `node-backend/one-ticket-after-a-retry` · Applied practice — Separate confirmation from consumption
 
 - `node-backend/worker-threads` · Applied practice — A delayed result belongs to an earlier job
@@ -920,6 +933,8 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Next.js
 
+- `nextjs/post-requests-and-live-receipts` · Draft added — Next.js POST Requests and Live Receipts · see topic map for practice. Independent review pending.
+
 - `nextjs/interview/olive-kitchen` · Unread
 - `nextjs/interview/index` · Unread
 - `nextjs/caching-and-revalidation` · Applied practice — Refresh a price everywhere
@@ -1003,6 +1018,13 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## RabbitMQ
 
+- `rabbitmq/interview/production-workflows` · Draft added — RabbitMQ Interview - Production Workflows · see topic map for practice. Independent review pending.
+- `rabbitmq/connections-and-access-boundaries` · Draft added — RabbitMQ Connections and Access Boundaries · see topic map for practice. Independent review pending.
+- `rabbitmq/poison-messages-and-dead-letters` · Draft added — RabbitMQ Poison Messages and Dead Letters · see topic map for practice. Independent review pending.
+- `rabbitmq/publisher-confirms-and-returns` · Draft added — RabbitMQ Publisher Confirms and Returns · see topic map for practice. Independent review pending.
+- `rabbitmq/quorum-queues-and-streams` · Draft added — RabbitMQ Quorum Queues and Streams · see topic map for practice. Independent review pending.
+- `rabbitmq/scenario-recover-a-backlog` · Draft added — RabbitMQ Scenario - Recover a Backlog · see topic map for practice. Independent review pending.
+
 - `rabbitmq/interview/kitchen-work` · Unread
 - `rabbitmq/interview/index` · Unread
 - `rabbitmq/acknowledgements-and-retries` · Applied practice — Distinguish a duplicate from a second meal
@@ -1013,6 +1035,15 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `rabbitmq/index` · Map links added
 
 ## Kafka
+
+- `kafka/interview/production-workflows` · Draft added — Kafka Interview - Production Workflows · see topic map for practice. Independent review pending.
+- `kafka/connect-pipelines` · Draft added — Kafka Connect Pipelines · see topic map for practice. Independent review pending.
+- `kafka/consumer-rebalances-and-transactions` · Draft added — Kafka Consumer Rebalances and Transactions · see topic map for practice. Independent review pending.
+- `kafka/controllers-and-storage` · Draft added — Kafka Controllers and Storage · see topic map for practice. Independent review pending.
+- `kafka/listeners-and-access-control` · Draft added — Kafka Listeners and Access Control · see topic map for practice. Independent review pending.
+- `kafka/producer-batches-and-deadlines` · Draft added — Kafka Producer Batches and Deadlines · see topic map for practice. Independent review pending.
+- `kafka/scenario-recover-a-stalled-pipeline` · Draft added — Kafka Scenario - Recover a Stalled Pipeline · see topic map for practice. Independent review pending.
+- `kafka/streams-windows-and-state` · Draft added — Kafka Streams Windows and State · see topic map for practice. Independent review pending.
 
 - `kafka/replication-and-acknowledgements` · Applied practice — Count availability across two partitions
 - `kafka/compaction-and-tombstones` · Applied practice — Rebuild from snapshots or changes
@@ -1025,3 +1056,21 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `kafka/replay-and-delivery-guarantees` · Applied practice — Separate a replay from a second side effect
 - `kafka/what-is-new` · Applied practice — Distinguish an upgrade check from a clean installation
 - `kafka/index` · Map links added
+
+## Hono
+
+- `hono/browser-boundaries` · Draft added — Hono Browser Boundaries · see topic map for practice. Independent review pending.
+- `hono/caching-and-compression` · Draft added — Hono Caching and Compression · see topic map for practice. Independent review pending.
+- `hono/capstone-two-doors-to-one-kitchen` · Draft added — Hono Capstone - Two Doors to One Kitchen · see topic map for practice. Independent review pending.
+- `hono/identity-and-access` · Draft added — Hono Identity and Access · see topic map for practice. Independent review pending.
+- `hono/observability-and-context` · Draft added — Hono Observability and Context · see topic map for practice. Independent review pending.
+- `hono/payloads-and-deadlines` · Draft added — Hono Payloads and Deadlines · see topic map for practice. Independent review pending.
+- `hono/rendering-and-language` · Draft added — Hono Rendering and Language · see topic map for practice. Independent review pending.
+- `hono/request-lifecycle` · Draft added — Hono Request Lifecycle · see topic map for practice. Independent review pending.
+- `hono/route-composition` · Draft added — Hono Route Composition · see topic map for practice. Independent review pending.
+- `hono/scenario-the-slow-partner-import` · Draft added — Hono Scenario - The Slow Partner Import · see topic map for practice. Independent review pending.
+- `hono/what-is-new` · Draft added — Hono What Is New · see topic map for practice. Independent review pending.
+- `hono/interview/request-decisions` · Draft added — Hono Interview - Request Decisions · see topic map for practice. Independent review pending.
+- `hono/interview/service-operations` · Draft added — Hono Interview - Service Operations · see topic map for practice. Independent review pending.
+- `hono/interview/index` · Draft added — _Hono Interview · see topic map for practice. Independent review pending.
+- `hono/index` · Draft added — _Hono · see topic map for practice. Independent review pending.

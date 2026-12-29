@@ -1,0 +1,117 @@
+---
+id: kafka/connect-pipelines
+title: "Kafka Connect Pipelines"
+description: "A connector can read three lines successfully while the reporting service writes no rows. Trace the source cursor, Kafka records and destination commits separately."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 kafka production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [kafka, enriched, howto]
+---
+
+# Kafka Connect Pipelines
+
+## 80/20
+
+A connector can read three lines successfully while the reporting service writes no rows. Trace the source cursor, Kafka records and destination commits separately.[^focus] [Check yourself](#check-yourself)
+
+The old till appends a line to a receipt file. The reporting team wants those receipts in Kafka without changing the till. Start with an input whose complete history fits on paper. Later replace it with a database and ask which guarantees survive.
+
+## Separate the moving parts
+
+A **source** brings a change into Kafka. A **sink** takes one out. A file source reading `r1` and a database sink writing receipt `r1` operate independently. Their only shared evidence may be a [[Kafka First Order Stream#Read the result|record at a known offset]].[^focus]
+
+A worker is the process hosting the plugins. A connector examines the job and divides it into tasks. Each task does the copying. A converter turns a value into bytes on the way into Kafka or interprets those bytes on the way out. A transformation changes one record, for example renaming an old field before delivery. A running worker proves surprisingly little about a failed task.
+
+Draw the three positions before proceeding.
+
+```text
+file   r1\n r2\n r3\n   source remembers a position in the file
+Kafka   0   1   2       audit group may resume at 3
+table  r1  r2           final committed keys after a write failure
+```
+
+If audit reaches 3, can support promise all three rows are queryable? No. Audit is another reader. Even a sink's position needs interpretation against its own write and commit contract.
+
+## Load a real plugin
+
+A plugin is code the worker loads at startup. The image can contain a file named `connect-file-4.1.1.jar` and still report that it cannot find the connector. The search path matters.[^run]
+
+Use a fresh [[Kafka First Order Stream#Start an isolated broker|4.1.1 container]]. In its shell, run the following. The example uses one file, one worker and one partition so every record has only one possible path. A process in the background sends diagnostics to a file.
+
+```sh
+cd /opt/kafka/bin
+b=localhost:9092
+./kafka-topics.sh --bootstrap-server "$b" --create --topic receipts --partitions 1 --replication-factor 1
+printf 'r1\nr2\nr3\n' > /tmp/in.txt
+cat > /tmp/receipts.properties <<'END'
+name=file-receipts
+connector.class=org.apache.kafka.connect.file.FileStreamSourceConnector
+tasks.max=1
+file=/tmp/in.txt
+topic=receipts
+END
+sed -e 's@^offset.storage.file.filename=.*@offset.storage.file.filename=/tmp/file-offsets@' -e 's@^value.converter=.*@value.converter=org.apache.kafka.connect.storage.StringConverter@' /opt/kafka/config/connect-standalone.properties >/tmp/worker.properties
+echo "plugin.path=/opt/kafka/libs/connect-file-4.1.1.jar" >> /tmp/worker.properties
+./connect-standalone.sh /tmp/worker.properties /tmp/receipts.properties >/tmp/connect.log 2>&1 &
+pid=$!
+```
+
+The packaged worker already names the local broker. The substitutions select a disposable position file and a plain string representation so the consumer prints `r1`. The last property makes the example plugin discoverable. Check the log for startup errors with `tail -40 /tmp/connect.log`. Once the task starts, run these in the same shell.
+
+```sh
+./kafka-console-consumer.sh --bootstrap-server "$b" --topic receipts --group audit \
+  --from-beginning --max-messages 3 --timeout-ms 7000 --property print.offset=true
+./kafka-consumer-groups.sh --bootstrap-server "$b" --describe --group audit
+kill "$pid"
+wait "$pid"
+```
+
+Observed on the workshop image — offsets 0, 1, 2 carried r1, r2, r3. After audit exited, current and end both read 3. The group had no active members. That is expected for a finished command. A timeout with zero output calls for checking the worker log first. In the failing run, the available connectors included the mirror plugins and excluded the file plugin.[^run]
+
+## Rehearse a restart
+
+#level/mid
+
+A source resumes against a particular input. After three complete lines, appending a fourth to the same file gives a clean test. Replacing that file with a shorter one creates a different problem.
+
+Leave the position file alone. Append `printf 'r4\n' >> /tmp/in.txt`, then repeat only the launch and `pid=$!` lines. Use the same group, omit `--from-beginning`, and request one record. With the clean checkpoint intact, predict offset 3 carrying r4. Verify that the end is now 4. If it exceeds 4, inspect the actual sequence using a fresh reader. An early process death before checkpointing can leave already published lines eligible to return. Check the connector name, source path and offset file before editing any of them.
+
+Stop the worker with the last two commands. Exit and follow [[Kafka Replay and Delivery Guarantees#Clean up the workshop]]. The example plugin illustrates a cursor. A production log collector also needs explicit behavior for rotation, partial lines, encoding and files appearing on another machine.
+
+## Replace the file with a live store
+
+#level/senior
+
+A database with two rows both updated at 10:00 can defeat a query that remembers only a timestamp. Fetch one row, save 10:00, then ask for times strictly after 10:00. The second row disappears.
+
+> [!ai] Added context, not from a source
+> For a fixed snapshot, sort by time and immutable row ID, then resume after the pair. In a changing database a late commit can still appear behind that cursor. Compare a periodic overlap plus reconciliation with a connector reading the database change log from a consistent snapshot boundary. Check how long the database retains its log while the connector is offline. A large overlap costs reads and still needs a bound on lateness.
+
+Distributed workers coordinate through Kafka and keep configuration, positions and status in internal topics. Give a cluster distinct internal topics and group identity. Provision replication for actual broker count. A task ceiling of eight cannot parallelize a connector that can only assign one indivisible input. Inspect the REST status for the connector **and each task**, then read the first exception on the owning worker.[^focus]
+
+For an incompatible payload, preserve topic, partition, offset and the original bytes under restricted access. The sink may support a separate error topic for tolerated conversion errors. Deliberately decide whether later changes to the same order can pass a missing predecessor. A network outage affects good records too. Pausing and retrying after restoring connectivity preserves useful diagnostic evidence better than classifying the entire input as malformed.
+
+## Check yourself
+
+1. In the lab, remove the plugin path on a fresh worker and predict the first failed boundary. Give one command and one positive control.
+2. A sink has already inserted r3. It dies before recording progress. Design a retry that tolerates a repeated insert and still surfaces a corrected amount.
+
+> [!tip]- Hint
+> The worker names available classes in its error. For the database case, decide whether equal IDs mean equal payloads.
+
+> [!success]- Worked solution
+> Inspect `grep -i 'failed to find' /tmp/connect.log`, then restore the path and verify r1 at offset zero on a clean topic. Increasing the consumer timeout cannot install a plugin. For r3, commit a unique event ID and the business change in one database transaction. On conflict compare the stored payload or fingerprint. Ignore an identical repeat, flag a mismatched event and require a distinct correction carrying its own version. A blind overwrite hides corruption. See [[Kafka Replay and Delivery Guarantees#Compare two identifiers]].
+
+[^run]: [[src 2026-12-29 kafka production workflows#Local evidence]]
+
+[^focus]: [[src 2026-12-29 kafka production workflows#Connect]]
+
+> [!lesson-nav] Kafka · 9 of 14
+> [[Kafka Consumer Rebalances and Transactions|← Previous]] · [[_Kafka|Topic map]] · [[Kafka Streams Windows and State|Next → Streams Windows and State]]

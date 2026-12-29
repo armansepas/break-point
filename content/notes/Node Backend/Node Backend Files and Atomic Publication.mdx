@@ -1,0 +1,154 @@
+---
+id: node-backend/files-and-atomic-publication
+title: "Node Backend Files and Atomic Publication"
+description: "Publish a complete menu while old readers finish, recover from a failed write and distinguish visibility from durability."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend Files and Atomic Publication
+
+## 80/20
+
+Write a replacement under a private name and finish checking it before renaming it over the live file on the same local POSIX filesystem. An open reader may still see the previous file. Concurrent writers and power loss require separate decisions.[^focus]
+
+At noon, one screen reports broken JSON. Refreshing fixes it. The publisher wrote a valid menu, and the file looks correct now. Reconstruct what the reader could have seen between the open and the last write.
+
+## Follow a name and an open handle
+
+A path is a name used to find a file. An open handle is an ongoing connection to the file found at that moment. Open version 1, replace the name with version 3 and read through the old handle. On the local POSIX filesystem in this lab, that handle still reads 1.[^ref]
+
+Opening the live path with `w` can truncate it to zero bytes before replacement data arrives. A fresh reader could get empty text, half a [[Programming Fundamentals First Words#JSON|JSON document]] or everything. Awaiting the write in the publisher orders its own operations. Another program never awaited that [[Programming Fundamentals First Words#Promise|promise]]. A retry hides the symptom without closing the window.
+
+The alternative uses two names briefly. The public name keeps pointing to a whole document while the private file changes. A successful same-filesystem rename switches the public name in one operation. Here **atomic** describes what a lookup can observe at that name. Two separate lookups may legitimately see different versions.[^ref]
+
+## Fail just before publication
+
+Version 2 fails validation after the temporary file has been written. The reader still finds version 1. Version 3 passes, and old and new readers disagree for a good reason.
+
+Save as `publish.mjs` and run `node publish.mjs` on Node 24.22.3 in a local Linux scratch environment. The program creates and removes its own directory. The failure switch stands in for a real schema check.
+
+```js
+import { mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+
+const dir = await mkdtemp(join(tmpdir(), 'menu-'))
+const live = join(dir, 'menu.json')
+async function publish(version, fail = false) {
+  const tmp = join(dir, 'draft-' + version)
+  const file = await open(tmp, 'wx', 0o600)
+  let published = false
+  try {
+    try {
+      await file.writeFile(JSON.stringify({ version }))
+      await file.sync()
+    } finally { await file.close() }
+    if (fail) throw new Error('validation failed')
+    await rename(tmp, live)
+    published = true
+  } finally {
+    if (!published) await rm(tmp, { force: true })
+  }
+}
+try {
+  await writeFile(live, '{"version":1}')
+  const reader = await open(live, 'r')
+  try {
+    await assert.rejects(publish(2, true), /validation failed/)
+    assert.equal(JSON.parse(await readFile(live, 'utf8')).version, 1)
+    await publish(3)
+    console.log(await reader.readFile('utf8'), await readFile(live, 'utf8'))
+  } finally { await reader.close() }
+} finally { await rm(dir, { recursive: true, force: true }) }
+```
+
+The expected pair is `{"version":1} {"version":3}`. The first read through the handle happens after publication. Reading it twice without resetting its position could return empty text on the second read because the handle tracks progress. Reopen by name to ask for today's version.[^ref]
+
+The flag `wx` asks to create a file and fail if the name already exists. The successful open establishes which path this attempt may clean up. Moving the open inside an unconditional cleanup block could delete another writer's temporary file when the open fails. The mode `0o600` requests owner read and write access. Publishing also changes which file's permissions govern new opens. Check the service account that actually reads it.
+
+## Pick the right write pattern
+
+A report regenerated nightly can tolerate losing tonight's draft. An order ledger must decide whether each purchase committed. Those are different promises to make to a caller.
+
+#level/mid
+
+| Workload | Mechanism | Failure to test |
+| --- | --- | --- |
+| One menu read often | Stage, validate and replace | Reader opens immediately before rename |
+| Multi-gigabyte export | Stream to a private file, await completion and validate counts | Destination fills after the header |
+| Two writers decrementing inventory | Use a [[Programming Fundamentals First Words#Transaction|transaction]] and a conditional update | Both read the last unit |
+| Historical reports | Immutable versioned files and one current manifest | New manifest references a missing file |
+
+For a stream, follow [[Node Backend Streams#Pause an export without duplicating a row|backpressure]] through to completion. For two files such as menu and prices, replacing each independently permits a mixed pair. Publish versioned data first and replace a small manifest listing both names. A reader resolves the manifest once per operation. Retain old versions while readers still need them.
+
+## Survive a collision or restart
+
+Two valid drafts can still overwrite in the wrong order. If revision 9 starts first, revision 10 publishes first and 9 finishes last, fresh readers regress to 9. An atomic rename alone cannot compare revisions.
+
+#level/senior
+
+A single publisher can serialize work and reject stale revisions at its commit point. With multiple replicas, a local queue cannot protect a shared name. Move the revision decision into shared transactional storage, use immutable artifact names and let the committed row identify the active artifact. See [[Node Backend SQLite Contention#Upgrade a stale reader|a stale reader]]. A check followed by an unconditional rename leaves a race between those two operations.
+
+A clean close releases the handle. `sync()` asks the system to flush file data and metadata. Persistence of the new directory entry is another question. On systems supporting it, a crash-durability protocol may also require syncing the containing directory after rename. Verify storage guarantees on the deployment filesystem. The demonstration establishes visibility during ordinary execution. It never cuts power. A failure after rename but before confirmation has an uncertain outcome. Check the published revision before retrying.[^ref]
+
+Use a private directory and server-chosen identifiers. Joining a user-provided filename to a base directory alone cannot establish authority to read the target. Links and concurrent changes also matter. Keep untrusted writers out of the directory and restrict the service with [[Node Backend Permissions and Resource Budgets#Grant one file|a small permission set]].
+
+## Publish a catalogue and its search index
+
+The repository function `buildManifestAndMeta` in `packages/content-sdk/src/build-manifest.ts` writes a manifest and per-lesson JSON files. During a build with a separate deployment step, readers can remain on the previous site until the build succeeds. Imagine changing that arrangement to serve the output directory while generation is in progress. What would a reader see between the writes?
+
+Give the catalogue one lesson, T. At release 1 it lists T under its old title and its search result does too. At release 2 both must display the new title. Test all possible points where a reader could arrive. Run this independent simulation as `node releases.mjs`. It edits no repository data.
+
+```js
+import assert from 'node:assert/strict'
+const versions = new Map([[1, { card: 'old', search: 'old' }]])
+let current = 1
+const pinned = current
+versions.set(2, { card: 'new' })
+const read = version => {
+  const { card, search } = versions.get(version)
+  assert.equal(card, search, 'mixed or incomplete release')
+  return card
+}
+assert.throws(() => read(2), /mixed/)
+assert.equal(read(current), 'old')
+versions.get(2).search = 'new'
+current = 2
+assert.equal(read(pinned), 'old')
+assert.equal(read(current), 'new')
+console.log('both releases consistent')
+```
+
+A mistaken implementation reads the card through current before the switch and the search result through current afterwards. It observes old and new even though both releases are internally complete. Pin the revision in the page and use revision-specific asset URLs for its subsequent requests. Keep old assets available through the expected lifetime of previously served pages. A rollback can repoint the current revision while those immutable assets remain intact.
+
+The in-memory switch models what the publication operation must accomplish. Only the earlier filesystem lab tests a real rename. A remote object store or deployment platform needs its own documented conditional update and visibility guarantees. For an offline build where only completed output is exposed, adding a file-level synchronization protocol to every write may buy nothing.
+
+## Investigate an empty export
+
+Change the failure injection to occur immediately after `rename`, before `published = true`. Does an exception imply the old revision is live?
+
+> [!success]- Trace the irreversible step
+> The new path already resolves to version 2. Removing the old temporary name with force cannot undo the rename. The assertion expecting version 1 fails. Report an uncertain acknowledgement, inspect the live version and avoid an automatic rollback over a newer revision.
+
+Move the temporary directory to another mounted filesystem. A teammate suggests falling back to copying over the live name if the rename fails with `EXDEV`. How do you preserve the guarantee?
+
+> [!success]- Move the staging point
+> Copy into a fresh private file on the destination filesystem. Complete the checks there and only then replace the live entry. Interrupt the copy midway and verify that a concurrent reader can still parse the old document. Clean only files that the failed attempt owns.
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#File publication]]
+[^ref]: [[src 2026-12-29 node runtime field labs#File publication]]
+
+> [!lesson-nav] Node Backend · 15 of 25
+> [[Node Backend Buffers and Text Boundaries|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Events and Request Context|Next → Events and Request Context]]

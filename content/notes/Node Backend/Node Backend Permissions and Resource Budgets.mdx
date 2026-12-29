@@ -1,0 +1,154 @@
+---
+id: node-backend/permissions-and-resource-budgets
+title: "Node Backend Permissions and Resource Budgets"
+description: "Apply file permissions and independent body, time, concurrency and request budgets to a local service."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend Permissions and Resource Budgets
+
+## 80/20
+
+Limit the resources a trusted program can reach and separately limit the work it will accept. A read grant for one menu file cannot bound memory, stop a slow request or decide which customer owns a receipt.[^focus]
+
+A menu renderer needs one file. A typo makes it read the adjacent report. Later, a perfectly valid 400-byte request triggers a costly export and the whole service slows. Which failure could a filesystem rule prevent?
+
+## Grant one file
+
+A permission is authority granted to code. Under Node's opt-in Permission Model a process can be allowed to read `menu.txt` while opening another existing file raises `ERR_ACCESS_DENIED`. The operating system must also allow the open. A Node grant cannot override the account's filesystem restrictions.[^ref]
+
+Use an empty private directory on Linux with Node 24.22.3. Save the program below as `budget.mjs`. Create two harmless files and launch the program with a read grant for the absolute menu path. The quoted shell expression expands the current directory, preserving any spaces.
+
+```bash
+printf 'menu\n' > menu.txt
+printf 'demo\n' > other.txt
+node --permission --allow-fs-read="$PWD/menu.txt" budget.mjs
+```
+
+```js
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import assert from 'node:assert/strict'
+for (const name of ['menu.txt', 'other.txt']) {
+  const file = resolve(name)
+  console.log(name, process.permission.has('fs.read', file))
+  try { console.log((await readFile(file, 'utf8')).trim()) }
+  catch (e) {
+    if (e.code !== 'ERR_ACCESS_DENIED') throw e
+    console.log(e.code)
+  }
+}
+
+let active = 0
+async function admit(bytes, work) {
+  if (bytes > 1024) return 413
+  if (active >= 1) return 503
+  active++
+  try { await work(); return 200 }
+  finally { active-- }
+}
+let finish
+const held = new Promise(resolve => { finish = resolve })
+const first = admit(10, () => held)
+assert.equal(await admit(1025, () => {}), 413)
+assert.equal(await admit(10, () => {}), 503)
+finish()
+assert.equal(await first, 200)
+await assert.rejects(admit(10, () => { throw new Error('failed') }), /failed/)
+assert.equal(await admit(10, () => {}), 200)
+console.log('available', 1 - active)
+```
+
+Expect true and menu, then false and ERR_ACCESS_DENIED, then `available 1`. Substitute `other.txt` in the grant. The results swap. Grant the dedicated directory and both files become readable. Remove the directory afterwards. The entry script can execute under a narrow grant in this version. A module loading templates, helpers or dependencies may need additional explicit paths. Test from the actual deployment directory.[^ref]
+
+The model guards trusted code against unintended access. It cannot safely run arbitrary hostile code. A broad directory containing writable links or secrets defeats the purpose. Restrict the operating system identity, isolate data, avoid unnecessary subprocess and worker permissions, and test each required resource independently. Before enabling the policy in a service, exercise startup, fallback files, renewal, logging and shutdown. On a denied optional theme, serve a safe default. On a missing authorization policy, deny the operation and investigate.
+
+## Distinguish three kinds of refusal
+
+The first 10-byte request holds the only slot on a promise whose completion the test controls. The next request declares 1,025 bytes. It receives 413 before any slot check. A third request of 10 bytes receives 503 while the first is still active. After release, an exception in a new job still returns the slot through finally.
+
+#level/mid
+
+The lab takes a trusted measured length to isolate the scheduling question. In [[Node Backend HTTP Server#Read a request split across boundaries|an actual HTTP reader]], an incoming Content-Length can help reject obvious excess early. Count the bytes that actually arrive too. For three chunks of 400 bytes the running totals are 400, 800 and 1,200. Reject before retaining the third. If decompression is enabled, cap expanded bytes separately. Never read an unbounded body merely to decide whether it was too large.
+
+The check and increment run together before the first await on one JavaScript thread. Insert an await between them and two overlapping requests can both see zero. Remove finally and one exception can exhaust the pool forever. Replace the gate with two processes and each will happily admit one. If one upstream can only handle one globally, put the constraint at that shared boundary.
+
+## Allocate a fair rate
+
+A rate limit counts work per period. A concurrency limit counts unfinished work right now. A customer allowed 60 requests per minute can still start 60 at once if the policy allows that burst.
+
+#level/senior
+
+A fixed window resetting each minute is simple. With a limit of three, requests at 59.7, 59.8, 59.9 seconds followed by three just after 60 all pass. A token bucket instead stores credits up to a maximum. Start with three credits, refill one per 20 seconds, and spend one per request. After three near-simultaneous admissions almost no credit remains at the boundary. A full fourth credit becomes available about 20 seconds after the first spend. Use elapsed time and cap accumulated credit at three.
+
+Choose the key carefully. A school network can put many students behind one public address. A single account could use many addresses. Put a coarse connection budget before authentication and a finer tenant or account budget after it. At multiple replicas, local limits multiply. Central atomic accounting can enforce an aggregate quota at the cost of dependency latency. Specify whether a quota outage should block expensive writes or permit a bounded cached read.
+
+Return a clear retry policy for a caller exceeding its own quota, commonly 429. For general temporary capacity exhaustion the lab chooses 503. Send a meaningful Retry-After only when you can support it. A flood of immediate synchronized retries can extend the outage. Preserve request identifiers on retried effects. Contrast [[Node Backend Worker Pools and Processes#Size a waiting line|job admission]].
+
+## Separate receipt time from work time
+
+The server can receive headers promptly and then spend thirty seconds waiting on a partner. Lowering only the header deadline cannot shorten the partner wait.
+
+Use `headersTimeout` to bound receipt of headers, `requestTimeout` for receiving the request, and an application deadline for the work afterwards. A keep-alive idle timeout deals with waiting between requests. A timer firing in the application does not itself cancel a database query. Propagate cancellation where supported and account for abandoned work until it really stops. See [[Node Backend Fetch#A partner sends headers and then stalls|the stalled response]].[^ref]
+
+For a dashboard in a different web origin, [[Web Platform CORS and Preflight|CORS]] controls which browser scripts may read responses. Enforce identity and access on the server even for requests without an Origin header. A static public image can allow broad reading. A receipt response needs an explicit audience and private cache policy. Verify the error path also gets required response headers.
+
+## Implement a burst budget with a controlled clock
+
+A photo export is costly, but users often select three photos together. Allow three immediately and one additional operation every twenty seconds. The following fixture measures time in milliseconds and gives each user a separate bucket. It exercises the decision without sleeping for a minute.
+
+Save as `quota.mjs` and run `node quota.mjs`. The displayed clock belongs to the test server. Accepting a caller's timestamp would let the caller create credit.
+
+```js
+import assert from 'node:assert/strict'
+const users = new Map()
+function take(id, now) {
+  const s = users.get(id) ?? { tokens: 3, last: now }
+  if (now < s.last) throw new Error('time reversed')
+  s.tokens = Math.min(3, s.tokens + (now - s.last) / 20000)
+  s.last = now
+  users.set(id, s)
+  if (s.tokens < 1) return false
+  s.tokens--
+  return true
+}
+assert.deepEqual([1,2,3,4].map(() => take('A', 59999)), [true,true,true,false])
+assert.equal(take('A', 60000), false)
+assert.equal(take('B', 60000), true)
+assert.equal(take('A', 80000), true)
+assert.equal(take('A', 80000), false)
+console.log('no reset burst')
+```
+
+Changing the cap to one rejects the second simultaneous photo. Changing only the refill rate changes sustained volume without removing the initial burst. The Map is intentionally local and never evicts users. In a long-running service that becomes another resource risk. Expire idle buckets after they would fully refill, bound the key space and use a monotonic clock. If all replicas need a single quota, make the read, refill and spend one atomic operation at the shared owner. Replaying this same sequence across two uncoordinated replicas should expose the doubled initial allowance.
+
+A separate control protects the files touched by accepted exports. Compare the [Node 24 permission examples](https://nodejs.org/docs/v24.22.3/api/permissions.html) granting a single path with broad filesystem access. A quota still permits the first three operations, so a path bug in the first request remains a path bug. Keep the narrow grant from the renderer lab.
+
+## Diagnose a sudden refusal
+
+A deployment reports ERR_ACCESS_DENIED before its first request. The old release reads a bundled template. The new one loads a sibling locale directory. The menu path still passes its permission check. What is the smallest safe repair?
+
+> [!success]- Reproduce with the deployed layout
+> Capture the denied resource using synthetic data in an isolated replica. Test the exact locale files or a private read-only locale directory, keep the adjacent report denied, then canary the narrower grant. Roll back the template change if it requires opening a shared secrets directory. Raising request budgets cannot repair startup.
+
+Now a job times out after two seconds while its underlying operation continues for eight. Should the slot be freed at two?
+
+> [!success]- Count physical work
+> If the budget protects the upstream, retain occupancy until cancellation is confirmed or the operation finishes. Otherwise four successive two-second clients can leave four overlapping jobs. Return a timely client response, track orphan work, and test with a controllable fake upstream that ignores cancellation.
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Resource controls]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Resource controls]]
+
+> [!lesson-nav] Node Backend · 21 of 25
+> [[Node Backend Live Updates and Reconnects|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend SQLite Contention|Next → SQLite Contention]]

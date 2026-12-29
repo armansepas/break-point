@@ -1,0 +1,112 @@
+---
+id: rabbitmq/scenario-recover-a-backlog
+title: "RabbitMQ Scenario - Recover a Backlog"
+description: "Restore a print queue after a rollout, identify a blocked publisher and plan a regional handoff with testable evidence of completed jobs."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 rabbitmq production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, enriched, scenario]
+---
+
+# RabbitMQ Scenario - Recover a Backlog
+
+> [!ai] Teaching incident
+> These measurements are invented for a rehearsal. The small channel and delivery experiments linked below were run against RabbitMQ 4.4.2. The regional handoff is a paper exercise.
+
+At 18:00 a chain deploys a new label worker. Tickets arrive at ten per second. At 18:01 two shops report long waits. A deployer says the ready count just fell and wants to finish the rollout. Support needs a credible waiting estimate, operations needs to prevent duplicate prints, and no customer can lose a paid order.
+
+## Reconstruct work in flight
+
+A ready message is waiting in the broker. An unacknowledged message is already in a consumer’s hands. When a worker takes 20 tickets and completes none, ready falls by 20 and outstanding rises by 20. The sum is unchanged.[^focus]
+
+| Sample | Ready | Unacknowledged | Durable printer receipts since previous sample |
+| --- | --- | --- | --- |
+| 18:00:00 | 400 | 20 | — |
+| 18:00:10 | 300 | 200 | 20 |
+| 18:01:10 | 780 | 200 | 120 |
+
+At first assume one queue, a new unique publication per arrival, no expiry or dead-lettering, no duplicates, and one acknowledgement per completed print. Write the balance for each interval. Predict what happens over the next minute without intervention.
+
+> [!tip]- Hint
+> Count 100 new jobs over the first ten seconds. Where did the apparent improvement go?
+
+> [!success]- Worked solution
+> The first sample contains 420 outstanding jobs. Add 100 and subtract 20 to reach 500. The next minute adds 600 and subtracts 120 to reach 980. Only two prints per second complete. A further minute adds 480, leaving 1,460 outstanding. The first ready-count drop was a transfer into workers. See [[RabbitMQ Worker Capacity and Recovery#Count work in two places]].
+
+## Distinguish stalled work from missing work
+
+#level/mid
+
+Use the following read-only commands on a disposable workshop broker. Substitute the queue names you actually declared. If the workshop printer has no active subscription, zero consumers is expected. These commands observe RabbitMQ, while printer receipts must come from the application or device.
+
+```sh
+docker exec study-broker rabbitmqctl list_queues -p / \
+  name type messages_ready messages_unacknowledged consumers
+docker exec study-broker rabbitmqctl list_consumers -p /
+docker exec study-broker rabbitmq-diagnostics -q alarms
+```
+
+A high unacknowledged count near the total available prefetch can mean many useful concurrent operations or many tickets held behind a blocked call. Compare per-worker completion times with the device service. A high delivery rate but repeated small sets of message IDs suggests a retry loop. Inspect redelivery and failure headers using [[RabbitMQ Poison Messages and Dead Letters#Watch two counters diverge]]. If every queue is quiet while the database’s pending publisher rows grow, inspect [[RabbitMQ Connections and Access Boundaries#Separate silence from overload|blocked connections and alarms]].
+
+Now add evidence. Ten consumers each took 20 messages. Device latency is normal. The new build waits for a remote analytics response before acknowledging each print. Analytics is slow and the device log includes printed IDs whose workers still hold deliveries. Force-closing all channels at once can return already printed tickets for another attempt.
+
+1. Stop expanding the rollout. Keep the paid-order ledger and a snapshot of receipt IDs. Bound new admissions or publish an honest delay estimate.
+2. Drain one worker where possible. Route one replacement through a build that persists print completion and records pending analytics independently. Acknowledge only after that durable handoff.
+3. Reconcile a previously printed ID before printing a redelivery. A device that cannot confirm an uncertain outcome may require an operator. A queue flag cannot establish whether paper came out.
+4. Observe the canary’s completion rate, duplicate receipts, oldest ticket age and pending analytics backlog. Roll back the canary if acknowledged IDs lack durable receipts. Preserve uncertain jobs for review instead of dropping the queue.
+
+## Estimate recovery under new traffic
+
+A repaired pool completes 17 jobs per second against ten arrivals. Starting at 980, spare capacity is seven per second, so clearing the extra work takes 140 seconds if rates stay stable. That is a backlog estimate. A customer already near the head may finish earlier.
+
+```python
+from math import ceil
+def seconds_to_clear(backlog, incoming, completed):
+    if backlog == 0:
+        return 0
+    return None if completed <= incoming else ceil(backlog / (completed - incoming))
+
+assert seconds_to_clear(980, 10, 17) == 140
+assert seconds_to_clear(980, 17, 17) is None
+assert seconds_to_clear(980, 10, 12) == 490
+```
+
+If the analytics destination is still capped at two events per second, a repaired printer at 17 can create 15 pending analytics records per second during the recovery interval. Budget storage for 2,100 additional records over 140 seconds and continued growth afterward. Moving the wait into a separate table protects checkout only while that table has capacity and a recovery plan.
+
+## Transfer work across regions
+
+#level/senior
+
+The second region has available printers. The business permits transferring unopened jobs, but historical audit events must remain available to both sites. Pick a mechanism separately for each requirement.
+
+A **Shovel** consumes from a source and republishes to a destination. In dynamic configuration, the default `on-confirm` acknowledgement mode waits for destination confirmation before acknowledging source work. `on-publish` and `no-ack` offer weaker handoff evidence. If destination confirmation succeeds and the link dies before source acknowledgement, the transfer can repeat. First verify an actual matching destination queue and receipt. A publisher confirmation alone cannot prove the intended route.[^focus]
+
+For a controlled migration fence ordinary consumers on a bounded source queue, verify route and capacity in the destination and transfer a canary carrying a unique ID. Observe its destination receipt and source removal. Continue in bounded batches. Stop the link if mismatches emerge. Reconcile destination IDs before reopening the old path. Republishing every missing-looking source message during an ambiguous handoff can duplicate work.
+
+A federated exchange forwards relevant publications from an upstream according to downstream demand and bindings. A federated queue can draw work from upstream where consumers there are insufficient. These suit ongoing movement between sites. A historical reader that joins tomorrow needs retained data such as a [[RabbitMQ Quorum Queues and Streams#Compare two readers|stream with an explicit starting position]]. Exporting topology definitions preserves configuration and cannot supply yesterday’s message bodies. For an upgrade, separately rehearse restoring definitions, recovering retained data and maintaining replica majorities during rolling restarts.[^focus]
+
+## Make the decision
+
+Now the queue total falls by 400, but only 250 unique new receipts appear during a minute with no arrivals. The source queue is nearly empty. Give a decision, two competing explanations and a falsifiable acceptance test.
+
+> [!tip]- Hint
+> Count jobs that left this queue without finishing their original business task.
+
+> [!success]- Worked solution
+> Hold the rollout. The remaining 150 may have moved to a retry queue, been dead-lettered, crossed to another region or been acknowledged before printing. Compare original IDs against durable device receipts, all pending routes and transfer records. Require each expected ID to have one valid completion or a named outstanding owner. A duplicate in one set cannot cancel a missing ID in another. Rehearse the gap between destination confirmation and source acknowledgement with the same operation identity.
+
+## Thirty-second answer
+
+The system was falling behind by eight tickets a second even as ready count briefly fell. I would stop the rollout, preserve device receipts, separate slow analytics from printing and verify one repaired worker. At 17 completions against ten arrivals the backlog could clear in 140 seconds. I would reopen only after reconciling each job and checking the new analytics backlog.
+
+[^focus]: [[src 2026-12-29 rabbitmq production workflows#Recovery]]
+
+> [!lesson-nav] RabbitMQ · 9 of 10
+> [[RabbitMQ Connections and Access Boundaries|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ What Is New|Next → What Is New]]

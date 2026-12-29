@@ -1,0 +1,170 @@
+---
+id: hono/request-lifecycle
+title: "Hono Request Lifecycle"
+description: "Follow a request through nested middleware, early returns, handled errors and response replacement."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+A middleware function decides whether the next function runs. A museum ticket check can stop a visitor at the door with a 403. If the check passes, the exhibit handler can return a 200 and the outer attendance counter can record the finished status. Track both directions of the trip to explain which code actually ran.[^focus] [Check yourself](#check-yourself)
+
+## One request has one context
+
+A [[Programming Fundamentals First Words#Request|request]] such as `GET /exhibits/7` asks for one exhibit. A [[Programming Fundamentals First Words#Response|response]] such as `200` with the text `Moon rock` gives the result. Hono chooses a [[Scaling Saffron First Hono API#Match a Hono route|route by method and path]]. The handler is the function that produces that result. Middleware is another function registered along the way.
+
+Hono creates a context called `c` for this trip. Read a header with `c.req.header('X-Ticket')`, attach an already checked value with `c.set('gallery', 'space')`, and retrieve the same value with `c.get('gallery')`. A new visitor gets a new context. A variable outside the function, however, can be shared by many requests. If Mina starts a slow lookup and Oliver arrives meanwhile, a shared `currentVisitor` can switch to Oliver before Mina receives her answer.
+
+The second argument `next` is a [[Programming Fundamentals First Words#Callback|function Hono hands you]]. Calling it starts the rest of the matching chain. Its [[Programming Fundamentals Requests and Waiting#Promise|promise]] represents work that may finish later. `await next()` waits for that work, then the outer function resumes. Returning a response before calling it ends the trip inward. Middleware already waiting outside still resumes.[^focus]
+
+## Watch the chain unwind
+
+If a guard stops a visit, the outer counter still sees the denial. Change just the ticket and compare the exact sequence before worrying about a database, server or browser.
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
+import { poweredBy } from 'hono/powered-by'
+
+const app = new Hono()
+const trace = [] // one test at a time, never store visitor data here
+app.use(poweredBy())
+app.use(async (c, next) => {
+  trace.push('arrive')
+  await next()
+  trace.push(c.error ? 'handled' : 'normal', c.res.status)
+  c.header('X-Gallery-Log', 'recorded')
+})
+app.use('/exhibits/*', async (c, next) => {
+  trace.push('inspect')
+  if (c.req.header('X-Ticket') !== 'demo') return c.text('ticket required', 403)
+  c.set('gallery', 'space')
+  await next()
+  trace.push('leave')
+})
+app.get('/exhibits/:id', c => {
+  trace.push('exhibit')
+  if (c.req.param('id') !== '7') throw new HTTPException(404)
+  return c.text(c.get('gallery'))
+})
+app.onError((error, c) => error instanceof HTTPException
+  ? error.getResponse()
+  : c.text('unexpected failure', 500))
+
+for (const [id, ticket, expected] of [
+  ['7', 'none', ['arrive', 'inspect', 'normal', 403]],
+  ['7', 'demo', ['arrive', 'inspect', 'exhibit', 'leave', 'normal', 200]],
+  ['9', 'demo', ['arrive', 'inspect', 'exhibit', 'leave', 'handled', 404]]
+]) {
+  trace.length = 0
+  const res = await app.request('/exhibits/' + id, { headers: { 'X-Ticket': ticket } })
+  assert.deepEqual(trace, expected)
+  assert.equal(res.headers.get('X-Gallery-Log'), 'recorded')
+  assert.equal(res.headers.get('X-Powered-By'), 'Hono')
+  if (res.ok) assert.equal(await res.text(), 'space')
+}
+```
+
+`app.request` creates a local exchange. It passes through the real router. It cannot prove how a reverse proxy changes the incoming path. The literal demo ticket is a switch for tracing. Use [[Hono Identity and Access#Verify a caller and then check ownership|verified identities]] before trusting a user.
+
+Read row three inside out. Exhibit 9 throws. Hono sends the exception to `onError`, installs the returned 404, records `c.error` and resumes the guard. The guard logs `leave`. Finally the outer counter reads the error and status. Row one also produces a failure status, yet nothing threw. Counting only exceptions misses ticket denials. Counting every 404 as an outage confuses nonexistent art with server faults.
+
+## Who owns the response
+
+A downstream handler supplies the original body. To turn `200 space` into a maintenance page after a successful visit, explicitly replace `c.res`. A bare second return after `await next()` can leave the finalized response in place.[^focus] #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+const app = new Hono()
+app.use(async (c, next) => {
+  await next()
+  if (c.res.ok && c.req.query('closed') === 'yes') {
+    c.res = new Response('closed', {
+      status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' }
+    })
+    c.res.headers.delete('Content-Length')
+    c.res.headers.delete('ETag')
+  }
+})
+app.get('/', c => c.text('space'))
+assert.equal((await app.request('/')).status, 200)
+const closed = await app.request('/?closed=yes')
+assert.equal(closed.status, 503)
+assert.equal(await closed.text(), 'closed')
+```
+
+This demonstration still calls the exhibit. If the handler bills admission, replacing the receipt cannot undo the charge. Put planned closure before the handler. Use the outer position for decisions that actually need the result, such as recording latency, adding a header or transforming a successful representation. When bytes change, check old lengths, validators, content encoding, cookies and caching policy. See [[Hono Caching and Compression#Compare representations|how a validator identifies a representation]].
+
+`poweredBy()` labels the response. If an outer [[Hono Browser Boundaries#Set a response policy|secureHeaders]] removes the label after the inner layer sets it, the missing header is expected. Test the final response. Looking at the order of imports tells you nothing about execution.
+
+## Build a middleware factory
+
+A factory is a function that prepares another function. `requireGallery('space')` remembers a gallery name while each visitor still has an independent context. Use a factory when the rule is stable and the configuration varies across routes. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { createFactory } from 'hono/factory'
+const factory = createFactory()
+const requireGallery = expected => factory.createMiddleware(async (c, next) => {
+  if (c.get('gallery') !== expected) return c.text('wrong gallery', 403)
+  await next()
+})
+const app = factory.createApp()
+app.use(async (c, next) => {
+  c.set('gallery', 'space') // substitute a verified ticket lookup here
+  await next()
+})
+app.get('/moon', requireGallery('space'), c => c.text('moon'))
+app.get('/boats', requireGallery('sea'), c => c.text('boats'))
+assert.equal((await app.request('/moon')).status, 200)
+assert.equal((await app.request('/boats')).status, 403)
+```
+
+In TypeScript use `createFactory<{ Variables: { gallery: string } }>()` to share the vocabulary. Types describe a value the compiler expects. Remove the producer above and both routes fail at runtime. Keep a missing-value test even if the editor offers the key automatically.
+
+## Decide where a rule belongs
+
+A rule that reads request headers belongs near the transport. A rule that also applies to an overnight job belongs in the service that both callers use. A refund policy enforced only on the web route disappears when support starts a batch import. #level/senior
+
+| Change | Put the decision here | Counterexample to test |
+| --- | --- | --- |
+| All traffic needs a correlation value | First matching middleware | Denied visits still have an ID |
+| Only staff can view private exhibits | Scoped guard and object check | A staff member of gallery A requests B |
+| Stock cannot become negative | Storage transaction shared by every writer | Two simultaneous last-item purchases |
+| Vendor requires a special HTTP client | Integration adapter | Timeout after the vendor accepts the write |
+
+A third-party package can be a good fit for a schema, identity provider or telemetry exporter. The [official directory](https://hono.dev/docs/middleware/third-party) lists separate dependencies. Inspect its runtime requirements, Hono peer versions, body consumption, early responses and error shape. In a candidate test send a malformed input, a valid input and a rejected request. Assert the handler count and returned headers. Pin the dependency only after these agree with the desired contract. The same review applies to an adapter serving static files. Verify which component owns path resolution, misses and cache policy.
+
+## Check yourself
+
+1. Predict the trace for a missing ticket on exhibit 9. Can an observer infer whether the exhibit exists?
+2. Change the guard to call `next` twice. Why is the second call dangerous even if the response looks normal?
+3. Add a counter for both returned and thrown denials. Decide where to increment it.
+
+> [!tip]- Hint
+> Draw a box around each function that has started. On denial, cross out every box that has yet to start.
+
+> [!success]- Answer
+> The sequence is `arrive, inspect, normal, 403`. The exhibit lookup never happens. Calling the continuation twice violates Hono's dispatch contract and can trigger a duplicate-next error after earlier effects have already run. Give each branch exactly one return or continuation. Put the counter outside the guard after `await next()`, check the final status, and label exceptions separately with `c.error`. Re-run all three rows, then add a handler that returns 403 directly.
+
+Continue with [[Hono Route Composition]] and contrast [[Node Backend Middleware#Run the request chain|a hand-built Node chain]].
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Middleware, Context, HTTPException, Testing, Factory Helper, Third-party Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 1 of 11
+> [[_Hono|← Previous]] · [[_Hono|Topic map]] · [[Hono Route Composition|Next → Route Composition]]

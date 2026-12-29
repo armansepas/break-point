@@ -1,0 +1,162 @@
+---
+id: hono/rendering-and-language
+title: "Hono Rendering and Language"
+description: "Resolve locale, render nested page layouts, and preserve correct JSON representations through caches and compression."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 hono middleware guide]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [hono, enriched]
+---
+
+## 80/20
+
+A city guide can show French to one visitor and English to another at the same path. A language detector selects a supported locale, a renderer turns content into a page, and a JSON formatter changes spacing for API readers. They affect different parts of the answer and must agree with the cache key.[^focus] [Check yourself](#check-yourself)
+
+## Decide which language wins
+
+A locale is a language preference, sometimes with a region. `fr-CA` asks for Canadian French. A site supporting only `fr` and `en` can still choose French. `languageDetector` tries sources in order and stores the result under `c.get('language')`. The default order is query, cookie, then Accept-Language. A fallback must be among supported languages.
+
+Run this as `lab.mjs` with `node lab.mjs` after `npm install hono@5.0.6` in an empty directory on Node 24.22.3. Each assertion describes an observable result. The examples use local, fictional data.
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { languageDetector } from 'hono/language'
+const app = new Hono()
+app.use(languageDetector({ supportedLanguages: ['en', 'fr', 'de'] }))
+app.get('/', c => c.text(c.get('language')))
+for (const [url, cookie, preference, expected] of [
+  ['/?lang=fr', 'language=de', 'en', 'fr'],
+  ['/?lang=xx', 'language=de', 'en', 'de'],
+  ['/', '', 'fr-CA, en;q=0.4', 'fr'],
+  ['/', '', 'de;q=0, fr;q=0.8', 'fr'],
+  ['/', '', 'ja', 'en']
+]) {
+  const res = await app.request(url, { headers: {
+    Cookie: cookie, 'Accept-Language': preference
+  } })
+  assert.equal(await res.text(), expected)
+  if (expected === 'de') assert.match(res.headers.get('Set-Cookie'), /language=de/)
+}
+```
+
+Read the second row. An unsupported query does not force an immediate fallback. Detection continues to the remembered preference and returns German. The fourth row gives German zero weight, so it is skipped. `ignoreCase` is true by default. `convertDetectedLanguage` can normalize an application's prior naming convention before matching. A configured fallback outside the supported list throws at setup. Test startup as well as requests.
+
+By default a detected language can be remembered in a cookie. `lookupCookie`, `lookupQueryString` and `lookupFromHeaderKey` change input names. `cookieOptions` controls persistence and cookie policy. Changing the preference on a shared kiosk could affect the next visitor. For public shareable pages prefer an explicit language path, disable cookie caching with `caches: []` and test two users with conflicting cookies. Enable `debug` only while diagnosing which detector won.[^focus]
+
+## Render the selected page
+
+JSX expresses a page as nested elements. `jsx('h1', null, 'Map')` constructs a heading with no extra properties and one text child. The helper form below runs in ordinary JavaScript without a JSX compiler. `jsxRenderer` installs the layout used by `c.render`. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { languageDetector } from 'hono/language'
+import { jsxRenderer, useRequestContext } from 'hono/jsx-renderer'
+import { jsx } from 'hono/jsx'
+const app = new Hono()
+app.use(languageDetector({
+  supportedLanguages: ['en','fr'], order: ['path'],
+  lookupFromPathIndex: 0, caches: []
+}))
+function Heading() {
+  const c = useRequestContext()
+  return jsx('h1', null, c.get('language') === 'fr' ? 'Carte' : 'Map')
+}
+app.use(jsxRenderer(({ children }, c) =>
+  jsx('html', { lang: c.get('language') }, jsx('body', null, children))))
+app.use('/:lang/guide', jsxRenderer(({ Layout, children }) =>
+  jsx(Layout, null, jsx('main', null, children))))
+app.get('/:lang/guide', c => c.render(jsx(Heading, null)))
+for (const [lang, title] of [['fr', 'Carte'], ['en', 'Map']]) {
+  const res = await app.request('/' + lang + '/guide', {
+    headers: { Cookie: 'language=en' }
+  })
+  const page = await res.text()
+  assert.ok(page.startsWith('<!DOCTYPE html>'))
+  assert.ok(page.includes('<html lang="' + lang + '">'))
+  assert.ok(page.includes('<main><h1>' + title + '</h1></main>'))
+  assert.equal(res.headers.has('Set-Cookie'), false)
+}
+```
+
+The first layout supplies the document. The inner one uses the previous `Layout` to retain that document while adding a main element. Remove `jsx(Layout, ...)` and the main content may still look correct, but the language attribute is gone. Assert the complete shell as well as visible words. `useRequestContext` is available to components rendered under this provider. Outside it, pass explicit data. The official renderer guide also calls out Deno's precompile JSX incompatibility with this hook.
+
+Now route `/v2/fr/guide`. The first segment becomes `v2`. With the old index both displayed languages can silently fall back to English. Change `lookupFromPathIndex` to 1 and adapt the route, then test a missing segment and unsupported locale. The detector selects a fallback. It does not validate the route. If unsupported paths must return 404, enforce that policy separately.
+
+## Choose a complete document or a stream
+
+A report embedded inside an existing page may require only a fragment. A slow public report might benefit from progressively delivered HTML instead. `docType: false` removes the default declaration. `stream: true` asks for a readable stream. Providing a header object gives the adapter more explicit control. #level/senior
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { jsx } from 'hono/jsx'
+import { jsxRenderer } from 'hono/jsx-renderer'
+for (const stream of [false, true]) {
+  const app = new Hono()
+  app.use(jsxRenderer(undefined, { docType: false, stream }))
+  app.get('/', c => c.render(jsx('p', null, 'Ready')))
+  const res = await app.request('/')
+  assert.match(res.headers.get('Content-Type'), /html/)
+  assert.equal(await res.text(), '<p>Ready</p>')
+}
+```
+
+Both responses above finish with the same text. Reading `res.text()` waits for everything, so it cannot prove an earlier first paint. Measure chunk arrival and browser rendering through the real proxy. A buffering gateway or a whole-body digest can erase the gain. Complete access checks before rendering begins. A failure after bytes leave the server cannot reliably replace that partial page with a new HTTP status. Provide an inline failure state or a restartable result page. Choose buffered output for small documents that require a single atomic error response.
+
+## Format JSON deliberately
+
+[[Programming Fundamentals First Words#JSON|JSON]] represents data as text. A client parsing `{"n":2}` should receive the same value after adding indentation. A byte-sensitive client comparing saved text will see a difference. `prettyJSON` normally activates when the `pretty` query key exists, including an empty value. #level/mid
+
+```js
+import assert from 'node:assert/strict'
+import { Hono } from 'hono'
+import { prettyJSON } from 'hono/pretty-json'
+const app = new Hono()
+app.use(prettyJSON({ query: 'readable', space: 4 }))
+app.get('/data', c => c.json({ n: 2 }))
+app.get('/text', c => c.text('{"n":2}'))
+const get = async path => (await app.request(path)).text()
+const compact = await get('/data')
+const pretty = await get('/data?readable')
+assert.notEqual(compact, pretty)
+assert.deepEqual(JSON.parse(compact), JSON.parse(pretty))
+assert.ok(pretty.includes('    "n"'))
+assert.equal(await get('/data?readable=false'), pretty)
+assert.equal(await get('/text?readable'), compact)
+```
+
+The literal string `false` is present and truthy. Remove the parameter to disable this switch. `force: true` applies formatting without a query. The middleware looks for JSON media types, including structured `+json` types, and leaves malformed JSON untouched when parsing fails. A body labeled plain text stays unchanged. Avoid automatic parse-and-reserialize for huge exports, raw numeric identifiers beyond JavaScript precision or contracts based on exact bytes.
+
+## Trace a formatting incident
+
+A developer requests readable JSON but receives compact data only after the first visit. Compare three inputs in both orders, a compact request, a readable request and a readable request without compression. If a warm cache hides the switch, inspect whether `keyGenerator` discarded it. If only gzip fails, check whether the formatter sees already compressed bytes. #level/senior
+
+Register the formatter inside compression so it gets the original JSON on the return path. Place strong validator calculation after formatting on that return path. Either account for formatting in the storage key or format after retrieving a canonical unformatted answer. Clear stale variants and compare decoded bodies as in [[Hono Caching and Compression#Compress an eligible response|the compression lab]]. For an internal console with a tiny response, always-pretty output can be simpler than a second variant.
+
+## Check yourself
+
+1. Use a path-only detector for `/docs/de/start`, with a conflicting French cookie. Where should the detector look?
+2. Add a second layout that forgets its parent. Which assertions catch it?
+3. A catalog shows French correctly but sets a cookie on every request and never gains a cache hit. What would you change?
+
+> [!tip]- Hint
+> Count nonempty path segments starting at zero. Then trace which fields reach storage as the response unwinds.
+
+> [!success]- Answer
+> Use index 1 and include German in supported languages. Assert both `html lang` and the inner heading so losing the shell is visible. Use a public language-specific URL with cookie persistence disabled, verify no Set-Cookie, then observe a real second-request hit. A cookie-dependent personalized page should stay outside shared caching. Changing only the cache duration cannot correct the identity of the stored response.
+
+Combine these decisions in [[Hono Capstone - Two Doors to One Kitchen]].
+
+[^focus]: [[src 2026-12-29 hono middleware guide#Reference pages]] • Language Middleware, JSX Renderer Middleware, Pretty JSON Middleware. See also [[src 2026-12-29 hono middleware guide#Version and method]] for the pinned implementation and test boundary.
+
+> [!lesson-nav] Hono · 8 of 11
+> [[Hono Observability and Context|← Previous]] · [[_Hono|Topic map]] · [[Hono Scenario - The Slow Partner Import|Next → Scenario - The Slow Partner Import]]

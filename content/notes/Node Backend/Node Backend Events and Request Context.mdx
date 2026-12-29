@@ -1,0 +1,155 @@
+---
+id: node-backend/events-and-request-context
+title: "Node Backend Events and Request Context"
+description: "Predict when listeners run, repair a request identity mix-up and keep diagnostics out of the critical path."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 node runtime field labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [node, backend, howto, enriched]
+---
+
+# Node Backend Events and Request Context
+
+## 80/20
+
+An event emitter calls listeners synchronously in registration order. A listener that returns a promise can still be working after emit returns. Put identity in the event or bind the intended context explicitly.[^focus]
+
+Two orders cost 7 and 9. The receipts look fine, but accounting shows the dispatcher bought lunch. Before adding another logger, decide who owns the order when the completion callback finally runs.
+
+## Trace an emission
+
+An event is a named occurrence such as `paid`. A listener is a [[Programming Fundamentals First Words#Callback|callback]] registered for that name. Calling `bus.emit('paid', 7)` passes 7 to every current listener for paid in registration order. A one-time listener registered with `once` removes itself before it runs.[^ref]
+
+Predict the output before running this small example with `node --input-type=module` on standard input.
+
+```js
+import { EventEmitter } from 'node:events'
+const bus = new EventEmitter()
+bus.on('paid', async n => {
+  console.log('start', n)
+  await Promise.resolve()
+  console.log('saved', n)
+})
+bus.on('paid', () => console.log('second'))
+console.log('present', bus.emit('paid', 7))
+```
+
+The order is `start 7`, `second`, `present true`, then `saved 7`. The first listener reaches its await and returns a [[Programming Fundamentals First Words#Promise|promise]]. The emitter moves on. True means a listener existed. It cannot certify a database commit. If saving is essential, await a named save operation and check its outcome before acknowledging the request. Use an event for optional local observations or persist an intent for later delivery alongside the transaction.
+
+Change the first listener to an ordinary function that throws immediately. That exception escapes the emission and interrupts subsequent listeners. An async function that throws returns a rejected promise instead. Supply explicit rejection handling. The `captureRejections` option can route rejections to error handling. An emitted `error` without an error listener is itself exceptional. Keep that handler synchronous to avoid a second rejection cycle.[^ref]
+
+## Bind a completion to its submitter
+
+An asynchronous context holds information associated with one chain of work. `scope.run({ id: 'B' }, fn)` makes B visible inside fn and async operations it starts. A callback saved and invoked directly later can instead see the caller's context.[^ref]
+
+#level/mid
+
+Run `node context.mjs` with Node 24.22.3. Only B captures the submitting context. The dispatcher invokes both listeners. A diagnostics channel is a named in-process delivery mechanism for instrumentation. Here the subscriber captures two small rows in memory.
+
+```js
+import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks'
+import { EventEmitter, once } from 'node:events'
+import { channel } from 'node:diagnostics_channel'
+import assert from 'node:assert/strict'
+
+const scope = new AsyncLocalStorage()
+const bus = new EventEmitter()
+const events = channel('saffron.order')
+const rows = []
+const collect = ({ id, amount }) => rows.push([id, amount])
+events.subscribe(collect)
+function submit(id, bind) {
+  scope.run({ id }, () => {
+    const done = amount => events.publish({ id: scope.getStore()?.id, amount })
+    bus.once(id, bind ? AsyncResource.bind(done) : done)
+  })
+}
+try {
+  submit('A', false)
+  submit('B', true)
+  scope.run({ id: 'dispatcher' }, () => {
+    bus.emit('B', 9)
+    bus.emit('A', 7)
+  })
+  assert.deepEqual(rows, [['B', 9], ['dispatcher', 7]])
+  console.log(rows)
+  const started = once(bus, 'start')
+  const ended = once(bus, 'end')
+  bus.emit('start', 1)
+  bus.emit('end', 2)
+  console.log(await Promise.all([started, ended]))
+} finally { events.unsubscribe(collect) }
+```
+
+Read the inner operations in order. Registration for A stores a plain function. Registration for B wraps its function with the current context. Emitting B under dispatcher temporarily restores B, then returns to dispatcher. Emitting A reads dispatcher. The result is `[['B', 9], ['dispatcher', 7]]`. Change false to true and update the expected second identifier to A. Reversing the two emissions should reverse row order without changing their owners.
+
+Try a simpler design for a durable message. Publish `{ orderId: id, amount }` from the submitting operation and persist the fields required by the consumer. The receiver can start a fresh context using validated metadata. A separate [[Node Backend Worker Pools and Processes#Replace a failed worker|worker]] cannot look up the submitting thread's context by calling its own storage instance. An identifier for tracing does not authorize access to an order.
+
+## Install both waits before the first signal
+
+`once(bus, 'start')` returns a promise resolving to an array of event arguments. In the lab, the result is `[[1], [2]]`. Both listeners already exist when the two events fire.
+
+Move the second registration after `await started` and emit both signals together as before. The emitter retains no history. By the time the continuation runs, end has already passed. A pending promise alone may even leave the process with no work keeping it alive. For optional signals, pass an AbortSignal to `once` and handle cancellation. If several waits form a single operation, cancel surviving listeners on failure. A rejected Promise.all does not automatically unsubscribe siblings.[^ref]
+
+## Budget the observers
+
+A synchronous subscriber that serializes an entire request adds work to the request thread. With no subscribers, even preparing a detailed object can waste time. Check `events.hasSubscribers` before constructing expensive optional payloads.[^ref]
+
+#level/senior
+
+For a checkout, publish a small record with outcome and elapsed time. Record the order identity in a protected log when necessary. A new metric series for every order can grow without bound. Keep aggregate dimensions finite, such as route template and status class. See [[Node Backend Structured Logging#Match a retry to the original purchase|retry correlation]].
+
+An observer that throws can trigger an uncaught exception through diagnostics_channel. Exercise exporters with broken destinations. Bound their queues, define a drop counter for optional telemetry, and separate any legally required audit record into a reliable write path. A channel subscriber has no persistence or replay guarantee. Contrast [[Node Backend Live Updates and Reconnects#Resume after event 41|a replayable feed]].
+
+## Cancel an abandoned report
+
+A browser asks for a report and closes before the report is ready. The worker eventually finishes. Who still owns the listener? The [official async context example](https://nodejs.org/docs/v24.22.3/api/async_context.html) uses `logWithId` to retain the request's identity. An accurate log label can coexist with a resource leak. Track lifetime separately.
+
+Run `node report.mjs`. Two callers wait for the same report. A leaves. B stays. Each call gets its own abort signal, so cancelling A cannot discard B's result.
+
+```js
+import assert from 'node:assert/strict'
+import { EventEmitter, once } from 'node:events'
+const reports = new EventEmitter()
+const a = new AbortController()
+const b = new AbortController()
+const first = once(reports, 'week7', { signal: a.signal })
+const second = once(reports, 'week7', { signal: b.signal })
+assert.equal(reports.listenerCount('week7'), 2)
+a.abort()
+await assert.rejects(first, { name: 'AbortError' })
+assert.equal(reports.listenerCount('week7'), 1)
+reports.emit('week7', 'ready')
+assert.deepEqual(await second, ['ready'])
+console.log(reports.listenerCount('week7'), reports.listenerCount('error'))
+```
+
+Both final counts should be zero. Replace B's signal with A's and the second wait rejects too. A shared controller makes sense when both waits belong to one operation that must be abandoned as a whole. It is wrong when independent clients merely happen to need the same underlying work.
+
+Cancellation removes this caller's wait. It does not stop report generation. If a paid render should stop when the final subscriber leaves, keep a separate job record with a subscriber count, a cancellation method and a terminal state. Exercise the race where a new subscriber arrives while cancellation is already in progress. Attach it to a new job or tell it to retry. Never promise work from a retired generation.
+
+## Find the listener leak
+
+Each connection adds a listener on a long-lived bus. Half the connections close before the next menu change. Why does using once still leave memory behind?
+
+> [!success]- Account for the second exit
+> A listener that never sees its event stays registered and can retain the response through a closure. Save its function reference and remove it on connection close as well as completion. Run 100 connect and close cycles without emitting a change. Check that listenerCount returns to the initial value. Raising the warning threshold changes the signal alone.
+
+A teammate puts the customer object in async storage and edits its role in two concurrent operations. Does context binding copy it?
+
+> [!success]- Separate identity from mutation
+> Both operations can refer to the same object. Bind a small immutable record for tracing. Keep authorization in a checked request path and avoid modifying the shared role. Test both completion orders. The correct label on a log line does not prove correct access control.
+
+
+[^focus]: [[src 2026-12-29 node runtime field labs#Event delivery]]
+[^ref]: [[src 2026-12-29 node runtime field labs#Event delivery]]
+
+> [!lesson-nav] Node Backend · 16 of 25
+> [[Node Backend Files and Atomic Publication|← Previous]] · [[_Node Backend|Topic map]] · [[Node Backend Diagnostics and Profiling|Next → Diagnostics and Profiling]]

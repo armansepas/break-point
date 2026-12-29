@@ -1,0 +1,107 @@
+---
+id: rabbitmq/connections-and-access-boundaries
+title: "RabbitMQ Connections and Access Boundaries"
+description: "A client can sign in and publish while being forbidden to read. Inspect which operation closed which channel before rotating credentials or restarting a server."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 rabbitmq production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rabbitmq, enriched, howto]
+---
+
+# RabbitMQ Connections and Access Boundaries
+
+## 80/20
+
+A client can sign in and publish while being forbidden to read. Inspect which operation closed which channel before rotating credentials or restarting a server.[^focus] [Check yourself](#check-yourself)
+
+The invoice publisher goes live. Sending a message succeeds. A newly added health check tries to read a ticket and the next publish fails because the channel is closed. The queue still works for the kitchen. Three pieces of the incident are independently testable.
+
+## Identify the boundary
+
+A **connection** carries bytes between client and broker. Multiple [[RabbitMQ First Kitchen Ticket#Make the route|channels]] share it. A **virtual host** groups resources and permissions. A queue named `jobs` in the bakery host and a queue with the same name in the clinic host have separate contents.[^focus]
+
+The broker authenticates a client by checking its credentials. Authorization asks whether that user can perform a particular operation on a resource. A publisher can be allowed to write to exchange `dispatch` yet have no read permission on queue `print.7`. An application that declares infrastructure on every startup can unexpectedly require configure rights. A separate deployment identity can create the queues and bindings first.
+
+## Run the negative test
+
+A negative test intentionally attempts one disallowed action. Here a local sender must publish to a preconfigured exchange and must fail to fetch a ticket. A passing test verifies both outcomes.
+
+Run [[RabbitMQ Publisher Confirms and Returns#Observe both replies]] in a fresh disposable lab and keep the broker running. In a terminal create a temporary lab-only identity with an interactive password. Use a random disposable value. The following permissions use regular expressions, patterns matched against resource names. The anchors require a full match. The first and last expressions match only the empty string. The middle permits the literal exchange name. The three positions are configure, write and read.[^focus]
+
+```sh
+docker exec -it study-broker rabbitmqctl add_user sender
+docker exec study-broker rabbitmqctl set_permissions -p / sender '^$' '^dispatch$' '^$'
+docker exec study-broker rabbitmqctl list_permissions -p /
+```
+
+Save this as `check_sender.py` in the local workshop directory.
+
+```python
+import pika, os
+creds = pika.PlainCredentials("sender", os.environ["LAB_PASS"])
+c = pika.BlockingConnection(pika.ConnectionParameters("127.0.0.1", 5672, credentials=creds))
+ch = c.channel()
+ch.confirm_delivery()
+ch.basic_publish("dispatch", "store.7", b"sample", mandatory=True)
+print("published")
+try:
+    ch.basic_get("print.7")
+except pika.exceptions.ChannelClosedByBroker as e:
+    print(e.reply_code, ch.is_open, c.is_open)
+c.close()
+```
+
+In Bash use the same temporary password for this one process. Run the cleanup after inspecting the output.
+
+```bash
+read -rsp "Lab password " LAB_PASS
+LAB_PASS="$LAB_PASS" .venv/bin/python check_sender.py
+unset LAB_PASS
+docker exec study-broker rabbitmqctl delete_user sender
+docker stop study-broker
+```
+
+The observed output was `published`, then `403 False True`.[^run] The broker denied the read, closed that channel and left the connection open. A publisher that still needs to send can open a new channel and re-enable confirmations. Remove the unintended read from the health check. Giving the publisher broad consume privileges makes the test pass for the wrong reason.
+
+## Locate the failure before reconnecting
+
+#level/mid
+
+A wrong password prevents this example from reaching the first publish. A valid password plus wrong virtual host can fail at connection opening. A valid login plus a missing exchange can close a channel on publication. A working exchange with no route can instead yield a [[RabbitMQ Publisher Confirms and Returns#Observe both replies|mandatory return]]. Distinguish each by recording the last completed operation, reply code, resource name and virtual host without logging secrets.
+
+An independent case involves another team redeclaring a durable queue as temporary. A 406 precondition failure indicates incompatible properties. Stop the bad declaration, compare live and desired definitions and restore the matching configuration. Deleting the queue would also delete outstanding work. Where a property cannot change in place, stage a new queue and reconcile the handoff as in [[RabbitMQ Quorum Queues and Streams#Place replicas deliberately]].
+
+A process opening one connection per ticket pays setup cost repeatedly. Use long-lived connections with bounded channels and a clear owner for each conversation. On connection loss all its channels need recovery. Restore the topology where the application owns it, then quality-of-service settings, confirms and subscriptions. Reconcile uncertain publications and outstanding deliveries. A successful reconnect alone says nothing about which messages crossed the failure.
+
+## Separate silence from overload
+
+#level/senior
+
+Heartbeats detect unresponsive peers. A timeout of ten seconds is normally accompanied by traffic at roughly half that interval when otherwise idle. A long synchronous callback that starves network handling can look like a dead peer. Compare callback duration, negotiated timeout, client disconnect reason and broker logs. Offload slow work using the adapter’s supported threading model. Keep channel actions on the owning execution context.
+
+A disk alarm can instead block publishing connections while consumers continue draining. Separate publisher and consumer connections when progress depends on that separation. Check broker alarms and free space before increasing timeouts. Transport security is another boundary. For real remote clients validate the certificate chain and expected hostname, use distinct service identities and test rotation on a new connection before draining old ones. An encrypted connection still requires virtual-host and resource permissions.[^focus]
+
+## Check yourself
+
+1. Repeat the positive and negative cases with a sender allowed to write only to a different exchange. Predict the first failing operation and the evidence that rules out bad login.
+2. The health check succeeds, every consumer is making progress and publishers across several hosts stop receiving confirmations. Give two checks and a reversible containment.
+
+> [!tip]- Hint
+> A channel error happens after a connection exists. Shared symptoms across hosts justify checking shared broker resources.
+
+> [!success]- Worked solution
+> Publishing to dispatch now fails with access refused before the read. A successful connection and an operation-specific close identify authorization. Check alarms and blocked-connection notifications, then compare queue growth and storage pressure with client event-loop delays. Bound new admissions and keep consumers draining on independent connections. Resume gradually with one confirmed, routed test message and one business receipt. Repeated credential changes cannot clear a disk alarm.
+
+[^run]: [[src 2026-12-29 rabbitmq production workflows#Local evidence]]
+
+[^focus]: [[src 2026-12-29 rabbitmq production workflows#Connections]]
+
+> [!lesson-nav] RabbitMQ · 8 of 10
+> [[RabbitMQ Quorum Queues and Streams|← Previous]] · [[_RabbitMQ|Topic map]] · [[RabbitMQ Scenario - Recover a Backlog|Next → Scenario - Recover a Backlog]]
