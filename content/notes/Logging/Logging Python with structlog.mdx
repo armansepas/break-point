@@ -1,0 +1,129 @@
+---
+id: logging/python-with-structlog
+title: "Logging Python with structlog"
+description: "Compose a structlog processor chain and preserve the right request and order across asynchronous work."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 python logging stack]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, howto]
+---
+
+# Logging Python with structlog
+
+## 80/20
+
+Bind facts once at the scope where they become true. One worker can handle orders 71 and 72 concurrently without stamping the second request ID on both.[^focus] [Check yourself](#check-yourself)
+
+## Bind facts once
+
+A **bound logger** is a logger carrying a set of fields into later calls. A batch importer knows the input file before it knows which row failed. Binding `batch_id="b7"` once gives every subsequent report from that bound logger the same batch. Binding `row=19` on a derived logger lets the row carry both fields while the batch summary stays free of row-specific details.[^focus]
+
+Compare three designs on one order. Passing `order_id=71` at each call is explicit but easy to forget. Creating `item = log.bind(order_id=71)` gives the order a visible owner that can be passed to helpers. Binding `request_id` in a context variable makes the ID available to code deeper in the same execution context without changing every function signature. The last choice introduces a hidden dependency on where the function runs.
+
+Do not put the latest order into a mutable global dictionary. A global variable belongs to the module. If one task sets 71 and suspends, another task can set 72 before the first resumes. The code can calculate the correct totals while producing a completely misleading investigation history.
+
+## How one call turns into a line
+
+The event starts as fields from the bound logger and call. A **processor** takes the current event dictionary along with the wrapped logger and method name. Its result becomes input to the next processor. A renderer near the end produces the concrete value the destination understands. This is why a processor expecting a dictionary can fail when placed after the JSON renderer.
+
+```mermaid
+flowchart LR
+ A[Order fields and event] --> B[Merge request context]
+ B --> C[Name level and timestamp]
+ C --> D[Keep allowed fields]
+ D --> E[Render JSON]
+ E --> F[Print a line]
+```
+
+This is the order chosen in the example. Other structlog applications can hand records to Python handlers instead.[^focus]
+
+A first-job setup uses a disposable folder with Python 3.14 and an isolated environment. On Linux or macOS run the following there. The created folder `.venv` contains the interpreter and packages for this example. Using its Python directly keeps other projects out of the experiment.
+
+```bash
+python3.14 -m venv .venv
+.venv/bin/python -m pip install structlog==26.1.0
+```
+
+Save `labelled.py` and run `.venv/bin/python labelled.py`. A [[Programming Fundamentals First Words#Function|function]] marked `async` can yield while waiting. Here `asyncio.gather` schedules two operations and `await asyncio.sleep(0)` deliberately lets other work proceed before the current call finishes.
+
+```python
+import asyncio, logging, structlog
+from structlog import contextvars as ctx
+
+def allow(logger, method, event):
+    safe = {"level", "event", "request_id", "order_id", "status", "ts"}
+    return {k: v for k, v in event.items() if k in safe}
+
+structlog.configure(
+    wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
+    processors=[
+        ctx.merge_contextvars,
+        structlog.processors.add_log_level,
+        structlog.processors.TimeStamper(fmt="iso", key="ts"),
+        allow,
+        structlog.processors.JSONRenderer(sort_keys=True),
+    ],
+    logger_factory=structlog.PrintLoggerFactory(),
+)
+log = structlog.get_logger()
+
+async def process(rid, order):
+    ctx.clear_contextvars()
+    tokens = ctx.bind_contextvars(request_id=rid)
+    try:
+        item = log.bind(order_id=order)
+        item.info("stock.start", note="discard")
+        await asyncio.sleep(0)  # let the other request run
+        item.info("stock.end", status=200)
+        log.info("worker.ready")
+    finally:
+        ctx.reset_contextvars(**tokens)
+
+async def main():
+    await asyncio.gather(process("r1", 71), process("r2", 72))
+    log.info("batch.end")
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+A task begins by clearing leftover request context at its entry boundary. Binding returns tokens used for restoration. A nested helper should preserve its caller's context, so it would bind only the extra facts and restore its own tokens in `finally`. Clearing everything inside that helper would erase information established by its caller.
+
+The bound `item` includes the order while `log` still sees only the request. With the code shown the two starts can precede both ends. Group the lines by ID instead of depending on exact scheduling. The two `stock.end` records must pair r1 with 71 and r2 with 72. The two `worker.ready` records retain the requests but lack order IDs. The final `batch.end` belongs to neither request. The dummy `note` is absent from all seven lines.
+
+## When the fields disappear #level/mid
+
+A worker includes `order_id` on every item but no `request_id`. Before blaming concurrency, distinguish the paths. A bound field lives on `item`. A context-bound field must be merged into the event. Remove `ctx.merge_contextvars` and the item fields remain while the ambient request disappears. Restore that processor at the front. If identifiers now appear in asynchronous handlers but still vanish inside a synchronous dependency, investigate the execution boundary.[^focus]
+
+Contexts can be isolated between asynchronous work and synchronous code in a hybrid FastAPI application. A child can receive initial values without mutations flowing back to the caller. A job placed on a durable queue may run in another process altogether. Put a small, approved reference in the job envelope and rebind it at the worker's entry. A log line from the submitting task cannot magically initialize a future worker.
+
+## Integrate an existing server #level/senior
+
+An application already using Python handlers for Uvicorn can choose the standard-library integration. A structlog logger factory targeting the standard library routes events through those loggers. With `ProcessorFormatter`, finish the structlog chain with `wrap_for_formatter` and finish the handler-side processing with the renderer. The handler can also run a `foreign_pre_chain` for ordinary Python records that skipped structlog. Each producer should reach one final rendering step.
+
+A common symptom is a JSON object whose message is another string full of escaped quotes. One renderer serialized the dictionary and a second serialized that string as the message. Decide whether Python or structlog owns the final formatting. Test one standard-library warning and one structured line with a reader that expects an actual `event` field. If a simple script owns all output, the direct printer above avoids that additional integration.
+
+> [!ai] Verified
+> CPython 3.14.10 and structlog 26.1.0 produced seven records with both order pairs preserved. The shared server formatter is an integration design, outside this direct-printer run.
+
+## Check yourself
+
+A queue consumer handles two orders inside one request. The end-of-request summary must contain the request ID and neither order. Design the bindings, then diagnose why a remote worker has no ID even though local summaries look right.
+
+> [!tip]- Hint
+> Separate the value common to both operations from each operation's private fields. Check whether the worker even runs in this interpreter.
+
+> [!success]- Worked solution
+> Bind the request once, derive two item loggers and use the original logger for the summary. Assert the summary has no `order_id`. Across a process boundary carry an approved reference in the job and initialize a fresh context at the receiver. Adding another renderer cannot carry values across a queue. See [[Logging Correlation Across Services#Choose an identifier for each question|identifier lifetimes]].
+
+[^focus]: [[src 2026-12-29 python logging stack]]
+
+> [!lesson-nav] Logging · 4 of 15
+> [[Logging Python Standard Library|← Previous]] · [[_Logging|Topic map]] · [[Logging FastAPI and Uvicorn|Next → FastAPI and Uvicorn]]

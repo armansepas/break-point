@@ -1,0 +1,108 @@
+---
+id: logging/from-event-to-evidence
+title: "Logging From Event to Evidence"
+description: "Learn what an event can prove by following a checkout from a button to a stored record."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 collecting and reading logs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, concept]
+---
+
+# Logging From Event to Evidence
+
+## 80/20
+
+A checkout can leave three different facts. A customer tapped the button, an order was saved, and a page displayed the receipt. A log records one observation. Locate its author before claiming all three happened.[^focus] [Check yourself](#check-yourself)
+
+## What a log records
+
+A **log** is a record of observations made as a system runs. At 12:04 the kitchen refused two bowls. A piece of code can leave a small dated note about that decision even after the screen changes. One note is a **log record**. The software that prepares and sends it is a **logger**. The running program is the source. The terminal, file or remote service where the note goes is its destination.[^focus]
+
+Start with the [Saffron delivery lab](/saffron). Put two tofu bowls in the basket. Food costs 2,000 cents and the delivery fee is zero. Make rice unavailable and try to place the order. The basket stays on screen. The customer sees a refusal. If the next person opens the page later, the screen alone cannot explain what happened to the first person.
+
+> [!ai] Design exercise
+> The lab simulates this decision locally in `apps/docs/src/app/saffron/order.ts`. The observations below are a proposed service design using fictional records. The lab does not send them.
+
+One first attempt writes `checkout failed`. It answers “did somebody notice trouble?” but gives no way to distinguish two failures at lunch. A second attempt writes `12:04:02 kitchen stock.refused request=r7 reason=sold_out`. The time helps find nearby activity. The kitchen identifies whose judgment this was. The event names the decision. The identifier lets the reader select just this conversation. The reason distinguishes an ordinary shortage from a problem contacting the stock service.
+
+There is still a limit. The note says nothing about whether Mina read the message. Even `order.saved` is only as trustworthy as the code placing it. A line just before a database commit records an intention. A line after success records the writer's observation of the result. If the process stops in between, a saved order can exist without a line. For a refund decision read the [[Saffron Payment and Refund Lifecycle#How a pending amount differs from a completed charge|payment record]].
+
+## How a line reaches a human
+
+A **process** is a running copy of a program. A shell can give its two output channels different destinations. Standard output carries ordinary output. Standard error is another stream often used for diagnostics. Its name does not give every message on it an error severity. A perfectly healthy Python program can send progress information there.
+
+```mermaid
+flowchart LR
+ A[Business decision] --> B[Logger checks level]
+ B -->|Enabled| C[Formatter constructs text]
+ B -->|Disabled| D[No record here]
+ C --> E[Handler writes to a destination]
+ E --> F[Terminal or file]
+ F --> G[Optional collector]
+ G --> H[Searchable store]
+```
+
+This is one common application path. Python can have multiple handlers and a separate threshold on each one.[^py]
+
+In a new empty directory on Linux or macOS save the following as `observe.py`. A [[Programming Fundamentals First Words#Function|function]] named `print` writes text. The supplied `file` argument selects the channel. Here the first line is a result a second program might read, while the second line explains the decision to the operator.
+
+```python
+import sys
+print("unavailable")
+print("stock.refused request=r7 reason=sold_out", file=sys.stderr)
+```
+
+```bash
+python3 observe.py >result.txt 2>diagnostic.txt
+cat result.txt
+cat diagnostic.txt
+```
+
+The command `>` places the normal output in the first file. `2>` redirects channel number two. Opening only `result.txt` shows `unavailable`. That absence of technical detail is intentional. Running again with the same redirections replaces the contents. Replacing `2>` with `2>>` appends diagnostics, so seeing yesterday's line after a fresh run may be a file-lifetime issue. Start with another empty directory to reset.
+
+A command that outputs a spreadsheet must preserve this distinction. Adding a cheerful `starting` line to its normal output can create a bogus first row. A service whose entire standard output is reserved for structured diagnostics has a different agreement. Decide who consumes each channel.
+
+## When to leave evidence
+
+Log a fact when someone can name a decision it will change. A support engineer can distinguish “stock unavailable” from “request never reached the kitchen” if a known request can be followed through a guarded route. A maintenance engineer can compare failures across releases when each record identifies the build. Recording every line of a sorting loop offers neither decision and can overwhelm the useful evidence.
+
+A scheduled importer has no visitor. It needs the input batch, rows accepted and rejected, and whether publication succeeded. A single completion record can be more useful than a million success lines. If the importer can crash halfway, add bounded progress checkpoints or a separate durable record of work. A greeting on every iteration would make it hard to see where useful progress stopped.
+
+## Choose the kind of evidence #level/mid
+
+A [[OpenTelemetry Counts and Kitchen Logs#Count a decision|metric]] summarizes many observations. A counter that increased by 100 attempts and another that increased by five failures can support a five-percent calculation under the same window and counting rules. A trace relates timed operations within a journey, as in [[OpenTelemetry Checkout Traces#Draw one attempt|a checkout and its supplier]]. A log describes one observation in detail. A durable business record states what the system accepted. These answer different questions.
+
+| Question | First place to look | Why another source can mislead |
+| --- | --- | --- |
+| Was order 71 charged? | Payment reference and provider status | A reply may have been lost |
+| How widespread is a slowdown? | Latency distribution and request count | A few striking examples overrepresent extremes |
+| Which dependency took most of one wait? | Related timed operations | Nearby log times can describe unrelated people |
+| Why did this lookup refuse? | A sanitized decision record | A total cannot identify this cause |
+
+## When the line is missing #level/senior
+
+Work backward from a known synthetic event. Can the reader find it in the right environment and time window? Can the collector send it? Does it appear in the process output? Did the code pass the [[Logging Levels and Structured Events#Separate severity from outcome|level check]]? Did the customer reach that service? Each answer eliminates a different explanation. Opening every debug channel in production can make a full destination even slower and expose unnecessary data.
+
+## Check yourself
+
+A bakery exports a daily file of six orders. Its importer sees seven rows. Give a two-run check that distinguishes a stray diagnostic from an extra order, then choose how a hosted worker should record daily counts.
+
+> [!tip]- Hint
+> Read both channels independently. Compare the first line with the expected data shape, then repeat with the diagnostic on channel two.
+
+> [!success]- Worked solution
+> Save the original export in an empty folder. If its extra row is `starting`, direct that print to standard error and repeat. Expect six data rows and one diagnostic. If seven valid orders remain, investigate the source query. A worker can emit one completion observation per batch with accepted and rejected counts. Suppressing all output would hide publication failures. Follow [[Logging Collection and Hosting#Who owns each copy|the path from worker to reader]].
+
+[^py]: [[src 2026-12-29 python logging stack#Python records]]
+
+[^focus]: [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 collecting and reading logs]]
+
+> [!lesson-nav] Logging · 1 of 15
+> [[_Logging|← Previous]] · [[_Logging|Topic map]] · [[Logging Levels and Structured Events|Next → Levels and Structured Events]]

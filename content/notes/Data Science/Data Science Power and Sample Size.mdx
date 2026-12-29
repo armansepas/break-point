@@ -1,0 +1,97 @@
+---
+id: data-science/power-and-sample-size
+title: "Data Science Power and Sample Size"
+description: "Plan a two-arm experiment by distinguishing business benefit, sampling noise, false alarms and power."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 experiments and multiplicity]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [data-science, enriched]
+---
+
+# Data Science Power and Sample Size
+
+## 80/20
+
+For a booking rate of 20 percent, learning whether a redesign reaches 25 percent takes fewer independent visitors than distinguishing 20 from 22.5 percent. A smaller signal needs a more precise comparison.[^focus] [Check yourself](#check-yourself)
+
+## The question a sample size answers
+
+A booking page records twenty reservations per hundred eligible visitors. A redesigned page costs money to operate. The team agrees that five more bookings per hundred would matter enough to justify the change. Before observing any experimental results, it must decide how many *different visitors* to enroll.
+
+An **effect** is the change the test is trying to distinguish. Moving from 20 percent to 25 percent adds five percentage points. Relative to the original twenty bookings, five extra is a 25 percent increase. Entering 25 percentage points into a planning tool would describe a jump to 45 percent. Translating the business question correctly matters more than the final decimal place of the calculation.
+
+A randomized experiment compares groups that would still differ by chance when the redesign does nothing. A significance level of 0.05 is a chosen long-run false alarm bound under the null model and planned analysis. **Power** is the probability that this design rejects the null when a particular alternative is true. At 80 percent power against 25 percent, some repetitions will miss a genuine change of that size. Neither number says that an observed positive result has an 80 or 95 percent probability of being true.[^focus]
+
+## Why sample size grows so quickly
+
+Imagine taking two groups of 100 people. One obtains twenty bookings and the other twenty-five. A handful of different decisions would change the apparent result substantially. With two groups of ten thousand, the same percentage difference represents five hundred bookings. The absolute amount of random fluctuation can grow with the group size while its share of the total shrinks.
+
+For independent binary outcomes at rate `p`, a sample proportion has variance `p × (1 − p) / n`. A variance describes squared variability. Its square root is the standard error, measured in the same units as the proportion. Two independent groups contribute both variances to the difference. If all other quantities stay comparable, halving the standard error therefore needs about four times as many observations. This explains the large jump in cost for a smaller target.
+
+```mermaid
+flowchart LR
+ A["Baseline rate and useful change"] --> B["Standardized effect"]
+ C["False alarm and power targets"] --> D["Solve for people per arm"]
+ B --> D
+ D --> E["Check feasible traffic and observation time"]
+```
+
+A per-group calculation becomes a schedule only after counting people and follow-up.[^focus]
+
+## Reproduce an approximate plan
+
+`proportion_effectsize` expresses the difference on a transformed scale, twice the difference between the arcsines of the square roots of the two rates. This particular transformation helps compare binomial proportions under the normal approximation. The absolute value keeps the magnitude for a two-sided test. `NormalIndPower` solves the equation with one unknown. Here `nobs1=None` asks for the size of the first group, and `ratio=1` gives the second group equal size.
+
+Save the following as `power.py` and run it with Python 3.13. In a fresh environment use `python -m pip install statsmodels==0.15.0 scipy==1.18.1 numpy==2.5.5` first. Run `python power.py`.
+
+```python
+from math import ceil
+from statsmodels.stats.power import NormalIndPower
+from statsmodels.stats.proportion import proportion_effectsize
+
+test = NormalIndPower()
+for target in (0.25, 0.225):
+    effect = abs(proportion_effectsize(target, 0.20))
+    n = test.solve_power(effect_size=effect, nobs1=None, ratio=1,
+                         alpha=0.05, power=0.80, alternative="two-sided")
+    print(target, round(effect, 4), ceil(n), 2 * ceil(n))
+```
+
+> [!ai] Verified with statsmodels 0.15.0
+> The rounded standardized effects were 0.1199 and 0.0611. Planning for 25 percent gave 1,092 per arm, 2,184 total. Planning for 22.5 percent gave 4,200 per arm, 8,400 total. Round each required group up.
+
+With 200 eligible, distinct visitors per day and even assignment, the first plan needs roughly eleven days of recruitment. A seven-day outcome window adds time after the final visitor arrives. If repeat page views from the same person count as extra people, the nominal enrollment can be reached before the information target is.
+
+## What the formula assumes #level/mid
+
+This calculation uses two independent groups, one planned analysis, a two-sided comparison and a normal approximation. A two-sided rule permits evidence of either improvement or harm. Choosing a one-sided rule after observing a disappointing direction would change the error accounting. A rare event with very few expected successes may need another method or a design simulation checked against the intended analysis.
+
+If a whole kitchen shares one interface, cooks within it may affect each other. Counting every order as an independent assignment can make the study look far larger than it is. Define the [[Data Science Randomized Kitchen Trials|randomization unit]], investigate clustering and plan for the number of independent groups. [[Data Science Randomized Kitchen Trials]] shows why assignment and measurement units can diverge.
+
+## When the traffic is insufficient #level/senior
+
+A test may be unable to distinguish an economically important change in the available time. Say that explicitly. Options include extending recruitment, improving measurement precision, redesigning the intervention or acknowledging that a smaller gain will remain uncertain. Raising the chosen target merely to fit an available sample changes what the experiment can promise.
+
+Repeatedly checking the same fixed-horizon rule and stopping the first time it crosses a threshold changes the false alarm behavior. Plan any interim analyses before launch. If multiple outcomes can independently authorize release, define the [[Data Science Multiple Comparisons#Which claims belong to one family|family of claims]] and allocate the error budget accordingly. After collecting the data, show the effect and its [[Data Science Confidence Intervals|interval]] rather than turning an inconclusive result into a claim of no effect.
+
+## Check yourself
+
+A product team expects 2,200 page views, about two views per visitor. It claims enough traffic for the first plan and wants to decide on the last day of recruitment. Explain the two mistakes.
+
+> [!tip]- Hint
+> Convert views into independently assigned people. Then draw the last visitor’s outcome deadline.
+
+> [!success]- Worked answer
+> There may be only 1,100 unique people, roughly half the target. Even if enrollment were complete, unresolved outcomes still need their full observation window. Deduplicate by the intended unit and wait for mature measurements.
+
+[^focus]: [[src 2026-12-29 experiments and multiplicity]]
+
+> [!lesson-nav] Data Science · 8 of 10
+> [[Data Science Bootstrap and Decision Risk|← Previous]] · [[_Data Science|Topic map]] · [[Data Science Multiple Comparisons|Next → Multiple Comparisons]]

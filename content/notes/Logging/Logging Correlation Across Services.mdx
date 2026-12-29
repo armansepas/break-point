@@ -1,0 +1,92 @@
+---
+id: logging/correlation-across-services
+title: "Logging Correlation Across Services"
+description: "Connect requests, retries, asynchronous jobs and trace spans without confusing them with a purchase."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 python logging stack]]", "[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, concept]
+---
+
+# Logging Correlation Across Services
+
+## 80/20
+
+Two HTTP requests can describe one intended purchase, and one request can call three other services. Draw the relationships before choosing a field named id.[^focus] [Check yourself](#check-yourself)
+
+## Choose an identifier for each question
+
+An **identifier** is a label that distinguishes one thing from another. Its usefulness depends on what the label names. The same customer can have two checkouts. The same checkout can require two attempts. The same attempt can involve two price lookups. Reusing one number everywhere erases those distinctions.[^focus]
+
+Mina buys two bowls. The service saves the order, but her phone loses the receipt. She retries. We want to investigate the second network trip, verify that one order exists and explain why the phone waited. Those questions have different natural keys.
+
+| Field | Scope in this example | What stays the same after a retry? |
+| --- | --- | --- |
+| `checkout_ref` | One purchase intention | The approved reference for the same submission |
+| `request_id` | One inbound gateway call | A new request gets a new ID |
+| `kitchen_id` | One inbound kitchen call | A new service call gets a new kitchen ID |
+| `order_id` | A saved order | Its identity survives a lost receipt |
+| `job_id` | A particular queued obligation | Another worker can resume the same job |
+| `trace_id` and `span_id` | A related execution and one timed operation within it | Depends on the instrumentation boundary chosen for a new attempt |
+
+These are example naming choices. A [[OpenTelemetry Checkout Traces#Draw one attempt|trace]] records relationships among timed operations called spans. Two records can share a trace while describing different spans. A span can have several log events. An independently generated request ID can still be useful when no trace was recorded.
+
+## Join two independent services
+
+The gateway can record the kitchen's response ID alongside its own request ID. A support reader can search that ID on the kitchen side. This is a simple joint reference. Unlike a parent span passed with the outbound request, it cannot explain a response that never came back.
+
+```mermaid
+sequenceDiagram
+ participant P as Phone
+ participant G as Gateway
+ participant K as Kitchen
+ P->>G: Attempt r1 for checkout b8
+ G->>K: Read stock
+ K-->>G: 200 with kitchen ID k7
+ Note over G: Record r1 and k7 together
+ G--xP: Receipt connection lost
+ P->>G: Attempt r2 for checkout b8
+ Note over G: Look up the recorded decision
+```
+
+The recovery rule belongs to the checkout service. A stock read in this picture never proves a purchase. The [[Logging Capstone - Follow One Order|executable example]] tests only the read and correlation stages.[^focus]
+
+Assume a synthetic capture with the following facts. `r1` saw `k7` return 200. `r2` saw no kitchen response. `k8` returned 200 in the kitchen at roughly the time of `r2`. One plausible explanation is a lost response to `r2`. Another is that `k8` belongs to someone else. A close timestamp alone cannot establish the missing edge. Represent the relationship as unknown until another observation supplies it.
+
+A service needing that edge before a reply can propagate a trusted [[OpenTelemetry Checkout Traces#Carry the parent|parent context]] on the outbound call. Store the outbound operation ID before waiting. The caller and receiver must agree on extraction, and intermediaries must carry the information. A trace identifier helps find related evidence. It grants no permission to read a customer record.
+
+## Trust an identifier only for its purpose #level/mid
+
+A caller can repeat the same text in an incoming header for every request. Accepting it as the only internal identity can mix unrelated visitors. One boundary policy generates an internal request ID and returns it in a response header. If an integration requires an external reference, restrict its length and characters, store it separately and enforce access at query time.
+
+Do not log a credential simply because it is unique. A session cookie may be replayable. A reusable payment key can also reveal relationships a reader should not see. Prefer a separate approved reference whose only job is correlation. See [[Logging Sensitive Data and AI Calls#Choose fields before calling the logger|field selection]].
+
+Two parallel actions can race even inside one process. In Python bind a request to the current execution context, then use a separate bound logger per order. In Hono attach a child logger to its request context. A shared mutable logger variable named `current` can be overwritten by the next caller before the first one returns.
+
+## Continue after the request ends #level/senior
+
+A job to re-create a PDF might run tomorrow on another machine. A request-local variable has already gone away. Save an approved job ID, its parent business reference and the reason the job exists with the durable job. Each execution records its own attempt number. A retry can then be joined to the original intention without pretending yesterday's network request stayed open all night.
+
+If a payment notification and an email render share a purchase reference, a failed email says little about the payment. Split the report by operation before aggregating. A retry of an email may be acceptable after checking its history. Reissuing a payment because a delivery log is missing is a different risk.
+
+## Check yourself
+
+A receipt shows order 90. The gateway has requests A and B for checkout C, one record joining A to kitchen K, and no record joining B. The kitchen has K and L. Sketch proven edges, name one uncertain edge and propose an observation that survives a lost response.
+
+> [!tip]- Hint
+> Cross out timestamps. Mark the pairs still connected by a shared reference. Ask which event can happen before a network wait.
+
+> [!success]- Worked solution
+> A and B belong to C. A joins K. The proposed B to L connection remains unknown. A caller-issued operation reference recorded before sending and received by the kitchen can supply it even when the reply is lost. Order 90 still needs a durable link to C. Two requests alone prove neither two purchases nor one. Apply [[Saffron Order Journey#The basket, the attempt and the order|the purchase model]].
+
+[^focus]: [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 python logging stack]], [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging · 8 of 15
+> [[Logging Hono Middleware|← Previous]] · [[_Logging|Topic map]] · [[Logging Sensitive Data and AI Calls|Next → Sensitive Data and AI Calls]]

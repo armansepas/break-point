@@ -1,0 +1,121 @@
+---
+id: langgraph/streaming-and-fault-recovery
+title: "LangGraph Streaming and Fault Recovery"
+description: "Use LangGraph stream modes to distinguish state snapshots from updates, and locate the real effects of a retried node."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 langchain hooks and state]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langgraph, enriched]
+---
+
+# LangGraph Streaming and Fault Recovery
+
+## 80/20
+
+A graph can produce one successful update after two attempts. Observe attempts separately from state changes, and decide whether the operation inside the node is safe to repeat.[^focus] [Check yourself](#check-yourself)
+
+## Three accounts of one lookup
+
+A support screen begins with order 42 marked waiting. Its lookup times out once, then returns ready. The final record should contain one order and the current result. An operator needs to know the partner was called twice. A customer may only need one visible change. Those readers ask for three different histories.
+
+An **update** describes what a node contributed. A **value** snapshot describes the assembled state. An **attempt** is an execution of the node body, including one that failed before producing an update. A progress indicator built from state changes cannot also serve as a complete count of partner requests.[^focus]
+
+## A retry repeats the node
+
+The retry policy below names `TimeoutError` as eligible. `max_attempts=2` counts the initial execution, leaving room for one retry. An initial interval lets the remote service recover. Backoff increases the spacing for repeated failures. Jitter varies delays across callers so they are less likely to retry together. We turn jitter off to keep the demonstration simple.
+
+```mermaid
+sequenceDiagram
+ participant G as Graph
+ participant L as Lookup
+ participant R as Reader
+ G-->>R: Initial state waiting
+ G->>L: First attempt
+ L-->>G: Timeout
+ G->>L: Second attempt
+ L-->>G: Update ready
+ G-->>R: Node update
+ G-->>R: New state ready
+```
+
+Two attempted reads can produce a single successful update.[^focus]
+
+Save the following as `retry.py` and run it with Python 3.13. In a fresh environment use `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6` first. Run `python retry.py`.
+
+```python
+from typing import TypedDict
+from langgraph.graph import START, END, StateGraph
+from langgraph.types import RetryPolicy
+
+
+class State(TypedDict):
+    number: int
+    status: str
+
+
+attempts = []
+
+
+def lookup(state):
+    attempts.append(state["number"])
+    if len(attempts) == 1:
+        raise TimeoutError("slow partner")
+    return {"status": "ready"}
+
+
+g = StateGraph(State)
+policy = RetryPolicy(
+    max_attempts=2, initial_interval=0.01, jitter=False, retry_on=TimeoutError
+)
+g.add_node("lookup", lookup, retry_policy=policy)
+g.add_edge(START, "lookup")
+g.add_edge("lookup", END)
+for event in g.compile().stream(
+    {"number": 42, "status": "waiting"},
+    stream_mode=["updates", "values"],
+    version="v2",
+):
+    print(event["type"], event["data"])
+print("attempts", attempts)
+```
+
+> [!ai] Verified locally
+> The first `values` event contained 42 and waiting. The `updates` event named lookup and supplied only the ready status. The last `values` event still contained 42 and now said ready. The attempts list was `[42, 42]`.
+
+In this version of the stream interface, `event["type"]` selects the shape inside `event["data"]`. Replacing the entire screen state with the updates payload would lose the order number and introduce an extra node name. Treating a complete snapshot as an increment can double-count an existing field. A simple display can replace its state from snapshots. A detailed trace can use updates to explain which node supplied a change.
+
+## Which errors should leave the loop #level/mid
+
+Change the first exception to `ValueError` for a malformed order number. The timeout policy will not match it. Waiting another hundred milliseconds cannot add a missing digit. Return a validation error at the input boundary so the caller can change something. A missing order after a successful lookup is a third outcome. Represent it as a domain decision rather than inventing a timeout.
+
+The attempts list survives the failed execution because it is ordinary Python state outside the graph. It demonstrates a serious property of retries. A graph can discard a failed node's pending state update without undoing a message sent to another company. A charge, a shipping label and a notification need durable operation identity and a way to reconcile an uncertain outcome before repeating the effect.
+
+## A stream is not a recovery log #level/senior
+
+If a browser reconnects after missing two updates, a fresh snapshot can be enough to restore a current status. An audit trail requires every relevant transition, including attempts that did not change state. A checkpointer can preserve graph progress within a thread. It cannot reconstruct arbitrary external events that were never recorded. Compare [[LangGraph Persistence and Recovery#The gap between a successful action and a saved step|the crash window]] with [[LangGraph Review Interrupts|a planned pause]].
+
+Other modes answer other questions. `messages` carries model message pieces with metadata. `custom` carries application-defined progress. `tasks` exposes task lifecycle information. `checkpoints` concerns saved graph snapshots. Select the smallest signal your reader needs. Sending full internal state into a public browser can disclose operational data that the customer should never see.
+
+An API that streams one update per event should define a version, stable identity and what a reconnect does. An application-level completion record is stronger evidence than “the network connection closed”. The [[AI SDK Streaming Middleware#Opening a stream and finishing it|TypeScript stream]] makes the same distinction at a different layer.
+
+## Check yourself
+
+A retry policy permits three attempts and the HTTP client inside it allows one retry per attempt. Every send times out. What is the maximum number of sends, and why might the updates stream contain no successful node result?
+
+> [!tip]- Hint
+> Count the HTTP client's initial send as well as its retry. Ask when the node would return a change.
+
+> [!success]- Worked answer
+> Three node attempts can produce six sends. Each failure can happen before a state update is returned. The absence of a successful update cannot establish that the partner received no requests.
+
+[^focus]: [[src 2026-12-29 langchain hooks and state]]
+
+> [!lesson-nav] LangGraph · 7 of 8
+> [[LangGraph Conditional Routing and Reducers|← Previous]] · [[_LangGraph|Topic map]] · [[LangGraph What Is New|Next → What Is New]]

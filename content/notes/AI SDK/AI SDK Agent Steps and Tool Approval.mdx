@@ -1,0 +1,126 @@
+---
+id: ai-sdk/agent-steps-and-tool-approval
+title: "AI SDK Agent Steps and Tool Approval"
+description: "Separate tool proposals, approvals, actual writes and model-step limits in a TypeScript agent."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 ai sdk middleware and approvals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, enriched]
+---
+
+# AI SDK Agent Steps and Tool Approval
+
+## 80/20
+
+A request to reserve seat seven can finish its first model step with zero reservations. The tool call says what the model proposes. An approval request records that the application is still waiting.[^focus] [Check yourself](#check-yourself)
+
+## A proposal is a record of intent
+
+A visitor asks an assistant to hold a seat. The model supplies a tool name and arguments. The application supplies the function that could change inventory. Keeping those responsibilities distinct makes it possible to inspect the proposed seat before any scarce resource changes hands.
+
+A [[AI SDK Tools and Ownership|tool]] has a machine-readable input description. The schema below requires a positive whole number. `7` passes and `-2` fails. Seat seven may still be unavailable, belong to another performance or be outside the visitor's price range. Schema validation checks the submitted shape. [[Programming Fundamentals First Words#Authorization|Authorization]] checks who may act. Approval records a person's choice. Inventory checks whether a reservation remains possible right now.
+
+These decisions can disagree. A staff member may be allowed to hold seats but decline the price. A customer may approve a seat on an old screen just as somebody else reserves it. A valid approval cannot make an invalid inventory change acceptable.
+
+## Count steps, calls and effects independently
+
+A step is a model generation in the loop. It may contain an answer, one proposed tool or several calls. `prepareStep` can select the available tools or adjust messages before the next generation. `stopWhen` supplies stopping criteria for continued tool-driven work. `stepCountIs(1)` constrains this example to one generation. A tool can still execute during that step when permission and approval allow it.[^focus]
+
+```mermaid
+flowchart TD
+  A["Generate a proposed hold"] --> B["Validate seat"]
+  B --> C{"Approval required?"}
+  C -->|Yes| D["Return approval request"]
+  D --> E{"Same authenticated user agrees?"}
+  E -->|No| F["Leave inventory unchanged"]
+  E -->|Yes| G["Recheck availability"]
+  C -->|No| G
+  G --> H["Record at most one accepted hold"]
+```
+
+Both approval paths must still respect the actual inventory decision.[^focus]
+
+There are two useful limits. A maximum model-step count bounds one kind of repeated reasoning. A maximum number of irreversible writes has to be enforced at the operation that makes those writes. A single model response proposing three holds is already a counterexample to treating those limits as interchangeable.
+
+## Observe an action that has not happened yet
+
+The mock emits one call identified by `a7`. The input at the provider boundary is JSON text. The SDK validates it against the Zod schema before a tool execution can receive a numeric seat. The `writes` array is the only resource in this simulation, so an empty array is strong evidence about whether this particular handler ran.
+
+In an empty folder with Node 24.22.3, save the TypeScript as `sdk4.mts`. Node can run this file directly. Use the separate compiler check to catch type mistakes.
+
+```sh
+npm init -y
+npm install ai@7.1.22 zod@4.6.7
+npm install -D typescript@7.1.2 @types/node@26.6.12
+npx tsc --module nodenext --target es2022 --strict --skipLibCheck --noEmit --types node sdk4.mts
+node sdk4.mts
+```
+
+```ts
+import { ToolLoopAgent, stepCountIs, tool } from 'ai'
+import { MockLanguageModelV4 } from 'ai/test'
+import { z } from 'zod'
+
+const writes: number[] = []
+const model = new MockLanguageModelV4({
+  doGenerate: async () => ({
+    content: [{ type: 'tool-call', toolCallId: 'a7',
+      toolName: 'hold', input: '{"seat":7}' }],
+    finishReason: { unified: 'tool-calls', raw: undefined },
+    usage: { inputTokens: { total: 3, noCache: 3, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 5, text: 5, reasoning: 0 } },
+    warnings: []
+  })
+})
+const agent = new ToolLoopAgent({
+  model, stopWhen: stepCountIs(1), maxRetries: 0,
+  tools: {
+    hold: tool({
+      inputSchema: z.object({ seat: z.number().int().positive() }),
+      needsApproval: true,
+      execute: async ({ seat }) => { writes.push(seat); return 'held' }
+    })
+  }
+})
+const result = await agent.generate({ prompt: 'Hold seat seven' })
+console.log(result.steps.length, result.content.map(p => p.type), writes)
+```
+
+> [!ai] Verified offline
+> The output was `1 [ 'tool-call', 'tool-approval-request' ] []`. The fixture never contacts a seat service. It observes a real SDK approval boundary with a simulated proposal.
+
+Keep the same one-step limit and switch `needsApproval` to `false` in this local array example. The second local run printed one step, a tool call, a tool result and an array containing 7. The tool ran during the only permitted step. There is no second generation to summarize the outcome. An interface reading only the final text can therefore look empty even when a tool completed. Inspect the returned content types and the authoritative operation result.
+
+## Resuming a decision #level/mid
+
+An application receiving an approval request should preserve the assistant message that contains it. Associate the request with the authenticated conversation, proposed arguments and their visible consequences. Show the seat, performance, price and expiration. The model-generated call ID and the SDK's approval ID serve different purposes. Use the approval ID from the returned request for the approval response.
+
+On resumption, include the relevant message history and the corresponding tool approval response following the [SDK tool protocol](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling). A refusal must leave the seat unchanged. An acceptance should enter the authorized tool implementation, which still checks current inventory. If the quote changed, show the changed terms and ask again. The lesson's first invocation stops at the pending response so that no simulated click is mistaken for a verified end-to-end approval flow.
+
+## A second delivery of the same approval #level/senior
+
+A browser times out after the service saved a hold. The visitor reconnects and the same approval reaches the server again. Persist a business operation identifier alongside the original decision. On reuse, compare the visitor, performance and seat with that operation. Return its accepted outcome when they match. Reject a changed proposal under the old identifier. A new intentional purchase needs a new operation.
+
+Putting an array in one server process cannot provide that property across restarts. The [[Saffron PostgreSQL Orders#The danger lives between a read and a write|stock decision]] explains the separate race between different customers. The [[AI SDK What Is New#Approval history in 7.1.22|replay change]] concerns processing a UI history. It does not implement a durable seat reservation.
+
+## Check yourself
+
+A customer approves one operation. The application receives two deliveries, generates one final sentence and creates two reservations. Which observations would locate the fault?
+
+> [!tip]- Hint
+> Compare approval identity, operation identity and durable writes. Keep the wording of the final answer out of the count.
+
+> [!success]- Worked answer
+> Compare both deliveries against the stored operation and the accepted reservation IDs. One approval associated with two durable writes exposes missing deduplication or a non-atomic write. A second generated sentence would be a presentation issue only if the underlying operation remained singular.
+
+[^focus]: [[src 2026-12-29 ai sdk middleware and approvals]]
+
+> [!lesson-nav] AI SDK · 13 of 14
+> [[AI SDK Embeddings and Reranking|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK What Is New|Next → What Is New]]

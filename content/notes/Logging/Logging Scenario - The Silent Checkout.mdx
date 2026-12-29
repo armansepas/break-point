@@ -1,0 +1,72 @@
+---
+id: logging/scenario-the-silent-checkout
+title: "Logging Scenario - The Silent Checkout"
+description: "Reconcile a customer complaint with application, collector and storage evidence during a partial outage."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 collecting and reading logs]]", "[[src 2026-12-29 python logging stack]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, scenario]
+---
+
+# Logging Scenario - The Silent Checkout
+
+Mina's phone displays “try again.” Support searches the last five minutes and finds no error. A kitchen operator sees one accepted order. The safest first action is to keep the customer from creating another purchase while checking the record that can answer whether the first one exists.[^focus]
+
+> [!ai] Synthetic incident
+> All times are UTC on the same day. These are fictional records from an exercise. No live customers or production services are involved.
+
+## Make the timeline explicit
+
+A timestamp for the business event and a timestamp for its arrival at a collector answer different questions. If a 12:00 event arrived at 12:08, a query for the last five minutes at 12:09 might exclude it when the indexed timestamp is event time. Start with an interval covering both.
+
+| Evidence | Observation |
+| --- | --- |
+| Phone at 12:00:02 | Attempt A for checkout C timed out |
+| Gateway at 12:00:00 | `request_id=A checkout_ref=C event=submit.start` |
+| Kitchen at 12:00:01 | `request_id=K order_id=71 event=order.saved` |
+| Order store | Checkout C maps to order 71, committed and awaiting preparation |
+| Collector at 12:03 | Destination unavailable, 900 entries waiting, 0 confirmed dropped so far |
+| Collector at 12:08 | Destination restored, oldest waiting record eight minutes old |
+| Support at 12:09 | Filter `level=error`, last five minutes, no matches |
+
+Give a response to the customer, two reasons the search can be empty, and one claim about the network path that the available evidence cannot support. Define which actions can proceed without repeating the purchase.
+
+> [!tip]- Hint
+> Treat each row as a statement made by a particular observer. Remove the error filter, then compare a reader using event time with a reader using arrival time.
+
+> [!success]- Worked reconstruction
+> The store links C to order 71. Return the existing order status after checking access. A recorded order does not independently establish capture of a payment or courier assignment. A successful save can be INFO and its event timestamp is earlier than 12:04. Either excludes it from support's search. The phone timed out but there is no line joining gateway A to kitchen K, so the exact lost network segment remains unknown. See [[Logging Correlation Across Services#Join two independent services|the missing link]].
+
+## Do two repairs in the right order #level/mid
+
+First, remove pressure to retry. An authorized status lookup by checkout reference can return the existing decision. An automatic retry with a fresh checkout reference could create a new intention. An automatic retry with the same reference depends on an actual service contract that recognizes it. A diagnostic log is too weak to implement that contract.
+
+Second, protect observability. Record the affected interval and collector backlog, keep the original files available to authorized responders and send a distinct synthetic probe through the same route. A probe arriving now proves present delivery only. It offers no guarantee that all earlier records survived.
+
+Reconstruct a search with the right service and environment, a window of 11:58 through 12:10 and the known approved references. Inspect all levels. Compare the same synthetic marker at the application, collector and backend. If raw lines appear but the query misses fields, test a parser error using [[Logging Loki and LogQL#Make the parser miss a line|the malformed record]]. If no application output exists, check the logger's own gate before editing a dashboard.
+
+## Change the recovery conditions #level/senior
+
+Assume there are now 1,200 waiting entries at 12:08. Arrival rate is 30 per second and the restored destination processes 50 per second. Calculate when the queue should be empty. Then change the retained evidence. The order store now shows no result because the database query itself failed. Explain which part of the response changes.
+
+> [!tip]- Hint
+> Count incoming work while draining. A failed read supplies different information from a successful lookup returning no matching row.
+
+> [!success]- Worked solution
+> Net drain is 20 per second, so expect 60 seconds or about 12:09. Confirm queue age and counts rather than declaring success by clock alone. With an unavailable order store the purchase outcome is unknown. Preserve the same reference, restore the authoritative lookup and show a pending state. Finding an INFO line cannot replace reconciliation. See [[Logging Delivery and Failure Recovery#Recover after an outage|the recovery budget]].
+
+## Close the incident
+
+The customer can retrieve an authorized receipt without buying again. Operators can show which time range is complete, which data is missing and whether the backlog is declining. The follow-up records the difference between an order commitment, a response attempt and a customer acknowledgement. Give each one a regression check in [[Logging Capstone - Follow One Order]].
+
+[^focus]: [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 collecting and reading logs]], [[src 2026-12-29 python logging stack]]
+
+> [!lesson-nav] Logging · 14 of 15
+> [[Logging What Is New|← Previous]] · [[_Logging|Topic map]] · [[Logging Capstone - Follow One Order|Next → Capstone - Follow One Order]]

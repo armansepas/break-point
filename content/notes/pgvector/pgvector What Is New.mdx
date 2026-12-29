@@ -1,0 +1,64 @@
+---
+id: pgvector/what-is-new
+title: "pgvector What Is New"
+description: "Compare pgvector 1.0 with the 0.8 series and verify which search defaults a particular database actually applies."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "concept"]
+---
+
+# pgvector What Is New
+
+## 80/20
+
+In pgvector 1.0, HNSW continues an ordered search by default and IVFFlat chooses probes from the number of lists. A previously quick selective query may now do more work to return a fuller page.[^focus] [Check yourself](#check-yourself)
+
+## Separate three versions
+
+The PostgreSQL server has a version. The extension installed inside each database has another. A Python or TypeScript adapter has a third. A package updated on an application machine does not change the extension's query behavior. Even two databases on the same host can be at different stages of an extension upgrade.
+
+Run after [[pgvector First Search#Build the first competition]]. The vector expression loads the extension library into this backend before inspecting its settings. A server with the package installed but no extension enabled in this database requires a different investigation.
+
+```sql
+SELECT current_setting('server_version'), extversion
+FROM pg_extension WHERE extname='vector';
+SELECT '[1,0]'::vector;
+SHOW hnsw.iterative_scan;
+SHOW hnsw.ef_search;
+SHOW ivfflat.iterative_scan;
+SHOW ivfflat.probes;
+```
+
+The lab returned PostgreSQL 19.0 and pgvector 1.0.0, then `strict_order`, 40, `off` and −1. The negative sentinel means automatic probe selection, not a negative number of lists. With 25 lists the default corresponds to five probes. Explicit session or database settings can override release defaults.
+
+## What changes for a reader of older examples
+
+The 0.8 series exposed iterative scans as an opt-in. A query returning fewer legal rows could often be improved by enabling the feature. In 1.0 the same HNSW advice may merely repeat the active default. A highly selective distance condition can then keep asking for additional candidates. [[pgvector Scenario - The Slow Radius]] reproduces why a bounded materialized stage can help.
+
+IVFFlat formerly started at one probe by default. Increasing the automatic search breadth can improve recall at added cost. Compare the effective settings, table statistics and plans before attributing a latency change to the new binary alone. Version 1.0 also supports asynchronous index I/O, adds visibility into vacuum progress and exposes relevant settings to `EXPLAIN (SETTINGS)`. A feature's availability does not predict the behavior of your storage device.
+
+## Before turning an upgrade into a production change #level/senior
+
+The 1.0 release dropped PostgreSQL 13 and 14 support. Inventory server majors, extension versions, available builds and managed-provider support before scheduling any change. A physical standby needs the appropriate installed extension libraries too. A fresh installation and an extension upgrade in an existing database are separate release operations. Rehearse the supported upgrade path on a restored copy and retain a recoverable source backup.
+
+Compare plan shape, legal candidate counts, cancellation, memory use, filter-heavy latency and exact membership on a fixed workload. Avoid applying a database-wide rollback of search settings solely to quiet one expensive route. Identify that statement and its business requirement first. Consult the [pinned release history](https://github.com/pgvector/pgvector/blob/v1.0.0/CHANGELOG.md) before following an unversioned tutorial.
+
+## Check yourself
+
+A dashboard shows `ivfflat.probes = -1` and claims the index is disabled. What additional fact resolves the claim?
+
+> [!success]- Answer
+> Check the installed release and list count, then inspect the actual plan. On 1.0 the sentinel selects a square-root-based default. It does not disable the index.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Search plans]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 15 of 17
+> [[pgvector Migration Replication and Recovery|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Scenario - The Slow Radius|Next → Scenario - The Slow Radius]]

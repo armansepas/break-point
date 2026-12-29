@@ -1,0 +1,144 @@
+---
+id: logging/loki-and-logql
+title: "Logging Loki and LogQL"
+description: "Run Alloy and Loki on an isolated Docker network, query JSON lines and measure the events omitted by a parser."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 collecting and reading logs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, howto]
+---
+
+# Logging Loki and LogQL
+
+## 80/20
+
+Select one service and environment, then parse its records. A 409 business refusal, a 503 service failure and a malformed line deserve different questions.[^focus] [Check yourself](#check-yourself)
+
+## Choose a stream
+
+A Loki **stream** groups lines that share one exact set of labels. Labels are indexed name and value pairs. If `service_name="kitchen"` and `env="lab"` identify a stream, those labels help find the kitchen before reading its individual lines. The three request IDs inside the JSON need no separate stream.[^focus]
+
+**Cardinality** is the number of distinct values or combinations. Two environments and three services can form up to six combinations. Adding 10,000 possible request IDs can raise the upper bound to 60,000. The actual number depends on which combinations occur. A separate stream for every request makes a high-volume service expensive to ingest and search. Keep variable identifiers inside records or evaluate structured metadata for the deployment.
+
+Loki stores and queries logs. Alloy collects them here. Grafana can provide a screen for entering queries and exploring results. The experiment talks directly to Loki's HTTP API so a missing dashboard cannot hide the behavior of the storage layer.
+
+## Start the isolated stack
+
+Use a new empty directory with Bash and a local Docker Engine on Linux. This example uses fixed image digests for Loki 3.7.1, Alloy 1.16.0 and Python 3.13.18 as tested on Linux amd64. It needs permission to run Docker and access to these images. Download them only from the named publishers. If the image selection fails on a different architecture, choose matching versions for that platform and recheck the behavior.
+
+First save `query.py`. It runs inside the Python container. `urlencode` preserves quotation marks, spaces and other query syntax in an HTTP request. A range query returns groups of timestamp and line pairs. An instant metric query can return a single sample per series. The small client recognizes only the example queries below.
+
+```python
+import json, sys
+from urllib.parse import urlencode
+from urllib.request import urlopen
+expr = sys.argv[1]
+api = "query" if expr.startswith("sum(") else "query_range"
+url = "http://loki:3100/loki/api/v1/" + api
+with urlopen(url + "?" + urlencode({"query": expr}), timeout=10) as reply:
+    data = json.load(reply)["data"]
+for result in data["result"]:
+    if data["resultType"] == "streams":
+        for timestamp, line in result["values"]:
+            print(line)
+    else:
+        print(result["value"][1])
+```
+
+Save the following as `start.sh`. The temporary directory holds **only synthetic input**. An internal network connects the three containers without publishing a listener to the host. The Docker engine may still need network access to pull images. The mount is read-only for Alloy. `service_name` and `env` are fixed labels. `__path__` selects the file. The destination address uses the alias `loki` because the writer runs in a different container.
+
+```bash
+set -eu
+work=$(mktemp -d "$PWD/reader.XXXXXX")
+chmod 755 "$work"
+network=$(docker network create --internal "lesson-$$")
+loki=$(docker run -d --network "$network" --network-alias loki grafana/loki@sha256:73e905b51a7f917f7a1075e4be68759df30226e03dcb3cd2213b989cc0dc8eb4 -config.file=/etc/loki/local-config.yaml)
+cat >"$work/lab.alloy" <<'END'
+loki.source.file "receipt" {
+  targets = [{__path__ = "/lesson/events.jsonl", service_name = "kitchen", env = "lab"}]
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+END
+cat >"$work/events.jsonl" <<'END'
+{"event":"stock.checked","request_id":"r1","status":200,"duration_ms":10}
+{"event":"stock.checked","request_id":"r2","status":409,"duration_ms":12}
+{"event":"stock.checked","request_id":"r3","status":503,"duration_ms":650}
+END
+chmod 644 "$work"/*
+agent=$(docker run -d --network "$network" -v "$work:/lesson:ro" grafana/alloy@sha256:6e00cf7c5a692ff5f24844529416ed017d76fce922f8199004e73d5eca46b6b8 run --storage.path=/tmp/state /lesson/lab.alloy)
+ask() {
+  docker run --rm -i --network "$network" python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f python - "$1" < query.py
+}
+```
+
+Run `. ./start.sh` in a dedicated Bash session in this directory. The leading dot runs the file in that shell so the variables and `ask` function remain available. The script enables exit on errors. Once started, run `set +e` to keep the session open while diagnosing failed queries. Save the displayed IDs from `printf '%s\n' "$agent" "$loki" "$network"` for cleanup. Keep the session open. If startup fails partway, use the assigned IDs of only this lab's resources for the corresponding cleanup steps below.
+
+The file reader tails the input and remembers a reading position in its storage area. Our temporary storage belongs to the container. Losing that position and reopening the same file can replay old records. The writer sends batches to the push endpoint. A successful read of the source file does not establish that the remote store accepted the batch.
+
+## Move from raw lines to a count #level/mid
+
+Give the components time to start, then run each command from the same shell. Query within five minutes of startup for the count. If no rows appear yet, inspect `docker logs --tail 20 "$agent"` and `docker logs --tail 20 "$loki"` and repeat the first query. An error connecting and an empty valid result require different investigations.
+
+```bash
+ask '{service_name="kitchen",env="lab"}'
+ask '{service_name="kitchen"} | json | __error__="" | status >= 500 | __error__=""'
+ask 'sum(count_over_time({service_name="kitchen"} | json | __error__="" | status >= 500 | __error__="" [5m]))'
+```
+
+The first query selects three raw lines. Order is irrelevant. The second parses each line as JSON and retains valid rows with a numeric status of at least 500. Only r3 with 503 remains. A parsing failure can set `__error__`. Numeric conversion can fail separately, which is why a second check follows the comparison. The third expression counts matching lines per series over five minutes and sums those counts. Expect 1.
+
+A single 503 among three complete attempts would mean one third failed under this rule. That ratio requires knowing that every attempt contributes one record. A retry, sampling or a duplicate changes the denominator. If no series matches, a metric query can also return no sample. Do not silently interpret an unavailable signal as zero.
+
+## Make the parser miss a line #level/senior
+
+Append a deliberately malformed record in the same shell.
+
+```bash
+printf '%s\n' 'unparsed' >>"$work/events.jsonl"
+ask '{service_name="kitchen"} | json | __error__!=""'
+```
+
+Repeat the query once the agent has forwarded the batch. The string `unparsed` is visible. It cannot contribute a status. The count of server failures can stay at one while the completeness of the data got worse. The useful pair of checks is “how many known server failures?” and “what fraction could we classify?” Under the synthetic assumption that all four lines represent attempts, only three of four are classifiable.
+
+A valid JSON object can still omit `status`. The syntax-error query cannot catch every schema mistake. Validate required fields and known types separately. If the original stream disappears entirely, search by the broader service selector, inspect the selected environment and compare the collector's source path. A query cannot recreate bytes that never reached Loki.
+
+## Stop and reset
+
+Use the same shell. Stop the reader before the store. These commands remove only the named teaching containers and their isolated network. The helper client removes itself. The small local fixture directory remains available for inspection and can be discarded with the exercise folder.
+
+```bash
+docker rm -f "$agent" "$loki"
+docker network rm "$network"
+printf '%s\n' "$work"
+```
+
+> [!ai] Verified
+> The pinned local stack returned three raw records, one 503 line, a count of 1 and the malformed fourth line. The latest release notes are compared in [[Logging What Is New#Know which binaries ran]]. This run did not exercise persistent storage or authenticated ingress.
+
+## Check yourself
+
+An analyst proposes labels for environment, service, customer, request and status. A request ID has millions of values. Choose a smaller label set, explain how to search for one request and design a regression check for a new producer emitting plain text.
+
+> [!tip]- Hint
+> Separate attributes stable across many requests from those useful only after locating a service. Then compare selected lines with parsable lines.
+
+> [!success]- Worked solution
+> Start with environment and service. Parse the JSON and filter the extracted request ID within a narrow time range. A missing ID still needs investigation. Send a fixed batch with one malformed line and require the parse-error query to find it. A healthy count alone misses excluded records. See [[Logging Loki and LogQL#Choose a stream|the combination calculation]].
+
+[^focus]: [[src 2026-12-29 collecting and reading logs]]
+
+> [!lesson-nav] Logging · 11 of 15
+> [[Logging Collection and Hosting|← Previous]] · [[_Logging|Topic map]] · [[Logging Delivery and Failure Recovery|Next → Delivery and Failure Recovery]]

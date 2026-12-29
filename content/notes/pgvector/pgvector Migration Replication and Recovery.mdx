@@ -1,0 +1,62 @@
+---
+id: pgvector/migration-replication-and-recovery
+title: "pgvector Migration Replication and Recovery"
+description: "Rehearse a logical restore and migrate embeddings without breaking the link between queries, model versions and citations."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Migration Replication and Recovery
+
+## 80/20
+
+A database backup can restore the vector numbers. A correct answer also depends on the encoder, passage text, publication rules and request configuration that gave those numbers meaning.[^focus] [Check yourself](#check-yourself)
+
+## What recovery must preserve
+
+A policy changes on Tuesday. The application stores revised text and coordinates, then starts using a newer query model on Wednesday. A Thursday outage leads to a restore from Monday. The endpoint may accept every request and still return an outdated policy or compare vectors from incompatible spaces. Recovering a database position and recovering a product decision are different goals.
+
+pgvector participates in PostgreSQL write-ahead logging and replication. A replica can help survive machine failure, but an accidental deletion can reach it as well. A logical dump records database objects and contents for reconstruction. A physical backup plus retained write-ahead log records can support point-in-time recovery. See [[PostgreSQL WAL and Point in Time Recovery]]. Choose a recovery point objective by asking how many accepted changes can be lost. Choose a recovery time objective by asking how long users can wait.
+
+## Restore into a new database
+
+Use only the disposable instance from [[pgvector First Search#Prepare an isolated database]]. The receiving server needs compatible extension files. The following assumes the named practice database and a fresh target name, and uses a PostgreSQL client toolchain compatible with the server. If the target already exists, stop and choose another empty name. The shell chain stops after any failed step.
+
+```sh
+pg_dump -Fc -d "$LAB_DSN" -f handbook.dump &&
+createdb --maintenance-db="$LAB_DSN" handbook_copy &&
+export RESTORE_DSN='postgresql://postgres:practice_only@127.0.0.1:17434/handbook_copy' &&
+pg_restore -e -d "$RESTORE_DSN" handbook.dump &&
+psql "$RESTORE_DSN" -X -c "SELECT id FROM passage WHERE shop='olive' AND live ORDER BY embedding <=> '[1,0]' LIMIT 3"
+```
+
+The local socket exercise with equivalent connection options returned 11, 12 and 13. Verify the extension version, table grants, restricted role behavior, direct citations and index definitions as well. A single database dump cannot recreate cluster-wide roles by itself. Logical restoration can rebuild approximate indexes differently. Require measured quality instead of a byte-for-byte identical graph.
+
+## Migrate the representation separately #level/senior
+
+Keep the old serving path active. Add a second representation under a new model identity. Backfill from immutable input revisions. A worker completing an older revision must not overwrite a newer one. Track completed embeddings, invalid passages, source removals and a durable change position. Replay writes that arrived during the copy.
+
+During shadow traffic send the same permitted question to both matched encoder and index pairs. Compare relevance, missing citations, latency and cost per useful answer. Never compare raw score thresholds across encoders without recalibration. Route a controlled group to the new path and keep recording updates for the fallback path. A reverse switch is safe only while the fallback still knows about withdrawals and later changes.
+
+If reading from a standby, a newly committed policy withdrawal may take time to appear. Check freshness against the authoritative source or refuse the sensitive read until it catches up. An available but stale replica may be unacceptable for access decisions.
+
+## Check yourself
+
+What does a successful restore of all row counts leave untested?
+
+> [!success]- Answer
+> Counts cannot reveal a missing role, stale publication pointer, mismatched query encoder, changed approximate ranking or a service still connected to the old database.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Operations]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 14 of 17
+> [[pgvector Index Maintenance and Monitoring|← Previous]] · [[_pgvector|Topic map]] · [[pgvector What Is New|Next → What Is New]]

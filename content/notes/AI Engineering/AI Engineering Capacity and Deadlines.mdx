@@ -1,0 +1,89 @@
+---
+id: ai-engineering/capacity-and-deadlines
+title: "AI Engineering Capacity and Deadlines"
+description: "Bound simultaneous model calls separately from forecast traffic and distinguish a networking timeout from the deadline for the entire operation."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 serving a forecast]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-engineering, howto]
+---
+
+# AI Engineering Capacity and Deadlines
+
+## 80/20
+
+Bound simultaneous model calls separately from forecast traffic and distinguish a networking timeout from the deadline for the entire operation.[^focus]
+
+## Where the third caller waits
+
+Suppose two language-model calls are running. A third customer asks a question and a fourth asks for a numeric forecast. The expensive resource is access to the model. Applying a single busy flag to the entire application would prevent a few arithmetic operations because an unrelated model is slow.
+
+A **semaphore** holds a count of available permits. Our single-process service begins with two. The first question takes one. The second takes the last. The third sees no immediate capacity and receives 503. A forecast requires no permit. When a question leaves its managed block the permit is returned, including ordinary failures. This is admission control, deciding which work to begin.[^focus]
+
+```mermaid
+sequenceDiagram
+  participant A as Two questions
+  participant S as API
+  participant M as Local model
+  A->>S: Occupy both permits
+  S->>M: Two requests
+  Note over S: Third question gets 503
+  Note over S: Forecast still returns 21
+  M-->>S: Complete or time out
+  S-->>A: Return results and free permits
+```
+
+## Four clocks can expire independently
+
+A provider client can wait for a pooled connection, network connection establishment, outgoing writes or incoming bytes. A read limit can expire while waiting for the next chunk. A model that emits one tiny fragment frequently might keep the read clock satisfied for a long time. A deadline spanning the whole request bounds a different quantity.
+
+The following fragment from [the service](https://github.com/armansepas/break-point/blob/main/labs/ai-engineering/service.py) shows which wait the outer budget surrounds. The full endpoint catches failures and selects review.
+
+```python
+async with app.state.slots:
+    async with asyncio.timeout(budget):
+        intent = await classify(app.state.client, model, question)
+```
+
+The budget begins after admission. A general waiting queue would also need to charge time spent waiting for a slot. Cancellation is cooperative. A synchronous calculation running on the event loop cannot be interrupted at an arbitrary instruction by this clock. A remote process can keep generating after the local request stops. The permit counts local outstanding work, not necessarily the number of active GPU jobs.
+
+## Estimate the cost of a queue #level/mid
+
+With two permits and an assumed one second per operation, a continuously busy service finishes roughly two calls per second under the toy assumptions. Eight waiting callers need four more waves to start after the currently active pair. A caller with a two-second deadline near the back is unlikely to receive a useful result. A bounded queue can absorb short bursts. A long queue can convert an immediate refusal into expensive late failures.
+
+Four processes each with two local permits can initiate eight calls against the same provider. A provider-wide budget requires coordination at a shared boundary. [[AI Engineering Deployment and Rollback]] explains why increasing workers can multiply both memory and load.
+
+## Test without sleeping and guessing #level/senior
+
+Run this in the dispatch lab.
+
+```sh
+python -m unittest -v test_service.Contract.test_saturation_isolates_forecast
+python -m unittest -v test_service.Contract.test_timeout_releases_capacity
+```
+
+The first test waits for two fake operations to signal entry. They remain blocked until the test releases them. That makes the third refusal reproducible. It checks a forecast before releasing the model calls and verifies admission afterward. The second test times out three consecutive calls. A lost permit would turn a later request into a 503.
+
+For streaming chat, the permit must cover actual consumption or cancellation of the stream. Releasing it when a stream object is constructed can admit hundreds of active generations. Compare [[AI SDK Streaming Middleware]] and [[FastAPI Streaming Responses]].
+
+> [!ai] Verified
+> Both asynchronous cases passed using controlled HTTPX transports. They measure behavior under forced contention, not production throughput.
+
+## Check yourself
+
+A provider sends one byte every second for a minute. Why can a two-second read timeout allow this?
+
+> [!success]- Answer
+> Each gap can be shorter than the read limit. A total deadline must account for the whole operation. Confirm whether cancellation actually stops remote generation before treating released local capacity as remote capacity.
+
+[^focus]: [[src 2026-12-29 serving a forecast#Language model boundary]]
+
+> [!lesson-nav] AI Engineering · 7 of 13
+> [[AI Engineering Model Adapters|← Previous]] · [[_AI Engineering|Topic map]] · [[AI Engineering Evaluating Assistants|Next → Evaluating Assistants]]

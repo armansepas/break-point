@@ -1,0 +1,200 @@
+---
+id: qdrant/interview/serving-and-recovery
+title: "Qdrant Interview - Serving and Recovery"
+description: "Trace the reliability of writes, filtered reads, capacity decisions and recovery."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "interview"]
+questions: 12
+---
+
+# Qdrant Interview - Serving and Recovery
+
+Trace the reliability of writes, filtered reads, capacity decisions and recovery.
+
+## Easy
+
+### Q1 · easy · A retry sends the identical point with the same ID. How many point identities should exist?
+
+> [!tip]- Hint
+> Follow the key on both attempts. Contrast a fresh random ID.
+
+> [!success]- Answer
+> **Short answer:** One.
+>
+> **Why:** An upsert replaces the existing point with that ID. Repeating the same complete content preserves its logical state.
+>
+> **Common wrong answer:** Assuming every network retry appends a new row ignores the key.
+>
+> **Learn it:** [[Qdrant Point Identity and Document Changes#The identity of a paragraph]] · [[Qdrant Point Identity and Document Changes#Check yourself|Apply it again]]
+
+### Q2 · easy · Python returns three passages but the network fails in TypeScript. Should both a timeout and no matches return an empty list?
+
+> [!tip]- Hint
+> Ask whether any successful answer was observed. Decide what the caller can conclude.
+
+> [!success]- Answer
+> **Short answer:** Represent temporary unavailability separately.
+>
+> **Why:** A successful empty search provides information about eligible candidates. A timeout leaves that question unresolved.
+>
+> **Common wrong answer:** A blank answer can silently turn an outage into a policy denial.
+>
+> **Learn it:** [[Qdrant Python and TypeScript Clients#One wire request in two languages]] · [[Qdrant Python and TypeScript Clients#Check yourself|Apply it again]]
+
+### Q3 · easy · A collection has four shards and two replicas per shard. How many distinct portions and how many copies?
+
+> [!tip]- Hint
+> Separate partitioning from duplication. Multiply only to count physical copies.
+
+> [!success]- Answer
+> **Short answer:** Four portions and eight shard copies.
+>
+> **Why:** Both replicas of one shard cover the same portion. Queries may still need all four portions.
+>
+> **Common wrong answer:** Eight independent portions would describe a different partitioning scheme.
+>
+> **Learn it:** [[Qdrant Shards Replicas and Consistency#How many machines see a question]] · [[Qdrant Shards Replicas and Consistency#Check yourself|Apply it again]]
+
+## Medium
+
+### Q4 · medium · An edition shrinks from three paragraphs to two. Which cleanup can an upsert-only import miss? #level/mid
+
+> [!tip]- Hint
+> List old and new identities. Look for the old set difference.
+
+> [!success]- Answer
+> **Short answer:** The removed third paragraph must be retired or deleted.
+>
+> **Why:** Writing the two surviving positions never targets the third. A manifest or edition boundary reveals the omission.
+>
+> **Common wrong answer:** A successful batch count proves nothing about earlier rows that were never mentioned.
+>
+> **Learn it:** [[Qdrant Point Identity and Document Changes#The identity of a paragraph]] · [[Qdrant Point Identity and Document Changes#Check yourself|Apply it again]]
+
+### Q5 · medium · A million 768-dimensional float32 vectors are loaded. Estimate coordinate bytes before replication. #level/mid
+
+> [!tip]- Hint
+> Each coordinate takes four bytes. Keep graph costs separate.
+
+> [!success]- Answer
+> **Short answer:** 3,072,000,000 bytes.
+>
+> **Why:** Multiply one million by 768 and four. Payloads, graph links and other representations add more.
+>
+> **Common wrong answer:** A fourfold code compression does not divide total process memory by four.
+>
+> **Learn it:** [[Qdrant Storage Quantization and Ingestion#Follow a batch from the writer]] · [[Qdrant Storage Quantization and Ingestion#Check yourself|Apply it again]]
+
+### Q6 · medium · A restored collection contains five points but its stable read name is missing. What else must be restored? #level/mid
+
+> [!tip]- Hint
+> Check whether the name is an alias. Read the snapshot scope.
+
+> [!success]- Answer
+> **Short answer:** Recreate and verify collection alias routing separately.
+>
+> **Why:** The collection snapshot preserves its data and configuration. A separately managed alias may still point elsewhere.
+>
+> **Common wrong answer:** Matching counts cannot establish which collection production readers reach.
+>
+> **Learn it:** [[Qdrant Snapshots and Live Migration#Prove the copy can answer]] · [[Qdrant Snapshots and Live Migration#Check yourself|Apply it again]]
+
+## Hard
+
+### Q7 · hard · An offer has north with two days and south with seven. Why can a flat north and at-least-five filter match? #level/senior
+
+> [!tip]- Hint
+> Find the element satisfying each condition. Then require one element to satisfy both.
+
+> [!success]- Answer
+> **Short answer:** Independent array conditions may use different elements.
+>
+> **Why:** North matches the first entry while seven matches the second. A nested filter binds both to one offer and rejects it.
+>
+> **Common wrong answer:** Adding more independent conditions does not bind them to one array member.
+>
+> **Learn it:** [[Qdrant Payload Filters and Tenant Boundaries#Visibility comes before competition]] · [[Qdrant Payload Filters and Tenant Boundaries#Check yourself|Apply it again]]
+
+### Q8 · hard · Compression reduced memory but doubled tail latency. What two measurements would test rescoring overhead? #level/senior
+
+> [!tip]- Hint
+> Track original vector reads. Change only the shortlist size under equal load.
+
+> [!success]- Answer
+> **Short answer:** Compare storage activity and high-percentile latency across oversampling levels while tracking recall.
+>
+> **Why:** Reading more original vectors can dominate a cheap compressed scan. Warm and cold caches differ.
+>
+> **Common wrong answer:** Compression alone cannot guarantee lower end-to-end latency.
+>
+> **Learn it:** [[Qdrant Storage Quantization and Ingestion#Follow a batch from the writer]] · [[Qdrant Storage Quantization and Ingestion#Check yourself|Apply it again]]
+
+### Q9 · hard · A node is ready and HTTP errors are rare. Why can one shop remain effectively offline? #level/senior
+
+> [!tip]- Hint
+> Separate protocol success from expected evidence. Compare a known query by shop.
+
+> [!success]- Answer
+> **Short answer:** Run a scoped known-hit probe and compare importer position and eligible counts.
+>
+> **Why:** An empty success under the wrong shop filter or an obsolete import can satisfy readiness checks.
+>
+> **Common wrong answer:** Aggregate error rate cannot detect every semantic failure.
+>
+> **Learn it:** [[Qdrant Production Operations#Three observers of one outage]] · [[Qdrant Production Operations#Check yourself|Apply it again]]
+
+## Expert
+
+### Q10 · expert · One point is present on replicas A and B but missing on C. With all three responsive, why can majority and quorum differ? #level/senior
+
+> [!tip]- Hint
+> List the selected replicas first. Then apply the agreement rule.
+
+> [!success]- Answer
+> **Short answer:** Majority sees two of three. A quorum subset containing C can fail unanimity.
+>
+> **Why:** Majority examines all copies in this example. Quorum asks for agreement among a selected majority subset.
+>
+> **Common wrong answer:** The two names do not express an identical read algorithm.
+>
+> **Learn it:** [[Qdrant Shards Replicas and Consistency#How many machines see a question]] · [[Qdrant Shards Replicas and Consistency#Check yourself|Apply it again]]
+
+### Q11 · expert · Changing ef_construct does nothing after a 1.21 upgrade. Which evidence must you collect before blaming the setting? #level/senior
+
+> [!tip]- Hint
+> Identify the builder and per-segment size. Check if a fresh build occurred.
+
+> [!success]- Answer
+> **Short answer:** Inspect build history, algorithm eligibility and the indexing effort actually used.
+>
+> **Why:** PiPNN ignores that insertion-specific setting. An old graph can also persist without any rebuild.
+>
+> **Common wrong answer:** The installed version alone does not describe the builder of every existing segment.
+>
+> **Learn it:** [[Qdrant What Is New#Why changing one build setting can do nothing]] · [[Qdrant What Is New#Check yourself|Apply it again]]
+
+### Q12 · expert · Why can an atomic reverse alias switch lose a withdrawal made after cutover? #level/senior
+
+> [!tip]- Hint
+> Follow the withdrawal into each physical collection. Separate reader routing from copying writes.
+
+> [!success]- Answer
+> **Short answer:** The old collection can still contain the withdrawn passage.
+>
+> **Why:** The reverse alias move changes where new reads go. It cannot replay updates missed by the earlier collection. Reconcile before rollback.
+>
+> **Common wrong answer:** Atomic routing does not imply synchronized contents.
+>
+> **Learn it:** [[Qdrant Snapshots and Live Migration#Prove the copy can answer]] · [[Qdrant Snapshots and Live Migration#Check yourself|Apply it again]]
+
+> [!lesson-nav] Qdrant Interview · 2 of 2
+> [[Qdrant Interview - Ranking and Evidence|← Previous]] · [[_Qdrant Interview|Interview map]] · [[_pgvector|Next → pgvector]]

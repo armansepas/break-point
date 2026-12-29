@@ -1,0 +1,64 @@
+---
+id: pgvector/exact-search-and-query-plans
+title: "pgvector Exact Search and Query Plans"
+description: "Read an exact top-k plan and learn why a correct distance expression may still miss an approximate index."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Exact Search and Query Plans
+
+## 80/20
+
+A limit of five bounds what the caller receives. Without a matching ordered access path the database can still evaluate every eligible row to decide which five to return.[^focus] [Check yourself](#check-yourself)
+
+## What exact search has to prove
+
+Suppose the closest five rows so far are all within ten units of a query. An unseen sixth row might be identical to the query. Without a way to rule it out, the program must still examine it. Exact search evaluates eligible vectors and keeps the nearest. In an execution plan a bounded sort can keep a small working set while scanning a large input.
+
+An ordinary B-tree on an eligibility field can reduce the work first. If one shop owns only 40 passages, finding those 40 and computing their exact distances may be much cheaper than searching a graph covering every shop. The plan is still exact for that shop. “Used an index” and “used approximate nearest neighbors” describe different facts.
+
+## Create a repeatable planning fixture
+
+Use [[pgvector First Search#Prepare an isolated database]]. The new table is independent of the five paragraphs. Each row's first coordinate increases with its ID. The next two repeat every 13 and 17 rows. The shop label repeats every 100. This artificial geometry lets us reason about a narrow filter in a later chapter. Real language embeddings generally have many more coordinates.
+
+```sql
+CREATE TABLE lab_route AS
+SELECT i AS id, i % 100 AS shop,
+       ARRAY[i::real, (i % 13)::real, (i % 17)::real]::vector(3) AS v
+FROM generate_series(1, 10000) AS g(i);
+ANALYZE lab_route;
+EXPLAIN (ANALYZE, BUFFERS, SETTINGS)
+SELECT id FROM lab_route ORDER BY v <-> '[5100,1,1]' LIMIT 5;
+```
+
+`generate_series` supplies the integers 1 through 10,000. The remainder operator `%` produces the repeating values. `ANALYZE` refreshes planner statistics. The `ANALYZE` option inside `EXPLAIN` has a different job. It executes the statement and records observations. Use extra care around statements with side effects.
+
+The captured plan read all 10,000 rows with a sequential scan, used a top-N heapsort and returned five. Read from the scan outward. The sort kept a small set of nearest items. The limit stopped after the five requested rows. See [[PostgreSQL Explain Analyze and Buffers]] for timing, estimates and buffer accesses. A shared-buffer hit does not establish that a physical disk read occurred.
+
+## The ordering expression is a contract #level/mid
+
+A matching approximate operator class can offer candidates already ordered by distance. The query should use the raw compatible distance expression in ascending order with a limit. Computing `1 - distance` in the ordering and sorting descending is mathematically sensible for cosine similarity, yet the planner may no longer recognize the required path. A cast, a different metric or an expression index with an unmatched expression changes the decision too.
+
+Inspect the plan on a real distribution. A sequential scan on five rows is often rational. Disabling plan choices can help diagnose whether an alternative exists. Leaving them disabled for everyone can damage unrelated queries. Continue with [[pgvector HNSW Construction and Search]] and [[pgvector IVFFlat Training and Probes]] on separate physical tables.
+
+## Check yourself
+
+The sort reports five output rows. Does that show five vector comparisons?
+
+> [!success]- Answer
+> Read the child scan. In the fixture the input had 10,000 rows. The output count records winners and says little about candidates examined.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Search plans]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 4 of 17
+> [[pgvector Document Schema and Ingestion|← Previous]] · [[_pgvector|Topic map]] · [[pgvector HNSW Construction and Search|Next → HNSW Construction and Search]]

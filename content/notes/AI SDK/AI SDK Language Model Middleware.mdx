@@ -1,0 +1,153 @@
+---
+id: ai-sdk/language-model-middleware
+title: "AI SDK Language Model Middleware"
+description: "Compose AI SDK model wrappers and follow the effective settings, timing and failure of one generation through every layer."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 ai sdk middleware and approvals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, enriched]
+---
+
+# AI SDK Language Model Middleware
+
+## 80/20
+
+A plan allows 60 output tokens and a status route allows 20. A caller requests 90. Two wrappers can enforce 20 without losing the caller’s smaller limit on another request.[^focus] [Check yourself](#check-yourself)
+
+## Where the model call begins
+
+A museum offers a chat page and a nightly translation job. Both ask a model to write text. Only one passes through the web server. A rule placed in [[Hono Request Lifecycle#Who owns the response|HTTP middleware]] can cover the page and miss every translation. Put a generation rule around the model both callers use and it follows that model into either program.
+
+A language model is represented here by an object with operations for producing an answer. The provider adapter knows how to turn a normalized request into a call to a particular service. `wrapLanguageModel` returns another model object. Code receiving it can still call `generateText`. The new object has a chance to inspect or change the request before forwarding it. A caller holding the original object can bypass these rules, so expose the wrapped dependency deliberately.
+
+Imagine the status route receiving “Is the museum open?” A [[AI Tokens and Language Models|token]] is a unit of text the model processes. The number 20 caps generated units for the call. It says nothing about the size of the visitor’s question. It also cannot guarantee a complete sentence. A caller that needs a whole structured record must inspect the completion and validate the result.[^focus]
+
+## A default, a limit and a refusal
+
+A default answers “what should happen when the caller said nothing?” A limit answers “what is the largest value we will allow?” A refusal answers “is it acceptable to silently change this request?” Those policies disagree even when they mention the same number.
+
+| Requested output | Default of 20 | Cap of 20 with 20 as fallback | Refuse explicit excess |
+| --- | --- | --- | --- |
+| Unspecified | 20 | 20 | Continue with chosen default |
+| 8 | 8 | 8 | Continue with 8 |
+| 90 | 90 | 20 | Return an explanation without generation |
+
+Use `defaultSettingsMiddleware` for defaults. A public tooltip can reasonably enforce a cap. A translation job contracted to return every paragraph might instead require splitting the job or declining it. Silently truncating the evacuation instructions at the museum would be a poor trade.
+
+The formula `Math.min(requested ?? cap, cap)` first fills a missing number, then takes the smaller of two numbers. With 90, 60 and 20 the values become 60 and 20. With 8 the values remain 8 and 8. An unconditional assignment to 20 would *increase* the second customer's allowance.
+
+## How the wrappers fit together
+
+`transformParams` receives the normalized parameters and the kind of operation. Use it to prepare settings for either generation or streaming. The spread `...params` copies other request fields into the returned object. Dropping the rest would also drop inputs the wrapper never intended to own, such as the message list.
+
+`wrapGenerate` surrounds the provider's ordinary generation. Its `doGenerate` is a [[Programming Fundamentals First Words#Callback|function it can call]] to continue. An outer layer's next operation can be another layer. The final one reaches the provider. Calling it twice can purchase two answers. Returning without calling it can implement reuse only if the substitute satisfies the provider's result contract.
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant P as Plan
+  participant R as Route
+  participant M as Model
+  C->>P: Request 90
+  P->>R: Allow 60
+  R->>M: Allow 20
+  M-->>R: Generation result
+  R-->>P: Same result
+  P-->>C: Result for display
+```
+
+The nested route can tighten the plan limit before the model sees it.[^focus]
+
+The order in the configuration is the order of entry. Each wrapper waits for its inner work. That is why the route records its exit before the plan. The `finally` block also runs on a rejected wait. The explicit `await` matters. Returning a promise directly from inside `try` would let the cleanup run before that promise settled.[^focus]
+
+## Observe what actually reaches the provider
+
+In an empty folder with Node 24.22.3, save the TypeScript as `sdk1.mts`. Node can run this file directly. Use the separate compiler check to catch type mistakes.
+
+```sh
+npm init -y
+npm install ai@7.1.22 zod@4.6.7
+npm install -D typescript@7.1.2 @types/node@26.6.12
+npx tsc --module nodenext --target es2022 --strict --skipLibCheck --noEmit --types node sdk1.mts
+node sdk1.mts
+```
+
+```ts
+import { generateText, wrapLanguageModel, type LanguageModelMiddleware } from 'ai'
+import { MockLanguageModelV4 } from 'ai/test'
+
+const history: string[] = []
+function limit(name: string, cap: number): LanguageModelMiddleware {
+  return {
+    specificationVersion: 'v4',
+    transformParams: async ({ params }) => ({
+      ...params, maxOutputTokens: Math.min(params.maxOutputTokens ?? cap, cap)
+    }),
+    wrapGenerate: async ({ params, doGenerate }) => {
+      history.push(name + ' in ' + params.maxOutputTokens)
+      try {
+        return await doGenerate()
+      } finally {
+        history.push(name + ' out')
+      }
+    }
+  }
+}
+
+const raw = new MockLanguageModelV4({
+  doGenerate: async ({ maxOutputTokens }) => {
+    history.push('provider ' + maxOutputTokens)
+    return {
+      content: [{ type: 'text', text: 'Ready' }],
+      finishReason: { unified: 'stop', raw: undefined },
+      usage: { inputTokens: { total: 3, noCache: 3, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 1, text: 1, reasoning: 0 } },
+      warnings: []
+    }
+  }
+})
+const model = wrapLanguageModel({
+  model: raw, middleware: [limit('plan', 60), limit('route', 20)]
+})
+await generateText({ model, prompt: 'Status?', maxOutputTokens: 90, maxRetries: 0 })
+console.log(history.join(' / '))
+```
+
+> [!ai] Verified with a local model
+> The trace was `plan in 60 / route in 20 / provider 20 / route out / plan out`. The text “Ready” was fixed in advance. It could have appeared under a broken policy too. The provider observation is the evidence about the cap.
+
+In the mock, token counts describe a synthetic reply. The model never computes them from “Status?”. Production counts and billing require a provider that actually reports usage. In particular, the caller’s requested maximum and the measured output are different quantities.
+
+## What order changes when the final number stays the same #level/mid
+
+Swap the two wrappers. Taking the minimum twice still yields 20. The plan now sees 20 entering its wrapper. An operator using its entry count to explain the original request would mistakenly conclude nobody asked for 90. Capture the original intention at the application edge and the effective settings near the provider if both facts matter.
+
+Now replace the plan with a response cache. A hit in an outer cache can prevent the route wrapper from running at all. If customers have different visibility rules, establish authorization and partition the cache by permitted representation before reusing an answer. A museum's public opening hours might be shareable. A named visitor's ticket history needs a different storage decision. Compare [[Hono Caching and Compression#Choose a cache identity|HTTP representation identity]].
+
+## Which operation do you want to measure #level/senior
+
+A single visitor action may create multiple model steps. Each step can ask for a tool. A failed attempt can be retried. One allowance in a model wrapper therefore describes one invocation at that boundary. A [[AI Engineering Capacity and Deadlines#Four clocks can expire independently|whole-session spending limit]] needs a counter outside the repeated operation. Record the request, step and attempt identities separately. Keep private prompts and credentials out of routine events.
+
+A portal that streams text uses a different provider operation. A `wrapGenerate` timer alone need never run during that exchange. [[AI SDK Streaming Middleware#Opening a stream and finishing it|Follow the stream]] through its terminal event before treating it as a completed reply.
+
+## Check yourself
+
+A nightly report requests eight tokens, and a browser requests ninety. Both should be limited by the plan and route above. A second engineer observes that both answers say Ready. Which two observations distinguish the correct policy from an implementation that always sets 20?
+
+> [!tip]- Hint
+> Keep the model's sentence fixed. Compare the requested number with the provider's number on each path.
+
+> [!success]- Worked answer
+> The provider should see 8 and 20. Seeing 20 twice exposes an unconditional override. Seeing 8 and 90 suggests the browser may have the unwrapped model. Inspect the layer entries to distinguish a bypass from a faulty calculation.
+
+[^focus]: [[src 2026-12-29 ai sdk middleware and approvals]]
+
+> [!lesson-nav] AI SDK · 10 of 14
+> [[AI SDK Provider Adapters|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK Streaming Middleware|Next → Streaming Middleware]]

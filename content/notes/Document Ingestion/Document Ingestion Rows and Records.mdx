@@ -1,0 +1,77 @@
+---
+id: document-ingestion/rows-and-records
+title: "Document Ingestion Rows and Records"
+description: "A row needs column names, units, a stable identifier and a version before its values can serve as independent evidence."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 document extraction lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [document-ingestion, howto]
+---
+
+# Document Ingestion Rows and Records
+
+## 80/20
+
+A row needs column names, units, a stable identifier and a version before its values can serve as independent evidence.[^focus]
+
+## The line that contains two commas
+
+Customer support searches for ZX-41. The source is an export with two columns. One row reads `ZX-41,"Damaged kettle, replace within 30 days."`. A program splitting at every comma sees three pieces and may keep only “Damaged kettle”. A parser aware of quoting keeps the deadline in the policy.
+
+A quoted field can even contain a line break. That breaks the assumption that one physical line equals one record. In this lab the business key identifies the product. A source line may help an editor find it but cannot replace that key after a sort.[^focus]
+
+```python
+import csv, io
+text = 'code,policy\nZX-41,"Damaged kettle, replace within 30 days."\n'
+row, = csv.DictReader(io.StringIO(text, newline=""))
+assert row["code"] == "ZX-41"
+assert row["policy"].endswith("30 days.")
+```
+
+The comma after `row` asks Python to unpack exactly one record. Two rows make the assumption fail visibly. The actual reader loops over many rows and checks the header. A column renamed from policy to description is a contract change, even when the human meaning seems clear.
+
+## Turn rows into evidence #level/mid
+
+Compare “42, 3, 7” with “Merchant 42, express delivery, 7 dollars, effective 1 June.” A retriever receiving only numbers has lost the subject, unit and meaning. Build a short textual representation for semantic search and keep the typed fields separately. A price comparison should use a numeric field. Text ordering would place 100 before 20.
+
+In a workbook, two rows may jointly define one product. A merged category heading visually extends over several rows. Forward filling that value can recreate the relationship if the original schema guarantees it. Applying the same operation to a missing price can invent a price. Name the rule separately for each column.
+
+## JSON documents and streams
+
+JSON Lines gives each line one JSON value. The local schema is more restrictive. Every line must be an object with a string called text. A bare number may be legal JSON and invalid input here. For a nested message keep identifiers, parent references and relevant child order. Flattening every field into searchable text can leak internal annotations.
+
+```python
+import json
+line = '{"order":"007","items":[{"sku":"ZX-42","qty":2}]}'
+record = json.loads(line)
+assert record["order"] == "007"
+assert record["items"][0]["qty"] == 2
+```
+
+If a second item appears, decide whether the evidence unit is the full order or a line carrying its order reference. [[Saffron Data Analytics#How one lunch turns into six rows]] illustrates why multiplying rows changes what counts as a sale.
+
+## Search versus computation #level/senior
+
+“Which guide describes a kettle exchange?” is a retrieval task. “How many exchanges happened yesterday?” needs the authorized complete population, a timezone and a counting rule. A vector search returning the nearest ten rows cannot prove the total. Use [[RAG Routing and Live Data]] to combine a read-only aggregate with a versioned policy excerpt.
+
+> [!ai] Verified
+> The lab preserves a quoted comma, rejects a duplicated code in a single revision and rejects text with the wrong JSON type. Change ZX-41 to ZX-42 in a copy and inspect why two different policies now compete for one identity.
+
+## Check yourself
+
+A product number looks numeric. Why preserve its leading zeros?
+
+> [!success]- Answer
+> The source may identify distinct products by their exact spelling. Numeric conversion can merge them irreversibly. Only quantities intended for arithmetic should be interpreted under a numeric contract.
+
+[^focus]: [[src 2026-12-29 document extraction lab#Text and structure]]
+
+> [!lesson-nav] Document Ingestion · 6 of 12
+> [[Document Ingestion Text and Web Pages|← Previous]] · [[_Document Ingestion|Topic map]] · [[Document Ingestion Layout and Office Files|Next → Layout and Office Files]]

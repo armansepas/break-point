@@ -65,3 +65,6 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Connect explanations across React, validation, forms and authentication, and trace how records become measurements and model inputs.
 - [2026-12-29] enrich | Explain JavaScript execution and assistant workflows, distinguish Kafka records from business identities and clarify response timing.
 - [2026-12-29] enrich | Explain retrieval, checkpoints and replay in LangChain and LangGraph, connect Hono middleware through three museum routes, and distinguish React batching from invocation counts.
+- [2026-12-29] enrich | Extend eight data and AI subjects with 18 lessons and 32 interview cases. Add AI Engineering with the runnable forecast and assistant lab.
+- [2026-12-29] ingest | Add the Logging course across Python, FastAPI, TypeScript and Hono with tested Pino, structlog, Alloy and Loki paths.
+- [2026-12-29] organize | Create the RAG & retrieval Library category with Document Ingestion, RAG, Qdrant and pgvector. Include trusted file extraction, a real OCR comparison, hybrid ranking, citations, local database labs, scenarios and recall banks.

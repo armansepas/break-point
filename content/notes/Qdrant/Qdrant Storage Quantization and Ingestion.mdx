@@ -1,0 +1,65 @@
+---
+id: qdrant/storage-quantization-and-ingestion
+title: "Qdrant Storage Quantization and Ingestion"
+description: "Derive a memory estimate, identify ingestion bottlenecks and measure the cost of rescoring compressed candidates."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "concept"]
+---
+
+# Qdrant Storage Quantization and Ingestion
+
+## 80/20
+
+One million 768-coordinate float32 vectors occupy 3,072,000,000 bytes before payloads, graph edges, replicas or temporary work. A compression ratio for the vector codes cannot predict total memory use.[^focus] [Check yourself](#check-yourself)
+
+## Follow a batch from the writer
+
+A PDF importer emits a point per passage. Sending one request per point pays network and routing overhead repeatedly. Sending every passage in one request concentrates memory and makes a failure expensive to repeat. Start with bounded batches, keep a manifest of successful source revisions and vary batch size separately from the number of simultaneous requests.
+
+A shard receives changes through a write-ahead log that records work for recovery. Within a shard, segments hold vectors, payloads, indexes and mappings from external IDs to internal positions. Background optimizers can merge smaller segments and build indexes. An acknowledgement, completed application of a change and completion of optimization describe different milestones. Measuring time until the final upload returns omits part of the work.
+
+During a fresh build, temporarily delaying main graph construction can reduce repeated work. Under continuing search traffic, the same choice can leave queries scanning large quantities of unindexed data. Restore the intended configuration and wait for the right indexing state before routing users. [[Qdrant What Is New#Why changing one build setting can do nothing|Version 1.21]] adds a caveat for graphs used by payload indexes.
+
+## When a small collection lies about production
+
+A segment with few eligible vectors may run faster with exhaustive comparisons than by traversing an index. Scaling to millions of passages changes which access path is attractive. A warm run can also find memory-mapped pages already in the operating system's cache. After a restart the same query may need storage reads. Track warm and cold distributions, active ingestion, payload sizes and vector counts separately.
+
+A memory map lets a process address file contents through memory. It still needs physical memory for active pages. Moving vectors to disk can help a larger collection fit while leaving latency sensitive to random reads. Storing frequently traversed graph edges in faster memory and retaining original vectors on storage offers another compromise. Measure the hot working set by tenant. A full index can fit on disk while a popular customer saturates the available read bandwidth.
+
+## What compression can and cannot recover #level/senior
+
+A float32 value takes four bytes. An approximate one-byte representation of each coordinate uses 768,000,000 bytes for the same million vectors. A one-bit code per coordinate needs 96,000,000 bytes. These figures ignore metadata, alignment and original vectors retained for rescoring. A multi-vector passage with 50 token embeddings multiplies the corresponding coordinate cost by 50.
+
+Scalar quantization reduces coordinate precision. Product quantization represents groups of coordinates by learned representative blocks. Binary approaches can compare compact bit patterns quickly. With any approximation, two distinct candidates can collapse to the same code. Requesting a larger shortlist gives full-precision rescoring a chance to repair their order. A candidate excluded from the shortlist cannot come back.
+
+```python
+from policy import C, db, m, Q, olive
+params = m.SearchParams(exact=True,
+    quantization=m.QuantizationSearchParams(ignore=True))
+gold = db.query_points(C, query=Q, using="meaning", query_filter=olive,
+                       search_params=params, limit=3)
+print([p.id for p in gold.points])
+```
+
+The [[Qdrant First Collection]] lab has no quantization. This obtains the uncompressed reference only. On an isolated compressed copy, compare `rescore=True` with several `oversampling` values in the quantization parameters. Also record storage reads and [[Qdrant HNSW and Recall#Measure the same competition twice|recall]] against those exact IDs. Extra candidate reads can erase the latency gain.
+
+## Check yourself
+
+A replica uses twice as much memory as the predicted binary codes. Is compression broken?
+
+> [!success]- Answer
+> The code estimate excludes the rest of the system. Separate original vectors, graph links, payload indexes, cached pages and temporary optimizations before attributing the difference to compression.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Physical design]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 11 of 17
+> [[Qdrant Python and TypeScript Clients|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Shards Replicas and Consistency|Next → Shards Replicas and Consistency]]

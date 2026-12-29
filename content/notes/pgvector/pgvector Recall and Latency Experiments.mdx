@@ -1,0 +1,80 @@
+---
+id: pgvector/recall-and-latency-experiments
+title: "pgvector Recall and Latency Experiments"
+description: "Compare exact and approximate neighbors in one snapshot, measure short results and plan a defensible latency experiment."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Recall and Latency Experiments
+
+## 80/20
+
+A search returning zero rows can be perfectly correct for an empty shop. [[RAG Evaluation and Failure Analysis#Compute the metrics by hand|Count expected eligible neighbors]] under the same snapshot before attributing a short page to approximation.[^focus] [Check yourself](#check-yourself)
+
+## Keep the world still
+
+Imagine the exact path sees passage 12. A publisher withdraws it before the approximate path runs. The second result correctly excludes 12, yet the benchmark reports a miss. Both paths need the same question, eligible rows, model, distance and data snapshot. A repeatable-read transaction gives the reads a common database view. Keep the transaction short so the benchmark does not hold old row versions unnecessarily.
+
+Use [[pgvector Exact Search and Query Plans#Create a repeatable planning fixture]] and [[pgvector HNSW Construction and Search#Follow the change in the plan]]. The exercise deliberately discourages index scans to produce an exact reference. Inspect both directions with `EXPLAIN` before relying on a comparison. Planner controls influence plan choice. They do not replace checking it.
+
+## Compare identities in one transaction
+
+The reference table lasts only until commit. `candidate` is evaluated separately as a bounded pool. Since the fixture has one row per ID, a left join preserves every expected ID while exposing missing matches as null. The denominator uses the number of available neighbors up to the requested limit. `NULLIF` leaves an empty denominator undefined rather than declaring zero quality.
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE TEMP TABLE reference_ids ON COMMIT DROP AS
+SELECT id FROM lab_route WHERE shop = 42
+ORDER BY v <-> '[5100,1,1]' LIMIT 3;
+SET LOCAL enable_indexscan = on;
+SET LOCAL enable_bitmapscan = on;
+SET LOCAL hnsw.ef_search = 20;
+SET LOCAL hnsw.iterative_scan = off;
+PREPARE audit_route AS
+WITH candidate AS MATERIALIZED (
+    SELECT id FROM lab_route WHERE shop = 42
+    ORDER BY v <-> '[5100,1,1]' LIMIT 3
+)
+SELECT count(c.id) AS hits, count(*) AS possible,
+       count(c.id)::numeric / NULLIF(count(*),0) AS recall
+FROM reference_ids r LEFT JOIN candidate c USING (id);
+EXECUTE audit_route;
+SET LOCAL hnsw.iterative_scan = strict_order;
+EXECUTE audit_route;
+DEALLOCATE audit_route;
+COMMIT;
+```
+
+Our first result was zero hits out of three. The second was three out of three. `hnsw.ef_search` stayed at 20. The [[pgvector Filtering and Iterative Scans#How a hundred eligible rows become zero|eligible rows]] lie beyond an unusually crowded neighborhood. Exact IDs 5142, 5042 and 5242 are easy to verify by their first-coordinate differences. An index rebuilt with different edges or a planner choosing another route can change the observed misses.
+
+## What the number hides #level/senior
+
+If the tenth and eleventh items are equally distant, two correct sets can differ in identity. Define a tie policy, such as accepting any member of the boundary-distance group once all strictly closer rows are present. A secondary key can make reference output deterministic but might change an execution plan. Recheck the plan and avoid rewarding the search for seeing noisily rounded distances.
+
+Measure the average across individual queries and also the distribution. One populous shop can dominate a pooled ratio. Record empty expected sets, legitimate refusals, false positives and short pages separately. Use a second set of judgments for relevance. A perfectly reproduced vector neighborhood can still contain the wrong language or an article missing the answer.
+
+For latency, run the ordinary service path under controlled concurrency rather than timing the entire reference query. Include connection wait, request serialization and network time. Compare cold start, warm cache and ongoing imports. Record median and tail response times, throughput and failures together. A trial that silently drops all slow requests can appear faster while delivering fewer useful answers.
+
+## Check yourself
+
+A release cut median response time in half, returned all requested rows and worsened three small shops. What would you ask before accepting it?
+
+> [!success]- Answer
+> Compare exact membership and useful evidence by shop, inspect the affected plans and examine timeout and tail distributions. The faster median says nothing about who bears the regression.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Search plans]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 12 of 17
+> [[pgvector Python and TypeScript Clients|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Index Maintenance and Monitoring|Next → Index Maintenance and Monitoring]]

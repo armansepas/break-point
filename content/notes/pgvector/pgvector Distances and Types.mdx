@@ -1,0 +1,63 @@
+---
+id: pgvector/distances-and-types
+title: "pgvector Distances and Types"
+description: "Choose a distance operator and representation while distinguishing storage limits from index limits."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "concept"]
+---
+
+# pgvector Distances and Types
+
+## 80/20
+
+One minus cosine similarity gives cosine distance. A passage with directional similarity 0.8 should appear near distance 0.2. A negative inner product is a different quantity with its own ordering.[^focus] [Check yourself](#check-yourself)
+
+## Turn a similarity into a distance
+
+Take query `[1,0]` and the refund passage `[0.8,0.6]`. Multiply matching coordinates and add to get 0.8. The lengths are both one, because the sum of squared coordinates of the passage is one. Dividing the product by both lengths therefore leaves a cosine similarity of 0.8. Subtract from one and the result is 0.2. Smaller distances now describe better matches.
+
+Change the candidate to `[3,0]`. Its directional distance is zero. Its ordinary Euclidean distance from the query is two. Its inner product is three. A model trained to use vector length can change its preference if normalized. For a model whose vectors always have length one, Euclidean distance squared is twice cosine distance. They rank identically up to floating-point ties in that special case.
+
+```sql
+SELECT '[1,0]'::vector <=> '[3,0]' AS cosine_distance,
+       '[1,0]'::vector <-> '[3,0]' AS euclidean,
+       '[1,0]'::vector <#> '[3,0]' AS negative_dot,
+       '[1,0]'::vector <+> '[3,0]' AS manhattan;
+```
+
+Expect 0, 2, −3 and 2. The negative sign lets ascending index scans put a larger product earlier. If a UI needs a positive product, negate the selected value for display and keep the raw ordering operator in the search. The `<+>` operator adds absolute coordinate differences. Pick the model's intended metric before choosing an index.
+
+## Dense, sparse and binary values #level/mid
+
+A dense `vector` stores a floating-point value at every position. At 768 dimensions the value itself takes `4 × 768 + 8 = 3,080` bytes before row and index overhead. A `halfvec` has roughly half the coordinate storage, trading precision for space. Both types store up to 16,000 dimensions in this release. A plain HNSW index on `vector` supports up to 2,000 dimensions, and `halfvec` up to 4,000. Storing a value successfully cannot establish that a particular operator class can index it.
+
+A `sparsevec` spells out the nonzero positions. SQL textual positions start at one. A bit string stores on/off features. Hamming distance counts differing bits. Jaccard distance measures how much the sets of enabled positions fail to overlap. For a query wanting two labels, matching neither is very different from sharing many inactive flags.
+
+```sql
+SELECT vector_dims('{1:2,7:1}/8'::sparsevec) AS width,
+       B'101' <~> B'100' AS differing_bits,
+       B'101' <%> B'100' AS jaccard_distance;
+```
+
+Expect 8, 1 and 0.5. The sparse width is eight although only two positions are listed. Keep the vocabulary version as carefully as the dimensionality. SQL sparse coordinates and a zero-based external representation need explicit conversion at the boundary.
+
+## Check yourself
+
+An encoder moves from 1,536 to 3,072 dimensions. Which decisions must be revisited?
+
+> [!success]- Answer
+> The column width, model routing and indexing representation all change. A full-precision value fits the general vector type but exceeds the direct dense HNSW limit. Consider a [[pgvector Precision and Candidate Compression|half-precision expression index]] and validate final ranking against exact full-precision search.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Representation]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 2 of 17
+> [[pgvector First Search|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Document Schema and Ingestion|Next → Document Schema and Ingestion]]

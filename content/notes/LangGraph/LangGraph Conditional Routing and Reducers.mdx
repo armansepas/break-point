@@ -1,0 +1,116 @@
+---
+id: langgraph/conditional-routing-and-reducers
+title: "LangGraph Conditional Routing and Reducers"
+description: "Select work from current state, merge independent LangGraph updates and wait for the right prerequisites before composing an answer."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 langchain hooks and state]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langgraph, enriched]
+---
+
+# LangGraph Conditional Routing and Reducers
+
+## 80/20
+
+A visitor who has not signed in needs a sign-in message. A verified visitor can receive policy and tracking facts together. A routing rule selects the work, a reducer combines updates and a joining edge decides when the reply may run.[^focus] [Check yourself](#check-yourself)
+
+## A graph contains two different kinds of rule
+
+An order support page can answer from a policy document and a live tracking system. The document says deliveries may be delayed in bad weather. Tracking says order 42 is at the depot. One does not imply the other. Starting both reads together is reasonable after the system knows this customer may see order 42.
+
+A [[LangGraph State and Nodes|node]] receives state and returns changes. An edge says what can run next. A conditional edge chooses destinations from the current state. A reducer is the rule for incorporating a change to one state field. These are separate mechanisms. A correct merge cannot prevent an unauthorized read that was scheduled earlier, and a safe route cannot tell the graph how to combine two simultaneous results.[^focus]
+
+```mermaid
+flowchart LR
+ A["Check trusted caller"] -->|Guest| G["Ask to sign in"]
+ A -->|Verified| B["Read policy"]
+ A -->|Verified| C["Read tracking"]
+ B --> D["Combine after both"]
+ C --> D
+```
+
+Only the verified branch needs both readers to finish.[^focus]
+
+The guest path ends independently. Sending that path into a join that requires the other two branches would make a missing prerequisite look like a slow service. Define exactly which work a branch promises to supply.
+
+## Why two valid returns can conflict
+
+Suppose the current list of facts is empty. One reader returns `["policy"]` and another returns `["tracking"]`. If each were allowed to replace the entire field during the same step, selecting a winner would silently lose a fact. For an ordinary single-value field a concurrent update conflict can instead surface as an error. A reducer expresses the missing rule explicitly.
+
+`Annotated[list[str], add]` describes a list of text and associates the addition operation with that field. For lists, addition concatenates. Give it `["existing"]` and `["policy"]` and the new list is `["existing", "policy"]`. A node should therefore return its *new* facts. Returning the old list again can duplicate every fact seen so far.
+
+## Trace the two destinations
+
+The test supplies a trusted boolean directly and uses constant facts. In a real service the flag must come from [[Programming Fundamentals First Words#Authentication|authentication]] and the order lookup must also enforce ownership. A client-supplied `true` is never that proof.
+
+Save the following as `route.py` and run it with Python 3.13. In a fresh environment use `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6` first. Run `python route.py`.
+
+```python
+from operator import add
+from typing import Annotated, TypedDict
+from langgraph.graph import END, START, StateGraph
+
+
+class Ticket(TypedDict):
+    verified: bool
+    facts: Annotated[list[str], add]
+    reply: str
+
+
+g = StateGraph(Ticket)
+g.add_node("check", lambda state: {})
+g.add_node("faq", lambda state: {"facts": ["policy"]})
+g.add_node("orders", lambda state: {"facts": ["tracking"]})
+g.add_node("combine", lambda s: {"reply": ", ".join(sorted(s["facts"]))})
+g.add_node("guest", lambda state: {"reply": "Please sign in"})
+g.add_edge(START, "check")
+g.add_conditional_edges(
+    "check", lambda s: ["faq", "orders"] if s["verified"] else ["guest"]
+)
+g.add_edge(["faq", "orders"], "combine")
+g.add_edge("combine", END)
+g.add_edge("guest", END)
+app = g.compile()
+for flag in (False, True):
+    state = app.invoke({"verified": flag, "facts": [], "reply": ""})
+    print(state["reply"])
+```
+
+> [!ai] Verified on LangGraph 1.3.6
+> The first run printed `Please sign in`. The second printed `policy, tracking`. Sorting makes the output comparable without relying on completion order. The list of upstream node names in `add_edge` creates a wait for both readers.
+
+The empty update from `check` leaves the inputs intact. The routing function reads the flag and returns a list of names. One list selects a single terminal branch. The other schedules two readers in the same graph step. They read the step's input, not a sibling's unfinished writes. The assembled state becomes available to the next step.
+
+## When adding lists is the wrong merge #level/mid
+
+A duplicate receipt from the same source can arrive twice. Addition keeps both copies. If the desired rule is one fact per record, retain stable record identities and define how a newer revision replaces an earlier one. A set can eliminate identical strings while also collapsing two distinct purchases with the same wording. The right identity comes from the business question.
+
+Returning an empty list to the addition reducer does not clear it. Adding nothing leaves the old list intact. If a new question must start fresh, choose a new state scope or use an intentional replacement such as the documented `Overwrite` operation with a single clear owner. Mixing a reset with other writes deserves its own test.
+
+## Distinguish absence from an outage #level/senior
+
+If the document service returns “no applicable policy” and tracking succeeds, the answer may show tracking alone. A document timeout leaves an unknown result. Represent each branch's outcome with its source, status and data. Then the combining node can distinguish a confirmed absence from an incomplete check. Returning an empty list for both erases that information.
+
+A repair center may receive a variable number of parts. A fixed two-name join no longer describes all the required work. LangGraph's `Send` can schedule the same worker for different inputs, while a suitable reducer collects results. A node returning `Command` can pair an update with a next destination. Ordinary static edges can still schedule work, so drawing both a static and a dynamic path to different successors can accidentally run both. Follow the [graph control-flow reference](https://docs.langchain.com/oss/python/langgraph/graph-api) before changing the route.
+
+## Check yourself
+
+A starting list contains one item. Two readers each return that old item plus their new fact. The graph concatenates both updates onto the starting list. How many items remain and what should each reader return?
+
+> [!tip]- Hint
+> Keep the original item on paper. Append each returned list separately before counting.
+
+> [!success]- Worked answer
+> Five items remain, including three copies of the original. Return one new fact per reader to obtain three items. Sorting the five would only reorder the duplication.
+
+[^focus]: [[src 2026-12-29 langchain hooks and state]]
+
+> [!lesson-nav] LangGraph · 6 of 8
+> [[LangGraph Review Interrupts|← Previous]] · [[_LangGraph|Topic map]] · [[LangGraph Streaming and Fault Recovery|Next → Streaming and Fault Recovery]]

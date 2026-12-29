@@ -1,0 +1,80 @@
+---
+id: document-ingestion/pdf-text-and-geometry
+title: "Document Ingestion PDF Text and Geometry"
+description: "A page can display the right words while extraction pairs a fee with the wrong service. Verify position and reading order alongside the characters."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 document extraction lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [document-ingestion, howto]
+---
+
+# Document Ingestion PDF Text and Geometry
+
+## 80/20
+
+A page can display the right words while extraction pairs a fee with the wrong service. Verify position and reading order alongside the characters.[^focus]
+
+## A PDF is a drawing instruction history
+
+On paper the words “standard” and “express” sit to the left of two prices. A person follows each row across the gap. The file can draw the left column first and the right column later. A reader extracting in drawing order may return “standard express three seven”. Every word survived while the relationship a customer needs disappeared.
+
+Text-bearing files usually include characters and placement instructions. Scans can instead contain an image of the same marks. Some scans include an invisible text layer produced by earlier recognition. Selecting a word is useful evidence that text exists. It says little about whether a prior recognition pass confused a 7 and a 1.[^focus]
+
+## Inspect a known document
+
+Run inside the environment from [[Document Ingestion Source Contracts#Open six files without installing a database]]. The lab creates a two-page PDF using fpdf2 and reopens it through pypdf. Python indexes the page list from zero. A reader-facing physical page number begins at one.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from pypdf import PdfReader
+from intake import fixture
+
+with TemporaryDirectory() as td:
+    fixture(Path(td))
+    reader = PdfReader(Path(td) / "fees.pdf")
+    for number, page in enumerate(reader.pages, start=1):
+        print(number, page.extract_text().strip())
+```
+
+The first line reports standard delivery at three dollars. The second reports express delivery at seven. The source anchor is the physical second page. A cover can make the printed label different from the physical position. Keep both if the viewer and the printed manual use different numbering.
+
+## Recover a table as a relationship #level/mid
+
+For a difficult page compare ordinary output with `page.extract_text(extraction_mode="layout")`. Layout reconstruction can preserve meaningful spacing in some files. It cannot guarantee that a nearby number belongs to the intended heading. Keep a review screenshot or authorized page crop alongside difficult examples. A reader with bounding boxes can group words into rows, then associate each cell with its nearest applicable header.
+
+Consider this deliberately ambiguous extraction.
+
+```text
+Saturday       Standard   Express
+Before noon    3          7
+After noon     4          unavailable
+```
+
+A query for Saturday afternoon express must retrieve the cell marked unavailable, the row label after noon, the column label express and the Saturday heading. A flattened string of prices invites the answer four. Represent each fact with all inherited labels and retain the original cell coordinates. For a multi-page table repeat the header only after verifying that the schema continues on the next page.
+
+## When extraction should stop #level/senior
+
+Record pages expected and pages actually processed. Compare character totals with known examples, inspect high-value quantities and look for repeated headers dominating the output. Empty text can be a blank divider, a scan or a failed decoder. Route the page to [[Document Ingestion OCR and Scans]] or manual inspection instead of inventing a reason. A page can also expand substantially when decoded. A small compressed file alone gives no reliable memory bound.
+
+> [!ai] Verified
+> The two-page fixture and blank-page refusal ran. Complex table reconstruction is a design exercise. The fixture does not extract table geometry.
+
+## Check yourself
+
+The text layer says 17 dollars while the displayed image says 7. Should a high similarity score decide which to quote?
+
+> [!success]- Answer
+> No. Similarity concerns relevance. Quarantine the conflicting value, compare the rendered region and authoritative source, then reindex the corrected version with its location.
+
+[^focus]: [[src 2026-12-29 document extraction lab#PDF and images]]
+
+> [!lesson-nav] Document Ingestion · 2 of 12
+> [[Document Ingestion Source Contracts|← Previous]] · [[_Document Ingestion|Topic map]] · [[Document Ingestion OCR and Scans|Next → OCR and Scans]]

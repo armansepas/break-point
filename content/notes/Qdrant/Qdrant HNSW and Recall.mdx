@@ -1,0 +1,61 @@
+---
+id: qdrant/hnsw-and-recall
+title: "Qdrant HNSW and Recall"
+description: "Establish an exact reference and distinguish graph exploration, graph construction and semantic relevance."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant HNSW and Recall
+
+## 80/20
+
+Approximate search saves comparisons by visiting a subset of points. Measure its misses against exhaustive search for the identical authorized question before deciding whether to change embeddings.[^focus] [Check yourself](#check-yourself)
+
+## A map of shortcuts
+
+Hierarchical navigable small world search, abbreviated HNSW, organizes points as neighbors on several levels. Think of a sparse upper level with long shortcuts into an area and a dense lower level where close alternatives compete. A query follows promising directions, moves down levels and keeps a working set of alternatives. A route that looks slightly worse now may lead to the best point later. A small budget can abandon it prematurely.
+
+A larger `hnsw_ef` gives the query room to explore more possibilities. It can increase work and improve recall. `m` influences graph connectivity and memory during construction. `ef_construct` historically controlled how much effort insertion spent finding good connections. On 1.21 the [[Qdrant What Is New#Why changing one build setting can do nothing|chosen builder]] matters. A query parameter changes today's walk. Rebuilding an index changes the roads.
+
+## Measure the same competition twice
+
+For one fixed query, recall at three is the number of reference IDs also returned divided by the number expected. If exhaustive search returns 11, 12 and 13 and the approximate list contains 11 and 13, recall is two thirds. Use the number of available reference points for a short eligible list and report empty sets separately. Define what to do about ties at the boundary.
+
+```python
+from policy import C, db, nearest
+gold = {p.id for p in nearest(exact=True)}
+observed = {p.id for p in nearest(exact=False)}
+assert gold == {11, 12, 13}
+print(len(gold & observed) / len(gold))
+print(db.get_collection(C).indexed_vectors_count)
+```
+
+The [[Qdrant First Collection#Read the schema before the loop|fixture]] prints 1.0 for recall. That result does not establish that a graph walk occurred. A planner can use a full scan of a tiny segment or a very small eligible subset even when approximate search is permitted. The collection count can also include other indexed vector representations. Inspect the actual configuration, optimizer state and data volume before interpreting measurements.
+
+## The wrong reference can give a perfect score #level/senior
+
+Qdrant can return exactly the nearest three with the wrong refund passage first. That is an excellent implementation of a poor ranking decision. Have reviewers label which paragraphs answer E17, then measure the fraction of questions with usable evidence in the first few results. Keep this separate from index recall and check how the final answer cites the paragraph.
+
+Use the same fixed snapshot, metric, named representation, filter and query set on both paths. With compressed storage, turn off quantized scoring for a full-precision dense reference using `m.QuantizationSearchParams(ignore=True)` in search parameters. Sweep one query setting at a time and record tail latency under realistic concurrency. Keep rare languages and strict tenant filters in separate slices.
+
+## Check yourself
+
+The approximate and exhaustive results both omit the approved paragraph. What survives as a likely cause?
+
+> [!success]- Answer
+> Check ingestion and scope first. If present and eligible, inspect the encoder and ranking model. Widening a graph search that already agrees with the exhaustive result cannot improve the definition of similarity.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Physical design]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 6 of 17
+> [[Qdrant Payload Indexes and Query Planning|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Dense and Sparse Fusion|Next → Dense and Sparse Fusion]]

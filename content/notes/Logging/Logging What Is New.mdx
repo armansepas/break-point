@@ -1,0 +1,87 @@
+---
+id: logging/what-is-new
+title: "Logging What Is New"
+description: "Compare logging package changes against observable behavior using versioned fixtures and a rollback decision."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 python logging stack]]", "[[src 2026-12-29 hono and pino logging]]", "[[src 2026-12-29 collecting and reading logs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, concept]
+---
+
+# Logging What Is New
+
+## 80/20
+
+Python 3.14 lets a context manager own a QueueListener. If old startup code also calls start inside that scope, the second start raises an error.[^focus] [Check yourself](#check-yourself)
+
+## Test the release boundary
+
+A **release** publishes a particular package version. The installed program, an online guide and a deployment image can all describe different releases. A behavior check must run against the binary that handles requests. A Python example demonstrates why even apparently helpful cleanup can introduce a startup failure.[^focus]
+
+On versions before 3.14, a common pattern explicitly started the `QueueListener`, ran the work and stopped the reader in a `finally` block. Python 3.14 added support for a context manager. Entering the `with` block starts the listener. Exiting stops it. Old code that also calls `start()` would be asking for another start while the listener is active. Version 3.14 documents a `RuntimeError` in that case.
+
+Save `upgrade.py` in an empty folder and run `python3.14 upgrade.py`. No network destination is needed.
+
+```python
+from queue import Queue
+from logging import StreamHandler
+from logging.handlers import QueueListener
+q = Queue()
+with QueueListener(q, StreamHandler()) as listener:
+    try:
+        listener.start()
+    except RuntimeError:
+        print("already running")
+```
+
+Expect `already running`. The exception handler only demonstrates the mistake. Repair the application by choosing one lifecycle owner and removing the extra start. If the program must run on older versions, keep explicit startup and cleanup until the last unsupported runtime is retired. A separate issue remains if producers can still fill a queue while it is stopping. See [[Logging Delivery and Failure Recovery#See an intentional drop|the overload fixture]].
+
+## Know which binaries ran #level/mid
+
+The following comparison is dated 2026-12-29. It separates local execution from the release checked in the linked sources. Check the package manifest and runtime in the actual deployment before applying it.
+
+| Component | Checked boundary | Consequence to verify |
+| --- | --- | --- |
+| CPython | 3.14 reference, 3.14.10 runtime | Start one listener and shut it down once |
+| structlog | 25.5.0 to 26.1.0 | Support for Python 3.8 and 3.9 was removed and Python 3.15 support was added. Check worker interpreter versions before resolving dependencies |
+| FastAPI and Uvicorn | 0.170.2 and 0.58.0 | Recheck validation, ordinary refusals and server errors separately. An access setting controls one stream |
+| Starlette | 1.11.2 | The local test client warned with httpx 0.29.0. Installing httpx2 2.18.4 removed the warning in this fixture |
+| Pino | 10.4.0 | The release discusses a warning about incompatible level formatting with multi-target transports. Preserve numeric levels used for routing |
+| Hono | 5.0.6 | A client error-status fix in this release does not establish what server logger fields are safe. Retest the controlled query marker |
+| Loki | Release 3.7.11, lab 3.7.1 | Recheck selectors, parser failures, storage and retention on a target image before switching |
+| Alloy | Release 1.23.0, lab 1.16.0 | Validate the actual component configuration and inspect breaking changes for enabled receivers |
+
+These rows report separate projects. Equal-looking version numbers across two projects have no compatibility meaning. Read [[src 2026-12-29 python logging stack#Server observations|the Python references]], [[src 2026-12-29 hono and pino logging#Logging in Node|the Node references]] and [[src 2026-12-29 collecting and reading logs#Collection|the collector references]] for the upstream distinctions.
+
+## Upgrade the records as well as the code #level/senior
+
+Imagine a release switching `level=30` to `level="info"`. The application still prints valid JSON. A destination using a numeric comparison may now reject it or route it incorrectly. A dashboard that groups the two representations separately can look like a sudden drop in traffic. Changing only the visible line is a compatibility change if another program reads it.
+
+Capture a small original batch with one success, one refusal, one thrown exception, one deliberately omitted optional value and one privacy marker. Run the candidate in a disposable environment and compare parsed names, types, levels, counts, replay behavior and presence of sensitive input. Run old and new readers against both saved batches. Preserve an approved ability to read older records beyond the deployment window.
+
+If delivery diverges, first isolate whether the producer or reader changed. A rollback of the executable cannot undo a newly written format in storage. Retain the compatible reader, separate incompatible data by version and reconcile gaps before retiring the old route. Never replay a payment merely to recreate a missing log.
+
+> [!ai] Verified
+> Python 3.14.10 produced the expected duplicate-start error. The Loki and Alloy releases in the table were read in official sources. The local stack exercised only the listed earlier binaries.
+
+## Check yourself
+
+A release produces all five fixture records locally, but only INFO records reach the new backend. Specify two tests to separate severity routing from loss in transport, then choose a rollback that preserves yesterday's data.
+
+> [!tip]- Hint
+> Compare exactly the same bytes on each side of the router. Include a single error in a small batch when the queue is idle.
+
+> [!success]- Worked solution
+> Inspect raw level types and target thresholds with known INFO and ERROR events. If ERROR always disappears in isolation, investigate the route. If it survives alone but disappears under load, inspect queue drops and delivery failures. Keep readers compatible with both stored versions while returning the writer to its last tested configuration. See [[Logging Levels and Structured Events#Change a contract without breaking yesterday|the field migration]].
+
+[^focus]: [[src 2026-12-29 python logging stack]], [[src 2026-12-29 hono and pino logging]], [[src 2026-12-29 collecting and reading logs]]
+
+> [!lesson-nav] Logging · 13 of 15
+> [[Logging Delivery and Failure Recovery|← Previous]] · [[_Logging|Topic map]] · [[Logging Scenario - The Silent Checkout|Next → Scenario - The Silent Checkout]]

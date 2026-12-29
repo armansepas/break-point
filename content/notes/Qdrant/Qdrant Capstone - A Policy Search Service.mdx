@@ -1,0 +1,91 @@
+---
+id: qdrant/capstone-a-policy-search-service
+title: "Qdrant Capstone - A Policy Search Service"
+description: "Build a small evidence service that refuses unsupported requests and prove which promises survive a failed ranker."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "capstone"]
+topics: ["[[_Qdrant]]"]
+uses: ["[[Qdrant First Collection]]", "[[Qdrant Payload Filters and Tenant Boundaries]]", "[[Qdrant Multivectors and Reranking]]"]
+---
+
+# Qdrant Capstone - A Policy Search Service
+
+## 80/20
+
+A safe policy service can return a passage, ask for human review or report that it has no mapping. A plausible number of refund days is never a substitute for an approved source.[^focus] [Check yourself](#check-yourself)
+
+## Design the contract
+
+A caller wants to understand E17. The application knows the caller's shop from a trusted membership check. The question supplies a code, not a shop grant. The response should identify the approved passage without inventing a deadline. Our handbook only contains titles. Even a perfect match cannot establish the number of days. That limitation determines the output type.
+
+The first implementation sends every query vector straight to a public database endpoint. It would let the caller remove the visibility condition, set a huge limit or inspect unrelated fields. Put a small trusted service between the caller and database. Give it ownership of the query structure and a bounded result schema. [[FastAPI Tenant Isolation]] shows where to resolve a real account.
+
+## Build the reader
+
+Create `policy.py` from [[Qdrant First Collection#Read the schema before the loop]] and `mix.py` from [[Qdrant Dense and Sparse Fusion#Run both ranking strategies]]. The former establishes the schema and deterministic data. The latter constructs the two filtered candidate branches and the token scorer. Keep this third file, `release_check.py`, beside them.
+
+The function expects a server-established shop argument. The allowlist protects the fixture from accidental unsupported values. It cannot authenticate a real caller. The only supported query is E17, so an unknown code is rejected before search. The two orthogonal unit clues generate a score of two for complete coverage. The threshold 1.9 is deliberately tied to these exact synthetic vectors.
+
+```python
+from policy import C, db, m
+from mix import rerank
+
+def search(allowed_shop, code, depth=2):
+    if allowed_shop not in {"olive", "cedar"}:
+        raise PermissionError("No shop grant")
+    if code != "E17":
+        return {"status": "unmapped"}
+    scope = m.Filter(must=[
+        m.FieldCondition(key="shop", match=m.MatchValue(value=allowed_shop)),
+        m.FieldCondition(key="live", match=m.MatchValue(value=True))])
+    hits = rerank(scope, depth)
+    if not hits or hits[0].score < 1.9:
+        return {"status": "review"}
+    best = hits[0]
+    return {"status": "candidate", "point": best.id,
+            "doc": best.payload["doc"], "excerpt": best.payload["text"]}
+
+if __name__ == "__main__":
+    assert search("olive", "E17")["point"] == 12
+    assert search("olive", "E17", 1)["status"] == "review"
+    assert search("cedar", "E17")["status"] == "review"
+    assert search("olive", "E71")["status"] == "unmapped"
+    try:
+        search("unknown", "E17")
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("scope bypass")
+    print(search("olive", "E17"))
+```
+
+Run `python release_check.py`. Expect candidate 12 from A. The checks also cover a truncated candidate pool, the second shop, a transposed code and a missing grant. The Cedar result is a handoff because its only point has one clue. That is a search decision independent of the access decision.
+
+## Turn the toy into a release argument #level/senior
+
+Replace the single-code mapping with a versioned query encoder and verify every supported language independently. A second code with a different number of tokens invalidates the fixed threshold. Compare the rate of useful evidence per question and the rate of unsupported claims among answered questions. A system can improve the latter merely by refusing everything. Record the handoff rate as well.
+
+Separate unavailable infrastructure from legitimate handoffs. A deadline or database failure should surface as temporary unavailability. Keep the scope fixed on every fallback and send only authorized passages to an external reranker. Store the passage ID, document edition, retrieval configuration and decision reason in controlled diagnostic records. Investigate an answer through [[Qdrant Scenario - The Missing Policy]].
+
+Add a release rehearsal. Restore the collection under another name, rerun the known-good read and a denied-shop test, replay a withdrawal, and require the withdrawn point to disappear on both sides before a switch. The [[Qdrant Snapshots and Live Migration|restore procedure]] describes why reverse traffic can otherwise expose obsolete text.
+
+## Check yourself
+
+A product owner asks to convert every `review` response into an answer from the model's general knowledge. Which proof would that discard?
+
+> [!success]- Answer
+> The service promised current evidence from the authorized handbook. No matching passage means the prerequisite for that promise is missing. Offer clarification or escalation and record the gap for ingestion.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Ranking]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 17 of 17
+> [[Qdrant Scenario - The Missing Policy|← Previous]] · [[_Qdrant|Topic map]] · [[_Qdrant Interview|Next → Qdrant Interview]]

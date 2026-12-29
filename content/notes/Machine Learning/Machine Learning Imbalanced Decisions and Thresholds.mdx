@@ -1,0 +1,104 @@
+---
+id: machine-learning/imbalanced-decisions-and-thresholds
+title: "Machine Learning Imbalanced Decisions and Thresholds"
+description: "Choose an operating threshold by tracing false alarms, missed cases, limited review capacity and unequal costs."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 learning selection and utility]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [machine-learning, enriched]
+---
+
+# Machine Learning Imbalanced Decisions and Thresholds
+
+## 80/20
+
+The same ranking can support several decisions. A lower threshold can catch a second urgent delivery while adding a false alarm. Whether that helps depends on the cost and how many reviews the team can perform.[^focus] [Check yourself](#check-yourself)
+
+## A score does not dispatch a courier
+
+A kitchen predicts which orders may be late. A score of 0.43 can be below a conventional cutoff of 0.5 while still warranting a call. The prediction estimates or orders risk. The action spends somebody's time. Keeping them separate lets the team adapt to a smaller evening shift without retraining the entire model.
+
+A **positive** here means an actually late order. A **flag** asks a dispatcher to inspect it. A false positive is an on-time delivery that consumed a review. A false negative is a late delivery that went unflagged. The labels describe the task, so choose their meanings before reading the rows of a confusion matrix.[^focus]
+
+Only two of the ten deliveries below were late. Flagging none gives eight correct decisions out of ten. A screen showing 80 percent accuracy would hide the fact that the system missed everyone it was meant to help.
+
+## Trace one threshold crossing
+
+Order one scored 0.81 and was late. Order two scored 0.64 and was on time. Order three scored 0.43 and was late. All remaining orders were on time with smaller scores. At 0.7, order one is reviewed and order three is missed. At 0.5 the dispatcher also examines the on-time order two, but still misses order three. At 0.4 both late orders are now covered.
+
+The classroom cost is two units per false alarm and ten per missed case. Correct decisions have zero additional cost here. If every review takes paid time, even a true positive should contribute its own cost. The exercise intentionally separates error cost from a hard capacity limit.
+
+```mermaid
+flowchart LR
+ S["Same ten scores"] --> T["Apply threshold"]
+ T --> F["Count reviews"]
+ T --> E["Count mistakes"]
+ E --> C["Weight different mistakes"]
+ C --> D["Choose feasible action"]
+ F --> D
+```
+
+Apply the review capacity limit before selecting the least costly feasible policy.[^focus]
+
+## Compare five decisions on identical scores
+
+Save the following as `decision.py` and run it with Python 3.13. In a fresh environment use `python -m pip install numpy==2.5.5 scipy==1.18.1 scikit-learn==1.10.0` first. Run `python decision.py`.
+
+```python
+import numpy as np
+from sklearn.metrics import confusion_matrix
+
+y = np.array([1, 0, 1, 0, 0, 0, 0, 0, 0, 0])
+scores = np.array([.81, .64, .43, .31, .22, .18, .17, .09, .07, .02])
+for threshold in (.9, .7, .5, .4, .3):
+    flags = scores >= threshold
+    tn, fp, fn, tp = confusion_matrix(y, flags, labels=[0, 1]).ravel()
+    print(threshold, flags.sum(), fp, fn, 2 * fp + 10 * fn)
+```
+
+> [!ai] Verified with synthetic labels
+> The columns printed are threshold, reviews, false positives, false negatives and weighted error. Reading `ravel()` in this order depends on the explicit label order and rows representing truth.
+
+| Threshold | Reviews | False alarms | Misses | Cost |
+| --- | ---: | ---: | ---: | ---: |
+| 0.9 | 0 | 0 | 2 | 20 |
+| 0.7 | 1 | 0 | 1 | 10 |
+| 0.5 | 2 | 1 | 1 | 12 |
+| 0.4 | 3 | 1 | 0 | 2 |
+| 0.3 | 4 | 2 | 0 | 4 |
+
+At 0.4 the precision is two actual late orders among three flags. Recall is two detected late orders among two actual late orders. Reducing the threshold to 0.3 leaves recall unchanged while precision falls to one half. A team restricted to two reviews cannot choose 0.4 on this batch. Among the offered feasible settings, 0.7 costs less than 0.5. A budget defines a maximum. It need not be filled.
+
+## Derive a cutoff from consequences #level/mid
+
+Assume a score really is the probability `p` of lateness in the relevant population. Reviewing has expected error cost `2 × (1 − p)` because it is a false alarm only when the order would be on time. Skipping has expected cost `10 × p`. At equality, `2 = 12p`, so reviewing costs less above one sixth under these assumptions.
+
+Why did the small table prefer 0.4? The table evaluates ten realized outcomes and a limited list of thresholds. The calculation assumes reliable probabilities and specified future costs. A ranking score may preserve the order while giving poor probabilities. Read [[Machine Learning Risk Scores and Calibration]] before applying this rule. A strict capacity limit also couples choices across orders, which the per-order calculation ignores.
+
+## What changes once people act #level/senior
+
+A successful intervention can make a high-risk order arrive on time. Calling that intervention a false alarm on the basis of the final arrival alone can punish the system for helping. Record the [[AI Engineering Monitoring and Retraining#A successful response leaves a debt of evidence|prediction time]], proposed action, actual assignment and outcome. A credible comparison of intervention effects requires a design such as [[Data Science Randomized Kitchen Trials|a randomized trial]] where appropriate.
+
+For an estimator-based workflow, `TunedThresholdClassifierCV` can choose a cutoff by internal validation against a declared score. Define the positive label and metric deliberately. When using a prefit predictor, tune on independent observations. Evaluate the selected policy on later data. A population with fewer late orders can produce a different fraction of useful reviews even when the model’s class-conditional behavior looks unchanged.
+
+## Check yourself
+
+The night shift can make only one call. A manager proposes 0.5 because it is standard. Which listed policy minimizes cost within that limit? What observation would make the answer unsuitable tomorrow?
+
+> [!tip]- Hint
+> Eliminate rows above capacity before comparing cost. Then consider a batch containing several very high scores.
+
+> [!success]- Worked answer
+> Threshold 0.7 costs ten and fits one call here. A future batch could place five orders above 0.7. A fixed cutoff alone cannot enforce a one-call budget. Rank eligible cases, apply an explicit capacity rule and record which cases were left unserved.
+
+[^focus]: [[src 2026-12-29 learning selection and utility]]
+
+> [!lesson-nav] Machine Learning · 11 of 12
+> [[Machine Learning Cross Validation and Model Selection|← Previous]] · [[_Machine Learning|Topic map]] · [[Machine Learning What Is New|Next → What Is New]]

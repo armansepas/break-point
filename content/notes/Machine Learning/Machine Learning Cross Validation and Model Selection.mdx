@@ -1,0 +1,111 @@
+---
+id: machine-learning/cross-validation-and-model-selection
+title: "Machine Learning Cross Validation and Model Selection"
+description: "Compare candidate models without letting repeated groups or the final test set choose the winner."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 learning selection and utility]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [machine-learning, enriched]
+---
+
+# Machine Learning Cross Validation and Model Selection
+
+## 80/20
+
+Twelve rows from six shops can look like twelve independent examples. A model can recognize a shop from its other row, then fail on a shop it has never seen.[^focus] [Check yourself](#check-yourself)
+
+## What does new mean for this model
+
+A courier app forecasts preparation time. A random test row can belong to a restaurant that supplied hundreds of training orders. If the product forecasts tomorrow's orders at existing restaurants, familiarity is part of the service. If sales promises a forecast on the first day of a new restaurant, that same familiarity is information the deployed model will lack.
+
+A **split** assigns observations to learning and evaluation. A **fold** is one held-out portion in a repeated evaluation. In three-fold validation, train on two portions and measure on the third. Repeat with each portion held out. A candidate's score summarizes those three evaluations. The procedure reuses observations in different roles across rounds, so the three scores should not be mistaken for independent experiments.[^focus]
+
+The split is a hypothesis about deployment. A group split holds all rows from one unit together. A time split holds back the future. A random row split may be reasonable for independent observations from the same population. A service launching at new branches next quarter might need *both* new groups and later dates. No single choice of a random seed supplies those constraints.
+
+## Six restaurants, twelve observations
+
+Suppose shop zero takes ten minutes on both visits. Shop one takes forty. Shop two takes twelve. Continue alternating slow and fast shops. Give the model only the numeric shop code. The code is deliberately arbitrary. Being next to another shop in a spreadsheet is no reason to cook at a similar speed.
+
+A [[Machine Learning Neighbors and Scale|nearest-neighbor model]] looks for training points closest to the incoming feature value. With one neighbor, a second observation from the same shop sits at distance zero. The model can copy a perfect answer without learning anything about cooking. Requiring three neighbors forces it to average in a different shop.
+
+```mermaid
+flowchart LR
+ A["One pair per shop"] --> B["Split by row"]
+ A --> C["Split by shop"]
+ B --> D["A matching shop can be in training"]
+ C --> E["Only new shops in validation"]
+ D --> F["Compare model choices"]
+ E --> F
+```
+
+The generalization target changes when an entire shop stays out of training.[^focus]
+
+The following search tests one and three neighbors. A hyperparameter is a choice made around fitting, here the number of neighbors. The estimator learns from each training portion. The search then uses scores on the other portion to choose the setting. A [[Machine Learning Preprocessing Pipelines|pipeline]] keeps scaling inside each fit. Even a transformation that does not examine labels can learn information about the held-out population if fitted prematurely.
+
+## Reproduce a winner that changes
+
+Save the following as `folds.py` and run it with Python 3.13. In a fresh environment use `python -m pip install numpy==2.5.5 scipy==1.18.1 scikit-learn==1.10.0` first. Run `python folds.py`.
+
+```python
+import numpy as np
+from sklearn.model_selection import GridSearchCV, GroupKFold, KFold
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+sites = np.repeat(np.arange(6), 2)
+X = sites.reshape(-1, 1)
+minutes = np.repeat([10, 40, 12, 38, 14, 36], 2)
+for split in (KFold(3, shuffle=True, random_state=4), GroupKFold(3)):
+    groups = sites if isinstance(split, GroupKFold) else None
+    folds = list(split.split(X, minutes, groups))
+    overlap = [len(set(sites[a]) & set(sites[b])) for a, b in folds]
+    search = GridSearchCV(
+        make_pipeline(StandardScaler(), KNeighborsRegressor()),
+        {"kneighborsregressor__n_neighbors": [1, 3]},
+        scoring="neg_mean_absolute_error", cv=folds,
+    ).fit(X, minutes)
+    print(overlap, (-search.cv_results_["mean_test_score"]).round(2),
+          search.best_params_)
+```
+
+> [!ai] Verified on the constructed pairs
+> The shuffled row folds shared four shops each between training and validation. Mean absolute errors were 0 and 16 minutes. The grouped folds shared none. Errors became approximately 26.33 and 23.22 minutes, changing the selected neighbor count from one to three.
+
+The intersection symbol `&` compares sets of shop IDs. An empty intersection says no shop crossed that fold's boundary. The scoring name begins with `neg_` because the search ranks larger scores higher, whereas smaller absolute errors are preferable. Negating the reported scores turns them back into minutes. A displayed negative zero is simply zero.
+
+A second check is more revealing than either winning setting. Predicting a fixed 24 minutes on this balanced sample would give absolute errors 14, 16, 12, 14, 10 and 12, averaging 13 minutes. Both grouped candidates are worse. The search chose the better of the offered alternatives without demonstrating that either is useful. In a real comparison select a baseline independently or estimate it within each training fold.
+
+## What the final test must never decide #level/mid
+
+Suppose ten plausible pipelines are equally good in the population. Their measured errors will differ because the validation sample is finite. Choosing the smallest observed error selects some favorable noise along with any real advantage. Publishing that minimum as the deployed error lets the same observations both choose and certify the model.
+
+One solution reserves a final [[Machine Learning Validation Through Time|test period]] before tuning. Perform feature selection, imputation, scaling and hyperparameter search using only the development portion. Refit the selected pipeline on the permitted development data and inspect the untouched test once. If the result sends you back to designing features, record that the test informed development. Obtain new evidence for a later release.
+
+## Nested validation and production drift #level/senior
+
+Nested validation places a complete model selection procedure inside another split. Each outer training portion runs its own inner search. The selected pipeline then predicts the outer held-out groups. Different outer rounds may choose different neighbor counts. The outer score measures the procedure that made those choices. A final model fitted later on all eligible training data can have different parameters.
+
+Retain a table of sample IDs, groups, cutoff dates, training feature availability and fold assignments. If two builds disagree, compare those records before debating optimizers. A random split rebuilt after rows were reordered may no longer measure the same cases. See [[Machine Learning Validation Through Time]] and [[pandas Point in Time Joins#When the model could know the price|feature availability]] for two independent ways future evidence slips in.
+
+## Check yourself
+
+An app must forecast new hospitals next winter. The current pipeline groups patients by hospital but fits a scaler on the entire year and trains on summer and winter records together. Identify two remaining leaks and the first honest comparison.
+
+> [!tip]- Hint
+> Check when the data was observed and which records each fitted transformation saw.
+
+> [!success]- Worked answer
+> Hold back later dates as well as unseen hospitals. Fit the scaler inside each training fold and compare against a baseline available at that same cutoff. A grouped split alone answers only the hospital-overlap question.
+
+[^focus]: [[src 2026-12-29 learning selection and utility]]
+
+> [!lesson-nav] Machine Learning · 10 of 12
+> [[Machine Learning Inspecting and Monitoring Models|← Previous]] · [[_Machine Learning|Topic map]] · [[Machine Learning Imbalanced Decisions and Thresholds|Next → Imbalanced Decisions and Thresholds]]

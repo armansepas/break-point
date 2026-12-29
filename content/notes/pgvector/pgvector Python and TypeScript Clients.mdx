@@ -1,0 +1,111 @@
+---
+id: pgvector/python-and-typescript-clients
+title: "pgvector Python and TypeScript Clients"
+description: "Send typed coordinates and bound parameters through Psycopg and node-postgres while preserving IDs and transaction scope."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Python and TypeScript Clients
+
+## 80/20
+
+The PostgreSQL extension implements the database types. Language adapters teach a client how values travel across the connection. A successful package installation cannot prove that the database contains the extension.[^focus] [Check yourself](#check-yourself)
+
+## Follow a value from code to SQL
+
+A customer asks about a refund. A server selects a shop and obtains two coordinates. The driver needs to identify those coordinates as one vector rather than a PostgreSQL array or several unrelated parameters. The database needs a compatible distance operator. Finally the client needs to preserve each returned ID without losing precision.
+
+Use the disposable database and `LAB_DSN` from [[pgvector First Search#Prepare an isolated database]]. Check its identity before running the clients. The service examples below bind synthetic values under a fixed exercise scope. A real handler obtains shop membership from trusted application context and runs with a restricted role.
+
+## Python with Psycopg 3
+
+Create a Python 3.13 environment in an empty directory. The package named pgvector is the Python adapter and has its own version series. Psycopg opens the connection. Adapter registration lets it convert a NumPy array into the extension value. The last comma in a one-item parameter tuple would matter because the driver expects a sequence of parameter values.
+
+```sh
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install 'psycopg[binary]==3.3.11' pgvector==0.5.1 numpy
+```
+
+```python
+import os
+import numpy as np
+import psycopg
+from pgvector.psycopg import register_vector
+
+with psycopg.connect(os.environ["LAB_DSN"]) as conn:
+    register_vector(conn)
+    query = np.array([1., 0.], dtype=np.float32)
+    rows = conn.execute("""
+        SELECT id, body FROM passage
+        WHERE shop = %s AND live
+        ORDER BY embedding <=> %s LIMIT %s
+    """, ("olive", query, 3)).fetchall()
+    assert [row[0] for row in rows] == [11, 12, 13]
+    print(rows)
+```
+
+The three rows contain ordinary Python integer identifiers. `%s` marks a value supplied separately by the driver. It does not ask Python to interpolate the question into SQL. Use a finite, nonzero vector of the expected width. A wrong shape is a request or integration defect, not a reason to retry a database operation indefinitely.
+
+## TypeScript with node-postgres
+
+The same driver boundary looks different in Node. Save as `client.mts`. The explicit cast tells the database how to interpret the encoded vector. `$1`, `$2` and `$3` correspond to the supplied parameter array in order. Never insert an untrusted table name into the SQL string. Select fixed statements from an allowlist when different model releases need different physical tables.
+
+```ts
+import pg from "pg"
+import vector from "pgvector/pg"
+
+const url = process.env.LAB_DSN
+if (!url) throw new Error("Set LAB_DSN for the isolated lab")
+const client = new pg.Client({ connectionString: url })
+await client.connect()
+try {
+  await vector.registerTypes(client)
+  const result = await client.query(
+    "SELECT id, body FROM passage WHERE shop = $1 AND live " +
+    "ORDER BY embedding <=> $2::vector LIMIT $3",
+    ["olive", vector.toSql([1, 0]), 3]
+  )
+  console.log(result.rows)
+} finally {
+  await client.end()
+}
+```
+
+```sh
+npm init -y
+npm install pg@8.23.1 pgvector@0.3.1
+npm install -D typescript@7.1.2 @types/node @types/pg
+npx tsc --noEmit --strict --module nodenext --target es2023 --types node --skipLibCheck client.mts
+node client.mts
+```
+
+The observed JavaScript rows contain `"11"`, `"12"` and `"13"` as strings. The ID column is a 64-bit integer. Converting every ID to a JavaScript number would be unsafe when it exceeds that representation's safe integer range. Carry a canonical decimal string across a JSON boundary when clients require lossless identity. See [[JavaScript Numbers BigInt and JSON]].
+
+## Keep the entire operation on one connection #level/senior
+
+Pools amortize connection setup. Register the adapter when each physical connection is created. A Python pool can use a configure callback and the Node client supports setup on connection. Test the first two simultaneous requests so both sessions are exercised.
+
+A tenant setting and a transaction-local search budget belong to one session. Check out a client, begin, establish scope, run the search and finish the transaction before release. On any failure, roll back or discard the broken connection. A call through an unrelated pool convenience method may run elsewhere. See [[pgvector Tenant Isolation and Connection Pools#The limit of the demonstration]].
+
+## Check yourself
+
+A developer can print the first three IDs in both clients. Is the full service contract proven?
+
+> [!success]- Answer
+> Check missing roles, bad dimensions, very large IDs, concurrent requests, timeout behavior and tenant isolation. The local test establishes compatibility for one valid input, not every failure path.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Clients]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 11 of 17
+> [[pgvector Precision and Candidate Compression|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Recall and Latency Experiments|Next → Recall and Latency Experiments]]

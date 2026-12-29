@@ -1,0 +1,60 @@
+---
+id: qdrant/vectors-and-distance
+title: "Qdrant Vectors and Distance"
+description: "Compute cosine, inner product and Euclidean results by hand and recognize incompatible embedding spaces."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "concept"]
+---
+
+# Qdrant Vectors and Distance
+
+## 80/20
+
+The query `[1, 0]` and the candidate `[3, 0]` point the same way while sitting two units apart. Cosine treats them as a directional match. Euclidean distance sees the two-unit gap.[^focus] [Check yourself](#check-yourself)
+
+## Which difference matters
+
+Consider two passages. A is `[3, 0]` and B is `[0.8, 0.6]`. Our [[Qdrant First Collection#One question has two clues|query]] is `[1, 0]`. Multiply corresponding positions and add. This **dot product** gives A three and B 0.8. A longer vector can win just by growing in the query direction. Whether that is useful depends on what the model learned to put into length.
+
+The length of B is the square root of `0.8² + 0.6²`, exactly one in this mathematical example. A has length three. **Cosine similarity** divides the dot product by the product of the two lengths. A now scores 1 and B still scores 0.8. Scaling A down to `[0.1, 0]` keeps its direction but changes the raw dot product to 0.1. B now wins by dot product.
+
+**Euclidean distance** starts from coordinate differences. B differs by 0.2 and 0.6, so its distance is the square root of 0.4, about 0.632. A is 2 away. Smaller distances come first. A map of physical coordinates may need this answer. For street grids, Manhattan distance instead adds the absolute differences and gives B 0.8. Real driving time may still require a road network.
+
+## What the database keeps
+
+Qdrant normalizes dense cosine vectors when storing them. Reading a vector back can therefore return a different length. Keep original model outputs separately if length matters to an audit. The all-zero vector has no direction. A service that converts a failed embedding call into zeros silently destroys the meaning of its query.
+
+```python
+from math import dist, hypot
+q = (1., 0.)
+for v in ((3., 0.), (.8, .6), (.1, 0.)):
+    dot = sum(a*b for a, b in zip(q, v, strict=True))
+    print(v, dot, round(dot / (hypot(*q)*hypot(*v)), 3), round(dist(q, v), 3))
+```
+
+## Two valid vectors that cannot be compared #level/mid
+
+Suppose a new model rotates both axes ninety degrees. Its own queries and documents still match each other. A new query compared against old stored coordinates can now prefer the wrong document, even though every vector has the expected dimension. Record the model revision, preprocessing, task instructions and distance alongside an index release. Route a query to the matching encoder and collection as one decision.
+
+A threshold also belongs to a particular score definition. In [[pgvector Distances and Types]] a cosine distance of 0.2 represents the directional similarity 0.8 here. A reciprocal rank fusion score of 0.8 describes neither angle nor probability. Validate a cutoff on labeled examples from the actual scoring path.
+
+## Check yourself
+
+Which comparison changes if A is multiplied by ten while the query stays fixed?
+
+> [!success]- Answer
+> The dot product grows and Euclidean distance changes. Cosine is unchanged for a positive scaling of a nonzero vector. Negating A reverses its direction and changes cosine as well.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Records]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 2 of 17
+> [[Qdrant First Collection|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Point Identity and Document Changes|Next → Point Identity and Document Changes]]

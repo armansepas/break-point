@@ -1,0 +1,202 @@
+---
+id: logging/interview/typescript-and-hono
+title: "Logging Interview - TypeScript and Hono"
+description: "Explain twelve decisions about TypeScript and Hono using the evidence in each case."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+questions: 12
+aliases: []
+tags: [logging, enriched, interview]
+---
+
+# Logging Interview - TypeScript and Hono
+
+Give a prediction and one observable check before opening the explanation. See [[_Logging Interview]] for the other sets.[^focus]
+
+## Easy
+
+### Q1 · easy · An API needs a numeric total for software and a phrase for humans. How should the two values enter Pino?
+
+> [!tip]- Hint
+> Find the object argument and the message argument. Compare the parsed types.
+
+> [!success]- Answer
+> **Short answer:** Pass fields first and a human message second.
+>
+> **Why:** The structured object can carry total_cents as a number. The message supplies a readable description. A JSON reader can then calculate without scraping text.
+>
+> **Common wrong answer:** Embedding every number in a sentence forces readers to parse prose.
+>
+> **Learn it:** [[Logging TypeScript with Pino#A logger with a destination]]
+
+### Q2 · easy · A Pino child binds request r9. Does the root's next process warning carry r9 automatically?
+
+> [!tip]- Hint
+> Identify which logger produced the warning. Compare the root and child outputs.
+
+> [!success]- Answer
+> **Short answer:** No. The binding belongs to the child.
+>
+> **Why:** A process warning should use the root so unrelated activity does not inherit r9. Assert the root line lacks that field.
+>
+> **Common wrong answer:** Treating the child as a mutation of the global logger confuses ownership.
+>
+> **Learn it:** [[Logging TypeScript with Pino#Set up a disposable Node project]]
+
+### Q3 · easy · An in-memory Hono logger prints two lines for a single GET. What are the two moments?
+
+> [!tip]- Hint
+> Locate the wait for the remaining middleware. Read the messages on either side.
+
+> [!success]- Answer
+> **Short answer:** The first marks entry and the second reports the selected response and elapsed time.
+>
+> **Why:** One request travels into the wrapper and control returns through it. The lines describe two observations of one trip.
+>
+> **Common wrong answer:** Counting both as independent page visits doubles the total.
+>
+> **Learn it:** [[Logging Hono Middleware#What the built-in logger sees]]
+
+## Medium
+
+### Q4 · medium · A Pino path removes customer.note but a fake note still appears inside msg. Why? #level/mid
+
+> [!tip]- Hint
+> Inspect the location of the surviving text. Compare it with the configured path.
+
+> [!success]- Answer
+> **Short answer:** The message is a separate field.
+>
+> **Why:** A path rule targeting customer.note cannot remove copies interpolated into another string. Use a fixed message and an approved event builder.
+>
+> **Common wrong answer:** Adding deeper paths under customer cannot cover a sibling string.
+>
+> **Learn it:** [[Logging TypeScript with Pino#What redaction can miss]]
+
+### Q5 · medium · Three Hono requests are denied, successful and handled as a server error respectively. Only the last two enter the handler. How many response and route-entry records should appear? #level/mid
+
+> [!tip]- Hint
+> Count visits to each layer separately. Include the guard's early reply.
+
+> [!success]- Answer
+> **Short answer:** Expect three selections and two entries with the observer outside the guard.
+>
+> **Why:** The guard stops one attempt before the route. Hono converts the handled failure into a response seen by the observer.
+>
+> **Common wrong answer:** Expecting six assumes all visitors reach the route.
+>
+> **Learn it:** [[Logging Hono Middleware#Read the five records]]
+
+### Q6 · medium · The Hono Variables type includes a logger, but the first guard cannot retrieve it. What runtime check matters? #level/mid
+
+> [!tip]- Hint
+> Distinguish a type declaration from an assignment. Inspect registration order.
+
+> [!success]- Answer
+> **Short answer:** Check that the matching middleware calls c.set before the guard uses c.get.
+>
+> **Why:** The type describes the expected value. Only the executed assignment creates it for this request. A skipped path can miss initialization.
+>
+> **Common wrong answer:** A stronger assertion in TypeScript cannot create a JavaScript object.
+>
+> **Learn it:** [[Logging Hono Middleware#Give each request its own logger]]
+
+### Q7 · medium · A monitoring tool expects JSON but a developer wants readable timestamps. How can both use one capture? #level/mid
+
+> [!tip]- Hint
+> Preserve the input expected by the program. Decide where the human-only conversion belongs.
+
+> [!success]- Answer
+> **Short answer:** Save raw JSON Lines and run pino-pretty on a copy or a read stream.
+>
+> **Why:** The original retains field types and one record per line while the terminal can show multiple formatted lines.
+>
+> **Common wrong answer:** Sending pretty output to a JSON parser changes the storage contract.
+>
+> **Learn it:** [[Logging TypeScript with Pino#Set up a disposable Node project]]
+
+## Hard
+
+### Q8 · hard · An outer Hono timer reports success for a handled exception because await next resolved. Which evidence is missing? #level/senior
+
+> [!tip]- Hint
+> Distinguish the completion of a wait from the selected outcome. Inspect the framework error path.
+
+> [!success]- Answer
+> **Short answer:** Inspect the response status after awaiting downstream work.
+>
+> **Why:** The error handler can return 500 and resume the outer middleware. Record the status and a separate sanitized cause where available.
+>
+> **Common wrong answer:** Treating every resolved wait as a 200 hides handled errors.
+>
+> **Learn it:** [[Logging Hono Middleware#Read the five records]]
+
+### Q9 · hard · A target accepts DEBUG but a Pino logger set to INFO sends no diagnostic events. Where should the investigation start? #level/senior
+
+> [!tip]- Hint
+> Find the earliest filtering point. Check the same event at the source before transport.
+
+> [!success]- Answer
+> **Short answer:** Check the source threshold first.
+>
+> **Why:** An event rejected before serialization cannot reach a more permissive target. Temporarily reproduce the change on a controlled local fixture.
+>
+> **Common wrong answer:** Lowering only the destination threshold cannot recover excluded records.
+>
+> **Learn it:** [[Logging TypeScript with Pino#Make the write path deliberate]]
+
+### Q10 · hard · A Node Hono example works locally but an edge deployment cannot load the logging transport. What part of the design can remain? #level/senior
+
+> [!tip]- Hint
+> Separate the event contract from the runtime APIs. Choose an available destination.
+
+> [!success]- Answer
+> **Short answer:** Keep the approved fields and request boundaries while adapting the output mechanism.
+>
+> **Why:** A platform-supported console can carry structured text. Verify ingestion, size and retention in that environment separately.
+>
+> **Common wrong answer:** A passing Node integration does not establish worker-thread support elsewhere.
+>
+> **Learn it:** [[Logging Hono Middleware#Which events belong at the edge?]]
+
+## Expert
+
+### Q11 · expert · An upstream sends 200 and invalid JSON. Which two observations can the gateway emit, and how should a report count the request? #level/senior
+
+> [!tip]- Hint
+> Find the log before parsing and the branch after parsing fails. Identify the owner of each status.
+
+> [!success]- Answer
+> **Short answer:** A kitchen.reply event can precede kitchen.read_failed for one gateway request.
+>
+> **Why:** The transport supplied a complete body and the parser rejected it. Count one final gateway outcome while keeping upstream evidence. Record an explicit stage to separate this from a network failure.
+>
+> **Common wrong answer:** Two log records do not prove two network trips.
+>
+> **Learn it:** [[Logging Capstone - Follow One Order#Build the gateway]]
+
+### Q12 · expert · A short-lived Node process reports success but loses buffered diagnostics at termination. Compare two repairs and a verification check. #level/senior
+
+> [!tip]- Hint
+> Identify who owns bytes after the logger call. Separate a local write from backend acceptance.
+
+> [!success]- Answer
+> **Short answer:** Use a synchronous local destination for a tiny tool or provide time for the asynchronous destination to drain.
+>
+> **Why:** Synchronous writes can block. A buffered service needs a bounded shutdown and an independent record count. Compare expected IDs with the final destination in a disposable run.
+>
+> **Common wrong answer:** Moving the same work into a worker thread alone gives no durability guarantee.
+>
+> **Learn it:** [[Logging TypeScript with Pino#Make the write path deliberate]]
+
+[^focus]: [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging Interview · 3 of 4
+> [[Logging Interview - Python and FastAPI|← Previous]] · [[_Logging Interview|Interview map]] · [[Logging Interview - Operations|Next → Operations]]

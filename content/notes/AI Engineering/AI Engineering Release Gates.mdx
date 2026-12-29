@@ -1,0 +1,75 @@
+---
+id: ai-engineering/release-gates
+title: "AI Engineering Release Gates"
+description: "A model that improves average error can still fail a release decision when one service becomes less reliable or has too little evidence."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 serving a forecast]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-engineering, howto]
+---
+
+# AI Engineering Release Gates
+
+## 80/20
+
+A model that improves average error can still fail a release decision when one service becomes less reliable or has too little evidence.[^focus]
+
+## Count the minutes a customer experiences
+
+An old rule always says twenty minutes. A new model predicts 13 for a trip that takes 13. Its error is zero. For the old rule the absolute error is seven. Absolute means we discard the direction. A promise seven minutes early and one seven minutes late cost the same under this measure. Whether they should cost the same is a product decision.
+
+Here are the complete later observations in [the replay](https://github.com/armansepas/break-point/blob/main/labs/ai-engineering/train.py). None fitted the model. The express lane opened after training.
+
+| Service | Actual | Old | New | Old absolute error | New absolute error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 13 | 20 | 13 | 7 | 0 |
+| Standard | 16 | 20 | 16 | 4 | 0 |
+| Standard | 21 | 20 | 21 | 1 | 0 |
+| Standard | 24 | 20 | 24 | 4 | 0 |
+| Express | 20 | 20 | 29 | 0 | 9 |
+
+Mean absolute error divides total absolute error by the observation count. The old total is sixteen and the new total nine. Across five trips the averages are 3.2 and 1.8. A release based only on this improvement would ignore the only express customer.[^focus]
+
+## A release rule is a program #level/mid
+
+A **slice** is the set of records matching a condition. Our gate requires two or more observations per required slice and no increase in mean error there. These are classroom rules chosen so a student can audit every number. Two trips would be inadequate evidence for a real launch.
+
+```python
+from train import fit, evaluate, REPLAY
+candidate = fit()
+print(evaluate(candidate))
+print(evaluate(candidate, REPLAY[:-1]))
+```
+
+The first output says hold. The second removes express entirely. The express count becomes zero and both errors are `None`. No observed failures and no observations are different facts. Dropping a difficult slice must not turn the decision green.
+
+Now add a second independent express trip with the same timing as the first. The count reaches two and the express error remains nine. Even with enough rows for this toy gate, performance still fails. Merely duplicating an existing row would fake additional evidence. The [tests](https://github.com/armansepas/break-point/blob/main/labs/ai-engineering/test_service.py) fabricate alternative histories to isolate these decision branches.
+
+## Separate model selection from launch evidence #level/senior
+
+If we try twenty feature combinations and select the one with the smallest error on these five trips, the five trips have become development data. Preserve another later period for the final comparison. Keep related observations together so repeated screen refreshes do not appear on opposite sides. Study [[Machine Learning Cross Validation and Model Selection]] and [[Data Science Multiple Comparisons]] before interpreting a small improvement.
+
+A different product might charge three times as much for an underestimate because a customer must wait outside. Keep the sign of each difference and apply the asymmetric cost before averaging. A classification product that pages a dispatcher when a trip looks late also needs a threshold, a queue capacity and a measure of false alarms. See [[Machine Learning Imbalanced Decisions and Thresholds]].
+
+## Choose an action
+
+We can keep the old rule everywhere, collect more express evidence, or investigate a standard-only pilot. The last option requires a reliable service-type signal **before** prediction. Our public input contains only queue and distance. The five-row evaluation knows service type, while the endpoint does not. A proposal to split traffic by this hidden value needs an API or routing change first.
+
+## Check yourself
+
+Can you approve express by replacing its missing mean error with zero?
+
+> [!success]- Answer
+> No. A missing mean has no denominator. Preserve the sample count, hold the release and identify whether the absence came from a new service, missing outcomes or an extraction error.
+
+[^focus]: [[src 2026-12-29 serving a forecast#Learning and release]]
+
+> [!lesson-nav] AI Engineering · 4 of 13
+> [[AI Engineering Training and Artifacts|← Previous]] · [[_AI Engineering|Topic map]] · [[AI Engineering Prediction APIs|Next → Prediction APIs]]

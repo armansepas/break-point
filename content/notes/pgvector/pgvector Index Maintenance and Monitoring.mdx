@@ -1,0 +1,67 @@
+---
+id: pgvector/index-maintenance-and-monitoring
+title: "pgvector Index Maintenance and Monitoring"
+description: "Separate index build progress, stale statistics, dead tuples and query changes when a busy service slows down."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Index Maintenance and Monitoring
+
+## 80/20
+
+A growing index and a slower search can share a cause without requiring the same repair. Identify the actual access path, visibility work and resource contention before scheduling a rebuild.[^focus] [Check yourself](#check-yourself)
+
+## Why an edit leaves work behind
+
+A paragraph is rewritten while another transaction still reads the previous edition. PostgreSQL may need both physical versions until no reader needs the old one. The graph may encounter entries whose rows are no longer visible to the current query. An index lookup can therefore spend effort on a candidate the reader never sees. A constrained approximate search may return fewer useful rows.
+
+[[PostgreSQL MVCC and Snapshots]] explains the lifetime of these versions. Vacuum makes obsolete space reusable once safe and maintains index state. Statistics gathering helps the planner estimate the distribution of values. A reindex constructs a new physical index. These operations answer different questions. A long-running old snapshot can keep obsolete rows necessary even after a vacuum attempt.
+
+## Inspect the exercise database
+
+Start with [[pgvector HNSW Construction and Search]] and [[pgvector IVFFlat Training and Probes]]. Run in a second session during a build if possible. A completed build produces no current progress row. Sizes and tuple estimates depend on local activity.
+
+```sql
+SELECT relname, n_live_tup, n_dead_tup, last_autovacuum, last_analyze
+FROM pg_stat_user_tables
+WHERE relname IN ('lab_route','lab_lists');
+
+SELECT indexrelname, idx_scan, pg_size_pretty(pg_relation_size(indexrelid))
+FROM pg_stat_user_indexes
+WHERE relname IN ('lab_route','lab_lists');
+
+SELECT phase, tuples_done, tuples_total
+FROM pg_stat_progress_create_index;
+```
+
+Counters span a period and can be reset. They are not a per-query explanation. A large index with zero reads since a restart calls for the actual query plan and observation period before removal. `tuples_total` can be zero when a phase has no usable total. In IVFFlat, training, assignment and loading are different activities. An empty percentage during training does not establish a hang.
+
+## Choose a maintenance window #level/senior
+
+An ordinary index build can block writers. Concurrent construction permits ongoing writes but uses more work, can wait on other transactions and can leave an invalid index after failure. Check available disk space for the old and new structures, temporary work and write-ahead logging. Observe replica delay and application tail latency. Prepare an explicit stop condition for the maintenance process.
+
+The pgvector manual suggests considering concurrent reindexing before vacuum for expensive HNSW cleanup. This is a targeted option to investigate in a disposable reproduction. Confirm an actual maintenance bottleneck, inspect long snapshots and compare with ordinary vacuum behavior. A graph rebuild cannot repair a query that orders by the wrong expression or a filter that selects the wrong tenant.
+
+A valid but underused graph after an import may be a statistics issue. Compare estimated and actual eligible counts, refresh statistics when justified, then measure again. Record recall on fixed questions before and after major physical changes. Approximate results can change even if the SQL and visible data stay constant.
+
+## Check yourself
+
+The build finishes and the progress view becomes empty. May traffic switch immediately?
+
+> [!success]- Answer
+> Verify validity, intended plan, eligible results, latency under representative load and downstream replica readiness. Disappearance from a progress view does not distinguish every outcome.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Operations]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 13 of 17
+> [[pgvector Recall and Latency Experiments|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Migration Replication and Recovery|Next → Migration Replication and Recovery]]

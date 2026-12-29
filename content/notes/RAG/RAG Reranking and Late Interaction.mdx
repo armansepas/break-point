@@ -1,0 +1,78 @@
+---
+id: rag/reranking-and-late-interaction
+title: "RAG Reranking and Late Interaction"
+description: "A reranker spends extra work on a small candidate set so it can distinguish passages that a faster search considered nearly interchangeable."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 retrieving and judging evidence]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rag, howto]
+---
+
+# RAG Reranking and Late Interaction
+
+## 80/20
+
+A reranker spends extra work on a small candidate set so it can distinguish passages that a faster search considered nearly interchangeable.[^focus]
+
+## A single word changes the answer
+
+The store accepts unopened tea within fourteen days. Opened tea is excluded. The question “Can opened tea be returned?” shares words with both. A first-stage retriever is useful if it includes both policies among a manageable set. The next decision must preserve the condition that selects one.
+
+In the [fixture](https://github.com/armansepas/break-point/blob/main/labs/rag-library/search.py), the lexical list puts the opened clause first for “unopened tea returns”. The exact form returns and the short length of that clause help its word score. A term check for `unopened` keeps only the eligible candidate. Comparing whole terms matters because the letters opened also occur inside unopened.
+
+This teaching rule handles the known vocabulary. It cannot reliably interpret “still sealed”, “never opened” or “I opened the outer box only”. The project exposes a baseline against which a learned reranker can be evaluated.
+
+## Three places to compare a question and a passage
+
+A **bi-encoder** computes a reusable document vector and a separate query vector. It is inexpensive to compare the query with many stored vectors. The compression can blur a small difference.
+
+A **cross-encoder** reads the pair together. Words in the question can influence how the model represents words in the passage. A score can distinguish a text that merely mentions refunds from a clause that resolves this particular refund. Every candidate now costs a pair evaluation. Batch them where appropriate and preserve each source key when the returned scores are sorted.[^focus]
+
+A **late-interaction** model such as ColBERT keeps multiple contextual vectors per passage. At query time each query token can seek its strongest matching document token. A simplified MaxSim example uses the following two lists of best token matches.
+
+```python
+good = [0.95, 0.92, 0.90]
+near = [0.98, 0.12, 0.93]
+print(round(sum(good), 2), round(sum(near), 2))  # 2.77 2.03
+```
+
+Imagine the middle coordinate belongs to the qualifier. A high product score cannot entirely erase the weak qualifier match. The real model uses learned token representations, and the summed scores are not probabilities. More vectors also mean more storage and more matching work. Follow [[Qdrant Multivectors and Reranking]].
+
+## Wire a scorer without losing citations #level/mid
+
+The reusable part of a pair scorer is keeping candidates and scores aligned. Here a controlled test stands in for the neural model. The first input is an ordered list of passage objects. The scorer receives one pair per object.
+
+```python
+def rerank(question, candidates, predict):
+    pairs = [(question, doc.text) for doc in candidates]
+    scores = predict(pairs)
+    joined = zip(candidates, scores, strict=True)
+    return sorted(joined, key=lambda pair: (-pair[1], pair[0].key))
+```
+
+Pass the bound prediction method of a suitable [Sentence Transformers cross-encoder](https://sbert.net/examples/sentence_transformer/applications/retrieve_rerank/README.html) for a single scalar per pair. Check the checkpoint's expected input length and output shape. A multi-class model needs an explicit class-selection rule. Do not sort scores and then attach them to the original document order. A correctly ranked sentence with somebody else's citation is still a failure.
+
+## Decide whether the extra cost buys anything #level/senior
+
+Hold the first-stage candidate set fixed. Compare top-one correctness, unsupported selections, dropped exceptions and latency before and after reranking. Include paraphrases and nearly identical negatives. If an exact SKU check already handles product IDs, measure the learned model on the harder, less structured questions separately.
+
+A longer candidate list can improve the ceiling on recall but increase queueing delay and truncation. Try depths 10, 30 and 100 against the same workload as an experiment, not a universal recommendation. A long passage whose decisive sentence is truncated may need a better evidence unit instead of a more powerful scorer. [[pgvector Hybrid Search and Reranking]] demonstrates the database boundary.
+
+## Check yourself
+
+All 20 candidate passages are different copies of the same brochure. Can scoring them more carefully answer an exception in a missing contract?
+
+> [!success]- Answer
+> No. Group duplicates, inspect which sources were eligible and make room for the contract at retrieval. A diversity step can free slots but cannot create a missing source.
+
+[^focus]: [[src 2026-12-29 retrieving and judging evidence#Ranking and context]]
+
+> [!lesson-nav] RAG · 5 of 17
+> [[RAG Hybrid Search and Rank Fusion|← Previous]] · [[_RAG|Topic map]] · [[RAG Query Rewriting and Decomposition|Next → Query Rewriting and Decomposition]]

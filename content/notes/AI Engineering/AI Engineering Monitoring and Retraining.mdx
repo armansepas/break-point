@@ -1,0 +1,68 @@
+---
+id: ai-engineering/monitoring-and-retraining
+title: "AI Engineering Monitoring and Retraining"
+description: "Watch input quality, service behavior and delayed outcomes on separate clocks before deciding whether retraining can help."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 serving a forecast]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-engineering, concept]
+---
+
+# AI Engineering Monitoring and Retraining
+
+## 80/20
+
+Watch input quality, service behavior and delayed outcomes on separate clocks before deciding whether retraining can help.[^focus]
+
+## A successful response leaves a debt of evidence
+
+At noon the service predicts 21 minutes. The server can immediately record model revision, duration and a safe request identifier. At 12:28 the driver marks delivery. Only then can we calculate the seven-minute underestimate. When an order is cancelled we may never observe a delivery time at all.
+
+A request ID identifies one attempt. A prediction ID identifies the specific estimate being evaluated. An order ID groups several estimates for the same meal. If a customer refreshes three times and sees 21, 17 and 11 minutes remaining, comparing every number with the total 28-minute trip makes later forecasts look unfairly bad. Compare each with the time remaining at its own issue time or explicitly evaluate only the first offer.
+
+## What to collect and where
+
+| Record | Useful fields | Question it can answer |
+| --- | --- | --- |
+| Request event | Route, revision, outcome class, elapsed time | Was this exchange refused or slow? |
+| Metric over a window | Counts by service and version, duration distribution | Is this affecting many calls? |
+| Restricted prediction ledger | Prediction ID, issue time, units, feature version, predicted value | What did the system actually predict? |
+| Outcome record | Final state, completion time, link to the prediction | How far was the estimate from reality? |
+
+The [lab](https://github.com/armansepas/break-point/blob/main/labs/ai-engineering/service.py) emits only the first kind. For production, protect the joinable ledger separately, limit how long it survives and keep raw prompts out of general operational logs. A request ID is useful for finding a particular event but highly variable metric labels can create an expensive time series per request. Follow [[Logging Sensitive Data and AI Calls#Choose fields before calling the logger]] and [[_OpenTelemetry]].[^focus]
+
+## Three changes with the same dashboard symptom #level/mid
+
+**Input drift** means the mix of observed features has changed. More long-distance trips can increase average error even if every individual distance band behaves as before. Compare the mix and errors inside each band.
+
+**Relationship change** means similar inputs now produce different outcomes. A bridge closes. Trips of three kilometres that once took twenty minutes now take thirty. Once outcomes have matured, new features or retraining may help.
+
+**Pipeline failure** can look like either. A queue collector starts writing zero when its feed is absent. A newly trained model may learn to discount a useful signal. Restore the collector, reconstruct what can be verified and mark the affected window before fitting again.
+
+## Decide which examples are mature #level/senior
+
+At 12:30, of ten noon orders, eight short trips have arrived. The two longest are still open. Reporting the average error over eight completed trips omits the very cases that may be most wrong. Report eight of ten observed. Compare cohorts at a consistent age and handle cancellation explicitly. [[Data Analysis Funnels and Cohort Censoring]] explains the bias.
+
+A retraining pipeline should produce a candidate and a comparison report. Require input checks, a reproducible feature snapshot, a fixed evaluation window, slice-level evidence and an owner who can reject promotion. A schedule answers when to investigate. It gives no evidence that a new model deserves traffic.
+
+> [!ai] Field diagnosis
+> The assistant's HTTP error rate stays flat while every question becomes a human handoff. Group the lab's response events by reason. A rise in disabled points toward configuration, timeout toward the provider path, and invalid_output toward the response contract. A rise in other may require labeled question review.
+
+## Check yourself
+
+After a release every forecast is two minutes high. What inexpensive comparison should precede a training job?
+
+> [!success]- Answer
+> Replay the same feature snapshots through both versions. In this lab one extra queued order adds exactly two minutes. Check whether the new counter includes the current order and whether units and fallback behavior changed.
+
+[^focus]: [[src 2026-12-29 serving a forecast#Operations]]
+
+> [!lesson-nav] AI Engineering · 10 of 13
+> [[AI Engineering Deployment and Rollback|← Previous]] · [[_AI Engineering|Topic map]] · [[AI Engineering What Is New|Next → What Is New]]

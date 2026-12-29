@@ -1,0 +1,71 @@
+---
+id: qdrant/discovery-grouping-and-diversity
+title: "Qdrant Discovery Grouping and Diversity"
+description: "Contrast grouping by known identity, example-based exploration and diversity penalties on the same handbook."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant Discovery Grouping and Diversity
+
+## 80/20
+
+A customer wanting two independent manuals needs a different result from someone wanting the best two paragraphs. A document key can enforce identity, while similarity-based diversity only encourages variety.[^focus] [Check yourself](#check-yourself)
+
+## Which repetition should disappear
+
+The two nearest passages both belong to handbook A. Showing both may be exactly right if one introduces the policy and the next explains exceptions. A search page with one card per handbook instead wants A and B, with useful paragraphs beneath each. Grouping on `doc` preserves that hierarchy. The group limit counts groups. The group size bounds examples within each.
+
+An explorer may know one helpful passage and one misleading one. Recommendation can use positive and negative examples instead of a fresh query vector. A discovery request can add a target and pairs of preferred and less preferred examples to shape the neighborhood. In both cases the examples are evidence about intent. They are never evidence of the reader's permissions.
+
+## Compare three outputs
+
+Run after [[Qdrant First Collection#Read the schema before the loop]]. Both seed IDs are authorized synthetic examples. In a real service verify them before constructing the recommendation.
+
+```python
+from policy import C, Q, db, m, olive, nearest
+
+groups = db.query_points_groups(
+    C, query=Q, using="meaning", group_by="doc", group_size=2,
+    query_filter=olive, limit=2, with_payload=["text"]).groups
+print([(g.id, [p.id for p in g.hits]) for g in groups])
+suggest = m.RecommendQuery(recommend=m.RecommendInput(positive=[11], negative=[13]))
+print([p.id for p in db.query_points(
+    C, query=suggest, using="meaning", query_filter=olive).points])
+diverse = m.NearestQuery(nearest=Q, mmr=m.Mmr(diversity=0.9, candidates_limit=3))
+print([p.id for p in db.query_points(
+    C, query=diverse, using="meaning", query_filter=olive, limit=2).points])
+```
+
+The groups are A with 11 and 12, then B with 13. With 11 as a positive and 13 as a negative seed, 12 remains. The final query returned 11 followed by 13 in this run. The changed order comes from maximal marginal relevance, abbreviated MMR.
+
+## Why the second result moves #level/mid
+
+After choosing the most relevant candidate, MMR weighs future relevance against similarity to already chosen points. Point 12 is closer to the query than 13, but it is also closer to the chosen 11. A strong diversity preference lets 13 win. Sorting again by the returned similarity scores can undo the selection order. Increasing the candidate limit gives the algorithm a larger pool to diversify.
+
+Imagine two editions of a translated manual. Their identifiers differ, but their meanings overlap. Grouping by edition keeps both. Grouping by a shared manual ID treats them as one. MMR may suppress one even when the reader needs both to compare translations. A diversity objective is a product decision, not an automatic relevance improvement.
+
+For a knowledge assistant, preserve adjoining passages that jointly establish a rule. Group candidates by source, expand a small context window around the best passages, and check each added passage against the same trusted scope. Duplicate suppression cannot establish that two different handbooks are independent authorities.[^explore]
+
+## Check yourself
+
+Can MMR guarantee a result from each of three departments?
+
+> [!success]- Answer
+> No. The candidate pool may lack a department, and similarity does not encode a quota. Use an explicit department rule or per-department retrieval and define what to do when a group has no eligible passage.
+
+[^explore]: [Qdrant exploration API](https://qdrant.tech/documentation/search/explore/) and [[src 2026-12-29 qdrant policy engine#Ranking]].
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Ranking]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 9 of 17
+> [[Qdrant Multivectors and Reranking|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Python and TypeScript Clients|Next → Python and TypeScript Clients]]

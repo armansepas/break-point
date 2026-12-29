@@ -1,0 +1,61 @@
+---
+id: qdrant/multivectors-and-reranking
+title: "Qdrant Multivectors and Reranking"
+description: "Explain late interaction with a two-token calculation and decide where to spend a second-stage scoring budget."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "concept"]
+---
+
+# Qdrant Multivectors and Reranking
+
+## 80/20
+
+A single vector can blur an exact error code into the surrounding prose. A [[RAG Reranking and Late Interaction#Three places to compare a question and a passage|multi-vector representation]] lets each part of the question find its own strongest witness inside one passage.[^focus] [Check yourself](#check-yourself)
+
+## Let each clue choose a witness
+
+Take two query vectors, `[1, 0]` for a refund clue and `[0, 1]` for the code clue. The first passage has only the first direction. The refund clue scores one and the code clue zero. The second passage has both directions. Each clue finds an exact match. The printer passage has only the second direction. It wins one comparison and loses one.
+
+Qdrant's MaxSim comparator takes the maximum similarity for each query vector over all document vectors and adds those maxima. The name **late interaction** describes keeping separate representations until scoring. Compare the three totals, 1, 2 and 1. Passage 12 wins even at depth three, where [[Qdrant Dense and Sparse Fusion#Why the third candidate changes the winner|rank fusion preferred the printer]].
+
+```python
+from mix import olive, rerank
+hits = rerank(olive, 3)
+assert hits[0].id == 12 and hits[0].score == 2
+print([(p.id, p.score) for p in hits])
+```
+
+Use the two files from [[Qdrant Dense and Sparse Fusion#Run both ranking strategies]]. Replace 3 with 1 and the assertion fails because both candidate lists missed 12. A stronger judge cannot recover an absent witness.
+
+## Why the sum is directional
+
+Reverse the roles. A single refund vector used as the query against a passage containing both clues scores one. Two query vectors against that one-vector passage can also score one here, but duplicating the refund query vector yields two while the reverse still yields one. Multiple query tokens may choose the same document token. The calculation does not require distinct witnesses. A threshold learned for two tokens does not automatically transfer to twenty.
+
+The fixture gives `tokens` a graph degree of zero. We want to score a short list found by faster representations. Maintaining a graph over every token would spend space and build work on a path this design never uses. With 50 candidate passages, eight query vectors and 100 token vectors each, a direct comparison involves 40,000 vector pairs before considering dimensions. A short query and a long question can have very different costs at the same candidate depth.
+
+## When the words have to meet #level/senior
+
+Consider “refund available” and “refund no longer available.” Both may match each query clue well. A cross-encoder reads the question and passage together and can learn context-sensitive distinctions. It needs the text and a separate inference budget for the surviving pairs. A legal or policy application may also need a deterministic publication date rule that neither model should be allowed to overrule.
+
+Log candidate identity, rank before and after, elapsed time and whether the reader could cite a sufficient passage. Avoid sending private passages to an external scorer without an approved data boundary. If scoring times out, returning the first-stage result is reasonable for browsing suggestions and dangerous for an authoritative policy claim. A visible handoff is another option.
+
+## Check yourself
+
+What happens if every document token is duplicated without changing its direction?
+
+> [!success]- Answer
+> Each query token sees the same maximum as before. The score is unchanged while storage and comparisons increase. Duplicating a query token adds another term to the sum.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Ranking]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 8 of 17
+> [[Qdrant Dense and Sparse Fusion|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Discovery Grouping and Diversity|Next → Discovery Grouping and Diversity]]

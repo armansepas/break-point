@@ -1,0 +1,61 @@
+---
+id: qdrant/shards-replicas-and-consistency
+title: "Qdrant Shards Replicas and Consistency"
+description: "Separate placement, write ordering, acknowledgements and read consistency during a policy correction."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "concept"]
+---
+
+# Qdrant Shards Replicas and Consistency
+
+## 80/20
+
+A shard holds one part of a collection. A replica is another copy of that part. Three copies can protect availability without deciding which of two simultaneous edits ought to win.[^focus] [Check yourself](#check-yourself)
+
+## How many machines see a question
+
+Partition a collection into four shards and give each two replicas. That makes eight shard copies, not eight distinct portions of the handbook. A normal broad query may need to consult every partition, merge competing results and return the best few. A slow partition can delay that merge. A consistency policy can ask additional replicas for evidence.
+
+A custom shard key can place the points for a large shop together and let the query target the appropriate partition group. This reduces unnecessary work when requests already identify the shop. It can also concentrate the most active customer's traffic. A move from shared to dedicated placement needs a transition plan for both writes and reads. Keep [[Qdrant Payload Filters and Tenant Boundaries#Visibility comes before competition|authorization]] in place regardless of routing.
+
+## The three copies disagree
+
+Imagine copies A and B see a newly inserted point and C does not. With `majority`, the query consults all and accepts a point present on a majority. With `quorum`, a majority subset is queried and all consulted copies must contain the point. Selecting A and B can return it, while selecting B and C can omit it. With `all`, a point absent from C fails the agreement check. This illustration concerns presence with responsive nodes. Timeouts, conflicts in values and failures of entire shards require separate tests.
+
+For a new marketing paragraph a temporarily missing result may be tolerable. For revoked legal guidance an old result can be harmful. Keep the authoritative publication decision in a system that can enforce the required guarantees and recheck before citing sensitive passages. A replication setting by itself cannot express that product rule.
+
+## What to ask of a writer #level/senior
+
+Two editors update the same point. Weak ordering allows operations to be reordered. Medium routes writes through a dynamically chosen leader, with a transition risk when leaders change. Strong uses a permanent leader and can make updates unavailable while that leader is down. Even a perfectly ordered arrival can put a delayed older edition last. Reject stale work using a revision rule.
+
+The write consistency factor describes how many replicas must acknowledge during a write. The official guide documents a caveat for replicas already marked dead. They are excluded and may catch up before serving again. Treat any failed write as an uncertain outcome until a safe retry or reconciliation establishes the intended state. `wait=true` additionally addresses operation completion, not global serializability.
+
+```python
+from policy import C, db, Q, olive
+print([p.id for p in db.query_points(
+    C, query=Q, using="meaning", query_filter=olive,
+    consistency="majority", limit=3).points])
+```
+
+The single-node [[Qdrant First Collection|fixture]] checks the request shape. A meaningful resilience drill needs independent nodes, observed shard placement, an isolated fault and a recorded timeline of writes, reads and recovery. Do not infer a failover result from that one-node call.
+
+## Check yourself
+
+Would another shard solve loss of the only copy of a partition?
+
+> [!success]- Answer
+> A new shard holds a different subset. A replica protects a copy of the same subset. A tested backup also protects against a mistake faithfully copied to every replica.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Operations]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 12 of 17
+> [[Qdrant Storage Quantization and Ingestion|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Snapshots and Live Migration|Next → Snapshots and Live Migration]]

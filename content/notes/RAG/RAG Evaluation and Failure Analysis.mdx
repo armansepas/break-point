@@ -1,0 +1,72 @@
+---
+id: rag/evaluation-and-failure-analysis
+title: "RAG Evaluation and Failure Analysis"
+description: "Measure candidate coverage, ranking, answer support and appropriate refusal separately so that a bad result identifies a useful next investigation."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 retrieving and judging evidence]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rag, howto]
+---
+
+# RAG Evaluation and Failure Analysis
+
+## 80/20
+
+Measure candidate coverage, ranking, answer support and appropriate refusal separately so that a bad result identifies a useful next investigation.[^focus]
+
+## Build a question with an answer key
+
+A usable label names the question, caller scope, source version, acceptable passages, required facts and any reason the system must abstain. “Rush shipping fee” for a public shopper expects the express sentence on physical page two. A staff question may also need the staff exception. The same sentence can have different valid labels under different permissions.
+
+The [evaluation script](https://github.com/armansepas/break-point/blob/main/labs/rag-library/evaluate.py) pins five answerable questions and two negatives. Run `python evaluate.py` in the lab. A number is the first one-based position of the target. A missing target prints `None`.
+
+| Stage | Rush | Regular | ZX-42 | Unopened | Opened | Negatives retaining candidates |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lexical | — | — | 1 | 2 | 1 | 2 |
+| Concepts | 1 | 1 | 2 | 1 | 2 | 2 |
+| Fusion | 1 | 1 | 2 | 1 | 2 | 2 |
+| Qualifier rules and reranking | 1 | 1 | 1 | 1 | 1 | 1 |
+
+Fusion did not improve the positive ranks over the concept branch here. Reporting a hybrid win without that comparison would credit the wrong component. More importantly, a remaining candidate for a negative case is a risk, not proof that a reader actually gave an unsupported answer.[^focus]
+
+## Compute the metrics by hand
+
+**Hit rate at one** asks whether a relevant record is first. The lexical method succeeds for ZX-42 and opened tea, so two of five. At depth two it also includes the unopened rule, so three of five. This fixture labels one relevant location per question. With several required locations, finding one is weaker than covering all.
+
+**Reciprocal rank** is one divided by the first correct position, or zero for a miss. The lexical results contribute zero, zero, one, one half and one. Their mean is 0.5. The concept ranks contribute one, one, one half, one and one half, averaging 0.8. The final stage reaches one on these deliberately small cases.
+
+**Precision and recall** answer different questions. Suppose a complete answer requires the general rule and an amendment. A list of four includes the rule and three unrelated passages. Precision is one of four. Recall is one of two. If the only relevant passage is buried at position four, precision alone also fails to express how much context preceded it. Graded relevance can reward ordering highly useful results ahead of merely related ones.
+
+## The parking test #level/mid
+
+Search for “desk parking policy”. The desk closes at six. The system recognizes desk, and the lexical and concept branches retrieve office hours. The source says nothing about parking. Add an assertion that the reader must decline this question. Then add a real parking policy in a different revision. The same question should now become answerable. This pair reveals systems that always refuse, always answer or rely only on a keyword.
+
+## Change one stage at a time #level/senior
+
+1. Read the original to establish whether the fact exists and whether the caller may use it.
+2. Locate it in the extracted units. An empty or wrong page implicates ingestion.
+3. Search exactly under the same access filter. Compare approximate candidates with that reference.
+4. Trace the position through fusion and reranking. Keep the query, branch depths and source key.
+5. Inspect the actual prompt manifest. A correct hit may have been dropped by the budget.
+6. Supply the known evidence directly to the reader and compare. A wrong answer here points beyond retrieval.
+
+Count human disagreement, unsupported claims, over-refusal, citation accuracy, cost and latency by case type. Preserve a later blind test set and repeat variable model calls. The fixture rules were designed with these questions in view, so perfect ranks are a regression check only. [[Data Science Confidence Intervals]] and [[AI Engineering Evaluating Assistants]] explain the jump from a local test to release evidence.
+
+## Check yourself
+
+A search service doubles recall at fifty but the first three passages and final answer never change. What should you inspect next?
+
+> [!success]- Answer
+> Find where the newly recovered evidence stops. It may be below the reranker window or lose to redundant passages. Measure recall at the actual handoff and check which material fits in the reader's prompt.
+
+[^focus]: [[src 2026-12-29 retrieving and judging evidence#Evaluation and operations]]
+
+> [!lesson-nav] RAG · 13 of 17
+> [[RAG Constrained Generation|← Previous]] · [[_RAG|Topic map]] · [[RAG Serving and Maintenance|Next → Serving and Maintenance]]

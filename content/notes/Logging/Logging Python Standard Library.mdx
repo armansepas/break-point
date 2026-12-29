@@ -1,0 +1,152 @@
+---
+id: logging/python-standard-library
+title: "Logging Python Standard Library"
+description: "Configure Python logging from first output to hierarchical loggers, structured exceptions and duplicate prevention."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 python logging stack]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, howto]
+---
+
+# Logging Python Standard Library
+
+## 80/20
+
+A module can admit a message and a handler can still discard it. When a warning arrives twice, inspect every handler on the route from the named logger to the root.[^focus] [Check yourself](#check-yourself)
+
+## Follow a record
+
+A Python **logger** is a named entry point for reporting events. A **handler** decides where to write an accepted record. A **formatter** decides how the record appears. A **filter** is a rule attached to a logger or handler that can reject a record or, on modern Python, provide a replacement. A kitchen can send a brief warning to the terminal and a structured record to a file from the same call.[^focus]
+
+In an empty directory save `first.py` and run `python3 first.py` in a fresh interpreter. The module `logging` ships with Python. The string `kitchen.stock` is a name in a hierarchy. The dot places it beneath `kitchen`. A reusable module often uses `logging.getLogger(__name__)` so its package path supplies the name.
+
+```python
+import logging
+logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
+log = logging.getLogger("kitchen.stock")
+log.info("checked %d bowls", 2)
+```
+
+Expect `kitchen.stock INFO checked 2 bowls` on standard error. The `%d` inside the message is a slot for one integer. The formatter sees a separate set of slots for the logger name, severity and finished message. Passing the argument separately lets logging defer formatting until needed. An expensive function called to compute that argument still runs first. Guard expensive diagnostic construction with `log.isEnabledFor(logging.DEBUG)` when that cost matters.
+
+Delete the configuration line and run in another fresh process. The root logger initially has a WARNING threshold. A new named logger usually starts at NOTSET and looks upward for its effective level. INFO is too low here. Changing the output format cannot make a rejected record pass. The convenience functions on the logging module can install a basic handler automatically, while a named logger by itself is a different entry point. Configure intentionally at application startup.
+
+## Two gates and one route
+
+The originating logger first considers whether a level is enabled. An admitted record then encounters the relevant handlers. Each can set its own threshold and filters. With propagation enabled, ancestor handlers receive the record directly. Python does not run the parent logger's level and filters a second time.[^focus]
+
+```mermaid
+flowchart TD
+ A[Child admits INFO] --> B{Local handler present?}
+ B -->|Yes| C[Check local handler]
+ B -->|No| D{Propagate?}
+ C --> D
+ D -->|Yes| E[Check ancestor handlers]
+ D -->|No| F[Stop here]
+```
+
+The path describes a configured hierarchy. The fallback handler for missing handlers is separate.[^focus]
+
+Save `records.py` and predict its four lines before running `python3 records.py`.
+
+```python
+import logging
+
+root = logging.getLogger()
+root.setLevel(logging.ERROR)
+out = logging.StreamHandler()
+out.setLevel(logging.INFO)
+root.addHandler(out)
+child = logging.getLogger("kitchen.stock")
+child.setLevel(logging.DEBUG)
+child.debug("read")
+child.info("reserved")
+child.addHandler(out)  # intentional mistake
+child.warning("low")
+child.removeHandler(out)
+child.warning("restocked late")
+```
+
+The child allows DEBUG. The handler refuses that first line because its own threshold is INFO. The root's ERROR threshold does not stop `reserved` because the child already admitted it. Attaching the same handler locally adds another path to it. The line `low` appears twice. Removing the local attachment leaves one `restocked late`. This is one operation with two writes. Giving the kitchen a second request ID would obscure the cause.
+
+A reusable library should normally leave the application's routing alone. An application that owns the root can configure one handler there and let its children propagate. A subsystem that exclusively owns a separate destination can instead install its own handler and stop propagation. Stopping it without a working handler can lose informative records.
+
+## Produce one safe JSON object #level/mid
+
+An importer prints `failed` and the operator needs to distinguish a timeout from invalid input. A **LogRecord** holds details such as level, creation time and optional exception information. A formatter can project a narrow set of fields instead of serializing every local variable or header. Save `events.py` beside the previous files. Keep it for [[Logging FastAPI and Uvicorn#Three observers of one request|the server lab]].
+
+```python
+import json, logging
+from datetime import datetime, timezone
+
+class EventFormat(logging.Formatter):
+    def format(self, record):
+        fields = {
+            "ts": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+            "service": "kitchen",
+            "level": record.levelname,
+            "event": record.getMessage(),
+        }
+        for name in ("request_id", "order_id", "status", "duration_ms"):
+            if hasattr(record, name):
+                fields[name] = getattr(record, name)
+        if record.exc_info:
+            fields["error_type"] = record.exc_info[0].__name__
+        return json.dumps(fields, allow_nan=False)
+
+def make_logger():
+    log = logging.getLogger("kitchen")
+    log.setLevel(logging.INFO)
+    log.propagate = False
+    if not log.handlers:  # this application owns this named logger
+        out = logging.StreamHandler()
+        out.setFormatter(EventFormat())
+        log.addHandler(out)
+    return log
+
+if __name__ == "__main__":
+    log = make_logger()
+    log.debug("stock.query")
+    log.info("stock.checked", extra={"request_id": "r1", "status": 409})
+    try:
+        raise TimeoutError("synthetic private text")
+    except TimeoutError:
+        log.exception("stock.unavailable", extra={"request_id": "r2", "status": 503})
+```
+
+Run `python3 events.py 2>kitchen.jsonl` and inspect `cat kitchen.jsonl`. The first record contains INFO, r1 and 409. The second contains ERROR, r2, 503 and `TimeoutError`. The DEBUG attempt disappeared at the logger gate. The log call inside the exception handler captured the active exception, but the formatter deliberately chose only its type. A default traceback can contain the exception's text, filenames and other details unsuitable for a shared destination.
+
+The `extra` dictionary adds named values to the record. The built-in attributes already own names such as `message` and `levelname`. Choose distinct field names. The loop copies only known keys. A field called `order_id` can still contain arbitrary text, so validate values at the call site as well. Keep event names constant. See [[Logging Sensitive Data and AI Calls#Choose fields before calling the logger|a stricter allowlist]].
+
+Here `make_logger` owns one named application logger. Asking twice in the same process returns the same named logger. Testing `log.handlers` keeps this setup from appending a second handler to it. This assumes one startup owner and no unrelated code already configured that name. A general-purpose package cannot assume either fact.
+
+## Diagnose a quiet deployment #level/senior
+
+The lab worked in a shell but INFO disappears under a server. Check `log.getEffectiveLevel()`, `log.disabled`, `log.propagate` and the handlers on the named logger and its parents. `basicConfig` ordinarily leaves an already configured root alone. Calling it repeatedly with different levels may do nothing. Forcing replacement in a shared server can tear down another package's destinations.
+
+If a central dictionary config replaced the previous setup, inspect `disable_existing_loggers`. Omitted settings in a full `dictConfig` configuration can disable pre-existing non-root loggers outside the named hierarchy. State the intended behavior explicitly and test both import orders. Compare a fresh interpreter with a running worker. Reset these labs by exiting the process, which removes all in-memory logger registrations.
+
+> [!ai] Verified
+> CPython 3.14.10 produced the four lines and both JSON records above. No external package is required for these files.
+
+## Check yourself
+
+A billing library must work in two applications. One wants JSON and another plain text. Each application currently sees the same warning twice. Propose the smallest ownership change and a test that also catches accidental suppression.
+
+> [!tip]- Hint
+> Inventory every handler reached by the library. Follow a known warning through each destination before turning off propagation.
+
+> [!success]- Worked solution
+> Give the library a named logger and let each application configure its own output handler and format. In separate fresh processes assert one visible warning in each desired representation and a suppressed DEBUG record under INFO. Also check an application warning to catch an accidental root reset. A library that installs a file handler at import time still adds an extra route. Revisit [[Logging Python Standard Library#Two gates and one route|the propagation path]].
+
+[^focus]: [[src 2026-12-29 python logging stack]]
+
+> [!lesson-nav] Logging · 3 of 15
+> [[Logging Levels and Structured Events|← Previous]] · [[_Logging|Topic map]] · [[Logging Python with structlog|Next → Python with structlog]]

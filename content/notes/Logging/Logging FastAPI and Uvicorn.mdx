@@ -1,0 +1,174 @@
+---
+id: logging/fastapi-and-uvicorn
+title: "Logging FastAPI and Uvicorn"
+description: "Distinguish Uvicorn access messages, FastAPI decisions and actual ASGI body events with an executable observer."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 python logging stack]]", "[[src 2026-12-29 logging signals and privacy]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, howto]
+---
+
+# Logging FastAPI and Uvicorn
+
+## 80/20
+
+A server can choose a 200 response and still fail while sending its body. Count which stage completed before describing an HTTP request as successful.[^focus] [Check yourself](#check-yourself)
+
+## Three observers of one request
+
+A stock lookup can leave a server access line, a decision inside the route and a final record from a wrapper around the application. Uvicorn is the server process accepting the connection. FastAPI is the application choosing a route. ASGI is the agreement about how an asynchronous Python server hands inputs to an application and receives messages back.[^focus]
+
+Imagine `GET /stock/0`. The stock service deliberately refuses a sold-out item with 409. Uvicorn can describe the address and status. The business code can explain that the reason was a shortage. A wrapper can count how long the application took. These are three views of one request. Adding them as if they were three purchases invents activity.
+
+An **access log** describes requests handled by a server. Uvicorn also has logs about the server itself, including startup and unhandled exceptions. The documented `--no-access-log` switch targets the access stream. It cannot promise that application logs, proxy logs and exception displays are clean. In the inspected 0.58.0 h11 implementation the access path can include the query string. Never use a real credential in a test address.
+
+## When an ordinary middleware timer ends
+
+A [[FastAPI Middleware and CORS#The pattern|FastAPI HTTP middleware]] can note a start time, await `call_next(request)` and inspect the response. That can answer “how long until this response became available to my wrapper?” A streaming body can still be producing pieces. Background work can occur later. The word “finished” needs a subject.
+
+ASGI exposes a more explicit sequence. `scope` describes the connection or request, `receive` reads incoming messages and `send` hands messages toward the server. A response start names the status. Body messages then carry bytes. A body with `more_body` false or omitted ends the body. An application using trailers can still have trailer messages afterward.[^focus]
+
+```mermaid
+sequenceDiagram
+ participant R as Route
+ participant M as Observer
+ participant S as Server
+ R->>M: Start with status 200
+ M->>S: Forward headers
+ R->>M: First part with more body
+ M->>S: Forward part
+ R->>M: Last body part
+ M->>S: Forward part
+ Note over M,S: Successful handoff does not prove client receipt
+```
+
+A failed send can interrupt this sequence. The observer below remembers a stage only after the underlying send returns.[^focus]
+
+## Build an observer outside the application #level/mid
+
+Create an empty folder. Copy [[Logging Python Standard Library#Produce one safe JSON object|events.py]] into it. Create the environment below on Linux or macOS. Starlette's test client in this stack recommends httpx2. The examples use the newer package.
+
+```bash
+python3.14 -m venv .venv
+.venv/bin/python -m pip install fastapi==0.170.2 starlette==1.11.2 uvicorn==0.58.0 httpx2==2.18.4
+```
+
+Save `api.py` beside `events.py`. The wrapper is outside FastAPI so it can observe an internal error response produced by the framework. A [[Programming Fundamentals First Words#Closure|closure]] named `observe_send` remembers this call's variables. The keyword `nonlocal` lets it update the two marks in the enclosing function. Those marks belong to a single invocation even though the wrapper object serves many callers.
+
+```python
+from time import perf_counter_ns
+from uuid import uuid4
+from fastapi import FastAPI, HTTPException
+from events import make_logger
+
+log = make_logger()
+api = FastAPI()
+
+@api.get("/stock/{dish}")
+async def stock(dish: int):
+    if dish == 0:
+        raise HTTPException(409, "sold out")
+    if dish == 99:
+        raise RuntimeError("synthetic test")
+    return {"portions": 2}
+
+class Observe:
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+        start = perf_counter_ns()
+        rid = uuid4().hex
+        status = None
+        complete = False
+
+        async def observe_send(message):
+            nonlocal status, complete
+            if message["type"] == "http.response.start":
+                message = dict(message)
+                message["headers"] = [
+                    (k, v) for k, v in message.get("headers", [])
+                    if k.lower() != b"x-request-id"
+                ] + [(b"x-request-id", rid.encode())]
+            await send(message)
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            if (message["type"] == "http.response.body"
+                    and not message.get("more_body", False)):
+                complete = True
+
+        try:
+            await self.inner(scope, receive, observe_send)
+        finally:
+            fields = {"request_id": rid, "status": status,
+                      "duration_ms": (perf_counter_ns() - start) // 1_000_000}
+            name = "http.body_sent" if complete else "http.incomplete"
+            level = 40 if not complete or (status or 0) >= 500 else 20
+            log.log(level, name, extra=fields)
+
+app = Observe(api)
+```
+
+A new request gets a random identifier generated here. The wrapper replaces any earlier response header with the chosen ID. This is a local policy for the exercise. An application that already has an approved internal identifier needs one clearly assigned owner. The wrapper passes through non-HTTP scopes, so startup and other protocols are not mistaken for stock checks.
+
+The interval starts before calling the inner application and ends in `finally`. Dividing the nanosecond difference by one million with integer division rounds down to whole milliseconds. A fast request can therefore show zero. The event name describes the furthest body state observed. The duration includes the remaining inner call, which may include work after the final send. To measure only time to the last body, capture another timestamp immediately when that send returns.
+
+## Test four branches without a listening port
+
+Save `api_test.py` and run `.venv/bin/python api_test.py`. The test client calls the application in process. `raise_server_exceptions=False` lets this test inspect the error response. An unhandled exception in a real server can also generate a traceback.
+
+```python
+from fastapi.testclient import TestClient
+from api import app
+ids = set()
+with TestClient(app, raise_server_exceptions=False) as client:
+    for dish, expected in [(7, 200), (0, 409), ("abc", 422), (99, 500)]:
+        response = client.get(f"/stock/{dish}?hint=discard")
+        assert response.status_code == expected
+        ids.add(response.headers["x-request-id"])
+assert len(ids) == 4
+```
+
+| Input | Status | Why the evidence differs |
+| --- | --- | --- |
+| 7 | 200 | Normal route |
+| 0 | 409 | Deliberate business refusal |
+| abc | 422 | The integer parameter fails validation before the handler |
+| 99 | 500 | FastAPI can send an error response and still propagate the original error |
+
+Expect four different IDs and four records. All can say `http.body_sent`, including the 500. A successful send and an unsuccessful operation can coexist. The marker `hint=discard` is intentionally absent from these application records.
+
+## Compare with a real server #level/senior
+
+Run `.venv/bin/python -m uvicorn api:app --host 127.0.0.1 --port 8307`. From a second shell use `curl -i 'http://127.0.0.1:8307/stock/0?hint=discard'`. Match the header to the JSON record. Stop the server with Ctrl+C, restart with `--no-access-log` and repeat. The extra server access line should disappear while the application decision remains. If two JSON records persist, inspect duplicate [[Logging Python Standard Library#Two gates and one route|handlers]] or multiple registrations instead. Never disable the only usable access record before verifying its replacement.
+
+For central configuration Uvicorn accepts `--log-config`. A JSON configuration can set separate handlers and propagation for `uvicorn.access`, `uvicorn.error` and your own named logger. Make one layer own formatting. Each worker is a separate process. Avoid a design where several independent rotating file handlers all rename the same file.
+
+A late failure is different again. A generator sends headers with 200 and one part, then raises. The observation can be `status=200` with `http.incomplete`. A network disconnect or an exception in the generator can explain this. Compare the server exception, client report and a controlled short stream. A response code alone cannot choose between them.
+
+> [!ai] Verified
+> The four in-process branches passed with CPython 3.14.10 and the pinned packages. The [[Logging Capstone - Follow One Order|loopback capstone]] also called Uvicorn from Node. No external proxy was used.
+
+## Check yourself
+
+A file download begins with 200, sends a partial body and the reader sees a truncated file. Design two observations that separate application failure from a later transport problem. State which party can confirm the complete file.
+
+> [!tip]- Hint
+> Identify the last accepted ASGI message. Then ask which evidence originated outside the server.
+
+> [!success]- Worked solution
+> Record the selected status separately from acceptance of the final body message. If the application never produced it, inspect the generator and any send exception. If the final send returned, investigate later transport stages and the client's own byte count against the expected file. Only the receiver can confirm its copy. A 200 access line cannot certify the bytes. See [[Logging FastAPI and Uvicorn#When an ordinary middleware timer ends|the two milestones]].
+
+[^focus]: [[src 2026-12-29 python logging stack]], [[src 2026-12-29 logging signals and privacy]]
+
+> [!lesson-nav] Logging · 5 of 15
+> [[Logging Python with structlog|← Previous]] · [[_Logging|Topic map]] · [[Logging TypeScript with Pino|Next → TypeScript with Pino]]

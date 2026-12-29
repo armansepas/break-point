@@ -1,0 +1,202 @@
+---
+id: logging/interview/events-and-privacy
+title: "Logging Interview - Events and Privacy"
+description: "Explain twelve decisions about Events and Privacy using the evidence in each case."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 python logging stack]]", "[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+questions: 12
+aliases: []
+tags: [logging, enriched, interview]
+---
+
+# Logging Interview - Events and Privacy
+
+Give a prediction and one observable check before opening the explanation. See [[_Logging Interview]] for the other sets.[^focus]
+
+## Easy
+
+### Q1 · easy · The screen says timed out. A line says order.saved. Where should support verify the order?
+
+> [!tip]- Hint
+> Find who wrote each observation. Identify which system can answer after a restart.
+
+> [!success]- Answer
+> **Short answer:** Look up the durable order by an approved reference.
+>
+> **Why:** The screen saw a wait end. The logger saw one point in the program. The store can establish the recorded decision independently.
+>
+> **Common wrong answer:** Creating a fresh order on timeout can repeat a purchase.
+>
+> **Learn it:** [[Logging From Event to Evidence#What a log records]]
+
+### Q2 · easy · A command writes one CSV row and a progress message. How can another program safely consume only the row?
+
+> [!tip]- Hint
+> Identify the consumer of each output. Assign separate destinations.
+
+> [!success]- Answer
+> **Short answer:** Reserve standard output for CSV and send progress to standard error.
+>
+> **Why:** Capturing them separately should leave one valid data row and one diagnostic.
+>
+> **Common wrong answer:** Treating standard error as reserved for severe failures confuses channel with level.
+>
+> **Learn it:** [[Logging From Event to Evidence#How a line reaches a human]]
+
+### Q3 · easy · An order for sold-out rice receives 409 by policy. Must this be an ERROR?
+
+> [!tip]- Hint
+> Name what the stock service promised. Check whether it fulfilled that promise.
+
+> [!success]- Answer
+> **Short answer:** A normal refusal may be INFO.
+>
+> **Why:** The service correctly prevented an impossible sale. A dependency outage requires a different outcome and severity.
+>
+> **Common wrong answer:** Treating all non-200 responses alike hides the difference between business and system failures.
+>
+> **Learn it:** [[Logging Levels and Structured Events#Separate severity from outcome]]
+
+## Medium
+
+### Q4 · medium · A Python record and a Pino record both carry level 30. What should a shared dashboard show? #level/mid
+
+> [!tip]- Hint
+> Keep the originating library beside the number. Decode each before grouping.
+
+> [!success]- Answer
+> **Short answer:** Python WARNING and Pino info.
+>
+> **Why:** Each package defines its own numeric scale. A common named severity can be derived while preserving both original values.
+>
+> **Common wrong answer:** A shared threshold of 30 does not express the same policy in both systems.
+>
+> **Learn it:** [[Logging Levels and Structured Events#Separate severity from outcome]]
+
+### Q5 · medium · An old reader sees elapsed_s of 0.25. A new one sees duration_ms of 250. Which completed faster? #level/mid
+
+> [!tip]- Hint
+> Put both values into one unit. Test zero separately from missing.
+
+> [!success]- Answer
+> **Short answer:** They both report 250 milliseconds.
+>
+> **Why:** One second is 1,000 milliseconds. Multiplying 0.25 by 1,000 gives 250. Preserve a real zero as a measurement.
+>
+> **Common wrong answer:** A ratio of 1,000 compares numbers expressed in different units.
+>
+> **Learn it:** [[Logging Levels and Structured Events#Change a contract without breaking yesterday]]
+
+### Q6 · medium · One purchase has three network attempts. Two failed. Give the failure rate for attempts and for purchases if the third succeeded. #level/mid
+
+> [!tip]- Hint
+> List the two populations. Count failed members of each.
+
+> [!success]- Answer
+> **Short answer:** Two of three attempts failed and zero of one purchase failed.
+>
+> **Why:** A stable purchase reference groups three distinct request IDs. Their final business outcome was success.
+>
+> **Common wrong answer:** Two failed purchases would count the same intention twice.
+>
+> **Learn it:** [[Logging Correlation Across Services#Choose an identifier for each question]]
+
+### Q7 · medium · A schema permits an outcome field. Can it safely copy an arbitrary provider message into that field? #level/mid
+
+> [!tip]- Hint
+> Distinguish a field name from the possible values. Inject a fake private marker.
+
+> [!success]- Answer
+> **Short answer:** Map to a small set of approved outcomes.
+>
+> **Why:** A permitted key can still contain private text or an extra line. Assert both that the marker disappears and a useful category survives.
+>
+> **Common wrong answer:** A key allowlist alone leaves the entire provider string intact.
+>
+> **Learn it:** [[Logging Sensitive Data and AI Calls#Test the actual serialized line]]
+
+## Hard
+
+### Q8 · hard · A synthetic query marker is absent from application events but appears in search. Give two independent producers to inspect. #level/senior
+
+> [!tip]- Hint
+> Group by source before inspecting code. Capture both process channels.
+
+> [!success]- Answer
+> **Short answer:** Check the proxy or server access log and any separate tracing integration.
+>
+> **Why:** Both can observe input before the application formatter. Repeat a harmless marker with a different one per channel.
+>
+> **Common wrong answer:** Adding another redaction rule only inside the application can leave earlier copies unchanged.
+>
+> **Learn it:** [[Logging Sensitive Data and AI Calls#Find the other copies]]
+
+### Q9 · hard · Gateway A lost its reply. Kitchen K succeeded at almost the same instant. Can support link them? #level/senior
+
+> [!tip]- Hint
+> Remove timestamps and look for an explicit shared field. Decide when it needed to travel.
+
+> [!success]- Answer
+> **Short answer:** The edge is unproven. Record a trusted operation reference before sending.
+>
+> **Why:** A second caller could have produced K. Propagated context visible at both ends can join activity even when the response is lost.
+>
+> **Common wrong answer:** Closest timestamp is an unreliable key under concurrency.
+>
+> **Learn it:** [[Logging Correlation Across Services#Join two independent services]]
+
+### Q10 · hard · A stream stopped before token usage arrived. How should a cost dashboard handle that call? #level/senior
+
+> [!tip]- Hint
+> Identify which values were measured. Consider the effect on averages.
+
+> [!success]- Answer
+> **Short answer:** Preserve the missing usage and count incomplete reports separately.
+>
+> **Why:** An unknown output count could represent nonzero generation. Report known totals with their coverage and reconcile billing from approved sources.
+>
+> **Common wrong answer:** Entering zero treats absent evidence as evidence of free work.
+>
+> **Learn it:** [[Logging Sensitive Data and AI Calls#Choose fields before calling the logger]]
+
+## Expert
+
+### Q11 · expert · An AI assistant is fast but gives incorrect answers. What evidence belongs in operations and what belongs in evaluation? #level/senior
+
+> [!tip]- Hint
+> Separate latency from support for a claim. Identify who may read the original evidence.
+
+> [!success]- Answer
+> **Short answer:** Use bounded operational metadata and a separately governed evaluation set.
+>
+> **Why:** A version and retrieval count identify the failing cohort. Approved cases with evidence and judgments test correctness without distributing conversation contents to routine log readers.
+>
+> **Common wrong answer:** Capturing every prompt increases exposure and supplies no correctness labels by itself.
+>
+> **Learn it:** [[Logging Sensitive Data and AI Calls#When a team needs examples of bad answers]]
+
+### Q12 · expert · A weekly PDF job restarted three times for one order. How would you distinguish three executions from three obligations? #level/senior
+
+> [!tip]- Hint
+> Track the durable job and the execution attempt separately. Decide where each is created.
+
+> [!success]- Answer
+> **Short answer:** Keep one job ID plus a fresh attempt reference per execution and link to the order.
+>
+> **Why:** The job crosses a queue and may run on different machines. Rebind its approved fields when consumed. A separate delivery record establishes whether the PDF was actually sent.
+>
+> **Common wrong answer:** Retaining one process variable across restarts cannot establish identity.
+>
+> **Learn it:** [[Logging Correlation Across Services#Continue after the request ends]]
+
+[^focus]: [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 python logging stack]], [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging Interview · 1 of 4
+> [[_Logging Interview|← Previous]] · [[_Logging Interview|Interview map]] · [[Logging Interview - Python and FastAPI|Next → Python and FastAPI]]

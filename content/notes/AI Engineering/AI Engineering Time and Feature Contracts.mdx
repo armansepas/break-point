@@ -1,0 +1,76 @@
+---
+id: ai-engineering/time-and-feature-contracts
+title: "AI Engineering Time and Feature Contracts"
+description: "A training row must reproduce what the live service could know at the instant it made the prediction."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 serving a forecast]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-engineering, concept]
+---
+
+# AI Engineering Time and Feature Contracts
+
+## 80/20
+
+A training row must reproduce what the live service could know at the instant it made the prediction.[^focus]
+
+## Four clocks inside one row
+
+An order enters a kitchen at 11:58. A tablet records it immediately but syncs at 12:03. Mina checks out at noon. A report rebuilt at 18:00 sees the earlier order and counts it ahead of her. At noon the serving system could not see it. Even perfectly accurate event timestamps can reconstruct an impossible input.
+
+A **feature** is a value the model receives, such as the number of visible waiting orders. A **label** is the outcome learned later, such as minutes to delivery. The label should come from the future. A feature used for a noon decision must already have been available then. Otherwise evaluation measures a capability the application will never have.[^focus]
+
+| Time | Meaning | Relevant question |
+| --- | --- | --- |
+| 11:58 | Event occurred | Had the other order been placed? |
+| 12:00 | Forecast requested | Which state did the live reader observe? |
+| 12:03 | Update became visible | Could a repeat request now see a different queue? |
+| 12:21 | Mina received lunch | When can we compute an error? |
+
+## Reconstruct the visible state #level/mid
+
+Consider a feed of complete queue snapshots for one kitchen. The tuples below contain observation time, availability time and count. All times are on the same date in one zone and zero padded. The first snapshot was ready when Mina asked.
+
+```python
+history = [("11:55", "11:56", 2), ("11:58", "12:03", 3)]
+def visible(at):
+    known = [row for row in history if row[0] <= at and row[1] <= at]
+    return max(known, key=lambda row: row[0])[2] if known else None
+
+assert visible("12:00") == 2
+assert visible("12:04") == 3
+assert visible("11:40") is None
+```
+
+Selecting the latest known observation is valid here because each row replaces the entire earlier count. With a stream of individual order arrivals and departures you need to replay changes, including corrections and duplicates. A delayed observation about 11:57 should not replace a complete 12:01 observation merely because it arrived last. For a table of many restaurants, join within restaurant before choosing a time. Follow [[pandas Point in Time Joins]] for larger examples.
+
+## Specify the contract before adding a feature store
+
+Write a sentence precise enough for another team to implement. For the teaching service, queue means other open orders visible at the same kitchen at checkout, excluding Mina's own order. Distance is kilometres. Missing means unknown. A real system also needs an acceptable age, a timezone, a source revision and a tie breaker for simultaneous updates.
+
+A stored zero says the kitchen was observed empty. An absent count can mean a failed feed. Treating both as zero creates the most optimistic estimate precisely when visibility is worst. A fallback to the old twenty-minute estimate can be sensible if explicitly identified and measured separately. The local API chooses refusal for a missing input.
+
+## Compare the paths on the same orders #level/senior
+
+For each sampled prediction save an authorized, limited record of the feature version and the values needed for comparison, subject to retention rules. Rebuild those same features from history. If the online queue is 2 and the offline queue 3 but both return 21 after rounding or clipping, comparing predictions alone hides the defect. Compare units and values before comparing outcomes. This is one way of investigating **training-serving skew**, the difference between the two input paths.
+
+In a second application, a credit already posted at 12:02 must not become evidence for a support answer at noon. Here even a perfect later answer can conceal a serious historical error. Preserve what was actually available to the original decision.
+
+## Check yourself
+
+A snapshot for 11:59 arrived at 12:05. Which forecast may use it, the one at noon or the one at 12:06?
+
+> [!success]- Answer
+> Only the later one can consider it. Choose it only if no newer valid observation supersedes it. Arrival controls availability and observation time controls which snapshot describes the latest state.
+
+[^focus]: [[src 2026-12-29 serving a forecast#Learning and release]]
+
+> [!lesson-nav] AI Engineering · 2 of 13
+> [[AI Engineering From Question to Service|← Previous]] · [[_AI Engineering|Topic map]] · [[AI Engineering Training and Artifacts|Next → Training and Artifacts]]

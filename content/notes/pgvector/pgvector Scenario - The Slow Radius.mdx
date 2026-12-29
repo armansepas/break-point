@@ -1,0 +1,77 @@
+---
+id: pgvector/scenario-the-slow-radius
+title: "pgvector Scenario - The Slow Radius"
+description: "Diagnose an empty search that consumes a full graph walk and separate a radius contract from a bounded recommendation."
+type: scenario
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "scenario"]
+topics: ["[[_pgvector]]"]
+uses: ["[[pgvector Exact Search and Query Plans]]", "[[pgvector Filtering and Iterative Scans]]"]
+level: mid
+---
+
+# pgvector Scenario - The Slow Radius
+
+## 80/20
+
+A user asks for at most three nearby routes within five units. An empty result is correct for shop 42. The incident is how much work the server spends discovering the absence.[^focus] [Check yourself](#check-yourself)
+
+## Establish what the customer actually asked for
+
+An operations dashboard shows three suggested routes near a location. A different export must include **every** route in the service radius. These requests share a distance condition but need different proofs. A bounded shortlist can be appropriate for the dashboard. A complete export needs an exhaustive, correctly scoped route to all matching rows.
+
+In the [[pgvector Exact Search and Query Plans#Create a repeatable planning fixture|planning fixture]], shop 42 occurs only on IDs ending in 42. The nearest difference along the first coordinate from 5,100 is 42. Euclidean distance includes that difference, so no eligible route can lie within five units. We can prove the expected empty result independently of an index.
+
+## Observe the scarce result
+
+Run after [[pgvector HNSW Construction and Search]]. This diagnostic discourages a sequential scan for one transaction to expose the behavior of the graph path. Run again without that setting to see what the planner would choose freely. The query first combines shop and radius in a single filter. The second version limits the legal nearest rows before applying the radius.
+
+```sql
+BEGIN;
+SET LOCAL enable_seqscan = off;
+SET LOCAL hnsw.ef_search = 40;
+SET LOCAL hnsw.iterative_scan = strict_order;
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id FROM lab_route WHERE shop = 42 AND v <-> '[5100,1,1]' < 5
+ORDER BY v <-> '[5100,1,1]' LIMIT 3;
+
+EXPLAIN (ANALYZE, BUFFERS)
+WITH nearest AS MATERIALIZED (
+  SELECT id, v <-> '[5100,1,1]' AS d FROM lab_route
+  WHERE shop = 42 ORDER BY d LIMIT 3
+)
+SELECT id, d FROM nearest WHERE d < 5 ORDER BY d;
+COMMIT;
+```
+
+In our forced graph comparison the first plan reported 10,000 rows removed by the filter. The second graph scan removed 281 while looking for three shop matches. The outer scan rejected those three because of the radius. Both queries returned zero. With the discouragement removed the first plan chose a sequential scan in this lab. Claiming a graph regression on the production route would require confirming the actual plan there.
+
+## Why continuation changes the cost
+
+A limit can stop a scan after it receives sufficient qualifying rows. A strict radius can reject every row the executor sees. With iterative exploration enabled, the graph can continue supplying candidates while the executor waits for a third match that will never exist. Work limits eventually matter. A sparse answer may therefore cost more than a dense one.
+
+The materialized version separates two decisions. First, find up to three nearest routes that belong to the correct shop. Then, display only those within five units. With exact ordered distances and a monotone upper bound this preserves the bounded nearest result. If the third nearest already lies outside the radius, no later one can be closer. With an approximate index, membership can still change. For another attribute such as wheelchair suitability, moving the filter outside may incorrectly hide a suitable fourth route. Shop authorization always stays inside.
+
+## Choose a repair
+
+For 100 eligible rows a conventional shop index plus exact distance sort may win. For broad search the bounded stage can protect a latency goal. Compare both with [[pgvector Recall and Latency Experiments]] and retain the expected empty condition. Turning off continuation globally might restore a fast empty result while silently losing other shops' valid matches.
+
+## Check yourself
+
+Give a thirty-second incident report distinguishing the observation from the recommendation.
+
+> [!success]- Answer
+> The test query has no legal route inside the radius. The forced graph path kept exploring because every candidate failed. A bounded legal shortlist reduced discarded work, but we must check the live plan, the actual completeness requirement and recall before changing traffic.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Search plans]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 16 of 17
+> [[pgvector What Is New|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Capstone - A Versioned Search API|Next → Capstone - A Versioned Search API]]

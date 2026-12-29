@@ -1,0 +1,73 @@
+---
+id: qdrant/payload-filters-and-tenant-boundaries
+title: "Qdrant Payload Filters and Tenant Boundaries"
+description: "Construct a scope from verified membership and pair conditions on the same object in an array."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant Payload Filters and Tenant Boundaries
+
+## 80/20
+
+If Cedar owns point 14, a request for Olive must never return it. Attach the scope to every route that can expose content, even when the caller supplies an exact point number.[^focus] [Check yourself](#check-yourself)
+
+## Visibility comes before competition
+
+In the [[Qdrant First Collection#Read the schema before the loop|handbook]], three points score 1. One is current for Olive, one belongs to Cedar and one is retired. Taking the global first three and dropping prohibited points in the browser leaves only one result. It has also sent two prohibited records outside the service. Asking the database for the top three **among eligible points** gives 11, 12 and 13.
+
+A tenant is the customer organization whose records must stay separate. Establish the caller through [[Programming Fundamentals First Words#Authentication|authentication]], decide which shop and product that caller may access through [[Programming Fundamentals First Words#Authorization|authorization]], then build the filter on the trusted side. The customer's question, a model's generated function arguments and an arbitrary request parameter cannot grant a wider scope.
+
+A `must` list requires all its conditions. `should` requests at least one alternative when used as a condition list. `must_not` excludes matches. A positive requirement for `live=true` excludes points with no publication information. Excluding only `live=false` can admit incomplete records. Decide deliberately what missing means.
+
+## Why two true statements can describe a false offer
+
+A handbook describes a northern shop with a two-day return window and a southern shop with seven days. A customer asks for a northern offer lasting at least five days. If we flatten all branches into one list and all windows into another, both tests pass. One offer has the right branch and the other has enough days. No offer has both.
+
+Run this demonstration only on the isolated synthetic collection. It adds an example array to 12. The counts here examine the entire disposable fixture to isolate array semantics. A deployed query needs its shop and publication guards as well.
+
+```python
+from policy import C, db, m
+db.set_payload(C, payload={"offers": [
+    {"branch": "north", "days": 2}, {"branch": "south", "days": 7}
+]}, points=[12], wait=True)
+
+def checks(prefix):
+    return [m.FieldCondition(key=prefix+"branch", match=m.MatchValue(value="north")),
+            m.FieldCondition(key=prefix+"days", range=m.Range(gte=5))]
+
+flat = m.Filter(must=checks("offers[]."))
+paired = m.Filter(must=[m.NestedCondition(nested=m.Nested(
+    key="offers", filter=m.Filter(must=checks(""))))])
+for f in (flat, paired):
+    print(db.count(C, count_filter=f, exact=True).count)
+```
+
+The flat filter counts one point. The nested filter counts zero. A nested condition evaluates the inner pair within a single element. Change the northern window to five and both count one. The same bug can authorize a document when the user's name appears in one access entry and a different user's permission appears in another.
+
+## A second path around the same rule #level/senior
+
+Search returns a citation to point 12. A link opens the full paragraph. An endpoint that calls raw retrieval on any ID has created a second, less restricted reader. Use a scoped lookup including an ID condition, check the authoritative permission again where revocation matters and avoid exposing unrelated payload fields. Include scope and policy revision in caches, debug exports, grouped results and reranker input. When recommending by example, validate the seed point separately or submit an authorized vector.
+
+Shared collections with tenant-aware payload indexing can fit many small organizations. Physical separation can simplify independent backup, capacity or compliance requirements. A custom shard selector narrows work but cannot replace permission checks. Record both the data boundary and the operational boundary.
+
+## Check yourself
+
+Why can a legal top result hide an access bug?
+
+> [!success]- Answer
+> The caller may still receive forbidden lower-ranked points, text in a debug record or a citation fetched by a less careful endpoint. Test every returned ID and the subsequent fetch under a second identity.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Visibility]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 4 of 17
+> [[Qdrant Point Identity and Document Changes|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Payload Indexes and Query Planning|Next → Payload Indexes and Query Planning]]

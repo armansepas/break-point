@@ -1,0 +1,72 @@
+---
+id: rag/routing-and-live-data
+title: "RAG Routing and Live Data"
+description: "Choose between exact lookup, structured computation, document search and clarification by asking where the authoritative answer lives."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 retrieving and judging evidence]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rag, concept]
+---
+
+# RAG Routing and Live Data
+
+## 80/20
+
+Choose between exact lookup, structured computation, document search and clarification by asking where the authoritative answer lives.[^focus]
+
+## One question can require two clocks
+
+“Can I still return the tea I ordered last week?” combines a purchase event and a policy. A current product page may describe today's terms. The relevant rule might depend on the transaction date or delivery date. A receipt can establish when the order was delivered. It cannot establish whether opened tea is excluded.
+
+Start by identifying the order under the authenticated caller. Retrieve only the fields needed to select the policy. Use the effective date defined by that policy. Compare the interval using an explicit timezone and endpoint convention. If the question depends on whether the package was opened and the record does not say, ask. A generated answer cannot fill in that missing fact.
+
+## Match the source to the decision
+
+| Request | Source | Output required |
+| --- | --- | --- |
+| Where is order 17? | Authorized order service | Last known event and observation time |
+| Why is express more expensive? | Effective delivery policy | Explanation and exact passage |
+| How many orders were late? | Complete filtered trip table | Count, denominator and time window |
+| Can I cancel? | Order state plus applicable policy | Eligibility and remaining uncertainty |
+| Please cancel now | Separate authorized operation | Confirmation, stable operation ID and outcome |
+
+A router can begin as explicit product controls. A tracking button already tells the program which route to take. Natural language adds ambiguity. A classifier can propose a small set of intents while server code continues to own authorization, argument validation and allowed operations. [[AI Engineering Model Adapters]] offers a working example.[^focus]
+
+## Structured retrieval and SQL #level/mid
+
+Suppose a report asks for yesterday's number of delivered orders. Semantic search may retrieve a handful of illustrative deliveries. A count requires the complete relevant set. A predeclared operation can accept the merchant and a half-open time interval. The start is included and the end is excluded, so neighboring days do not both include midnight.
+
+```sql
+SELECT count(*) AS delivered
+FROM orders
+WHERE merchant_id = $1
+  AND delivered_at >= $2
+  AND delivered_at < $3;
+```
+
+This PostgreSQL example assumes one row per order and an authoritative delivery timestamp. Bind the authorized merchant on the server and parameters through the database driver. Joining every tracking event before counting would repeat an order. With one row per event, deduplicate under an explicit business rule. See [[Saffron Data Analytics#How one lunch turns into six rows]].
+
+## Keep retrieval and action separate #level/senior
+
+A document may describe how to refund an order. Retrieving the instructions never gives the assistant permission to do so. A model-generated plan is a proposal. The application decides which functions exist, checks access against current records and obtains the required confirmation. A repeated transport request should correspond to the same intended action when appropriate. Follow [[AI SDK Agent Steps and Tool Approval]] and [[LangGraph Review Interrupts]].
+
+A useful failure response separates the known from the unknown. “I found the fourteen-day policy, but I cannot currently verify the delivery date” is more actionable than silently using a remembered date. Store enough trace information to identify the failed lookup without copying the order into general logs.
+
+## Check yourself
+
+A chat system uses the top ten most similar receipts to report average spend. What population does it describe?
+
+> [!success]- Answer
+> Only the retrieved sample, whose inclusion depends on the search query. Use the authorized complete population and a documented denominator for a business average.
+
+[^focus]: [[src 2026-12-29 retrieving and judging evidence#Retrieval architectures]]
+
+> [!lesson-nav] RAG · 7 of 17
+> [[RAG Query Rewriting and Decomposition|← Previous]] · [[_RAG|Topic map]] · [[RAG Adaptive and Agentic Retrieval|Next → Adaptive and Agentic Retrieval]]

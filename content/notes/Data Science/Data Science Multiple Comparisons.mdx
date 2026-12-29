@@ -1,0 +1,104 @@
+---
+id: data-science/multiple-comparisons
+title: "Data Science Multiple Comparisons"
+description: "Compare Bonferroni, Holm and Benjamini–Hochberg by following the same five probability values through different error guarantees."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 experiments and multiplicity]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [data-science, enriched]
+---
+
+# Data Science Multiple Comparisons
+
+## 80/20
+
+Five independent opportunities to announce success create more chances for a false alarm than a single planned test. Choose the error you want to control before examining the smallest result.[^focus] [Check yourself](#check-yourself)
+
+## Which claims belong to one family
+
+A team measures five outcomes after redesigning a travel site. It will declare the redesign successful if *any* one outcome improves significantly. The five tests participate in one decision. A different team has one predeclared checkout metric and four diagnostic charts used only to plan later studies. Those are different uses of evidence, even when the spreadsheet looks identical.
+
+A **p-value** measures how unusual a result at least this extreme would be under a specified null model and sampling procedure. It does not assign a probability to the hypothesis. For a refresher on how a reference distribution supplies that comparison, see [[Data Science Permutation Tests]].
+
+When each of five independent tests has exactly a five percent chance of a false alarm under its true null, the chance that all five avoid one is `0.95 × 0.95 × 0.95 × 0.95 × 0.95`, about 77.4 percent. The chance of at least one is about 22.6 percent. This arithmetic relies on independence. Real metrics often share customers, so the number illustrates the mechanism rather than predicting the exact rate for a particular dashboard.
+
+## Follow the smallest three results
+
+The original five p-values are 0.041, 0.004, 0.27, 0.016 and 0.020. Sort them and preserve their names. The sorted order is B, D, E, A, C. Applying a cutoff to a sorted list and reporting decisions against the original names without mapping back would reverse several conclusions.
+
+| Rank | Outcome | Raw p | Holm boundary | Benjamini–Hochberg boundary |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | B | 0.004 | 0.0100 | 0.01 |
+| 2 | D | 0.016 | 0.0125 | 0.02 |
+| 3 | E | 0.020 | 0.0167 | 0.03 |
+| 4 | A | 0.041 | 0.0250 | 0.04 |
+| 5 | C | 0.270 | 0.0500 | 0.05 |
+
+**Bonferroni** divides 0.05 by five and tests every result against 0.01. Only B crosses it. The sum of five individual error bounds is at most 0.05, even without independence. This protects against one or more false rejections in the family, called family-wise error.
+
+**Holm** starts with the smallest p-value at 0.01. If it passes, the next boundary becomes 0.05 divided by four. D exceeds 0.0125, so stop. This procedure can recover more signals than a fixed equal division while targeting the same family-wise error guarantee.
+
+**Benjamini–Hochberg** looks for the largest rank passing its boundary, here rank three. Reject through that rank. It targets the expected fraction of false discoveries among rejected claims, counting the fraction as zero when none are rejected. Its usual guarantee assumes independent tests or suitable positive dependence. It gives a different promise from protecting against even one false alarm.[^focus]
+
+```mermaid
+flowchart TD
+ A["Decision across five tests"] --> B{"What error matters?"}
+ B --> C["Any false release claim"]
+ B --> D["False fraction among leads"]
+ C --> E["Holm or Bonferroni"]
+ D --> F["Check assumptions for FDR control"]
+```
+
+The error guarantee determines which correction fits a proposed use.[^focus]
+
+## Get decisions back in the original order
+
+Save the following as `many.py` and run it with Python 3.13. In a fresh environment use `python -m pip install statsmodels==0.15.0 scipy==1.18.1 numpy==2.5.5` first. Run `python many.py`.
+
+```python
+from statsmodels.stats.multitest import multipletests
+
+p = [0.041, 0.004, 0.27, 0.016, 0.02]
+for method in ["bonferroni", "holm", "fdr_bh"]:
+    reject, adjusted, _, _ = multipletests(p, alpha=0.05, method=method)
+    print(method, reject.tolist(), adjusted.round(4).tolist())
+```
+
+> [!ai] Verified with the five supplied values
+> Bonferroni and Holm selected B. `fdr_bh` selected B, D and E. Its rejection mask was false, true, false, true, true in original order. The adjusted value for A was about 0.05125, just above 0.05.
+
+The adjusted values let the reader compare against the family target. Do not divide the target by five a second time after adjusting. Keep the raw values and the named procedure alongside the results. A table of highlighted winners without the tested family hides the actual decision.
+
+## Different costs justify different choices #level/mid
+
+A single unsupported claim can trigger a costly rollout. Family-wise control can suit that decision. An [[AI Engineering Evaluating Assistants#Make comparison fair|exploratory search]] for promising product changes may tolerate a limited expected false fraction because every shortlisted lead will undergo independent confirmation. This can justify false discovery rate control. It does not mean exactly five percent of the leads in today's shortlist are false.
+
+If the dependence structure is uncertain, examine procedures such as Benjamini–Yekutieli for broader dependence assumptions or design an appropriate resampling analysis. A valid correction cannot repair invalid original tests, leaked labels or an unrepresentative sample.
+
+## Invisible tests and repeated looks #level/senior
+
+A report may contain five rows after someone tried twenty date windows and selected the most favorable five. Correcting the visible rows alone ignores that selection. Save the planned outcomes, segments, exclusions, timing and decision rule before examining the results. Label additional exploration and gather independent confirmation before treating a lead as a finding.
+
+This is closely related to [[Machine Learning Cross Validation and Model Selection#What the final test must never decide|choosing a model on its test results]]. Reusing evidence to find a winner and then describing that same evidence as independent confirmation creates an optimistic story.
+
+## Check yourself
+
+A team reviews fifty customer segments, displays only the two smallest p-values and applies a two-test correction. What decision did it omit, and what should a credible report retain?
+
+> [!tip]- Hint
+> Count how many results had a chance to become one of the two highlighted rows.
+
+> [!success]- Worked answer
+> All fifty competed for selection. Recover the full family and the selection procedure, show effect sizes and uncertainty, and qualify exploratory findings. A genuinely fresh confirmation study can test a smaller prespecified set.
+
+[^focus]: [[src 2026-12-29 experiments and multiplicity]]
+
+> [!lesson-nav] Data Science · 9 of 10
+> [[Data Science Power and Sample Size|← Previous]] · [[_Data Science|Topic map]] · [[Data Science What Is New|Next → What Is New]]

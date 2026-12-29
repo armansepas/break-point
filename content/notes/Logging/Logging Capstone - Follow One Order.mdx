@@ -1,0 +1,178 @@
+---
+id: logging/capstone-follow-one-order
+title: "Logging Capstone - Follow One Order"
+description: "Join Hono and FastAPI observations across a real local HTTP boundary, then interrupt the kitchen and recover."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 python logging stack]]", "[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, capstone]
+---
+
+# Logging Capstone - Follow One Order
+
+A gateway quotes a dish before anyone can order it. The kitchen can confirm availability, refuse sold-out rice or become unreachable. Build a local system where a reader can tell those stories apart without recording a body or a customer's private details.[^focus]
+
+> [!ai] Scope
+> This fixture performs a stock read. It never charges a card, saves a purchase or calls a real provider. The Hono calls run in memory. Hono's upstream Fetch crosses a real loopback connection to Uvicorn.
+
+## Decide what counts as success
+
+For dish 7 the gateway should report 200 and the reader should find one kitchen record with matching status. For dish 0 the caller should see a deliberate 409 refusal and the same kind of match. For `bad` the gateway should return 400 locally with no kitchen lookup. When the kitchen stops, both numeric requests should receive a controlled 502 and the invalid input should still receive 400.
+
+A single global request number is appealing, but it would ask the kitchen to trust an ID from every caller. In this lab each service generates its own reference. The kitchen sends its reference on the reply. The gateway stores the pair. This makes the successful joins explicit and leaves an instructive gap in the failure path. See [[Logging Correlation Across Services#Join two independent services|the missing reply]].
+
+```mermaid
+sequenceDiagram
+ participant T as Hono test
+ participant G as Quote gateway
+ participant K as FastAPI kitchen
+ T->>G: GET quote for dish 7
+ G->>K: GET stock for dish 7
+ K-->>G: 200 and kitchen reference
+ Note over K: One application record
+ Note over G: Store both references
+ G-->>T: 200 available
+ T->>G: GET quote for bad
+ G-->>T: 400 without calling kitchen
+```
+
+The second branch must leave a local refusal, which is why an absence from the kitchen alone cannot diagnose the path.[^focus]
+
+## Build the kitchen
+
+Use an empty directory with Python 3.14 and Node 24.22.3. Follow [[Logging FastAPI and Uvicorn#Build an observer outside the application|the exact environment setup]] and save its `api.py` plus [[Logging Python Standard Library#Produce one safe JSON object|events.py]] here. Run [[Logging FastAPI and Uvicorn#Test four branches without a listening port|the in-process test]] before attaching a network. Then complete [[Logging TypeScript with Pino#Set up a disposable Node project|the Node package setup]] in the same directory.
+
+In terminal A start this server in the foreground. Confirm port 8307 is free. If the port is occupied, choose an unused loopback port and change the address in the TypeScript program too. Leave this terminal open. The command records standard error in a local file. The Python formatter emits application JSON there. Disabling access logs for this lab avoids counting two server views as independent observations.
+
+```bash
+.venv/bin/python -m uvicorn api:app --host 127.0.0.1 --port 8307 --no-access-log --log-level warning 2>kitchen.log
+```
+
+## Build the gateway
+
+Save `checkout.ts` in the same folder. Hono receives an address such as `/quote/7`. The pattern permits one to four decimal digits in the dish segment. The upstream host is fixed and redirects are refused. Only a 32-character lowercase hexadecimal reference from this trusted lab endpoint is accepted for the join. A missing or malformed reference stays null.
+
+```ts
+import { Hono } from 'hono'
+import { pino } from 'pino'
+import { randomUUID } from 'node:crypto'
+
+const log = pino({ base: { service: 'gateway' } })
+const app = new Hono()
+app.get('/quote/:dish', async c => {
+  const receipt = log.child({ request_id: randomUUID() })
+  const dish = c.req.param('dish')
+  if (!/^\d{1,4}$/.test(dish)) {
+    receipt.info({ event: 'quote.rejected', status: 400 })
+    return c.text('invalid dish', 400)
+  }
+  try {
+    const res = await fetch('http://127.0.0.1:8307/stock/' + dish, {
+      signal: AbortSignal.timeout(2000),
+      redirect: 'error'
+    })
+    const header = res.headers.get('x-request-id') ?? ''
+    const kitchen_id = /^[0-9a-f]{32}$/.test(header) ? header : null
+    const text = await res.text()  // small, known fixture responses
+    receipt.info({ event: 'kitchen.reply', kitchen_id, status: res.status })
+    if (res.status === 409) return c.text('unavailable', 409)
+    if (!res.ok) return c.text('try later', 502)
+    const data: unknown = JSON.parse(text)
+    if (data && typeof data === 'object' && 'portions' in data &&
+        typeof data.portions === 'number' && data.portions > 0) {
+      return c.text('available', 200)
+    }
+    return c.text('bad reply', 502)
+  } catch {
+    receipt.error({ event: 'kitchen.read_failed' })
+    return c.text('try later', 502)
+  }
+})
+for (const dish of ['7', '0', 'bad']) {
+  const r = await app.request('/quote/' + dish)
+  console.error(dish, r.status)
+}
+```
+
+The event `kitchen.reply` records the upstream status after receipt of the body. A valid response can still contain a payload the gateway cannot use. `JSON.parse` can throw, or the shape check can fail. The catch block deliberately groups transport failures and unreadable JSON into one outcome. One of the design tasks below is to separate them. A status seen in the gateway's reply log belongs to the **kitchen**. The status printed on standard error belongs to the **gateway**.
+
+Reading an entire body into memory is reasonable for these known tiny fixtures. A general upstream needs a bounded reader and a schema. A deadline limits elapsed time but does not make an arbitrarily large body safe. The log contains neither the body nor the raw exception.
+
+In terminal B run the following from the same folder.
+
+```bash
+npx tsc --strict --types node --noEmit --target es2022 --module nodenext --skipLibCheck checkout.ts
+npx tsx checkout.ts >gateway.jsonl
+```
+
+Expect `7 200`, `0 409` and `bad 400` in the terminal. Only Pino's structured lines enter `gateway.jsonl`. The server file should contain two stock observations. A refused numeric dish still reaches the kitchen. The malformed dish cannot.
+
+## Join the files #level/mid
+
+Save `join.py` and run `.venv/bin/python join.py`. A list comprehension selects all records matching a key. Retaining every match lets us detect duplicate delivery. A dictionary that silently replaces an earlier row with the last occurrence would conceal it.
+
+```python
+import json
+def read(name):
+    with open(name) as lines:
+        return [json.loads(line) for line in lines if line.startswith("{")]
+gateway = read("gateway.jsonl")
+kitchen = read("kitchen.log")
+for event in gateway:
+    if event["event"] == "kitchen.reply":
+        key = event["kitchen_id"]
+        hits = [r for r in kitchen if key and r.get("request_id") == key]
+        print(event["status"], len(hits), [r["status"] for r in hits])
+    else:
+        print(event["event"])
+```
+
+Expect these lines with freshly created files.
+
+```text
+200 1 [200]
+409 1 [409]
+quote.rejected
+```
+
+The first number is the upstream status, the second is the number of matched kitchen lines, and the list contains the matched statuses. The reader skips lines that do not begin with an opening object brace because a server diagnostic may be ordinary text. It does not recover malformed JSON objects. In a real reader track parse failures separately and bound cross-service joins by environment and time. This miniature nested search scans the entire kitchen list for each gateway record. A large batch needs an index mapping each reference to a list.
+
+## Break the path midway #level/senior
+
+Stop only this lab's Uvicorn with Ctrl+C in terminal A. Save the previous successful run if comparing histories. In terminal B repeat the two commands.
+
+```bash
+npx tsx checkout.ts >gateway.jsonl
+.venv/bin/python join.py
+```
+
+The terminal now shows `7 502`, `0 502` and `bad 400`. The reader prints `kitchen.read_failed` twice and `quote.rejected` once. The old kitchen lines still exist, but the current gateway records supply no references to join. A careless reader counting “the two most recent kitchen lines” would reconstruct an imaginary success.
+
+Restore the exact command in terminal A and rerun the gateway and reader. The redirection operator replaces the lab files on each launch. Expect new identifiers and the original successful shape again. Stop Uvicorn after the experiment. Keep only the synthetic captures you need. Reset by using a new empty directory.
+
+## Independent changes
+
+1. Duplicate one kitchen JSON line in a copy of the fixture. Change the reader to report a contract violation instead of accepting any nonempty match. Preserve the original evidence.
+2. Imagine that the upstream sends status 200 with invalid JSON. Identify the events the current gateway emits. Design a change that avoids equating this failure with a connection refusal.
+3. Now require identification of a kitchen call even when its reply disappears. Add an outgoing reference to the design while treating external headers as untrusted.
+
+> [!tip]- Hint
+> Label the moments before sending, after status, after consuming the body and after parsing. Decide which IDs exist at each moment. A request can have several observations.
+
+> [!success]- Worked design
+> For every `kitchen.reply` require exactly one matching line with the same status. Distinguish zero, two and conflicting matches. An invalid JSON reply can produce both `kitchen.reply` and `kitchen.read_failed` because parsing happens later. Record an explicit phase or isolate the parsing branch and count a final outcome once. For missing replies issue a fresh internal operation reference before the outbound call. Propagate it only over a trusted path, record it on receipt and keep local IDs. Do not trust caller-controlled text as identity. Compare [[OpenTelemetry Checkout Traces#Carry the parent|the trace approach]].
+
+> [!ai] Verified
+> A local Uvicorn 0.58.0 process served FastAPI 0.170.2. Hono 5.0.6 and Pino 10.4.0 produced the stated successful and stopped-server results. The exercise does not verify distributed tracing, proxy buffering, production retention or network delivery after a real customer disconnects.
+
+[^focus]: [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 python logging stack]], [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging · 15 of 15
+> [[Logging Scenario - The Silent Checkout|← Previous]] · [[_Logging|Topic map]] · [[_Logging Interview|Next → Logging Interview]]

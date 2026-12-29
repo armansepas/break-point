@@ -1,0 +1,74 @@
+---
+id: pgvector/hybrid-search-and-reranking
+title: "pgvector Hybrid Search and Reranking"
+description: "Combine a full-text match and cosine ordering with explicit branch limits, deterministic tie rules and a final evidence check."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Hybrid Search and Reranking
+
+## 80/20
+
+A code can be a decisive clue even when its surrounding words are ambiguous. Ask one branch to recognize the code and one to [[RAG Dense and Learned Sparse Retrieval#Turn three phrases into coordinates|rank the meaning]]. Preserve both votes when a passage appears in both branches.[^focus] [Check yourself](#check-yourself)
+
+## Two kinds of order
+
+PostgreSQL full-text search turns prose into searchable tokens according to a language configuration. The `simple` configuration gives a transparent starting point for the E17 example. `plainto_tsquery` converts the user's words into a text-search query. The `@@` operator tests whether the document's searchable representation matches it. A rank function can order surviving rows. Its units differ from cosine distance.
+
+A semantic model can match paraphrases such as “get my money back” and “refund.” A literal code can survive a vocabulary gap. Neither path alone guarantees the combined intent. If the caller supplies a mandatory structured product code, an ordinary exact predicate can be stronger than hoping rank fusion awards enough points.
+
+## Combine positions and preserve duplicates intentionally
+
+Run in the [[pgvector First Search#Build the first competition|five-row database]]. The common table expression `allowed` names a small eligible relation. `MATERIALIZED` makes it a separate intermediate result. Each branch takes two positions. SQL's `row_number` counts from one. A denominator of `1 + pos` therefore gives the first place one half and the second one third.
+
+```sql
+WITH allowed AS MATERIALIZED (
+    SELECT id, embedding, to_tsvector('simple', body) AS words
+    FROM passage WHERE shop = 'olive' AND live
+), dense AS (
+    SELECT id, row_number() OVER (ORDER BY embedding <=> '[1,0]', id) AS pos
+    FROM allowed ORDER BY pos LIMIT 2
+), lexical AS (
+    SELECT id, row_number() OVER (
+        ORDER BY ts_rank(words, plainto_tsquery('simple','E17')) DESC, id
+    ) AS pos
+    FROM allowed WHERE words @@ plainto_tsquery('simple','E17')
+    ORDER BY pos LIMIT 2
+), votes AS (
+    SELECT * FROM dense UNION ALL SELECT * FROM lexical
+)
+SELECT id, round(sum(1.0 / (1 + pos)), 3) AS score
+FROM votes GROUP BY id ORDER BY score DESC, id;
+```
+
+The dense order starts with 11 and 12. Both E17 texts match the keyword query. In this fixture the lexical rank ties and the smaller ID 12 wins the tie. Passage 12 therefore gets a third plus a half, approximately 0.833. Passage 11 gets 0.500 and 13 gets 0.333. The same number in [[Qdrant Dense and Sparse Fusion]] can have different inputs because that fixture assigns a stronger sparse weight to the printer passage.
+
+`UNION ALL` keeps both appearances, even if a row wins exactly the same position in both branches. Ordinary `UNION` could remove one identical pair before summing. A tie rule makes a run reproducible. Smaller IDs do not provide better evidence by nature. Check sensitivity to this rule on real examples.
+
+## Why the readable SQL can be expensive #level/senior
+
+Materializing every eligible row can prevent the branches from using their own ordered and text-search indexes. The window computation can rank more records than the final pool needs. For a large service, first fetch bounded candidates in each branch directly from the indexed base tables, under the same trusted scope. Apply rank numbers to the small result sets and combine them. Check both plans. A GIN index on a matching text-search expression can speed candidate selection, while rank computation still has a cost. See [[PostgreSQL Full Text Search]].
+
+A later cross-encoder can read permitted passage text and the complete question together. Give it a bounded union of candidates and a deadline. Measure whether the approved answer reaches that pool before blaming the scorer. When the title alone lacks a duration, collect authorized supporting text or decline to assert a deadline.
+
+## Check yourself
+
+Why could replaying with only one candidate per branch demote the answer?
+
+> [!success]- Answer
+> Here the lexical branch still supplies 12 but the dense branch no longer contributes its second-place vote. Two first places can tie. A different tie rule or corpus could exclude the answer entirely.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Ranking]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 9 of 17
+> [[pgvector Tenant Isolation and Connection Pools|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Precision and Candidate Compression|Next → Precision and Candidate Compression]]

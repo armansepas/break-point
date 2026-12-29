@@ -1,0 +1,102 @@
+---
+id: logging/sensitive-data-and-ai-calls
+title: "Logging Sensitive Data and AI Calls"
+description: "Design a safe event contract for AI requests and exercise it with canary values, exceptions and malformed inputs."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, concept]
+---
+
+# Logging Sensitive Data and AI Calls
+
+## 80/20
+
+An assistant times out after retrieving a document. Support needs the failed stage and request reference. Copying the customer's prompt would disclose the problem they trusted the assistant to solve.[^focus] [Check yourself](#check-yourself)
+
+## Choose fields before calling the logger
+
+An **allowlist** describes what may enter the record. For example, allow a service-generated reference, the operation name and an outcome chosen from three known values. Build a new object from those facts. A **redaction** rule instead removes or replaces selected information from an existing object. A new field added next month can bypass an old removal rule.[^focus]
+
+Imagine an assistant answering “where is my order?” The full request may contain a name, address, conversation history, retrieved documents, authorization headers and tool parameters. A log may live longer than the chat, reach a different team and be copied to several storage systems. Diagnosing slow retrieval requires knowing how long retrieval took, how many documents passed policy and whether the provider responded. None of those questions requires the street address.
+
+> [!ai] Classroom policy
+> These fields illustrate one service's choices, not a compliance checklist or vendor standard. Confirm permitted use, readers, deletion and retention with the organization responsible for the data.
+
+| Investigative question | Candidate evidence | What to keep outside the routine stream |
+| --- | --- | --- |
+| Did retrieval find anything permitted? | Stage, permitted result count, configuration version | Raw document text and denied identifiers |
+| Why was a tool skipped? | Approved tool category and policy outcome | Complete arguments, credentials and private URLs |
+| Did the model finish? | Provider outcome, finish reason mapped to known names | Prompt, completion and arbitrary provider exception |
+| Was a stream interrupted? | First chunk delay, final marker, end reason | Every generated chunk |
+| Why did cost rise? | Model family, reported token counts, attempt count | Full request bodies and hidden instructions |
+
+A **token** is a unit used by a model to process input or output. Different tokenizers divide the same sentence differently. If a stream stops before usage is reported, preserve a missing count as unknown. A measured zero and an unavailable measurement have different implications for a cost estimate.
+
+## Test the actual serialized line
+
+Save `privacy.py` in an empty directory and run `python3 privacy.py`. A canary here is a distinctive invented string placed where a secret might be. Its appearance in output is a failed test. The numeric ceiling is local to this fixture. Switch it to the documented limits of your application.
+
+```python
+import json
+def summarize(raw):
+    event = {"event": "assistant.finished", "schema": 1}
+    event["outcome"] = raw["outcome"] if raw.get("outcome") in (
+        "answered", "refused", "timeout") else "other"
+    value = raw.get("output_tokens")
+    if type(value) is int and 0 <= value <= 1_000_000:
+        event["output_tokens"] = value
+    return json.dumps(event, allow_nan=False)
+
+for raw in [
+    {"outcome": "answered", "output_tokens": 18, "prompt": "CANARY"},
+    {"outcome": "CANARY\nfailed", "output_tokens": True,
+     "nested": {"headers": {"cookie": "CANARY"}}},
+]:
+    line = summarize(raw)
+    assert "CANARY" not in line and len(line.splitlines()) == 1
+    print(line)
+```
+
+The first line retains 18 and the approved outcome. The second line carries `other` and lacks a token count. Python booleans behave like integers in several contexts, so `type(value) is int` deliberately excludes `True`. Copying only a field named `outcome` would still leak the newline-bearing text if its value were accepted unchanged. Mapping it to a known category protects both the content and the ability to group the event.
+
+A proper JSON encoder escapes a newline within a string. A downstream formatter can decode and display that character again. A single-line storage test does not make arbitrary content suitable for a dashboard. Prefer a small vocabulary over a user-controlled message. Validate that the entire input is a dictionary upstream and bound the cost of reading it before this function runs.
+
+## Find the other copies #level/mid
+
+The application record looks clean. A fake marker still appears in search. Start by inspecting which service, source file and logger produced the match. A web access log may contain the query string. A tracing integration can separately record model input and output. A framework exception can print an upstream error message. A debug option can serialize tool arguments before the final logger sees them.
+
+Insert different harmless markers into a query, JSON body, nested header and simulated exception in a disposable environment. Capture standard output and standard error separately. Inspect the stored lines, agent transformations, exported spans and alert previews. A match in one channel with none in the application output points to an independent producer. Repair the earliest uncontrolled copy. A search-time mask protects that display but leaves the original in storage.
+
+[[Logging TypeScript with Pino#What redaction can miss|Pino path redaction]] can remove a known field as a second defense. [[Logging Python Standard Library#Produce one safe JSON object|A Python formatter]] can select a safe exception class. The business function still controls whether sensitive values are interpolated into the original event name.
+
+## When a team needs examples of bad answers #level/senior
+
+Latency logs can show that a retrieval step returned two passages quickly. They cannot establish whether the passages support a claim. Create a separate, governed evaluation set using approved or synthetic material. Store case versions, expected evidence and judgments there. A routine event can point to an approved evaluation case without storing the conversation. This permits an investigator to distinguish a quick unsupported answer from a slow but grounded answer.
+
+If a real disclosure is suspected, stop the affected emission path, limit readers and notify the responsible incident owner. Identify copies including archives, forwarding destinations and alert messages. Follow the applicable evidence, credential-rotation and deletion procedures. Verify the repaired path with a harmless marker before restoring normal volume. Removing a field today says nothing about yesterday's retained copies.
+
+> [!ai] Verified
+> Python 3.14.10 passed both canary assertions. The test covers the serialized application record only.
+
+## Check yourself
+
+A tool provider sends back a failure message containing a private reference. The team needs failure counts by tool and model version, plus a way to investigate a single incident. Specify the fields and a regression test that would catch an exception-path leak.
+
+> [!tip]- Hint
+> Start with a fixed list of actual decisions. Then exercise a failure that bypasses the usual response formatter.
+
+> [!success]- Worked solution
+> Use known tool and model version labels, a normalized failure category and an approved request reference. Inject a fake marker into the exception and require absence from both standard streams and the captured export. Assert the failure category still reaches the reader. Logging nothing can pass a naive absence-only test while destroying observability. Follow [[Logging Collection and Hosting#Who owns each copy|the copies through the pipeline]].
+
+[^focus]: [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging · 9 of 15
+> [[Logging Correlation Across Services|← Previous]] · [[_Logging|Topic map]] · [[Logging Collection and Hosting|Next → Collection and Hosting]]

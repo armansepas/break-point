@@ -1,0 +1,133 @@
+---
+id: logging/hono-middleware
+title: "Logging Hono Middleware"
+description: "Compare Hono's built-in logger with structured per-request Pino middleware, including refusals and handled exceptions."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, howto]
+---
+
+# Logging Hono Middleware
+
+## 80/20
+
+A guard can return 403 without entering the route. Put the request observer outside the guard when refused attempts must count. Put the stock event inside when only actual lookups matter.[^focus] [Check yourself](#check-yourself)
+
+## What the built-in logger sees
+
+Hono includes a logger at `hono/logger`. Calling `logger()` creates middleware that prints an incoming line, awaits the remaining work and prints the resulting status and an elapsed time. Passing a function such as `logger(line => lines.push(line))` directs these human-readable lines into a local array. No second logging package is required for that behavior.[^focus]
+
+The two messages describe different moments. The first says a request entered this part of the router. The second says a response was selected by the time control returned. A streaming download may still be transferring. The inspected Hono 5.0.6 code slices a URL when preparing its display path. That can include the query string. Try the harmless marker in the fixture below before using the default on a route whose query could contain private data.
+
+A simple local demo benefits from readable method, path and elapsed time. A production quote service instead needs a reference it can safely share with support, stable fields for queries and control over which information leaves the application. Parsing a formatted line back into those fields is fragile. Produce structured events where the facts are available.
+
+## Give each request its own logger
+
+Use [[Logging TypeScript with Pino#Set up a disposable Node project|the pinned Node setup]]. Save `routes.ts` beside `gateway.ts`. There are two independent applications. The first captures the built-in output in memory. The second creates a child logger, puts it on this request's [[Hono Request Lifecycle#One request has one context|context]] and reuses it in the selected handler. `Variables` tells TypeScript which values application code expects on that context. The call to `c.set` actually supplies the value.
+
+```ts
+import { Hono } from 'hono'
+import { logger } from 'hono/logger'
+import { pino, type Logger } from 'pino'
+import { randomUUID } from 'node:crypto'
+import assert from 'node:assert/strict'
+
+const debug: string[] = []
+const demo = new Hono()
+demo.use(logger(line => debug.push(line)))
+demo.get('/public', c => c.text('ok'))
+await demo.request('/public?hint=discard')
+assert.equal(debug.length, 2)
+assert(debug[0].includes('hint=discard'))
+
+const log = pino({ base: { service: 'gateway' } })
+const app = new Hono<{ Variables: { audit: Logger } }>()
+app.use('*', async (c, next) => {
+  const id = randomUUID()
+  const audit = log.child({ request_id: id })
+  c.set('audit', audit)
+  const start = performance.now()
+  await next()
+  c.header('X-Request-ID', id)
+  const status = c.res.status
+  const data = { event: 'http.selected', status,
+                 duration_ms: Math.round(performance.now() - start) }
+  if (status >= 500) audit.error(data, 'request failed')
+  else audit.info(data, 'response selected')
+})
+app.onError((_err, c) => c.text('internal error', 500))
+app.use('/stock/*', async (c, next) => {
+  if (c.req.header('X-Demo') !== 'yes') return c.text('no', 403)
+  await next()
+})
+app.get('/stock/:id', c => {
+  c.get('audit').info({ event: 'stock.entered' })
+  if (c.req.param('id') === '99') throw new Error('discard')
+  return c.json({ portions: 2 })
+})
+const headers = { 'X-Demo': 'yes' }
+const replies = await Promise.all([
+  app.request('/stock/7?hint=discard'),
+  app.request('/stock/7', { headers }),
+  app.request('/stock/99', { headers })
+])
+assert.deepEqual(replies.map(r => r.status), [403, 200, 500])
+const ids = replies.map(r => r.headers.get('X-Request-ID'))
+assert(ids.every(Boolean) && new Set(ids).size === 3)
+```
+
+```bash
+npx tsc --strict --types node --noEmit --target es2022 --module nodenext --skipLibCheck routes.ts
+npx tsx routes.ts >routes.jsonl
+cat routes.jsonl
+```
+
+The demo header makes it easy to choose a path in an in-memory test. Anyone could supply it, so it cannot authenticate a real customer. `app.request` runs the router locally without a port. The function inside `app.onError` returns a controlled error body. A real service should additionally record a sanitized cause at the failure boundary.
+
+## Read the five records #level/mid
+
+Line order can vary while work overlaps. Group the lines by their generated `request_id` and compare the events inside each group.
+
+| Caller | Entered the route | Selected status | What the observer can conclude |
+| --- | --- | --- | --- |
+| Missing demo header | No | 403 | The guard stopped this trip |
+| Allowed dish 7 | Yes | 200 | A normal response was selected |
+| Allowed dish 99 | Yes | 500 | An error was converted into a response |
+
+The 500 case illuminates [[Hono Request Lifecycle#Why a failure can look like a successful wait|the contract of next]]. A handled exception can produce a response that the outer application sees after `await next()`. Counting every successful wait as an application success would miss this failure. Counting every route entry as a completed lookup would also overstate success.
+
+Change the placement of the observer so it runs **after** the guard. The refused visit will no longer get a response ID from that middleware. The changed placement also breaks the guard's use of any context that might have been established there. The existing header assertion detects this regression. The corrective change is to restore the outer observer, not to make the test ignore refusals.
+
+## Which events belong at the edge? #level/senior
+
+For a public catalog, emit a small request outcome and a separate event only when a downstream operation needs diagnosis. For a payment endpoint the durable operation identity and provider decision also matter. A fresh random request ID is wrong for deciding whether a second payment should be issued. Use [[Logging Correlation Across Services#Choose an identifier for each question|different identifiers]] for those purposes.
+
+A deployment on a non-Node runtime needs another compatibility decision. The in-memory Hono logger can use the runtime's print facility. This Pino fixture relies on Node APIs. A portable edge deployment can instead send a small JSON string to the platform's supported console and collect there. Confirm retention, truncation and error behavior with the provider. A passing Node fixture establishes no guarantee about a different runtime.
+
+Two copies of every request after deployment can mean two logger registrations or both an access stream and a structured application stream entering the same query. Inspect event names and IDs, then compare with a known single visit. Keep the stream that answers each distinct question rather than deleting one merely to make counts agree.
+
+> [!ai] Verified
+> Node 24.22.3, Hono 5.0.6 and Pino 10.4.0 passed strict checking, the query-marker assertion and the three status and ID checks. Five structured lines appeared without the dummy query or exception text.
+
+## Check yourself
+
+A downloads page records ten 200 responses. Two customers report truncated files and one visitor denied by the guard has no request ID. Describe two independent changes and how you would verify each.
+
+> [!tip]- Hint
+> Draw the observer relative to the guard. Then place the final body byte on the same timeline.
+
+> [!success]- Worked solution
+> Move the ID assignment and observer before the guard. Assert the 403 has an ID and no route entry. Keep `http.selected` for status and instrument the body or transport separately for completion and interruption. A simulated interrupted stream should preserve the earlier 200 selection while reporting missing completion. Compare [[Logging FastAPI and Uvicorn#When an ordinary middleware timer ends|the server-side milestones]].
+
+[^focus]: [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging · 7 of 15
+> [[Logging TypeScript with Pino|← Previous]] · [[_Logging|Topic map]] · [[Logging Correlation Across Services|Next → Correlation Across Services]]

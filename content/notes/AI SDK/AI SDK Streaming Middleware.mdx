@@ -1,0 +1,136 @@
+---
+id: ai-sdk/streaming-middleware
+title: "AI SDK Streaming Middleware"
+description: "Measure a streaming AI SDK call at the provider boundary while preserving metadata, text, tool events and termination."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 ai sdk middleware and approvals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, enriched]
+---
+
+# AI SDK Streaming Middleware
+
+## 80/20
+
+A stream can be open with no visible words yet. Measure opening, first useful text and termination separately. Forward every event the next reader needs.[^focus] [Check yourself](#check-yourself)
+
+## Opening a stream and finishing it
+
+A railway assistant starts answering at noon. Its server acquires a stream after 100 milliseconds. A platform number appears after two seconds. The final usage information arrives later. A dashboard displaying only 100 milliseconds describes the moment a reader became available. A passenger experiences the wait for usable information.
+
+A [[Node Backend Streams|stream]] is a sequence delivered over time. Here its pieces are typed events. Some announce a text segment. Others carry another fragment of its text, a proposed tool action or a reason the generation ended. Reading just the text can be the right choice at a screen. Doing the same filtering in shared provider middleware can hide evidence from every caller.
+
+Consider “Platform two”. A provider may send “Plat”, “form ” and “two”. Concatenating text deltas reconstructs the words. Splitting again at spaces loses the original boundaries. A consumer that needs exact sequence, identifiers or tool arguments must work from the structured events instead of trying to reverse-engineer them from the displayed string.[^focus]
+
+## Which reader owns the bytes
+
+`streamText` exposes a high-level result. The provider's `doStream` produces a lower-level result with a readable stream. A `wrapStream` hook receives a function for acquiring that result. If a diagnostic hook drains the stream before returning it, the real consumer can get an exhausted reader. A transformation observes each part on its path to the consumer instead.
+
+`pipeThrough` connects a source to a transformer and gives back the transformed stream. The transformer gets a controller for the outgoing side. `controller.enqueue(part)` hands the original part onwards. Omitting that line drops it. Spreading the original result preserves information beside the stream. These two preservation steps protect different data.
+
+```mermaid
+flowchart LR
+  A["Provider events"] --> B["Inspect event type"]
+  B --> C["Forward original part"]
+  C --> D["SDK assembles response"]
+  D --> E["Text shown on screen"]
+  D --> F["Tool and finish handling"]
+```
+
+Inspecting an event and forwarding it are separate operations.[^focus]
+
+The observer below stores event *types*. Collecting whole prompts, tool results and model output in a shared log would also collect any private records contained in those messages. For an incident involving a missing finish event, names and timings often give the first decisive clue.
+
+## Make a full reply look like a stream
+
+The fixture has only `doGenerate`. `simulateStreamingMiddleware()` adapts a finished generation to the stream interface. Putting the observer outside the adapter lets it see the manufactured events. Putting it inside instead can hide the stream from that observer because the adapter asks the inner model for an ordinary generation.[^focus]
+
+In an empty folder with Node 24.22.3, save the TypeScript as `sdk2.mts`. Node can run this file directly. Use the separate compiler check to catch type mistakes.
+
+```sh
+npm init -y
+npm install ai@7.1.22 zod@4.6.7
+npm install -D typescript@7.1.2 @types/node@26.6.12
+npx tsc --module nodenext --target es2022 --strict --skipLibCheck --noEmit --types node sdk2.mts
+node sdk2.mts
+```
+
+```ts
+import { streamText, wrapLanguageModel, simulateStreamingMiddleware,
+         type LanguageModelMiddleware } from 'ai'
+import { MockLanguageModelV4 } from 'ai/test'
+
+const events: string[] = []
+const inspect: LanguageModelMiddleware = {
+  specificationVersion: 'v4',
+  wrapStream: async ({ doStream }) => {
+    const result = await doStream()
+    events.push('opened')
+    return {
+      ...result,
+      stream: result.stream.pipeThrough(new TransformStream({
+        transform(part, controller) {
+          events.push(part.type)
+          controller.enqueue(part)
+        },
+        flush() { events.push('closed') }
+      }))
+    }
+  }
+}
+const raw = new MockLanguageModelV4({
+  doGenerate: async () => ({
+    content: [{ type: 'text', text: 'Platform two' }],
+    finishReason: { unified: 'stop', raw: undefined },
+    usage: { inputTokens: { total: 2, noCache: 2, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 2, text: 2, reasoning: 0 } },
+    warnings: []
+  })
+})
+const model = wrapLanguageModel({
+  model: raw, middleware: [inspect, simulateStreamingMiddleware()]
+})
+const result = streamText({ model, prompt: 'Where?', maxRetries: 0 })
+let displayed = ''
+for await (const text of result.textStream) displayed += text
+console.log(displayed, events.join(' / '))
+```
+
+> [!ai] Verified offline
+> The display read `Platform two`. The observer saw `opened / stream-start / response-metadata / text-start / text-delta / text-end / finish / closed`. The event sequence belongs to this adapter and fixture. A live provider may split text differently.
+
+Read the trace in pairs. `text-start` and `text-end` enclose one text segment. `finish` is information from the provider protocol. `closed` comes from flushing the transformation on normal completion. A provider can signal a problem before the stream closes. A caller can abandon a stream before a normal flush. Treating flush as proof of satisfactory generation would lose both distinctions.
+
+## A timing experiment that would mislead you #level/mid
+
+The simulator waits for the complete upstream generation. It can demonstrate compatibility with an interface, but its first text cannot reveal when a real provider would begin a live reply. A live model might spend most of its time planning before writing. A proxy might buffer early chunks even when generation began immediately. Instrument the arrival of the first text in the application and the [[AI Engineering Capacity and Deadlines#Four clocks can expire independently|first visible update]] in the browser separately.
+
+For translation, the first useful unit may be a sentence. For a tool-driven support bot it might be the verified status returned by a lookup. A fast preliminary phrase such as “Let me check” improves one measurement while leaving the customer’s question unanswered. Choose the metric after defining the information the person needs.
+
+## Split data, cancellation and errors #level/senior
+
+A phrase detector applied to each delta can miss `"ref"` followed by `"und"`. If content must be checked before anyone sees it, make the unit of review explicit. Buffering a complete short answer lets one check see the whole phrase. Incremental checking reduces the wait but needs a deliberate policy for partial matches and a bound on retained data. Once a forbidden fragment has reached the browser, changing the final saved answer cannot recall it.
+
+A visitor leaving the screen is a separate path. Send a cancellation signal through the application, record who initiated it and distinguish a locally interrupted read from an upstream failure. Preserve partial drafts separately from accepted records. The [[AI SDK Streaming and Cancellation|transport chapter]] shows the application-side view of cancellation. [[AI SDK Agent Steps and Tool Approval#A proposal is a record of intent|An approval request]] can arrive without any text at all.
+
+## Check yourself
+
+A report says 500 provider calls opened and 480 normal flushes ran. May the team announce twenty provider failures? Give two counterexamples and the extra evidence required.
+
+> [!tip]- Hint
+> Find two paths where the observer stops receiving data. Ask who ended the stream.
+
+> [!success]- Worked answer
+> Users may have cancelled some reads, and some calls might still be open at the reporting cutoff. Match terminal events, exceptions, explicit aborts and outstanding invocations by attempt ID. A clean flush can still accompany an unsatisfactory finish reason, so classify that separately.
+
+[^focus]: [[src 2026-12-29 ai sdk middleware and approvals]]
+
+> [!lesson-nav] AI SDK · 11 of 14
+> [[AI SDK Language Model Middleware|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK Embeddings and Reranking|Next → Embeddings and Reranking]]

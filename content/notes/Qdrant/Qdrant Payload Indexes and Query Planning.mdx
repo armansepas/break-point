@@ -1,0 +1,59 @@
+---
+id: qdrant/payload-indexes-and-query-planning
+title: "Qdrant Payload Indexes and Query Planning"
+description: "Reason about selective filters, payload indexes, graph connectivity and the evidence required before tuning."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "concept"]
+---
+
+# Qdrant Payload Indexes and Query Planning
+
+## 80/20
+
+A payload index helps the server find eligible IDs and estimate how much work they represent. A filter admitting eight paragraphs calls for a different plan from one admitting eight million.[^focus] [Check yourself](#check-yourself)
+
+## Two ways to get the same legal answer
+
+Imagine a million handbook passages. Only eight serve Olive in Finnish. A keyword index can lead straight to the IDs. Reading eight vectors and calculating every distance may be cheaper and more accurate than exploring a large neighborhood graph. Now imagine a directory where almost every page is public. Constructing an enormous eligible set first can cost more than following promising graph edges while applying the visibility test.
+
+The number of matching records is **cardinality** in this planning context. An estimate guides execution. An exact count can diagnose a bad assumption. A value unique to each receipt and a boolean true on almost every receipt can both have indexes, yet constrain different amounts of work. Filter frequency, update costs, memory and the sizes of the surviving sets all matter.
+
+## Create the index that matches the condition
+
+The [[Qdrant First Collection#Read the schema before the loop|fixture]] creates keyword indexes for shop and document plus a boolean index for publication. A numeric date range needs a suitable numeric or datetime type. A substring question about prose needs an appropriate text strategy. Indexing a field containing `"7"` as an integer cannot repair records written as strings.
+
+```python
+from policy import C, db, olive
+info = db.get_collection(C)
+print(sorted(info.payload_schema))
+print(db.count(C, count_filter=olive, exact=True).count)
+```
+
+Expect `doc`, `live`, `shop` and an eligible count of three. A new `offers` field from the [[Qdrant Payload Filters and Tenant Boundaries#Why two true statements can describe a false offer|nested example]] does not automatically become an explicitly created payload index.
+
+## When filtering removes the road #level/senior
+
+Suppose useful point C lies behind B on a graph path from A. A permission condition eliminates B. A search that only follows surviving neighbors may miss C. Qdrant builds extra links around indexed fields to improve filtered search. Create the indexes before ingestion so graph construction has that information. A new payload index can be usable for lookup while an existing vector graph still lacks the corresponding links.
+
+Multiple conditions can isolate a neighborhood even when each individual field has extra connections. ACORN search can inspect further neighbors to cross such gaps at additional cost. Measure the exact legal top results, then compare the ordinary and expanded search on realistic combinations. A fast unfiltered benchmark misses this failure entirely. Also account for [[Qdrant Storage Quantization and Ingestion#When a small collection lies about production|segment size]] before assuming the graph ran.
+
+## Check yourself
+
+The exact count for Olive drops from three to zero immediately after an import. Should the first response be a larger search budget?
+
+> [!success]- Answer
+> No. The count does not need vector ranking. Inspect the new payload keys, types, publication state and tenant mapping. Increasing candidate exploration cannot create eligible records.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Visibility]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 5 of 17
+> [[Qdrant Payload Filters and Tenant Boundaries|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant HNSW and Recall|Next → HNSW and Recall]]

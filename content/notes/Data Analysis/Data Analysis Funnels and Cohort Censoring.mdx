@@ -1,0 +1,110 @@
+---
+id: data-analysis/funnels-and-cohort-censoring
+title: "Data Analysis Funnels and Cohort Censoring"
+description: "Build a conversion funnel that distinguishes mature failures, late completions and customers who have not had enough time."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 time aware decision tables]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [data-analysis, enriched]
+---
+
+# Data Analysis Funnels and Cohort Censoring
+
+## 80/20
+
+A customer arriving today has had less time to pay than one who arrived a week ago. A three-day conversion rate needs a defined starting event, a three-day clock and an explicit rule for incomplete follow-up.[^focus] [Check yourself](#check-yourself)
+
+## Where a funnel begins and ends
+
+A store records page view, trial start, payment and renewal. A **funnel** asks how many eligible people move from one defined stage to the next. Each step needs an identity, an order in time and a period during which the change counts. A customer refreshing a payment page ten times is one person and ten page views. Neither count alone establishes a successful payment.
+
+For this report a person enters at their first eligible trial start. Count one conversion when a confirmed payment occurs from day zero through day three after that start, including the endpoints. The outcome is defined at the person level. A separate analysis of repeated trials would need an attempt identifier and an attribution rule for deciding which trial owns a payment.
+
+A **cohort** groups people by an entry condition, often the date they started. On reporting day ten, everyone who began on day seven or earlier has had three full day units under this simplified clock. Anyone arriving later is still in an im[[AI Engineering Monitoring and Retraining#Decide which examples are mature|mature cohort]]. A person with no payment yet might still convert on time. That incomplete observation is **right censoring** when we know only that the event has not occurred up to the observed age.[^focus]
+
+## Five people on day ten
+
+| Person | Started | Paid | What can be said now |
+| --- | ---: | ---: | --- |
+| A | 1 | 2 | Successful within the window |
+| B | 1 | Missing | Window ended without a recorded payment |
+| C | 4 | 9 | Paid eventually, five days after starting |
+| D | 9 | 10 | Already successful, cohort still immature |
+| E | 10 | Missing | Outcome unresolved |
+
+Among mature starts A, B and C, only A converted on time. The mature rate is one third. Counting every start and treating all unresolved outcomes as failures produces two fifths because D has already succeeded. Neither number is a more precise version of the other. They describe different populations and amounts of follow-up.
+
+D's early success creates an easy trap. Keeping successful young users while excluding unfinished young users would count A and D among A, B, C and D. The resulting one half selectively admits early success. For the mature comparison, determine eligibility from start time before looking at the outcome.
+
+```mermaid
+flowchart LR
+ A["Eligible starts"] --> B{"Window ended?"}
+ B -->|Yes| C["Measure on-time outcomes"]
+ B -->|No| D["Report separately"]
+ D --> E["Already paid"]
+ D --> F["Still unresolved"]
+```
+
+Follow-up time determines eligibility even when an early outcome is already known.[^focus]
+
+## Make the clock explicit
+
+Save the following as `funnel.py` and run it with Python 3.13. In a fresh environment use `python -m pip install pandas==3.1.2` first. Run `python funnel.py`.
+
+```python
+import pandas as pd
+
+data = pd.DataFrame({
+    "person": list("ABCDE"),
+    "start": [1, 1, 4, 9, 10],
+    "paid": [2, None, 9, 10, None],
+})
+as_of = 10
+horizon = 3
+observed = data.paid.where(data.paid <= as_of)
+within = (observed - data.start).between(0, horizon)
+mature = data.start + horizon <= as_of
+print(data.person[mature].tolist())
+print(within.sum(), len(data))
+print(within[mature].sum(), mature.sum())
+print((~mature & ~within).sum())
+```
+
+> [!ai] Verified with pandas
+> The mature names were A, B and C. The all-starts count was two successes among five, the mature count one among three, and one person's outcome was still unresolved.
+
+The expression `observed - data.start` turns calendar dates into age since entry. `between(0, horizon)` also rejects a payment recorded before enrollment. Such a row deserves a data-quality investigation. `where` hides payments that had not occurred at the report cutoff. A production reconstruction also needs to know whether a completed event had reached the reporting system then. See [[pandas Point in Time Joins#When the model could know the price|availability time]].
+
+## Bounds before the deadline #level/mid
+
+With the data shown, the final all-starts rate is at least two fifths. At most E can become another on-time success, so it is at most three fifths. This interval describes unresolved records under complete reporting, not random sampling variation. If B's payment could arrive late from a broken ingestion pipeline, the claimed upper bound would need revision.
+
+A report can show the mature estimate, the latest immature starts and these bounds side by side. A sudden marketing campaign may change who joins the newest cohort, making last week's mature population a weak forecast for today's customers. [[Data Analysis Segment Mix and Retention]] explains how composition can move an aggregate even when individual segments barely change.
+
+## When waiting wastes information #level/senior
+
+Some products take months to convert. A time-to-event analysis can use partial follow-up. A person observed for ten days without payment contributes information through those ten days. They must stop contributing to the later population at risk once observation ends. A Kaplan–Meier curve combines observed event fractions at each event time under assumptions about the censoring mechanism.[^focus]
+
+If users disappear from tracking because they are unhappy, censoring may carry information about their future payment behavior. A mathematical correction cannot supply the lost outcomes without assumptions. Distinguish routine administrative cutoff from tracking loss, investigate the missing population and report what changes under plausible scenarios.
+
+## Check yourself
+
+On day eleven E pays. A new person F starts that day and does not pay. Which part of the previous report changes if you follow the original five forward? What if you recompute a live all-starts dashboard?
+
+> [!tip]- Hint
+> Freeze the original denominator before adding the new enrollment.
+
+> [!success]- Worked answer
+> E paid within one day, so the original five finish with three successes. A new all-starts extract contains six people and three known successes. F adds unresolved follow-up. Reproducing the day-ten report still requires the original cutoff.
+
+[^focus]: [[src 2026-12-29 time aware decision tables]]
+
+> [!lesson-nav] Data Analysis · 8 of 9
+> [[Data Analysis Time Windows and Reporting Delays|← Previous]] · [[_Data Analysis|Topic map]] · [[Data Analysis What Is New|Next → What Is New]]

@@ -1,0 +1,103 @@
+---
+id: logging/collection-and-hosting
+title: "Logging Collection and Hosting"
+description: "Find logs on a laptop, Linux service or container and choose between managed and self-hosted storage."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 collecting and reading logs]]", "[[src 2026-12-29 logging signals and privacy]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, howto]
+---
+
+# Logging Collection and Hosting
+
+## 80/20
+
+Start where the program writes. A service can emit beautiful JSON while the dashboard stays empty because nobody was assigned to collect that stream.[^focus] [Check yourself](#check-yourself)
+
+## Who owns each copy
+
+A worker writes one line about stock. Its runtime captures bytes. A collector is a program that reads the output, may transform it and forwards it. A backend stores searchable records. A dashboard issues queries against that backend. These roles can be supplied by different tools or bundled into one platform.[^focus]
+
+Suppose a restaurant runs on one machine. The owner opens a terminal and sees the refusal immediately. Another employee searches a dashboard and sees nothing. Both observations can be accurate. The first reader looked upstream of a broken handoff. The second depended on all later stages, plus a correct environment, time range and permission to read.
+
+```mermaid
+flowchart LR
+ A[Application] --> B[Local output]
+ B --> C[Collector]
+ C --> D[Searchable store]
+ D --> E[Dashboard]
+ D --> F[Alert or export]
+```
+
+Each arrow creates another place to check for delays, duplication and additional copies. A direct platform integration can combine several roles.[^focus]
+
+## Start at the nearest reader
+
+A terminal attached to a script sees its current output. Unless something records those bytes, closing the terminal can remove the only convenient copy. Reuse [[Logging From Event to Evidence#How a line reaches a human|the two-channel exercise]] to see how file redirection changes that lifetime.
+
+On a Linux machine using systemd, the journal can collect service output. A service **unit** is a named service definition. For an authorized service named `kitchen.service`, `journalctl -u kitchen.service --since "15 minutes ago" --no-pager` narrows the search to that unit and time. Adding `-f` follows new entries. Stop following with Ctrl+C. An empty journal may mean wrong unit, missing access, a previous boot or a process writing a private file. Check the unit's output configuration before guessing.
+
+A Docker container has a logging driver. This component chooses what happens to the container's standard output and error. On an authorized local example named `kitchen`, `docker logs --since 15m --tail 50 kitchen` asks for recent captured output. `docker inspect --format '{{.HostConfig.LogConfig.Type}}' kitchen` identifies the selected driver. A file written only inside the application directory is outside this channel. Some remote configurations cannot be read back through the local logs command.
+
+A container captures the output of a process. It does not automatically retain an infinite history of every application file. Docker documents `json-file` as its default driver and warns about growth without rotation. Inspect the actual container. A daemon default changed after creation does not retroactively change existing containers. Compare a new test container before rolling a driver change through a fleet.
+
+## Decide where to host the searchable copy #level/mid
+
+A laptop script can use a rotating local file if its user accepts losing history with the machine. A single Linux service can begin with the journal and controlled local access. When incidents span six machines that are frequently replaced, the problem changes. Readers need a stable external destination and an approved way to search across hosts.
+
+| Choice | What the team operates | Evidence to demand before rollout |
+| --- | --- | --- |
+| Hosting platform's built-in logs | Application output and platform settings | Can a reader find records from a replaced instance? How long are they kept? |
+| Managed service such as CloudWatch Logs | Shipping, permissions, groups, retention and queries | Can the right role query the right group and detect failed delivery? |
+| Self-hosted Alloy and Loki with Grafana | Reader, transport, storage, access gateway, upgrades and alerting | Can operators restore search after a storage outage and expire old data? |
+| Local rotating file only | Rotation, host space and local reader access | Is losing that host an acceptable loss of history? |
+
+A managed destination reduces components you operate. It does not set the right retention automatically. For example, AWS documents indefinite storage by default for CloudWatch Logs. Deliberately configure a group retention period. A self-hosted Loki deployment requires a separate authentication layer. A learning container with no published ports is not a production ingress design.
+
+## A managed deployment on paper
+
+Imagine a worker already running on AWS with an approved route into CloudWatch Logs. Use separate log groups for environments that need different readers and lifetimes. Give the shipping identity the minimum necessary write access and incident readers scoped search access. Choose the region and retention with the data owner. Verify a non-sensitive test marker after launch and again after replacing the process.
+
+A log group collects streams sharing policies. A stream can represent output from a particular running instance. In Logs Insights, select the intended group and time window before trying the following query for JSON events with discovered fields. A pipe passes rows to the next stage.
+
+```text
+fields @timestamp, service, event, request_id, status
+| filter service = "kitchen" and status >= 500
+| sort @timestamp desc
+| limit 20
+```
+
+If the reader sees a raw `@message` but none of these fields, inspect whether the payload was serialized twice or wrapped in an envelope. Narrow by a safe marker, inspect a single raw line and use an appropriate parser before restoring the filter. A missing field can make a query silently exclude the very failures being investigated.
+
+> [!ai] Scope
+> This is an illustrative query built from the AWS query reference. No cloud account was created or billed. For an executed backend exercise use [[Logging Loki and LogQL#Start the isolated stack|the local stack]].
+
+## Plan how data leaves the system #level/senior
+
+A clinic might permit a short operational history but forbid copying sensitive content to an external provider. A small shop might prefer managed storage because no one can staff a separate cluster. Choose according to approved data, failure impact, time to recover, query volume and available operators. Owning hardware by itself does not settle who can read the data.
+
+Estimate the load. A service writing 2 GB a day for 14 days contributes about 28 GB of raw incoming data to that window. A second destination doubles the raw copies. Retention, compression, indexes, query scans and minimum billing units can change actual resource use. Never convert that arithmetic to a vendor invoice without its current pricing and measured traffic.
+
+Loki's compactor can apply retention when configured. Removing old data from a query index and deleting the stored chunks are separate steps. Review retention settings, deletion delays, backups, local forwarder buffers and exported evidence together. If a customer requests deletion, a vanished row on one dashboard cannot certify removal from every copy.
+
+## Check yourself
+
+A worker writes `processed` to a file, container logs are empty, and a dashboard shows nothing after each restart. Design two viable collection routes. Choose one for a frequently replaced service and state a test that would expose duplication.
+
+> [!tip]- Hint
+> Draw the first arrow out of the process. Then find any second reader of the same bytes.
+
+> [!success]- Worked solution
+> Either emit structured standard output into the configured platform route or mount a suitable file and give a persistent collector access and position tracking. Prefer the platform route when replacement would destroy local files and the platform meets retention needs. Send one unique synthetic marker, replace the worker and count copies at each stage. Collecting both stdout and a mirrored file can produce two records from one call. Compare [[Logging Delivery and Failure Recovery#Recover after an outage|replay behavior]].
+
+[^focus]: [[src 2026-12-29 collecting and reading logs]], [[src 2026-12-29 logging signals and privacy]]
+
+> [!lesson-nav] Logging · 10 of 15
+> [[Logging Sensitive Data and AI Calls|← Previous]] · [[_Logging|Topic map]] · [[Logging Loki and LogQL|Next → Loki and LogQL]]

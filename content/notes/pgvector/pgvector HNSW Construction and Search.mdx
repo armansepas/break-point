@@ -1,0 +1,69 @@
+---
+id: pgvector/hnsw-construction-and-search
+title: "pgvector HNSW Construction and Search"
+description: "Build a nearest-neighbor graph, match the operator class to SQL and isolate the effect of a wider search."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector HNSW Construction and Search
+
+## 80/20
+
+With HNSW, building the graph and exploring the graph are different jobs. Spending more time on one query cannot change which connections were built yesterday.[^focus] [Check yourself](#check-yourself)
+
+## How a path replaces comparisons
+
+Imagine standing near one handbook paragraph with a few links to related paragraphs. A straightforward search walks toward a point closer to the question. It can get trapped where every immediate neighbor looks worse even though an excellent paragraph lies beyond them. Keeping several promising alternatives lets the walk explore paths a single greedy choice would abandon.
+
+Hierarchical navigable small world search uses a multilayer graph. Sparse upper layers provide long-range movement. Lower levels refine the neighborhood. A broad search can recover a useful route another walk missed. It still explores an approximation. A production team needs a measured [[pgvector Recall and Latency Experiments|reference comparison]] to decide whether that trade is worth it.
+
+## Follow the change in the plan
+
+Run after [[pgvector Exact Search and Query Plans#Create a repeatable planning fixture]]. Leave this index in place for filtering and recall. The query still asks for Euclidean neighbors. `vector_l2_ops` identifies the behavior the index supports. L2 is another name for ordinary straight-line distance.
+
+```sql
+CREATE INDEX route_graph ON lab_route
+  USING hnsw (v vector_l2_ops) WITH (m = 16, ef_construction = 64);
+ANALYZE lab_route;
+BEGIN;
+SET LOCAL hnsw.ef_search = 80;
+EXPLAIN (ANALYZE, BUFFERS, SETTINGS)
+SELECT id FROM lab_route ORDER BY v <-> '[5100,1,1]' LIMIT 5;
+COMMIT;
+```
+
+On PostgreSQL 19.0 with pgvector 1.0.0 the scan named `route_graph` replaced the full-table scan and separate sort. The input query did not change. An approximate graph can change the identities of returned rows. Check the actual scan and its order expression on your installation rather than assuming the index must be used.
+
+### Three controls with different prices
+
+The graph parameter `m` influences how many connections can be maintained. More links use additional storage and can offer better routes. `ef_construction` controls the working candidate list while inserting into the graph. Higher values can improve graph quality at the cost of build and insert work. The values 16 and 64 shown above are release defaults. A graph built with different choices needs rebuilding to compare construction effects.
+
+The query parameter `hnsw.ef_search` sets initial exploration breadth, 40 by default in this build. Increasing it to 80 here is a per-transaction experiment. `SET LOCAL` restores the prior value on transaction completion. The limit of five remains unchanged. Breadth describes a search process and should not be interpreted as a guaranteed number of returned rows or an exact count of visited nodes.
+
+## When a graph is the expensive choice #level/senior
+
+A busy catalog with frequent reads may justify a larger graph and more expensive inserts. A nightly scratch table serving a handful of small scoped reports might finish every exact query before a graph build pays for itself. On a live table, budget memory and space for construction alongside current traffic. A graph spilling beyond the memory allocated to a maintenance operation can build much more slowly. Avoid solving a single slow build by raising global memory settings for every concurrent job.
+
+A second index for cosine search requires `vector_cosine_ops` and a query ordered by `<=>`. A query using that operator cannot simply borrow the L2 graph, even when a model's coordinates happen to be normalized. This is a planner contract as well as a mathematical one.
+
+## Check yourself
+
+A higher search breadth helps one tenant but hurts service tail latency. Must every caller inherit the setting?
+
+> [!success]- Answer
+> No. Measure separately by workload, set a bounded transaction-local budget where warranted and compare a filter-first exact route for highly selective tenants.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Search plans]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 5 of 17
+> [[pgvector Exact Search and Query Plans|← Previous]] · [[_pgvector|Topic map]] · [[pgvector IVFFlat Training and Probes|Next → IVFFlat Training and Probes]]

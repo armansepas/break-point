@@ -1,0 +1,102 @@
+---
+id: logging/delivery-and-failure-recovery
+title: "Logging Delivery and Failure Recovery"
+description: "Size buffers, identify dropped and duplicated records and plan a controlled recovery after shipping fails."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 python logging stack]]", "[[src 2026-12-29 collecting and reading logs]]", "[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, howto]
+---
+
+# Logging Delivery and Failure Recovery
+
+## 80/20
+
+When a producer sends 120 records a second and its destination can handle 80, the queue grows by 40 per second. An empty 2,000-record buffer buys 50 seconds under those conditions.[^focus] [Check yourself](#check-yourself)
+
+## Budget the queue
+
+A **queue** holds work until a reader is ready. A web server can hand records to a local queue so a slow destination need not delay each response immediately. That arrangement moves waiting somewhere else. The queue needs a capacity, an overflow policy and someone watching whether the reader is still making progress.[^focus]
+
+A kitchen receives 120 events each second. Its destination accepts 80. In the first second 40 events remain, after ten seconds 400 remain, and after 50 seconds 2,000 remain. If the destination stops entirely, 2,000 divided by 120 gives about 16.7 seconds. These are idealized steady rates with an initially empty queue. A burst or a half-full starting point shortens the available time.
+
+Change the unit. Two thousand records averaging 500 bytes represent roughly one million payload bytes before objects, metadata and overhead. A traceback a hundred times larger can break a byte limit while the record count looks safe. A queue holding 2,000 **batches** is a different object again. Read the unit in the operator's configuration before copying these calculations.
+
+## See an intentional drop
+
+Save `backpressure.py` in an empty directory and run `python3 backpressure.py` on Python 3.14. There is no reader during the three calls. That guarantees the third call encounters a full queue rather than depending on a timing race.
+
+```python
+from queue import Queue
+from logging import getLogger, INFO
+from logging.handlers import QueueHandler
+
+class CountLoss(QueueHandler):
+    dropped = 0
+    def handleError(self, record):
+        self.dropped += 1
+
+q = Queue(maxsize=2)
+h = CountLoss(q)
+log = getLogger("burst")
+log.setLevel(INFO)
+log.addHandler(h)
+log.propagate = False
+for number in (1, 2, 3):
+    log.info("attempt %d", number)
+for _ in range(2):
+    print(q.get_nowait().getMessage())
+    q.task_done()
+print("dropped", h.dropped)
+assert q.empty() and h.dropped == 1
+```
+
+Python's `QueueHandler` normally uses `put_nowait`. When enqueueing fails it calls `handleError`. This local override increments a count and deliberately leaves the failed record out. The output is `attempt 1`, `attempt 2`, `dropped 1`. The example assumes a single producer and the specific failure induced here. In real code a handler can fail for other reasons. Track those separately. Sending another log through the same failing handler to report failure risks recursion.
+
+A `QueueListener` can drain records on a background thread and pass them to destinations. When its `respect_handler_level` setting is false, it can pass records to each downstream handler regardless of the handler's configured threshold. Enable level-aware dispatch when that is the intended rule. Stop producers and plan a drain before shutdown. A last-minute stop signal can also need room in a bounded queue.
+
+## Choose who waits #level/mid
+
+| Policy | Immediate result | New failure mode |
+| --- | --- | --- |
+| Block until space exists | Backpressure reaches the caller | Slow logging consumes the request deadline |
+| Drop and count | Request can continue | Some incidents cannot be fully reconstructed |
+| Spool to disk | More time through a backend outage | Storage exhaustion and sensitive local copies |
+| Reduce routine volume | Lower sustained load | A sample cannot directly supply complete totals |
+
+A high-volume autocomplete service can preserve reliable counters and reduce repetitive success detail. A required financial record needs durable application storage with explicit failure semantics. A best-effort diagnostic queue is insufficient for that promise. A batch job that can safely pause may prefer waiting over dropping its only detailed report.
+
+Python queue handlers move work to another execution context. Pino asynchronous destinations buffer bytes. Docker can also buffer log writes in non-blocking mode. The collector can queue outgoing batches again. Looking only at the application queue can miss a full downstream destination. Map the units and drop counters at **each** boundary.
+
+## Recover after an outage #level/senior
+
+Suppose the collector has 1,800 pending records. New work arrives at 120 per second. The restored service can ingest 150 per second. Only 30 slots per second are available for old work. Catch-up therefore takes 60 seconds under steady assumptions. Restoring the original rate of 120 keeps the backlog indefinitely. A successful health response and declining queue age answer different questions.
+
+If the receiver stored a batch but its acknowledgement was lost, retrying may create duplicates. If a file position was advanced before a durable handoff, a crash may create a gap. A persisted position, a persisted queue and a final stored record offer different evidence. Check the actual collector's retry limits, storage behavior and acknowledgement contract. Rehearse a disposable restart before promising a recovery point.
+
+During a failure, preserve the last known good configuration and the time bounds of missing evidence. Reduce nonessential detail, keep a separate health signal and avoid retrying at unbounded rates. Restore a known-good destination, compare input and output counts, monitor the oldest waiting age and reconcile critical business actions against their source records. If returning to the former routing configuration, check whether old and new routes overlap before enabling both.
+
+> [!ai] Verified
+> The bounded Python queue fixture produced exactly one drop. The rate examples are calculations for invented traffic. Docker, Pino and Collector implementations have different policies. This chapter does not claim an end-to-end durability test.
+
+## Check yourself
+
+A worker normally sends 70 records per second. A 900-record queue already holds 300. Shipping stops for ten seconds, then recovers at 100 per second. Predict loss under a drop-new policy and the time to catch up. What changes if callers block instead?
+
+> [!tip]- Hint
+> Count the empty slots first. After recovery subtract ongoing arrivals from service capacity.
+
+> [!success]- Worked solution
+> The outage produces 700 arrivals for 600 slots, so 100 are dropped. The 900 remaining records drain at a net 30 per second, taking 30 seconds. Blocking transfers pressure upstream. Some calls may now time out and the arrival pattern can change. Monitoring only the final queue depth would miss both effects. Review [[Logging Delivery and Failure Recovery#Budget the queue|the units]].
+
+[^focus]: [[src 2026-12-29 python logging stack]], [[src 2026-12-29 collecting and reading logs]], [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging · 12 of 15
+> [[Logging Loki and LogQL|← Previous]] · [[_Logging|Topic map]] · [[Logging What Is New|Next → What Is New]]

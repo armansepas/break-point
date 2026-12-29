@@ -1,0 +1,81 @@
+---
+id: pgvector/precision-and-candidate-compression
+title: "pgvector Precision and Candidate Compression"
+description: "Quantize coordinates for a cheaper first pass and detect when compression has erased the distinctions that matter."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Precision and Candidate Compression
+
+## 80/20
+
+A compact index can propose candidates whose original vectors still live in the table. Full-precision scoring can repair the order of surviving candidates. It cannot restore a row the compressed stage never selected.[^focus] [Check yourself](#check-yourself)
+
+## Which precision is being traded
+
+A full-precision `vector` uses four bytes per coordinate. A `halfvec` uses two. Imagine two close passages that differ slightly in one coordinate. Rounding them to the same value erases that distinction. Keeping the original vector in the table preserves the ability to compare them again. Storing only the rounded form makes the loss permanent unless the original embedding can be regenerated.
+
+An expression index records a calculation over the stored value. The ordering expression in the query must agree with the indexed calculation and distance operator. Use [[pgvector First Search#Build the first competition|the five-row table]] to inspect the values. The rollback leaves the original table unchanged.
+
+```sql
+BEGIN;
+CREATE INDEX half_passages ON passage
+  USING hnsw ((embedding::halfvec(2)) halfvec_cosine_ops);
+WITH pool AS MATERIALIZED (
+  SELECT id, embedding FROM passage WHERE shop='olive' AND live
+  ORDER BY embedding::halfvec(2) <=> '[1,0]'::halfvec(2) LIMIT 3
+)
+SELECT id FROM pool ORDER BY embedding <=> '[1,0]' LIMIT 2;
+ROLLBACK;
+```
+
+The final two IDs are 11 and 12. The table is too small to promise an index scan. This demonstrates the expressions and two-stage boundary. A 3,072-dimensional stored vector is a more compelling use case because the half-precision index can accommodate widths beyond the direct full-precision graph limit.
+
+## When one bit destroys the neighborhood
+
+Binary quantization here maps a coordinate to a sign bit. The Hamming distance `<~>` counts differing bits between two codes. Consider our [[pgvector Exact Search and Query Plans#Create a repeatable planning fixture|10,000 routes]]. The first coordinate is always positive. The other two repeat nonnegative remainders. Nearly every row has the same signs even when two locations are thousands of units apart.
+
+```sql
+BEGIN;
+CREATE INDEX binary_route ON lab_route USING hnsw
+  ((binary_quantize(v)::bit(3)) bit_hamming_ops);
+WITH pool AS MATERIALIZED (
+    SELECT id, v FROM lab_route
+    ORDER BY binary_quantize(v)::bit(3) <~> binary_quantize('[5100,1,1]'::vector)
+    LIMIT 20
+)
+SELECT id FROM pool ORDER BY v <-> '[5100,1,1]', id LIMIT 3;
+SELECT binary_quantize(v)::bit(3) AS code, count(*)
+FROM lab_route GROUP BY 1 ORDER BY 2 DESC;
+ROLLBACK;
+```
+
+The group counts showed 8,688 identical `111` codes. The query also has three positive coordinates. Twenty tied candidates cannot convey which of those thousands is nearest. An observed top three after reranking was 7063, 7076, 7077. Those exact IDs are incidental and can change across runs. The important result is that the compressed representation lost most ordering information.
+
+## Choose a representation by its errors #level/senior
+
+Count distinct codes, collisions at the final cutoff, candidate recall before reranking and final quality afterward. A dataset centered around zero may behave very differently. Compare half precision, binary and an ordinary exact filtered scan with the same query set and resource measurements. A smaller graph can save memory while a huge candidate budget makes the rest of the pipeline slower.
+
+A subvector index is another option when the encoder explicitly supports useful shortened representations. Keeping the first arbitrary coordinates of a general embedding can remove the very information needed to distinguish policies. Establish whether the producer was trained for truncation before adopting that shortcut.
+
+## Check yourself
+
+A binary search returns a poor shortlist. Would computing every pairwise distance between its twenty survivors fix a missing document?
+
+> [!success]- Answer
+> No. All comparisons would still concern those twenty. Change representation, improve candidate generation or expand the pool and measure the cost.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Ranking]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 10 of 17
+> [[pgvector Hybrid Search and Reranking|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Python and TypeScript Clients|Next → Python and TypeScript Clients]]

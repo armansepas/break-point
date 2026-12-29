@@ -1,0 +1,102 @@
+---
+id: pandas/point-in-time-joins
+title: "pandas Point in Time Joins"
+description: "Connect each event to the latest eligible record using pandas merge_asof, then test grouping, ties, staleness and missing history."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 time aware decision tables]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [pandas, enriched]
+---
+
+# pandas Point in Time Joins
+
+## 80/20
+
+An order at minute five can use a price known at minute two. A correction posted at minute eight cannot explain what the program knew at minute five, even when it corrects an earlier period.[^focus] [Check yourself](#check-yourself)
+
+## When the model could know the price
+
+A café sold soup for 800 cents. At minute eight a correction changed the displayed price to 900. A training job running at night sees the corrected row. If it attaches that row to every order of the day, it gives the model information the serving program lacked in the morning.
+
+There are three times to keep separate. **Effective time** says when the price applies to the world. **[[AI Engineering Time and Feature Contracts#Four clocks inside one row|Availability time]]** says when this system could use the record. **Decision time** says when an order was quoted or a prediction issued. An audit of customer entitlements might ask about the first. Reconstructing the information supplied to a model requires the latter two. A feature can be historically accurate yet impossible to compute at prediction time.
+
+An equality join asks for a price timestamp exactly equal to the order timestamp. Most orders arrive between updates. A plain join by shop alone pairs each order with every price revision. An as-of join instead searches a time-ordered history for an eligible neighbor. It preserves one output row per left row and allows missing matches.[^focus]
+
+## Draw two clocks on one line
+
+Shop A publishes 800 at minute two and 900 at minute eight. Shop B publishes 600 at minute four. For A's order at five, the closest previous record across the entire table belongs to B. A correct search has to compare within the right shop. `by="shop"` supplies that equality constraint around the time search.
+
+```mermaid
+flowchart LR
+ A["A at 2 costs 800"] --> B["A order at 5"]
+ B --> C["A at 8 costs 900"]
+ C --> D["A order at 20"]
+ E["B at 4 costs 600"] --> F["B order at 6"]
+```
+
+The histories are searched separately even when the input rows are interleaved.[^focus]
+
+`direction="backward"` chooses the latest right-hand key at or before the left key by default. `forward` would ask what came next, useful for measuring time until a courier arrived. `nearest` chooses by distance, which can include a later record. At minute seven the nearest price at eight is one minute away, whereas the previous price at two is five minutes away. The nearer answer is exactly the wrong choice for a historical forecast.
+
+## Test equality and age together
+
+Save the following as `asof.py` and run it with Python 3.13. In a fresh environment use `python -m pip install pandas==3.1.2` first. Run `python asof.py`.
+
+```python
+import pandas as pd
+
+orders = pd.DataFrame({"shop": ["A", "B", "A", "A"], "at": [5, 6, 8, 20]})
+prices = pd.DataFrame({
+    "shop": ["A", "B", "A"],
+    "known": [2, 4, 8],
+    "cents": [800, 600, 900],
+})
+for equal in (True, False):
+    joined = pd.merge_asof(
+        orders.sort_values("at"), prices.sort_values("known"),
+        left_on="at", right_on="known", by="shop",
+        direction="backward", tolerance=6, allow_exact_matches=equal,
+    )
+    print(joined.cents.tolist())
+```
+
+> [!ai] Verified with pandas 3.1.2
+> Allowing equality produced 800, 600, 900 and missing. Requiring a strictly earlier update produced 800, 600, 800 and missing.
+
+Both inputs are sorted by their time key in ascending order. Sorting only within each shop can make the global time go backwards at a shop boundary. That violates the ordering requirement. Preserve an original row identifier if the final display needs the incoming order after the join.
+
+At minute eight the equal record is admissible only in the first run. The previous record at two is exactly six units old, still inside the tolerance. At minute twenty even the record at eight is twelve units old and the match is missing. Without a tolerance, an arbitrarily old observation could masquerade as a current quote. Choose the maximum age from how the source changes, not from how many blanks you want in the report.
+
+## Two updates in the same second #level/mid
+
+An order and a price update can share a timestamp because the database recorded only whole seconds. Equality then expresses an assumption about which happened first. A reliable source sequence can sometimes settle that question. If no order is recoverable, use a conservative strict-before rule or mark the row ambiguous. Sorting timestamps cannot invent precision.
+
+If two records for the same shop have identical availability times, decide which revision wins before joining. Sort by a trusted revision field and resolve duplicate keys explicitly. A change in ingestion order must not silently alter the price selected tomorrow. Keep the matched timestamp and revision in the result so a reviewer can reconstruct each decision.
+
+## A production training table #level/senior
+
+For every feature, retain a statement of when it becomes knowable. Yesterday's completed-trip count might be published at 03:00. An order at 01:00 can have yesterday as a calendar date while still needing the previous published total. Align on actual publication time, use compatible clock units and time zones, and test rows exactly before, at and after each cutoff.
+
+For billing, an authoritative receipt may already contain the agreed price. Reconstructing it from the menu is then unnecessary and can be less trustworthy. Compare [[Saffron Restaurant Menus and Order Changes#Which two bowls can share a line?|the receipt boundary]] and [[Machine Learning Validation Through Time|time-aware validation]]. Correcting the training/test split cannot remove future data already joined onto a training row.
+
+## Check yourself
+
+One order occurred at minute seven. A later import records a correction effective at minute one but first available at minute nine. Should it change the reconstructed model input or a retrospective price-correction audit?
+
+> [!tip]- Hint
+> State which clock defines eligibility for each question. Write down whether nine precedes seven.
+
+> [!success]- Worked answer
+> It was unavailable to the model at seven. Exclude it from the historical input. A retrospective audit may include it under the effective-time rules while preserving the original quote and correction history.
+
+[^focus]: [[src 2026-12-29 time aware decision tables]]
+
+> [!lesson-nav] pandas · 17 of 18
+> [[pandas Saffron Delivery Times|← Previous]] · [[_pandas|Topic map]] · [[pandas What Is New|Next → What Is New]]

@@ -1,0 +1,89 @@
+---
+id: pgvector/first-search
+title: "pgvector First Search"
+description: "Enable the extension, store five handbook passages and follow an exact nearest-neighbor search inside PostgreSQL."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector First Search
+
+## 80/20
+
+pgvector adds vector types, operators and indexes to a PostgreSQL database. Start with ordinary rows. Search only published rows for Olive and see whether the closest paragraph answers the actual question.[^focus] [Check yourself](#check-yourself)
+
+## Why keep coordinates beside the words
+
+A customer asks about the E17 refund window. A handbook page contains the approved wording. A numerical description of its meaning helps find it even when the question uses another phrase. That numerical description is an [[Programming Fundamentals First Words#Embedding|embedding]]. A [[Programming Fundamentals First Words#Vector|vector]] is a list of numbers in a particular order. We use two coordinates chosen by hand to make the ranking visible.
+
+The same application needs a shop identifier, publication status and a stable reference for the original text. PostgreSQL can keep those facts and the vector together. A single SQL statement can enforce eligibility, calculate distance and return the text. That choice is especially appealing when permissions already live in relational tables. It also puts search work in competition with other database activity. Compare [[Qdrant First Collection]] using the identical five passages.
+
+## Prepare an isolated database
+
+A server administrator installs the extension files for the server's PostgreSQL major version. Then an authorized database user enables `vector` in each database that needs it. Installing a Python package does neither job. Use a new disposable instance. The optional container below creates a local-only practice database with a throwaway password. The verified run used the same versions compiled locally and a private Unix socket.
+
+```sh
+docker run --rm -d --name handbook-db -p 127.0.0.1:17434:5432 \
+  -e POSTGRES_PASSWORD=practice_only -e POSTGRES_DB=handbook \
+  pgvector/pgvector:1.0.0-pg19
+export LAB_DSN='postgresql://postgres:practice_only@127.0.0.1:17434/handbook'
+psql "$LAB_DSN" -X -v ON_ERROR_STOP=1
+```
+
+Wait for startup before opening `psql`, PostgreSQL's interactive client. Check the database name in the result. Later SQL chapters use this same database. Close only the disposable container with `docker stop handbook-db` when finished. Keep the shell variable available for both client examples.
+
+## Build the first competition
+
+Paste this once. `PRIMARY KEY` gives each row an identity. `NOT NULL` rejects missing values. `vector(2)` requires exactly two coordinates. A positive norm means the vector has a direction and is usable for cosine search. The check tests direction, not whether the words were represented faithfully.
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+SELECT current_database(), current_setting('server_version'),
+       extversion FROM pg_extension WHERE extname = 'vector';
+
+CREATE TABLE passage (
+    id bigint PRIMARY KEY,
+    shop text NOT NULL,
+    doc text NOT NULL,
+    live boolean NOT NULL,
+    body text NOT NULL,
+    embedding vector(2) NOT NULL CHECK (vector_norm(embedding) > 0)
+);
+INSERT INTO passage VALUES
+  (11, 'olive', 'A', true,  'Card refunds',       '[1,0]'),
+  (12, 'olive', 'A', true,  'E17 refund window',  '[0.8,0.6]'),
+  (13, 'olive', 'B', true,  'E17 printer reset',  '[0.6,0.8]'),
+  (14, 'cedar', 'C', true,  'Private E17',        '[1,0]'),
+  (15, 'olive', 'D', false, 'Retired E17',        '[1,0]');
+
+SELECT id, body, round((embedding <=> '[1,0]')::numeric, 3) AS distance
+FROM passage
+WHERE shop = 'olive' AND live
+ORDER BY embedding <=> '[1,0]'
+LIMIT 3;
+```
+
+Read `<=>` as “cosine distance between.” Each eligible row contributes a distance. Ascending order puts the smallest first. `LIMIT 3` asks for up to three rows. The rounded display is for a person. Ordering still uses the original distances. Follow [[pgvector Distances and Types#Turn a similarity into a distance|the arithmetic]].
+
+The result is 11 at zero, 12 at 0.2 and 13 at 0.4. Point 14 belongs to Cedar. Point 15 is retired. Both are distance zero but neither belongs in the answer. Card refunds ranks first, although the code-specific paragraph is second. The database did exactly what we asked. [[pgvector Hybrid Search and Reranking]] changes what the service asks.
+
+## Check yourself
+
+Would installing a graph index improve the meaning of this first result?
+
+> [!success]- Answer
+> An index changes how candidates are found. The ranking definition still rewards the same direction. First establish the exact legal answer, then test a different retrieval signal or a later decision stage.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Representation]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 1 of 17
+> [[_pgvector|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Distances and Types|Next → Distances and Types]]

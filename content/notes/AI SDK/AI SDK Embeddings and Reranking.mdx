@@ -1,0 +1,122 @@
+---
+id: ai-sdk/embeddings-and-reranking
+title: "AI SDK Embeddings and Reranking"
+description: "Build an embedding shortlist, rerank it and preserve the identity of each permitted record through both transformations."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 ai sdk middleware and approvals]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-sdk, enriched]
+---
+
+# AI SDK Embeddings and Reranking
+
+## 80/20
+
+An embedding search narrows the candidates. A reranker can promote the best item it receives. If retrieval discarded the useful record, even a perfect reranker has no way to return it.[^focus] [Check yourself](#check-yourself)
+
+## Why the nearest sentence can be the wrong answer
+
+A visitor asks to “cancel my restaurant booking”. One article explains cancellation of a train ticket. Another explains releasing a reserved table. Both discuss cancellation. A cheap first search might score the train article slightly higher because it shares more familiar language. Showing that result directly could send the diner to the wrong desk.
+
+An [[AI Embeddings and Similarity|embedding]] assigns a list of numbers to a piece of text. These numbers are coordinates in a learned space. A retrieval system can calculate each article’s coordinates when the article changes, store them, then compare one question against many stored articles. The expensive encoding of the articles can be reused across questions.
+
+A reranker looks at the short list together with the actual query. Some rerankers jointly process each query and document pair. That permits a more specific comparison at a cost that grows with the candidates sent. The SDK presents a ranking operation across providers. It cannot guarantee that a particular provider uses a given architecture or scores this question well.[^focus]
+
+## Calculate the shortlist by hand
+
+For this example only, the query points along `[1, 0]`. Article A points in exactly that direction. Article B points along `[0.9, 0.1]`. Article C points at right angles along `[0, 1]`. Cosine similarity divides the dot product by the lengths of both vectors. With this query the dot product is simply the first coordinate. B's score is `0.9 / sqrt(0.82)`, about 0.994. A scores 1 and C scores 0.
+
+The small separation between A and B describes these constructed coordinates. It is not a probability that either cancellation rule applies. Keep the first two, then let the second stage prefer B. Keeping only one would make the wrong answer inevitable.
+
+```mermaid
+flowchart LR
+  A["Authorized articles"] --> B["Score question against vectors"]
+  B --> C["Keep A and B"]
+  C --> D["Compare question with both texts"]
+  D --> E["Candidate index 1"]
+  E --> F["Resolve original article B"]
+```
+
+A reranker can address only positions in the shortlist it received.[^focus]
+
+Filtering the audience first matters. A private corporate fare policy may be highly relevant to a customer’s cancellation. Sending it to an external ranker is already a disclosure, even if the public page later hides it. See [[AI SDK Messages and Evidence#Retrieve only permitted evidence|where access is decided]].
+
+## Preserve identity through two orderings
+
+`embedMany` accepts a list and returns embeddings in input order. The mock advertises a two-item call limit so a three-document batch can be split. Its callback maps *each received input* to a fixture. A callback always returning all three vectors would violate the result count for a smaller call.
+
+`rerank` receives the sorted candidates. Its `originalIndex` refers to that submitted list, which may differ from the earlier corpus. The final lookup therefore goes through the candidate carrying the original ID. The numbers coincide in this first run. That coincidence can hide a real bug.
+
+In an empty folder with Node 24.22.3, save the TypeScript as `sdk3.mts`. Node can run this file directly. Use the separate compiler check to catch type mistakes.
+
+```sh
+npm init -y
+npm install ai@7.1.22 zod@4.6.7
+npm install -D typescript@7.1.2 @types/node@26.6.12
+npx tsc --module nodenext --target es2022 --strict --skipLibCheck --noEmit --types node sdk3.mts
+node sdk3.mts
+```
+
+```ts
+import { embedMany, cosineSimilarity, rerank } from 'ai'
+import { MockEmbeddingModelV4, MockRerankingModelV4 } from 'ai/test'
+
+const docs = ['cancel a ticket', 'cancel a reservation', 'seat map']
+const fixture = [[1, 0], [0.9, 0.1], [0, 1]]
+const model = new MockEmbeddingModelV4({
+  maxEmbeddingsPerCall: 2,
+  doEmbed: async ({ values }) => ({ embeddings: values.map(v => fixture[docs.indexOf(v)]!), warnings: [] })
+})
+const { embeddings } = await embedMany({ model, values: docs })
+const candidates = docs.map((text, id) => ({
+  id, text, score: cosineSimilarity([1, 0], embeddings[id]!)
+})).sort((a, b) => b.score - a.score).slice(0, 2)
+const ranker = new MockRerankingModelV4({
+  doRerank: async () => ({ ranking: [{ index: 1, relevanceScore: 0.97 }] })
+})
+const result = await rerank({
+  model: ranker, query: 'cancel my restaurant booking',
+  documents: candidates.map(c => c.text), topN: 1
+})
+const best = result.ranking[0]!
+console.log(candidates.map(c => c.id), candidates[best.originalIndex]!.id, best.document)
+```
+
+> [!ai] Verified offline
+> Candidate IDs were `[0, 1]`. The final ID was 1 and the text was `cancel a reservation`. The numbers and second-stage choice were supplied by the fixture. No model was trained or evaluated.
+
+Now move the seat map to corpus position zero and move its vector with it. The shortlist becomes IDs 1 and 2. Candidate position 1 means corpus ID 2. A program indexing `docs[1]` directly would display the train policy while the ranker had correctly selected the table policy. Real systems should carry persistent document and revision IDs instead of relying on array position.
+
+## Locate the quality loss #level/mid
+
+Take ten questions with one known good article each. Suppose seven shortlists contain that article, and the ranker puts it first five times. The first-stage hit rate is seven in ten. [[AI Engineering Evaluating Assistants#Locate the failing stage|Conditional success]] on reachable answers is five in seven. End-to-end first-place success is five in ten. Improving the second stage alone could gain at most two more correct first choices on this set.
+
+For exact codes such as reservation ID `BX91`, a direct lookup or lexical search may beat approximate semantic retrieval. For paraphrases such as “release my table”, semantic matching may recover terms the exact search misses. A hybrid pipeline can merge the permitted candidates by stable ID before ranking. Avoid adding unrelated raw scores just because both happen to be decimals.
+
+## Changing the embedding model #level/senior
+
+A coordinate has meaning relative to the encoder that produced it. Two models can return the same vector length while assigning completely different directions to the same paragraph. During an upgrade, build a separate index for the new encoder, send each query through its matching encoder and compare the resulting document IDs against the same labeled cases. Keep the old path until the new one has complete coverage and acceptable behavior.
+
+Changing how an article is split can also move the answer across the candidate boundary. Store the source revision, encoder version and splitting policy with each index. Compare [[LangChain Splitting and Embeddings|chunking choices]] before attributing a missing paragraph to the model.
+
+## Check yourself
+
+A shortlist contains document IDs 72, 19 and 45. The ranker returns original index 0. The reviewer expected document 11. Which record should appear, and where should the first investigation begin?
+
+> [!tip]- Hint
+> Write the three candidate positions next to their IDs. Check membership before comparing scores.
+
+> [!success]- Worked answer
+> Display 72. Document 11 was never available to the ranker. Check eligibility, indexing age and first-stage retrieval. A permission filter that correctly excluded it is a reason to review the expected answer instead of bypassing the filter.
+
+[^focus]: [[src 2026-12-29 ai sdk middleware and approvals]]
+
+> [!lesson-nav] AI SDK · 12 of 14
+> [[AI SDK Streaming Middleware|← Previous]] · [[_AI SDK|Topic map]] · [[AI SDK Agent Steps and Tool Approval|Next → Agent Steps and Tool Approval]]

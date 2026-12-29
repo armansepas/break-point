@@ -1,0 +1,95 @@
+---
+id: ai-fundamentals/ai-context-windows-and-kv-caches
+title: "AI Context Windows and KV Caches"
+description: "Estimate the memory occupied by key-value caches, distinguish prompt processing from generation and reason about concurrency."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 decoding and cache memory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-fundamentals, enriched]
+---
+
+# AI Context Windows and KV Caches
+
+## 80/20
+
+A service can load the model successfully and still run out of memory on long conversations. Each live sequence can retain attention data for its own prefix.[^focus] [Check yourself](#check-yourself)
+
+## Two phases of a reply
+
+A reader sends a long manual followed by “Which fuse fits?” The model first processes the supplied prefix to prepare a prediction. This initial phase is often called **prefill**. It then selects a token, extends the sequence and predicts again. The repeated phase is **decoding**. A request may have a long wait for the first token and short gaps between later tokens, or the opposite.
+
+In [[AI Attention and Transformers#Three roles for each token|attention]], a query asks which earlier pieces matter. A key helps score an earlier piece against that query. A value supplies information to combine. In a causal decoder, an earlier position cannot look at tokens added in its future. With the same prefix and model state, earlier keys and values can be kept for the next step.[^focus]
+
+A **KV cache** holds those keys and values. When the next token arrives, its new query can compare against retained keys and use retained values. The model still performs work on the new token and still reads earlier information. The cache avoids rebuilding the same prior keys and values on every step. An ordinary response cache, by contrast, might reuse an entire stored answer without a new generation.
+
+```mermaid
+flowchart LR
+ A["Process prompt tokens"] --> B["Store keys and values per layer"]
+ B --> C["Predict one token"]
+ C --> D["Compute its new keys and values"]
+ D --> E["Append to retained history"]
+ E --> C
+```
+
+A causal decoder can retain previous keys and values while extending the sequence.[^focus]
+
+## Count one token before counting a server
+
+Consider a hypothetical model with 32 layers. Each layer stores eight key-value heads per token. Each head has 128 numbers in its key and 128 in its value. Each stored number uses two bytes. One layer therefore needs `2 × 8 × 128 × 2 = 4,096` bytes for a token. Across 32 layers this becomes 131,072 bytes, or 128 KiB.
+
+The first two in the equation counts keys and values. The last two measures bytes per number. A query is used to search earlier keys at the current step. The ordinary estimate does not store a third complete history of queries. In grouped-query attention several query heads can share a set of keys and values. Use the number of stored KV heads in the calculation, even when a model advertises more query heads.
+
+## Estimate several requests
+
+Save the following as `kv.py` and run it with Python 3.13 using only the standard library. Run `python kv.py`.
+
+```python
+def kv_bytes(*, requests, tokens, layers, kv_heads, width, element_bytes):
+    return requests * tokens * layers * 2 * kv_heads * width * element_bytes
+
+shape = dict(layers=32, kv_heads=8, width=128, element_bytes=2)
+for sessions, length in ((1, 1), (1, 4096), (8, 4096), (8, 8192)):
+    size = kv_bytes(requests=sessions, tokens=length, **shape)
+    print(sessions, length, size, size / 2**20, "MiB")
+```
+
+> [!ai] Verified arithmetic for this invented shape
+> One token took 0.125 MiB. One 4,096-token sequence took 512 MiB. Eight such sequences took 4,096 MiB, and doubling each sequence to 8,192 produced 8,192 MiB. A MiB is 1,048,576 bytes.
+
+These figures count only the dense key and value arrays. They exclude the model weights, temporary calculations, allocation overhead, padding and everything else running on the device. A machine with four GiB of apparently free memory cannot safely promise eight such sessions on this calculation alone. If the lengths vary, sum actual retained lengths for an ideal packed estimate. A runtime reserving a fixed maximum can consume much more.
+
+## A window and a memory budget #level/mid
+
+A model context window is a limit on the usable sequence under a particular configuration. The request can include system instructions, tool definitions, chat history, retrieved text and generated output. In a simplified shared 8,192-token budget, a 6,000-token prompt plus 1,500 reserved output tokens leaves 692 for everything not yet counted. A tool returning 1,000 tokens can force a decision before the next generation.
+
+The service may instead hit a physical memory limit before any individual request reaches its context limit. Shortening the retained history, reducing concurrent sequences and admitting work in smaller batches address that pressure in different ways. A queue saves memory only if [[AI Engineering Capacity and Deadlines#Where the third caller waits|waiting jobs]] have not already allocated their full caches.
+
+## Choose what can be discarded #level/senior
+
+A dynamic cache grows as tokens arrive. A static allocation can make shapes predictable for compilation at the expense of reserving unused positions. Offloading moves some storage to another memory tier and adds transfer work. Quantization reduces the storage per value with a possible accuracy or processing cost. Architectures using sliding attention can retain a bounded history for some layers. Check the actual model and runtime before applying the dense formula.[^focus]
+
+Two people may share a public instruction prefix. Reusing that portion can reduce redundant work where the serving engine supports it. A changed earlier token can affect the representations of later positions even if the visible ending is identical. Cache compatibility depends on the actual token sequence, positions, model and relevant configuration. A server must also preserve isolation between customers.
+
+A summary can save input space while dropping a crucial exception. Keep decisive facts such as a verified transaction or current authorization in their authoritative systems. Retrieve the particular record when needed. [[LangChain Context and Long Term Memory#A preference is not a conversation|A saved preference]], a conversation checkpoint and an attention cache all have different lifetimes and failure modes.
+
+## Check yourself
+
+A server handles four 8,192-token conversations with the shape above. An engineer proposes doubling the number of query heads without changing KV heads, layers, head width or stored precision. What is the original cache estimate and which terms change?
+
+> [!tip]- Hint
+> Count retained positions across all conversations and multiply by 128 KiB. Identify which heads own stored keys and values.
+
+> [!success]- Worked answer
+> The estimate is 32,768 positions times 128 KiB, or four GiB. None of the stated cache terms changes. Computation and model parameters may still change, so the same cache estimate does not imply the same serving cost.
+
+[^focus]: [[src 2026-12-29 decoding and cache memory]]
+
+> [!lesson-nav] AI Fundamentals · 22 of 23
+> [[AI Decoding and Sampling|← Previous]] · [[_AI Fundamentals|Topic map]] · [[AI Retrieval and Failure Analysis|Next → AI Retrieval and Failure Analysis]]

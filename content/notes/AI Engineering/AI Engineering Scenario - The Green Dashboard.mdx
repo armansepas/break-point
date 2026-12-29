@@ -1,0 +1,85 @@
+---
+id: ai-engineering/scenario-the-green-dashboard
+title: "AI Engineering Scenario - The Green Dashboard"
+description: "A service returns 200 throughout an incident while every explanation becomes a handoff. Reconstruct the failure and protect the remaining service."
+type: scenario
+status: draft
+topics: ["[[_AI Engineering]]"]
+level: senior
+sources: ["[[src 2026-12-29 serving a forecast]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-engineering, scenario]
+---
+
+# AI Engineering Scenario - The Green Dashboard
+
+## 80/20
+
+A service returns 200 throughout an incident while every explanation becomes a handoff. Reconstruct the failure and protect the remaining service.[^focus]
+
+## Situation
+
+A support team normally handles ten manual questions per hour. After a release it receives sixty. The checkout team reports that every numeric forecast is still available. HTTP success is unchanged. A shift lead proposes buying more model capacity. The on-call engineer needs an observation that distinguishes capacity from a broken integration.
+
+## Trace the customer's definition of success
+
+The application has two successful response shapes. An approved explanation helps a customer immediately. A review reply directs them elsewhere. The second outcome can be honest and operationally expensive at the same time. A transport success metric groups them together. Start with the response distribution before interpreting latency.
+
+Here is invented incident evidence for 100 questions in each window. Treat one window as one hour.
+
+| Reason | Before | After |
+| --- | ---: | ---: |
+| estimate | 90 | 40 |
+| other | 8 | 8 |
+| invalid_output | 1 | 51 |
+| timeout | 1 | 1 |
+
+Assume every review becomes a support contact in this scenario. The additional fifty contacts match the additional fifty invalid replies. The unchanged timeout count weakens the overload hypothesis. It does not tell us whether the new adapter or the upstream provider changed.
+
+## Reproduce the smallest difference #level/mid
+
+Read [[AI Engineering Model Adapters#Open the two envelopes]]. The provider fixture normally sends a string holding the inner JSON. A changed fixture sends a nested object instead. Both outer replies are valid JSON. The parser expecting a string rejects the latter. Run this controlled comparison in the activated lab.
+
+```python
+import asyncio, httpx
+from test_service import api, message
+
+async def compare():
+    for body in ['{"topic":"estimate"}', {"topic": "estimate"}]:
+        transport = httpx.MockTransport(lambda req: message(body))
+        async with api(model="fixture", transport=transport) as c:
+            result = await c.post("/v1/questions", json={"text": "How?"})
+            print(result.status_code, result.json()["outcome"])
+
+asyncio.run(compare())
+```
+
+Expected results are `200 explained` and `200 review`. This proves a possible cause under the lab contract. It does not establish the cause of a real incident. Compare sanitized envelope metadata and exact provider revisions before changing the parser.
+
+## Choose a recovery #level/senior
+
+If the previous adapter and provider pair still works, route the optional path back to that known pair. Keep numeric forecasts available. If the upstream contract changed for everyone, offer a clearly labeled static help page and a bounded review path. Disabling the model alone can increase the review burden. Confirm actual support capacity first.
+
+Increasing the timeout cannot turn an object into a string. Accepting every payload risks exposing an unsupported claim. Support a second representation only behind an explicit contract with regression tests for valid and malformed shapes. Keep private content out of incident logs.[^focus]
+
+## A concise handoff
+
+Question traffic was steady. Invalid provider envelopes increased by fifty while timeouts stayed at one. The optional assistant routed those cases to review. Forecasts remained available. Compare adapter and provider revisions, restore the compatible pair, then verify automatic coverage and review backlog separately.
+
+## Check yourself
+
+If the fraction of valid replies returns to normal but the support queue is still growing, what is missing?
+
+> [!success]- Answer
+> Compare arrival and completion rates. Old backlog drains only when reviewers complete more cases than arrive. Also verify that a valid response is actually a helpful explanation.
+
+[^focus]: [[src 2026-12-29 serving a forecast#Operations]]
+
+> [!lesson-nav] AI Engineering · 12 of 13
+> [[AI Engineering What Is New|← Previous]] · [[_AI Engineering|Topic map]] · [[AI Engineering Capstone - The Dispatch Desk|Next → Capstone - The Dispatch Desk]]

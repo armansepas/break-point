@@ -1,0 +1,95 @@
+---
+id: logging/levels-and-structured-events
+title: "Logging Levels and Structured Events"
+description: "Choose an event vocabulary, compatible fields and severity levels that survive changes in tools."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 python logging stack]]", "[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, concept]
+---
+
+# Logging Levels and Structured Events
+
+## 80/20
+
+One kitchen refused a sold-out dish as designed. Another could not reach stock at all. Both customers left without an order. Only the second request shows a broken dependency.[^focus] [Check yourself](#check-yourself)
+
+## Separate severity from outcome
+
+An **outcome** says what happened to the operation. A **severity** says how concerning that observation is to the writer. A refusal can be expected and healthy. A successful quote can conceal an unhealthy backup path. Keep both facts so the reader can ask either question.[^focus]
+
+Suppose a route receives a [[Programming Fundamentals First Words#Request|request]] for rice. It asks stock once. The answer is zero. A record can say `event=stock.checked`, `outcome=empty`, `status=409`, `level=INFO`. The 409 is this API's choice to describe a conflict. The kitchen accomplished its job by refusing an impossible purchase.
+
+Now the stock call times out. An old estimate can keep a browsing page usable. It cannot safely reserve the last bowl. A warning on fallback and an error on a failed reservation distinguish the risk. Choosing severity requires knowing what the operation promised. Turning every 4xx into an error would page the team about routine sold-out dishes while missing a page that quietly returned stale results with 200.
+
+| Meaning in this course | Python | Pino | Example |
+| --- | --- | --- | --- |
+| Very fine steps | No built-in TRACE | trace 10 | An isolated development investigation |
+| Diagnostic detail | DEBUG 10 | debug 20 | Which pricing branch ran |
+| Normal milestone | INFO 20 | info 30 | Stock refusal by policy |
+| Degraded path | WARNING 30 | warn 40 | Backup data used |
+| An operation failed | ERROR 40 | error 50 | Cannot price an order |
+| Severe inability to continue | CRITICAL 50 | fatal 60 | Required startup state unavailable |
+
+These are default library numbers and one team's choices about use. A **threshold** sets the least severe records to admit on a path. Python WARNING and Pino info both carry 30. A dashboard comparing raw numbers across services can therefore create a false incident. Store the source system and original value, normalize into a named field, and count unmapped values separately. OpenTelemetry has its own severity ranges. Convert explicitly at that boundary.[^focus]
+
+## Design one line that a program can read
+
+A structured event is a set of named values. A [[Programming Fundamentals First Words#JSON|JSON]] object is one representation. JSON Lines places one serialized object on each line, which lets a reader process a long file one record at a time. A string such as `"409"` differs from the number `409`. That distinction matters when calculating ranges.
+
+```json
+{"schema":1,"event":"stock.checked","service":"kitchen","level":"info","request_id":"r7","status":409,"outcome":"sold_out","duration_ms":12,"ts":"2026-12-29T12:04:02Z"}
+```
+
+The ending `Z` marks a time expressed in UTC. `duration_ms` measures elapsed milliseconds. One second is 1,000 milliseconds. The timestamp aligns an observation with other systems. A monotonic timer measures an interval without relying on the wall clock staying still. Another timestamp can describe when a collector noticed the record. An event stamped at 12:04 but observed at 12:10 suggests delay or differing clocks. It does not establish six minutes of kitchen work.
+
+The stable event name carries the action. The changing order or request belongs in a field. If the event name is `order.71.finished`, a dashboard must rediscover the meaning of each new name. If every distinct name also creates a separate stream, the same mistake raises [[Logging Loki and LogQL#Choose a stream|storage costs]]. Decide which fields are required, which can be absent and what unit each numeric field uses.
+
+## Change a contract without breaking yesterday #level/mid
+
+Two releases run side by side. The old release writes `elapsed_s=0.35` and the new one writes `duration_ms=350`. An analyst treating both numbers as milliseconds turns one request into a thousandfold improvement. Define the conversion at ingestion or reading and test an overlapping period. Missing values stay unknown.
+
+Save this as `normalize.py` in an empty folder and run `python3 normalize.py`. A [[Programming Fundamentals First Words#Function|function]] returns a comparable value or `None` when there is no measurement. In this miniature example both input fields are trusted numbers.
+
+```python
+def milliseconds(row):
+    if "duration_ms" in row:
+        return row["duration_ms"]
+    if "elapsed_s" in row:
+        return row["elapsed_s"] * 1000
+    return None
+
+assert milliseconds({"elapsed_s": 0.35}) == 350
+assert milliseconds({"duration_ms": 0, "elapsed_s": 2}) == 0
+assert milliseconds({}) is None
+```
+
+A shortcut that chooses the first truthy value would discard a measured zero and take two seconds. A full adapter must reject invalid types and quarantine inconsistent dual writes. Retire the older reader only after checking old data, delayed senders and rollback requirements.
+
+## How many records should exist? #level/senior
+
+A checkout is retried twice and succeeds on attempt three. Counting failed attempts gives two failures in three. Counting failed checkout intentions gives zero in one. Emit a stable checkout reference and a different attempt identifier when both questions matter. A scheduled summary might instead record a whole batch. A batch containing 50 items does not turn into 50 measured requests just because its field says `count=50`.
+
+Plan volume before turning on detail. At 200 requests each second, two records per request and 500 bytes per record, raw input is 200,000 bytes per second. A full 86,400-second day produces 17.28 decimal GB. This example excludes indexing, compression, replication and bursts. Doubling record count doubles input even if the request rate never changes. A bounded sample of routine successes can help debugging, but keep a separate complete counter for rates.
+
+## Check yourself
+
+A Python dashboard counts all numeric levels of 40 and above as errors. A new Pino service emits 90 warnings and 10 errors. Predict its contribution, design a safer conversion, and explain what changes when half the warnings are sampled away.
+
+> [!tip]- Hint
+> Find the Pino numbers first. Then compare what entered the application with what reached the dashboard.
+
+> [!success]- Worked solution
+> The filter counts all 100. Map Pino 40 to warning and 50 to error before combining with Python. Expect 10 errors. Sampling leaves 45 warnings in this example, so the ratio among retained lines changes from 10 in 100 to 10 in 55. Report incident frequency from a counter with a defined denominator. See [[Logging From Event to Evidence#Choose the kind of evidence|the evidence choices]].
+
+[^focus]: [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 python logging stack]], [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging · 2 of 15
+> [[Logging From Event to Evidence|← Previous]] · [[_Logging|Topic map]] · [[Logging Python Standard Library|Next → Python Standard Library]]

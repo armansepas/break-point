@@ -1,0 +1,78 @@
+---
+id: ai-engineering/prediction-apis
+title: "AI Engineering Prediction APIs"
+description: "Make the unit, accepted range, refusal behavior and model revision part of the public prediction contract."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 serving a forecast]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-engineering, howto]
+---
+
+# AI Engineering Prediction APIs
+
+## 80/20
+
+Make the unit, accepted range, refusal behavior and model revision part of the public prediction contract.[^focus]
+
+## The first network boundary
+
+A Python caller knows that `predict` expects a trip. A phone sends bytes. The server needs to convert a message to a trip, run the calculation and convert its answer to a message. The contract covers all three steps. A response containing a bare 21 leaves a reader guessing between minutes, kilometres and a clock hour.
+
+Start in the environment from [[AI Engineering Training and Artifacts#Fit once and inspect the result]]. The command below asks Uvicorn to import `service`, call its `local` factory and serve the resulting application on this computer. Keep this teaching service private. It expects synthetic input and has no account or authorization layer.
+
+```sh
+python -m uvicorn service:local --factory --host 127.0.0.1 --port 8765 --no-access-log
+```
+
+In another terminal send the following. The `-i` option includes status and response headers. The JSON content type says how to read the body. [[Web Platform Fetch API#One order, three representations]] shows how a browser constructs this same agreement.
+
+```sh
+curl -i -H 'Content-Type: application/json' -d '{"queue":2,"km":3}' http://127.0.0.1:8765/v1/estimates
+```
+
+The reply contains `{"minutes":21.0,"revision":"eta-1"}`. A response header called `X-Request-ID` also appears in the terminal event. The model revision says which calculation ran. The request ID identifies one exchange. Ten retries of the same payload can use one revision and ten request IDs.
+
+## Read the signature as a boundary
+
+From [service.py](https://github.com/armansepas/break-point/blob/main/labs/ai-engineering/service.py) inside `create_app`:
+
+```python
+@app.post("/v1/estimates")
+async def estimate(trip: Trip) -> Estimate:
+    artifact = app.state.forecast
+    return Estimate(minutes=artifact.predict(trip), revision=artifact.revision)
+```
+
+The decorator registers a POST route. The `Trip` annotation directs FastAPI to read the structured body. Pydantic enforces the field rules before the function runs. `Estimate` describes the response. The application loads the artifact during [[FastAPI Lifespan and Dependencies|lifespan startup]] so the handler performs only arithmetic. An invalid file prevents the process from becoming a serving instance.[^focus]
+
+### A conversion can hide a broken client
+
+Change the queue to the string `"2"`. Strict parsing refuses with 422. A boolean is also refused. A queue of seven is a number but outside this demo's supported range. An extra customer name is rejected instead of silently retained. The custom error response intentionally avoids repeating the input. A real editor can return safe field names and stable error codes without echoing private values.
+
+## The same endpoint in three environments #level/senior
+
+An internal batch process might already have trusted feature snapshots. Calling the pure calculator directly avoids one HTTP exchange per trip. A customer-facing app should derive the queue and route from authorized server records. Accepting a shopper's claimed distance for billing would be a different and unsafe contract. A historical replay needs the original feature revision and model, even if today's API has a new default.
+
+Use the generated `/docs` to inspect the body schema, then compare with [[FastAPI Errors and OpenAPI]]. A custom exception handler can change runtime error bodies without automatically updating the documented error shape. Before publishing this lab, declare that 422 response, lock down network access and test a generated client against both success and refusal.
+
+> [!ai] Verified
+> A real loopback Uvicorn request returned 21.0 and eta-1. The automated tests also cover invalid inputs, mismatched artifacts and separate request identifiers.
+
+## Check yourself
+
+Two callers send the same JSON. One gets 21 and one gets 22 during a rollout. Which fields distinguish the first hypotheses?
+
+> [!success]- Answer
+> Compare revisions first, then request IDs and the recorded feature contract. A different artifact can explain the discrepancy. Identical revisions with different computations suggest a reused version name, inconsistent preprocessing or another unrecorded dependency.
+
+[^focus]: [[src 2026-12-29 serving a forecast#Request and process]]
+
+> [!lesson-nav] AI Engineering · 5 of 13
+> [[AI Engineering Release Gates|← Previous]] · [[_AI Engineering|Topic map]] · [[AI Engineering Model Adapters|Next → Model Adapters]]

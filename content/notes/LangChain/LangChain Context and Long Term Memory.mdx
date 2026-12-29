@@ -1,0 +1,117 @@
+---
+id: langchain/context-and-long-term-memory
+title: "LangChain Context and Long Term Memory"
+description: "Separate signed-in runtime context, one conversation’s state and durable user preferences in LangChain tools."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 langchain hooks and state]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langchain, enriched]
+---
+
+# LangChain Context and Long Term Memory
+
+## 80/20
+
+Conversation history answers what was said in this thread. A preference store answers what should carry across threads. Trusted runtime context determines whose record the tool may read.[^focus] [Check yourself](#check-yourself)
+
+## A preference is not a conversation
+
+Mina asks a museum guide to answer in French. Ten minutes later she starts a new chat asking about an exhibition. Replaying the whole old conversation would preserve the language, but it could also expose a private booking number to a workflow that only needs a language code. Saving the smallest useful fact separates continuity from unnecessary disclosure.
+
+There are three different lifetimes. **Runtime context** carries application-supplied information for this invocation. **State** carries the graph's working information. A checkpointer can retain state for a thread. A **store** holds named records that application code can retrieve across threads. A new thread can therefore start with no messages and still render in French.[^focus]
+
+```mermaid
+flowchart LR
+ A["Verified company and user"] --> B["Construct namespace"]
+ C["Current conversation"] --> D["Tool invocation"]
+ B --> D
+ D --> E["Read language record"]
+ E --> F["Reply in French"]
+```
+
+A trusted namespace determines which preference can enter the answer.[^focus]
+
+The store looks up an item using a namespace and key. Think of the namespace as a compound folder address, here preferences, company and user. The key selects one item inside it. Using the account number alone can merge customers of two companies whose internal user numbers both happen to be 7.
+
+## Keep identity out of the tool arguments
+
+A tool receiving `ToolRuntime` can consult the trusted context supplied by the application. That parameter is injected by the framework. It should not appear among the arguments the model is asked to invent. In the program below the app helper is separate from the decorated tool so the storage decision can be tested without a model.
+
+Save the following as `store.py` and run it with Python 3.13. In a fresh environment use `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6` first. Run `python store.py`.
+
+```python
+from dataclasses import dataclass
+from langchain.tools import ToolRuntime, tool
+from langgraph.store.memory import InMemoryStore
+
+
+@dataclass(frozen=True)
+class Viewer:
+    company: str
+    user: str
+
+
+def account(viewer):
+    return ("preferences", viewer.company, viewer.user)
+
+
+def preferred_language(viewer, store):
+    entry = store.get(account(viewer), "language")
+    return entry.value["code"] if entry else "unset"
+
+
+@tool
+def language(runtime: ToolRuntime[Viewer]) -> str:
+    """Return the signed-in reader's saved language."""
+    return preferred_language(runtime.context, runtime.store)
+
+
+store = InMemoryStore()
+mina = Viewer("museum", "7")
+other = Viewer("rail", "7")
+store.put(account(mina), "language", {"code": "fr"})
+print(
+    language.args, preferred_language(mina, store), preferred_language(other, store)
+)
+store.delete(account(mina), "language")
+print(preferred_language(mina, store))
+```
+
+> [!ai] Verified offline
+> The tool’s visible arguments were `{}`. The first company retrieved `fr` and the other retrieved `unset`. After deletion the original account also returned `unset`. The helper was called directly. This test checks schema visibility and record separation, not real authentication.
+
+`@dataclass(frozen=True)` gives this example a simple context whose fields cannot be normally reassigned. It supplies no proof that the person is signed in. In a real agent the [[Programming Fundamentals First Words#Session|server verifies the session]], builds the viewer, registers `context_schema=Viewer` and the store when constructing the agent, then supplies `context` on invocation. Constructing the same object from unchecked request fields would defeat the entire separation.
+
+## A correction can have two meanings #level/mid
+
+Mina says “Use English for this letter.” An immediate instruction can override a saved preference while leaving the next conversation in French. “From now on use English” requests a durable change. Avoid turning every sentence containing a language name into a profile write. Let the user see and change persistent preferences explicitly.
+
+Suppose two tabs edit the same setting. The first observed French and wants English. The second has already saved Spanish. A blind write can erase the newer choice. A version-aware database update can report the conflict. A unique key identifies the right record but cannot decide which edit should win. See [[Web Platform Concurrent HTTP Edits#The missing input is what the editor originally saw|what the editor originally saw]].
+
+## Deletion and memory quality #level/senior
+
+Deleting the language record does not remove an old preference quoted in a summary, copied into a vector index or already embedded in a sent prompt. List the derived copies, decide which are authoritative and define when each becomes invalid. An in-process dictionary is useful for repeatable tests. A production store needs persistence, access controls, expiration and recovery appropriate to those promises.
+
+For an exact preference, a keyed lookup is easy to explain. For loosely related observations, semantic retrieval might surface a prior issue. Keep tenant filtering ahead of any external ranking operation, retain the source and date, and allow the assistant to abstain when the observation is outdated. [[LangChain Conversation Memory|Conversation memory]] and [[LangGraph Persistence and Recovery#A second thread starts at zero|graph checkpoints]] have different purposes.
+
+## Check yourself
+
+A new thread starts empty, shows the correct language and repeats a deleted street address. Which three places should an investigator inspect first?
+
+> [!tip]- Hint
+> Separate the messages supplied now, the records retrieved and any instructions composed from older data.
+
+> [!success]- Worked answer
+> Inspect the actual thread inputs, the scoped store or retrieval results, and the assembled prompt or cached summary. An empty message list alone cannot rule out a stale copy. Confirm the signed-in identity before examining another record.
+
+[^focus]: [[src 2026-12-29 langchain hooks and state]]
+
+> [!lesson-nav] LangChain · 18 of 19
+> [[LangChain Middleware Policies and Budgets|← Previous]] · [[_LangChain|Topic map]] · [[LangChain What Is New|Next → What Is New]]

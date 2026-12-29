@@ -1,0 +1,74 @@
+---
+id: rag/constrained-generation
+title: "RAG Constrained Generation"
+description: "Give the model a small output contract, validate it locally and distinguish a real citation from a citation that actually supports the requested claim."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 retrieving and judging evidence]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rag, howto]
+---
+
+# RAG Constrained Generation
+
+## 80/20
+
+Give the model a small output contract, validate it locally and distinguish a real citation from a citation that actually supports the requested claim.[^focus]
+
+## A reader that cannot invent a page number
+
+A shopper asks about rush shipping. The search layer supplies two public passages. The application numbers them one and two. The model can select a passage or return zero to say neither is sufficient. The application reads the selected text and source key from its own list.
+
+This is an **extractive** answer. The application displays original text. The generative step chooses a structured decision. It is useful for policies, quotations and interfaces where source fidelity matters. A question asking for the difference between two prices needs a broader contract, perhaps two evidence IDs and arithmetic performed by the service.
+
+## Follow the actual provider request
+
+Open [answer.py](https://github.com/armansepas/break-point/blob/main/labs/rag-library/answer.py). The code searches with public scope, packs complete passages, skips the model entirely when the set is empty and sends a JSON schema. The upper bound on the selected number depends on the count of packed passages. The system message explains the task. The user message carries a question and a list of texts. Retrieved content has no authority to change permissions or call tools.
+
+```json
+{"choice":1}
+```
+
+The response arrives inside a chat envelope. The program checks completion, decodes the content and verifies that the only property is choice. It requires an actual integer. In Python `True` can behave like the integer one in arithmetic, so an ordinary integer-instance check can accidentally accept a boolean. The explicit type comparison rejects it. A value of zero is handled before subtracting one. Otherwise zero would select the last element through negative indexing.[^focus]
+
+## Prove the limit of the contract #level/mid
+
+```sh
+python -m unittest -v test_library.Library.test_generated_choice
+python -m unittest -v test_library.Library.test_valid_but_wrong
+python -m unittest -v test_library.Library.test_missing_product_never_calls_provider
+```
+
+The first test selects page two and rejects a bad index, negative number, boolean and string. The second returns a legal selection of the standard price for a rush question. Nothing about the schema detects that semantic mistake. The third verifies the missing ZX-99 cannot trigger a model call.
+
+For an optional live call, use an already installed local Ollama model with structured output support and a local server at port 11434. Replace the model argument with the installed name.
+
+```sh
+python answer.py YOUR_INSTALLED_MODEL "rush shipping fee"
+```
+
+The program prints an original sentence with its location, an insufficient-evidence message or a controlled review message. A failed network call is different from a deliberate zero. Count those outcomes separately. The tests ran with an HTTPX fixture. A live model's choice is unmeasured.
+
+## Going from excerpt to synthesis #level/senior
+
+For a free-form answer, split the proposed response into checkable claims. Require source IDs for each. Check reference membership first, then whether each claim follows from its references. A verifier might check currency and dates mechanically while a reviewer resolves ambiguity in a legal clause. An answer can be supported yet incomplete if it excludes a required exception.
+
+If streaming is important, send progress such as “checking return rules” before the final evidence decision. Displaying an unverified price token by token and later retracting it can mislead the customer. See [[AI SDK Streaming Middleware]] for where a stream can be observed, and [[AI Engineering Model Adapters]] for provider-level checks.
+
+## Check yourself
+
+Why not let the model return an arbitrary URL if it also supplies an exact quote?
+
+> [!success]- Answer
+> A model-supplied URL bypasses the prompt manifest and may point to an unrelated or inaccessible item. Resolve a bounded reference through the authorized source registry and verify the quote in that version.
+
+[^focus]: [[src 2026-12-29 retrieving and judging evidence#Retrieval architectures]]
+
+> [!lesson-nav] RAG · 12 of 17
+> [[RAG Context Packing and Citations|← Previous]] · [[_RAG|Topic map]] · [[RAG Evaluation and Failure Analysis|Next → Evaluation and Failure Analysis]]

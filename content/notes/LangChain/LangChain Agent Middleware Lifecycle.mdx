@@ -1,0 +1,135 @@
+---
+id: langchain/agent-middleware-lifecycle
+title: "LangChain Agent Middleware Lifecycle"
+description: "Follow LangChain hooks across one agent run, repeated model calls, tool execution and the return path."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 langchain hooks and state]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langchain, enriched]
+---
+
+# LangChain Agent Middleware Lifecycle
+
+## 80/20
+
+An agent receives one user request but may consult its model several times. Charge a per-visit quota at entry, observe each generation around its call and put operation-specific checks around the tool.[^focus] [Check yourself](#check-yourself)
+
+## One request can contain several decisions
+
+A reader asks “Can I exchange last night's ticket?” The first model response may be a request to look up the ticket. A tool returns its purchase date. A second generation uses that evidence to answer. The reader experienced one interaction. The program observed two model turns and one tool call. If the museum charges a visitor twice because it counted the model turns as visits, the billing error comes from choosing the wrong boundary.
+
+An agent loop carries **state**, the accumulated information such as messages and tool responses. A **hook** is a function the framework calls at a named point. Some hooks surround the whole invocation. Others surround an individual decision. **Runtime context** is information the application supplies for this execution, such as the signed-in account. A customer's words in a message cannot prove that identity.[^focus]
+
+## Node hooks and call wrappers
+
+A node-style hook runs at a point in the graph. It can inspect state and supply a supported update. A wrap-style hook receives a request and a handler representing the continuation. It can decide whether and how to enter the actual call. Returning an alternate result requires satisfying the expected result contract. Silently returning nothing breaks the next consumer.
+
+| Boundary | What is available | Example decision | Blind spot |
+| --- | --- | --- | --- |
+| `before_agent` | Initial state and runtime | Attach permitted context for this visit | Later model choices |
+| `before_model` | Current state at each model turn | Keep the next prompt within a budget | Actual provider retries inside a call |
+| `wrap_model_call` | Request and model handler | Route a public question to a cheaper model | Work done outside the wrapper |
+| `after_model` | Newly produced model output | Inspect proposed actions before continuing | Effects of a later tool |
+| `wrap_tool_call` | Proposed name, arguments and execution handler | Refuse a disallowed lookup | An earlier model already seeing sensitive text |
+| `after_agent` | Final state on the normal exit path | Prepare a response summary | Exceptional paths that did not reach it |
+
+A refusal before a tool protects the downstream resource. If the prompt already contained a private document, the same refusal cannot protect that earlier disclosure. The order has to reflect *when* data becomes visible.
+
+## Read the nesting without a paid model
+
+The following two middleware instances have distinct names A and B. Each records entry and exit. A prepared AI message ends the run immediately, so the trace isolates a single model turn. The absence of a tool event is part of this example.
+
+```mermaid
+sequenceDiagram
+ participant A as First wrapper
+ participant B as Second wrapper
+ participant M as Model
+ A->>B: Enter through A
+ B->>M: Enter through B
+ M-->>B: Prepared message
+ B-->>A: Return the result
+```
+
+The outer wrapper resumes only after the inner call returns.[^focus]
+
+Save the following as `hooks.py` and run it with Python 3.13. In a fresh environment use `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6` first. Run `python hooks.py`.
+
+```python
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
+
+
+class Trace(AgentMiddleware):
+    def __init__(self, label):
+        self.label = label
+
+    @property
+    def name(self):
+        return self.label
+
+    def before_agent(self, state, runtime):
+        print(self.label, "in")
+
+    def before_model(self, state, runtime):
+        print(self.label, "before")
+
+    def wrap_model_call(self, request, handler):
+        print(self.label, "enter")
+        result = handler(request)
+        print(self.label, "exit")
+        return result
+
+    def after_model(self, state, runtime):
+        print(self.label, "after")
+
+    def after_agent(self, state, runtime):
+        print(self.label, "out")
+
+
+agent = create_agent(
+    model=FakeMessagesListChatModel(responses=[AIMessage(content="Ready")]),
+    middleware=[Trace("A"), Trace("B")],
+)
+print(agent.invoke({"messages": ["Hello"]})["messages"][-1].content)
+```
+
+> [!ai] Verified with a fake chat model
+> The order was A in, B in, A before, B before, A enter, B enter, B exit, A exit, B after, A after, B out, A out, then Ready.
+
+The first two entries mark the beginning of the agent. Both before-model hooks finish before either wrapper is entered. Inside A, `handler(request)` runs B. Inside B the next handler actually calls the model. B can therefore print its exit before A gets the result. The framework separately runs the after-model and after-agent hooks in reverse order. Treating all hooks as a single flat list misses both mechanisms.
+
+## Add a tool turn mentally #level/mid
+
+Change the first reply into a valid proposal to look up the ticket. The normal flow now has another section after the first after-model hooks. A tool wrapper can inspect the proposed ID and the trusted account, return a tool message associated with the proposal, then let the agent proceed to another model turn. The agent-level entry remains singular. The before-model, model-wrapper and after-model portions repeat. [[LangChain Tool Middleware#Run a scripted conversation|The scripted lookup]] shows an actual handler that can be skipped.
+
+A pricing rule based on visits belongs outside the repeated section. A rule charging model requests should count the actual attempts it intends to price. A model wrapper that calls its handler twice after an error can produce two provider attempts inside one apparent model turn. See [[LangChain Middleware Policies and Budgets#Four counters for one request|the four counters]].
+
+## Change behavior without rewriting the conversation #level/senior
+
+A dynamic prompt can supply different instructions for a permitted staff role. A model wrapper can use a request override to select another model or a reduced list of tools for that call. Changing the request is useful for temporary presentation. A state update is useful when later nodes must see a lasting result. The two operations have different lifetimes. A summary stored in state may affect the next turn. An ephemeral selection need only affect this call.
+
+A class is useful when several hooks share configuration. A decorator such as `@wrap_model_call` keeps a single interception local. Avoid putting mutable per-customer history on a middleware instance shared by simultaneous requests. Put per-execution inputs in runtime context and conversation state in its own thread. For an asynchronous service implement the corresponding async hooks and await the continuation. An ordinary exit print is skipped when the handler raises. Use exception-safe cleanup for a resource you must release.
+
+## Check yourself
+
+A support visit has two model turns and one read. The model provider retries its second call once. How many successful agent entrances, model turns, provider attempts and reads should the incident report distinguish?
+
+> [!tip]- Hint
+> Draw a box around the whole visit and another around the repeated model section. Put the retry inside its original turn.
+
+> [!success]- Worked answer
+> One visit, two turns, three provider attempts and one read. A per-turn hook can describe the two decisions while missing the hidden request. Count actual sends at the provider boundary as well.
+
+[^focus]: [[src 2026-12-29 langchain hooks and state]]
+
+> [!lesson-nav] LangChain · 16 of 19
+> [[LangChain Runnable Composition|← Previous]] · [[_LangChain|Topic map]] · [[LangChain Middleware Policies and Budgets|Next → Middleware Policies and Budgets]]

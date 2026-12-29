@@ -1,0 +1,129 @@
+---
+id: qdrant/first-collection
+title: "Qdrant First Collection"
+description: "Start a disposable Qdrant server and see why the nearest policy can still be the wrong answer."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant First Collection
+
+## 80/20
+
+A point pairs an identity with searchable coordinates and optional facts. Rank only the points the reader may see. In this lab three different documents can score 1 while only one of those three is current and belongs to Olive Kitchen.[^focus] [Check yourself](#check-yourself)
+
+## One question has two clues
+
+A customer asks, “When does an E17 refund expire?” The word *refund* points toward a meaning. E17 is an exact code. A shop handbook may mention one without the other. In a retrieval-augmented application the [[_RAG|retriever]] supplies passages a writer can cite. A database can find candidates without knowing whether their words actually answer the question.
+
+**Qdrant** stores these candidates as points inside a named collection. A [[Programming Fundamentals First Words#Vector|vector]] is an ordered list of numbers. Imagine two dials measuring clues. Here `[1, 0]` points entirely toward one clue. A real [[Programming Fundamentals First Words#Embedding|embedding]] model learns a representation whose individual coordinates generally have no such simple names. We choose the numbers by hand so the reader can reconstruct every mistake.
+
+The **payload** is the record beside the numbers. It carries the shop, the publication state, a document identity and words. Point 12 can refer to one paragraph in handbook A. Another point from A can be returned separately. The row a reader can cite and the object the search engine ranks need not be the same size.
+
+## Start an isolated server
+
+Use an empty directory and a new disposable instance. The commands below bind only to the local machine. A service accepting requests without credentials must stay isolated. The database process in the verification run used the matching Linux release binary. This container is an alternative launcher.[^start]
+
+```sh
+docker run --rm --name policy-lab -p 127.0.0.1:17432:6333 qdrant/qdrant:v1.21.0
+```
+
+In a second terminal create a Python environment. The remaining Python examples use this directory. Save the next program as `policy.py`. Running it a second time stops before touching an existing collection. Importing it in later chapters only creates a client and local definitions.
+
+```sh
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install qdrant-client==1.21.0
+curl http://127.0.0.1:17432/
+```
+
+## Read the schema before the loop
+
+The collection has three named places for evidence. `meaning` stores two coordinates per passage. `terms` records the few vocabulary positions present, with a weight for each. `tokens` stores several directions per passage for a [[Qdrant Multivectors and Reranking#Let each clue choose a witness|second comparison]]. These names prevent a query for token matches from being sent to the single-vector field by accident.
+
+`olive` requires both the shop name and a current publication. Creating indexes first lets the server plan work around those fields. A keyword represents an exact value such as `olive`. The boolean `live` distinguishes a real true or false from human-entered text. The explicit `wait` asks the server to finish applying the change before continuing. It says nothing about the relevance of the resulting pages.
+
+```python
+from qdrant_client import QdrantClient, models as m
+
+db = QdrantClient(url="http://127.0.0.1:17432", timeout=5)
+C = "handbook_v1"
+Q = [1.0, 0.0]
+olive = m.Filter(must=[
+    m.FieldCondition(key="shop", match=m.MatchValue(value="olive")),
+    m.FieldCondition(key="live", match=m.MatchValue(value=True)),
+])
+
+def setup():
+    if db.collection_exists(C):
+        raise RuntimeError("Use a fresh lab. Never replace an existing handbook.")
+    db.create_collection(
+        collection_name=C,
+        vectors_config={
+            "meaning": m.VectorParams(size=2, distance=m.Distance.COSINE),
+            "tokens": m.VectorParams(
+                size=2, distance=m.Distance.COSINE,
+                multivector_config=m.MultiVectorConfig(comparator=m.MultiVectorComparator.MAX_SIM),
+                hnsw_config=m.HnswConfigDiff(m=0)),
+        },
+        sparse_vectors_config={"terms": m.SparseVectorParams()},
+    )
+    for field, kind in [("shop", "keyword"), ("live", "bool"), ("doc", "keyword")]:
+        db.create_payload_index(C, field, field_schema=m.PayloadSchemaType(kind), wait=True)
+    # id, shop, current, document, text, direction, E17 weight, token directions
+    rows = [
+        (11, "olive", True, "A", "Card refunds", [1., 0.], 0., [Q]),
+        (12, "olive", True, "A", "E17 refund window", [.8, .6], 2., [Q, [0., 1.]]),
+        (13, "olive", True, "B", "E17 printer reset", [.6, .8], 3., [[0., 1.]]),
+        (14, "cedar", True, "C", "Private E17", [1., 0.], 9., [Q]),
+        (15, "olive", False, "D", "Retired E17", [1., 0.], 8., [Q]),
+    ]
+    points = []
+    for pid, shop, live, doc, text, vec, weight, tokens in rows:
+        vector = {"meaning": vec, "tokens": tokens}
+        if weight:
+            vector["terms"] = m.SparseVector(indices=[17], values=[weight])
+        points.append(m.PointStruct(
+            id=pid, vector=vector,
+            payload=dict(shop=shop, live=live, doc=doc, text=text)))
+    db.upsert(C, points=points, wait=True)
+
+def nearest(scope=olive, exact=True, limit=3):
+    return db.query_points(
+        C, query=Q, using="meaning", query_filter=scope, limit=limit,
+        search_params=m.SearchParams(exact=exact, hnsw_ef=64),
+        with_payload=["text", "doc"], with_vectors=False).points
+
+if __name__ == "__main__":
+    setup()
+    print([(p.id, round(p.score, 3), p.payload["text"]) for p in nearest()])
+```
+
+Run `python policy.py`. The first result is Card refunds at 1.0. E17 refund window follows at 0.8 and E17 printer reset at 0.6. A successful request has put a less useful passage first. Inspect the **set** before the order. If 12 is absent, fix candidate generation. If it is present but buried, [[Qdrant Dense and Sparse Fusion#Why the third candidate changes the winner|combine the clues]] or change the final ranking.
+
+## The same engine in a second application
+
+An image archive might store a photograph instead of a paragraph. Its payload can contain photographer and usage rights. A photograph with ideal visual similarity and expired rights must stay out of a licensed export. Filtering and similarity still have distinct jobs. What changes is the evidence a human needs after selection, perhaps a thumbnail plus the rights record rather than a quotation.
+
+## Check yourself
+
+Why keep 14 and 15 in the example at all?
+
+> [!success]- Answer
+> They match the direction perfectly yet violate different rules. Remove them and even a query with no visibility boundary looks correct. Deliberately hostile fixture values make the missing rule visible.
+
+[^start]: [Qdrant quickstart](https://qdrant.tech/documentation/quickstart/) and [[src 2026-12-29 qdrant policy engine#Clients]].
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Records]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 1 of 17
+> [[_Qdrant|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Vectors and Distance|Next → Vectors and Distance]]

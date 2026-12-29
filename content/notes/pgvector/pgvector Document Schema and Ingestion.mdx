@@ -1,0 +1,85 @@
+---
+id: pgvector/document-schema-and-ingestion
+title: "pgvector Document Schema and Ingestion"
+description: "Publish an entire document revision through foreign keys and one guarded switch instead of exposing partially embedded text."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Document Schema and Ingestion
+
+## 80/20
+
+A new handbook may contain fewer passages than the last one. Store each edition under a different key, then select the edition the reader should see in one change.[^focus] [Check yourself](#check-yourself)
+
+## Follow the document through three relations
+
+One table identifies an edition. Another holds individual passages. A third names the current edition for each shop and document. If Olive and Cedar both call a handbook A, the shop belongs in the key as well. A [[Programming Fundamentals First Words#Foreign key|foreign key]] requires that a cited parent exists. It cannot establish that every passage expected by a PDF importer has arrived.
+
+The editor removes an expired exception. Edition one had two paragraphs, while edition two contains only one. Replacing the first paragraph in place would leave the second paragraph searchable. Keeping the editions separate lets the service recover the old record for an audit without mixing it into the current search.
+
+## Run a publication without keeping the tables
+
+Use the private database from [[pgvector First Search#Prepare an isolated database]]. This transaction creates its own tables, then rolls them back. An edition number is a revision of the source. A model identifier describes how the vector was produced. A new edition can use the old model, or an old edition can need a new representation. The exercise fixes a single model to avoid accidental cross-model comparison.
+
+```sql
+BEGIN;
+CREATE TABLE edition (
+  shop text NOT NULL, doc text NOT NULL, rev integer NOT NULL,
+  model text NOT NULL CHECK (model='policy-v1'),
+  PRIMARY KEY (shop,doc,rev)
+);
+CREATE TABLE block (
+  shop text NOT NULL, doc text NOT NULL, rev integer NOT NULL,
+  part integer NOT NULL, body text NOT NULL,
+  v vector(2) NOT NULL CHECK (vector_norm(v)>0),
+  PRIMARY KEY (shop,doc,rev,part),
+  FOREIGN KEY (shop,doc,rev) REFERENCES edition
+);
+CREATE TABLE current_doc (
+  shop text NOT NULL, doc text NOT NULL, rev integer NOT NULL,
+  PRIMARY KEY (shop,doc),
+  FOREIGN KEY (shop,doc,rev) REFERENCES edition
+);
+INSERT INTO edition VALUES ('olive','A',1,'policy-v1'), ('olive','A',2,'policy-v1');
+INSERT INTO block VALUES
+ ('olive','A',1,1,'Card refunds','[1,0]'),
+ ('olive','A',1,2,'Old E17 rule','[0.8,0.6]'),
+ ('olive','A',2,1,'Replacement E17 rule','[0.8,0.6]');
+INSERT INTO current_doc VALUES ('olive','A',1);
+UPDATE current_doc SET rev=2 WHERE shop='olive' AND doc='A' AND rev=1;
+SELECT part, body FROM block JOIN current_doc USING (shop,doc,rev)
+WHERE shop='olive' ORDER BY part;
+ROLLBACK;
+```
+
+The join returns just “Replacement E17 rule.” It joins on three keys. Removing the revision comparison would reintroduce older rows. The `UPDATE` requires that revision one still owns the publication pointer. A second publisher working from the same old assumption must inspect its affected-row count and reconsider if that count is zero.
+
+## Ingest while users keep reading #level/senior
+
+An external parser can fail midway. Long-running embedding calls should not keep a publication transaction open. Write a manifest containing expected passage IDs, source revision, extraction configuration, model and per-passage checks. Load into a staging area with [[PostgreSQL Copy and Staging Tables|COPY]] or bounded parameterized batches. Verify missing IDs, duplicates, mismatched text, malformed lengths and invalid directions. A count of 50 cannot distinguish 50 correct passages from one missing and one unrelated replacement.
+
+Only after verification should a short [[Programming Fundamentals First Words#Transaction|transaction]] make the new set visible. Keep a rule preventing further changes to a sealed edition. If a permission withdrawal occurs, invalidate eligibility immediately even when old content must remain for audit. Cleanup waits for retention rules, recovery needs and any active references.
+
+The physical index still matters. A large history of retired passages can occupy much of an approximate search neighborhood. Separate historical storage, a current-only search projection or an exact filtered query can make sense even when the relational join is logically perfect. See [[pgvector Filtering and Iterative Scans]].
+
+## Check yourself
+
+A stale job finishes after a newer edition has already gone live. Is a unique passage key enough?
+
+> [!success]- Answer
+> It prevents duplicate passage identities. It does not prevent an old worker from moving the current pointer backward. Check the expected publication revision and the intended source order at the switch.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Representation]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 3 of 17
+> [[pgvector Distances and Types|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Exact Search and Query Plans|Next → Exact Search and Query Plans]]

@@ -1,0 +1,100 @@
+---
+id: qdrant/python-and-typescript-clients
+title: "Qdrant Python and TypeScript Clients"
+description: "Implement one scoped search in asynchronous Python and TypeScript and identify which assumptions survive the translation."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant Python and TypeScript Clients
+
+## 80/20
+
+The Python and TypeScript clients describe the same server operation with different option names. Use matching IDs, permissions and returned fields as the interoperability check.[^focus] [Check yourself](#check-yourself)
+
+## One wire request in two languages
+
+A question reaches an application already associated with Olive. The trusted server chooses the collection, vector name and visibility filter. Its network client serializes these choices into a request. The server ranks eligible points and the application admits only a few payload fields into the next step. An end user never needs the database credential.
+
+The Python client's `query_filter` corresponds to `filter` in the JavaScript REST client. The Python `with_vectors` corresponds to `with_vector` there. Both are false below because the reader needs words and IDs, not the underlying coordinates. Calling every field by its most familiar name across libraries can drop a condition or produce a validation error. Compare actual requests when changing clients.
+
+## Wait without occupying the request loop
+
+Run beside [[Qdrant First Collection#Read the schema before the loop|policy.py]] in the active Python 3.13 environment. The asynchronous client lets other work proceed while the process waits for network data. The context limits how long this caller waits. Closing the client releases resources. In a running API, create it once during application startup, inject it into requests and close it during shutdown as in [[FastAPI Lifespan and Dependencies]].
+
+```python
+import asyncio
+from qdrant_client import AsyncQdrantClient
+from policy import C, Q, olive
+
+async def main():
+    client = AsyncQdrantClient(url="http://127.0.0.1:17432")
+    try:
+        async with asyncio.timeout(2):
+            hits = await client.query_points(
+                C, query=Q, using="meaning", query_filter=olive,
+                limit=3, with_payload=["text"], with_vectors=False)
+            print([p.id for p in hits.points])
+    finally:
+        await client.close()
+
+asyncio.run(main())
+```
+
+The output is `[11, 12, 13]`. A refused connection differs from an empty list. The former says the client could not learn the answer. The latter says this search found no eligible match. Returning an empty list on every exception would make a database outage look like missing policy.
+
+## Give the TypeScript service the same contract
+
+Use an empty Node 24 project. Save the second block as `reader.mts`. It is server code. The shop argument stands for a value established by the authenticated service and must never pass directly from the browser.
+
+```sh
+npm init -y
+npm install @qdrant/js-client-rest@1.21.0
+npm install -D typescript@7.1.2 @types/node
+npx tsc --noEmit --strict --module nodenext --target es2023 --types node --skipLibCheck reader.mts
+node reader.mts
+```
+
+```ts
+import { QdrantClient } from "@qdrant/js-client-rest"
+const client = new QdrantClient({ url: "http://127.0.0.1:17432" })
+async function search(shop: string, vector: number[]) {
+  if (vector.length !== 2 || !vector.every(Number.isFinite) || vector.every(x => x === 0))
+    throw new Error("Expected a nonzero two-coordinate direction")
+  const result = await client.query("handbook_v1", {
+    using: "meaning", query: vector, limit: 3,
+    filter: { must: [{ key: "shop", match: { value: shop } },
+                     { key: "live", match: { value: true } }] },
+    with_payload: ["text"], with_vector: false
+  })
+  return result.points.map(p => ({ id: p.id, text: p.payload?.text }))
+}
+console.log(await search("olive", [1, 0]))
+```
+
+Expect the same three IDs with short excerpts. Change the vector to `[0, 0]`. The local guard refuses an unusable cosine query. The compiler knows it received an array of numbers, yet that fact cannot establish length or direction. Read returned fields as untrusted data too. Require an actual string and a known document revision before allowing a citation.
+
+## When retrying costs more than the original call #level/senior
+
+A lookup that times out may still be running on the server. Retrying all requests immediately adds duplicate work at the moment capacity is scarce. Carry a total deadline across encoding, lookup and reranking. Bound concurrency, assign a retry budget only to suitable errors and avoid repeating malformed requests. For writes also reason about [[Qdrant Point Identity and Document Changes#The identity of a paragraph|which edition wins]]. A timeout cannot prove that the server discarded the operation.
+
+## Check yourself
+
+A Python reader returns three passages. The Node version returns seemingly valid records from other shops. What comparison comes before model tuning?
+
+> [!success]- Answer
+> Compare the transmitted filter, chosen endpoint, collection and authenticated scope. Record the actual returned IDs under the same fixed query. Changing language clients should not change which tenant owns the data.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Clients]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 10 of 17
+> [[Qdrant Discovery Grouping and Diversity|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Storage Quantization and Ingestion|Next → Storage Quantization and Ingestion]]

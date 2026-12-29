@@ -1,0 +1,85 @@
+---
+id: ai-engineering/training-and-artifacts
+title: "AI Engineering Training and Artifacts"
+description: "Fit a relationship on older trips, export its learned numbers, then prove that a separate serving program calculates the same result."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 serving a forecast]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-engineering, howto]
+---
+
+# AI Engineering Training and Artifacts
+
+## 80/20
+
+Fit a relationship on older trips, export its learned numbers, then prove that a separate serving program calculates the same result.[^focus]
+
+## What the program learns
+
+For the same distance, three orders ahead took 17 minutes and zero ahead took 11. The six-minute difference across three extra orders suggests two minutes per order. That comparison holds distance fixed. Comparing a nearby empty kitchen to a distant busy one would mix two explanations.
+
+Our teaching formula starts with eight minutes, adds two per earlier order and three per kilometre. For two orders and three kilometres it gives eight plus four plus nine, or 21. The eight is the **intercept**, the predicted value when both inputs are zero. We never serve a distance of zero. An intercept can be a useful term in a formula without being a directly observed preparation time.
+
+## Fit once and inspect the result
+
+Use Python 3.13 in the [dispatch folder](https://github.com/armansepas/break-point/tree/main/labs/ai-engineering). The environment keeps this experiment's dependencies separate from other projects.
+
+```sh
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python train.py
+python -m unittest -v
+```
+
+Open [train.py](https://github.com/armansepas/break-point/blob/main/labs/ai-engineering/train.py). Each triple records queue, kilometres and actual minutes. The two lists passed to `fit` must stay aligned. The first supplies rows of inputs. The second supplies one observed duration per row.
+
+```python
+from train import TRAIN
+from sklearn.linear_model import LinearRegression
+
+inputs = [[q, km] for q, km, minutes in TRAIN]
+outcomes = [minutes for q, km, minutes in TRAIN]
+model = LinearRegression().fit(inputs, outcomes)
+print(model.predict([[2, 3]]).round(2).tolist())  # [21.0]
+```
+
+The outer brackets mean a batch containing one trip. The inner brackets supply two ordered features. Ordinary least squares chooses coefficients to minimize the sum of squared differences between observed and fitted values. A miss of four contributes sixteen and a miss of two contributes four. This synthetic training set obeys a line exactly. Real kitchens have variation. [[AI Linear Regression]] derives the model and [[Machine Learning Lines and Regularization]] explains how to limit unstable coefficients.[^focus]
+
+## The file is an agreement between programs #level/mid
+
+An **artifact** is the saved result that the serving process loads. In this case it is a small JSON document. Reading the file requires neither fitting nor importing scikit-learn in the service. Only the training and comparison tools need that dependency.
+
+```json
+{"features":"queue_orders,km/v1","revision":"eta-1","intercept":8.0,"per_order":2.0,"per_km":3.0}
+```
+
+The trainer rounds its coefficients before export. The service rounds the final duration. A more complicated pipeline may also require category order, missing-value treatment and a fitted scaler. Exporting only its final coefficients can silently change every prediction. Save each transformation or use a compatible serialization format for the whole pipeline. The [persistence guide](https://scikit-learn.org/stable/model_persistence.html) describes compatibility and trust limitations. Never load untrusted pickle-based artifacts.
+
+## Three tests catch three different errors #level/senior
+
+A schema check catches a file declaring miles. A golden example compares a known input with its expected answer. Swapping queue and distance silently turns 21 into 20, so an asymmetric example matters. A comparison on many held-out cases detects a problem that a single golden example misses. A file with changed coefficients could still produce exactly 21 at that one point.
+
+Change the name of a copy with `python train.py --write trial.local.json`. Running the same command again refuses to overwrite that path. For an actual release, assign a new revision when the fitted inputs, transforms or coefficients change. Keep the training window, code revision, package versions, evaluation and approval associated with it. An immutable file name does not establish that anyone approved the model.
+
+> [!ai] Verified
+> The local fit returned 8.0, 2.0 and 3.0. Eleven tests passed, including refusal of a mismatched feature declaration. The [verification record](https://github.com/armansepas/break-point/blob/main/labs/ai-engineering/test_service.py) uses synthetic examples.
+
+## Check yourself
+
+Why does a golden trip with two orders and two kilometres fail to detect a field swap?
+
+> [!success]- Answer
+> Swapping two equal values leaves the input unchanged. Use two and three, vary each independently, then check boundaries and representative real distributions before considering release.
+
+[^focus]: [[src 2026-12-29 serving a forecast#Learning and release]]
+
+> [!lesson-nav] AI Engineering · 3 of 13
+> [[AI Engineering Time and Feature Contracts|← Previous]] · [[_AI Engineering|Topic map]] · [[AI Engineering Release Gates|Next → Release Gates]]

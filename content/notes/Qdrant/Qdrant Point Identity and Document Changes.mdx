@@ -1,0 +1,60 @@
+---
+id: qdrant/point-identity-and-document-changes
+title: "Qdrant Point Identity and Document Changes"
+description: "Keep passage identities stable across retries while replacing stale revisions without exposing mixed evidence."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant Point Identity and Document Changes
+
+## 80/20
+
+A retry should find the same point. A revised handbook may need a new set of points. Reusing the same number for both policies can leave an old paragraph beside a new answer.[^focus] [Check yourself](#check-yourself)
+
+## The identity of a paragraph
+
+Imagine an importer that cuts handbook A into three passages. It successfully saves the first two and loses the response while sending the third. Generating three new random identifiers on every run would leave duplicate passages. Qdrant accepts unsigned 64-bit integer IDs and UUIDs. A UUID is an identifier in a standard 128-bit format. A source ledger can assign one to each tuple of shop, source, edition and passage position and reuse it on retry.
+
+A repeated upsert with the same ID replaces the point. This gives [[Programming Fundamentals First Words#Idempotency|idempotence]] for repeated identical contents. It does not decide which edition is newer. A delayed delivery of the first edition can overwrite a later update if both target the same point. A single ordered writer, a checked version or an immutable edition prevents different kinds of stale work.
+
+## Replace a record or patch one field
+
+A curator corrects a citation URL while the paragraph stays unchanged. Re-embedding the text spends work for no change in meaning. Patch the payload instead. Run on the disposable [[Qdrant First Collection#Read the schema before the loop|handbook]]. The extra field is harmless to later searches.
+
+```python
+from policy import db, C
+db.set_payload(C, payload={"page": 7}, points=[12], wait=True)
+row = db.retrieve(C, ids=[12], with_vectors=True)[0]
+assert row.payload["page"] == 7 and row.payload["shop"] == "olive"
+assert set(row.vector) == {"meaning", "terms", "tokens"}
+```
+
+Overwriting the entire payload with only the page would lose `shop` and `live`. The visibility filter would then hide the point. Exchanging only a vector calls for the vector update operation. If the source text changes, its lexical weights, dense representation, token vectors and citation may all need replacement together.
+
+## Deleting a paragraph is an ingestion event #level/senior
+
+Edition two shrinks from three chunks to two. Writing positions zero and one leaves position two alive. An importer that only counts successful writes cannot discover the ghost. Compare the prior manifest of point IDs with the new manifest. Account for removed sources as well as removed chunks. Store a deletion marker long enough for an old queued import to encounter it.
+
+For a small handbook publish the new edition under distinct IDs and make the approved edition part of every query. For a corpus-wide re-embedding, freeze an input position, copy a complete version, replay later changes including removals, then [[Qdrant Snapshots and Live Migration#Switch readers without losing later writes|move the reader]]. A sequence of unrelated payload updates can expose a mixture while it runs.
+
+## Check yourself
+
+A page number changes while the text remains identical. What could still require a new point?
+
+> [!success]- Answer
+> If a citation must reconstruct exactly what a customer saw under an older edition, preserve the old identity and store a new edition. If the original number was simply a data-entry error and history is elsewhere, a payload patch can suffice.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Records]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 3 of 17
+> [[Qdrant Vectors and Distance|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Payload Filters and Tenant Boundaries|Next → Payload Filters and Tenant Boundaries]]

@@ -1,0 +1,89 @@
+---
+id: pgvector/capstone-a-versioned-search-api
+title: "pgvector Capstone - A Versioned Search API"
+description: "Deliver a revision-aware evidence contract and test a replacement, stale write, second shop and withdrawal in one transaction."
+type: capstone
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "capstone"]
+topics: ["[[_pgvector]]"]
+uses: ["[[pgvector First Search]]", "[[pgvector Tenant Isolation and Connection Pools]]", "[[pgvector Migration Replication and Recovery]]"]
+---
+
+# pgvector Capstone - A Versioned Search API
+
+## 80/20
+
+A citation needs a shop, document, edition and passage identity. Keeping those facts attached to the selected text lets the service explain which rule it used and detect when that rule has been withdrawn.[^focus] [Check yourself](#check-yourself)
+
+## Define the response before the schema
+
+The caller asks for a policy. A title alone cannot reconstruct which edition supplied the answer. A row number alone may have meaning only inside one edition. The response needs the document, revision, passage position and supporting words, plus the service's authorized shop context. An empty set should cause a handoff. A failed database call is a different outcome and should remain observable.
+
+A quick implementation updates the paragraph text and later computes its replacement vector in another job. During the gap a customer can receive the new wording ranked by the old meaning. Instead produce complete candidate editions off the live path and make the serving query use only the approved revision.
+
+## Build a reversible publication history
+
+Use a clean session in [[pgvector First Search#Prepare an isolated database]]. This self-contained transaction contains two shops deliberately reusing document A. One publication row per shop selects the live edition. `PREPARE` stores a statement for this session. `EXECUTE` supplies parameters. In an application, the shop parameter comes from verified membership. Here the privileged test session supplies it explicitly.
+
+```sql
+BEGIN;
+CREATE TABLE publication (
+    shop text NOT NULL, doc text NOT NULL, revision integer NOT NULL,
+    PRIMARY KEY(shop, doc)
+);
+CREATE TABLE evidence (
+    shop text NOT NULL, doc text NOT NULL, revision integer NOT NULL,
+    part integer NOT NULL, body text NOT NULL, v vector(2) NOT NULL,
+    CHECK (vector_norm(v) > 0),
+    PRIMARY KEY(shop, doc, revision, part)
+);
+INSERT INTO publication VALUES ('olive','A',1), ('cedar','A',1);
+INSERT INTO evidence VALUES
+  ('olive','A',1,1,'first','[1,0]'), ('olive','A',2,1,'second','[0.8,0.6]'),
+  ('cedar','A',1,1,'private','[1,0]');
+PREPARE cite(text, vector) AS
+  SELECT e.doc, e.revision, e.part, e.body
+  FROM evidence e JOIN publication p USING (shop, doc, revision)
+  WHERE e.shop=$1 ORDER BY e.v <=> $2 LIMIT 3;
+EXECUTE cite('olive','[1,0]');
+UPDATE publication p SET revision=2
+WHERE p.shop='olive' AND p.doc='A' AND p.revision=1
+AND EXISTS (SELECT FROM evidence e
+            WHERE e.shop=p.shop AND e.doc=p.doc AND e.revision=2);
+EXECUTE cite('olive','[1,0]');
+UPDATE publication SET revision=1 WHERE shop='olive' AND doc='A' AND revision=1;
+DELETE FROM publication WHERE shop='olive' AND doc='A';
+EXECUTE cite('olive','[1,0]');
+DEALLOCATE cite;
+ROLLBACK;
+```
+
+The first call returns only Olive's first edition. The guarded publication changes one row. The next call returns only the second edition although the old vector is closer to the query. The delayed update reports zero changes because its expected old revision is gone. Withdrawing the publication leaves no result. Cedar's perfect match must never appear. `ROLLBACK` discards this whole rehearsal.
+
+## Close the deliberate gaps #level/senior
+
+The existence check proves only that one new passage exists. A real edition with ten expected passages needs a sealed, verified manifest as in [[pgvector Document Schema and Ingestion]]. Keep publication in a short transaction, ensure monotonic source revisions during ordinary publication and give an intentional rollback its own audited procedure. A changed policy can require immediate withdrawal before the replacement is ready.
+
+Expose the prepared search through [[pgvector Python and TypeScript Clients]]. Enforce a bounded limit, accept a typed vector from the correct model and use a constrained role with [[pgvector Tenant Isolation and Connection Pools|row security]]. Recheck the same authorization and publication revision when resolving a citation later. If an auditor needs a retired edition, give that use case a separate permission. Keep ordinary answer generation away from retired text.
+
+For a realistic stable release, compare exact and approximate results on a restored corpus, inspect query plans for both broad and narrow tenants, record a held-out set of answerable questions and time the recovery drill. Decide whether [[RAG Reranking and Late Interaction]] helps with close passages before paying for another model on every request.
+
+## Check yourself
+
+How could the switch be correct and the visible answer still show the first edition?
+
+> [!success]- Answer
+> The reader might use a lagging replica, a response cache keyed only by document name or a preserved browser result. Trace the serving revision through storage, retrieval, cache and citation rendering.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Boundaries]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 17 of 17
+> [[pgvector Scenario - The Slow Radius|← Previous]] · [[_pgvector|Topic map]] · [[_pgvector Interview|Next → pgvector Interview]]

@@ -1,0 +1,78 @@
+---
+id: document-ingestion/capstone-build-an-evidence-library
+title: "Document Ingestion Capstone - Build an Evidence Library"
+description: "Build a source-aware importer, prove a revision can change safely and trace a customer answer to its precise page or record."
+type: capstone
+status: draft
+topics: ["[[_Document Ingestion]]"]
+level: senior
+sources: ["[[src 2026-12-29 document extraction lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [document-ingestion, capstone]
+---
+
+# Document Ingestion Capstone - Build an Evidence Library
+
+## 80/20
+
+Build a source-aware importer, prove a revision can change safely and trace a customer answer to its precise page or record.[^focus]
+
+## Chapter one — define a source inventory
+
+Saffron adds a shop section to its delivery app. Support needs the right tea return clause, an exact kettle policy and the public express fee. A folder of raw files is insufficient because one file is staff-only. Build a manifest naming the merchant, source identity, immutable revision, allowed audience and expected number of units per source.
+
+Use the six synthetic originals in [intake.py](https://github.com/armansepas/break-point/blob/main/labs/rag-library/intake.py). `fixture` creates them in a fresh temporary directory. `blocks` chooses a reader and returns locations paired with text. `extract` adds identity and rejects invalid or duplicate evidence. Keep those responsibilities separate so a CSV repair cannot change PDF page numbering.
+
+## Chapter two — follow the outputs
+
+Run the setup in [[Document Ingestion Source Contracts#Open six files without installing a database]]. Two PDF pages, two Markdown paragraphs, two counter hours, two CSV records, one JSON line and one internal note yield ten records. Verify nine public passages before examining ranking. The first private record should never become a public model input.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from intake import fixture, extract
+from search import search
+
+with TemporaryDirectory() as td:
+    root = Path(td)
+    records = fixture(root)
+    old = search("rush shipping fee", records)["final"][0]
+    assert (old.document, old.place) == ("fees.pdf", "page 2")
+    repeated = extract(root / old.document, "public")
+    assert repeated[1].key == old.key
+```
+
+Rereading an unchanged file reproduces the same key. In a persistent store, use that key to avoid duplicates. The in-memory demonstration has no persistent index and makes no crash-recovery claim.[^focus]
+
+## Chapter three — challenge the importer #level/mid
+
+Create a second CSV row with the same code and a different instruction. The importer refuses the revision. Decide whether duplicate codes actually mean distinct regions. If so, change the identity and the lookup contract together. Never silently choose whichever row arrived last.
+
+Change the hours in a copy. Confirm that the original line location can remain the same while the revision changes. In a separate copy simulate an inaccessible page. The previous version should remain active until the complete replacement passes. [[Document Ingestion Versions and Deletion]] explains the access-revocation exception.
+
+## Chapter four — operate the handoff #level/senior
+
+Deliver a source manifest, a reject report with locations and safe reasons, a question-to-location test set, and a publication record. Track discovered, parsed, quarantined, published and retired counts separately. A drop from ten to nine can indicate a deletion or a failure. The missing source and reason distinguish them.
+
+Then move to [[RAG Capstone - A Cited Support Reader]]. Keep the original question set when replacing the in-memory index with [[_Qdrant]] or [[_pgvector]]. A new engine should not change the staff boundary, eligibility rules or citation locations.
+
+> [!ai] Verification
+> The core parser and ranking tests ran against generated files. The persistent manifest, staged publisher, OCR worker and database migration are extension tasks with the acceptance criteria above.
+
+## Check yourself
+
+A duplicate input event arrives after the processor restarted. What result should you require?
+
+> [!success]- Answer
+> The same immutable source, parser policy and audience should produce the same active evidence without duplicates. A newer revision or revocation must still take precedence over the replay.
+
+[^focus]: [[src 2026-12-29 document extraction lab#Local evidence]]
+
+> [!lesson-nav] Document Ingestion · 12 of 12
+> [[Document Ingestion Scenario - The Missing Exception|← Previous]] · [[_Document Ingestion|Topic map]] · [[_Document Ingestion Interview|Next → Document Ingestion Interview]]

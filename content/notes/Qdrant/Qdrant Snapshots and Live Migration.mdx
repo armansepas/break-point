@@ -1,0 +1,89 @@
+---
+id: qdrant/snapshots-and-live-migration
+title: "Qdrant Snapshots and Live Migration"
+description: "Restore a collection under another name and move a read alias without treating a snapshot as a live migration."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant Snapshots and Live Migration
+
+## 80/20
+
+A snapshot remembers a past state. An alias changes where future reads go. Neither captures updates made during a long copy unless the application arranges to carry them forward.[^focus] [Check yourself](#check-yourself)
+
+## Prove the copy can answer
+
+An operator wants to recover handbook A after an import publishes bad text. A collection snapshot contains that node's data and configuration for the collection. Collection aliases travel separately. In a multi-node layout account for every relevant shard and the time boundaries of the copies. A snapshot sitting only on a failed machine cannot help when that machine is unavailable.
+
+Run once on the empty-name [[Qdrant First Collection|lab]]. The script creates a snapshot and gives the original collection a stable read name. Save the printed filename. The client here is talking to a local, isolated database.
+
+```python
+from policy import C, db, m
+s = db.create_snapshot(C)
+print(s.name)
+db.update_collection_aliases(change_aliases_operations=[
+    m.CreateAliasOperation(create_alias=m.CreateAlias(
+        collection_name=C, alias_name="handbook_live"))])
+print(db.get_aliases())
+```
+
+Download the named file from the local node and upload it only to a **new** collection on the disposable server. The recovery priority below gives the supplied snapshot precedence. Never apply this exercise to a populated service. For a real restore verify the file against the trusted backup manifest and confirm version compatibility before importing it.
+
+```sh
+base=http://127.0.0.1:17432/collections
+name='replace-with-the-printed-filename'
+curl -fS "$base/handbook_v1/snapshots/$name" -o local-copy.snapshot
+curl -fS -X POST "$base/handbook_restore/snapshots/upload?priority=snapshot&wait=true" \
+  -F 'snapshot=@local-copy.snapshot'
+```
+
+Run the same filtered read against the restore. The count alone cannot detect a swapped tenant or an incorrect embedding space.
+
+```python
+from policy import db, Q, olive
+print(db.count("handbook_restore", exact=True).count)
+print([p.id for p in db.query_points(
+    "handbook_restore", query=Q, using="meaning",
+    query_filter=olive, limit=3).points])
+```
+
+The observed results were five stored points and visible IDs 11, 12, 13. Confirm point 14 still belongs to Cedar, check a missing ID and validate the source revision against an independent manifest. Time from the start of restore to passing those checks is a more useful recovery measure than upload duration.
+
+## Switch readers without losing later writes #level/senior
+
+A new embedding model requires producing new vectors. A snapshot of old coordinates can preserve the rollback path, but changing a collection name does not translate the coordinates. Arrange the new reader to use the new encoder. If dimensions or query conventions change, switch a versioned application configuration with its matching collection. A database alias alone cannot atomically change an external model.
+
+Record a source position, build the new collection from a consistent view and replay every subsequent write and removal. Compare old and new reads in shadow traffic. Pause or fence the final writes until the copy catches up. For compatible representations the following single API request moves both alias operations together **after** the restore passes. These names exist only in this exercise.
+
+```python
+from policy import db, m
+db.update_collection_aliases(change_aliases_operations=[
+    m.DeleteAliasOperation(delete_alias=m.DeleteAlias(alias_name="handbook_live")),
+    m.CreateAliasOperation(create_alias=m.CreateAlias(
+        collection_name="handbook_restore", alias_name="handbook_live"))])
+print(db.get_aliases())
+```
+
+Keep the old collection until the rollback window closes. A reverse alias switch would otherwise lose any post-cutover edits that only went to the new copy. Continue the change feed to both, or reconcile the old collection before switching back.
+
+## Check yourself
+
+Which event can invalidate a successful read comparison made five minutes before a switch?
+
+> [!success]- Answer
+> A policy withdrawal during those five minutes can leave the new copy serving a removed passage. Compare applied positions and tombstones as well as sample rankings.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Operations]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 13 of 17
+> [[Qdrant Shards Replicas and Consistency|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Production Operations|Next → Production Operations]]

@@ -82,12 +82,18 @@ const groups = [
       "AI SDK",
       "LangChain",
       "LangGraph",
+      "AI Engineering",
     ],
+  ],
+  [
+    "RAG & retrieval",
+    BookMarked,
+    ["Document Ingestion", "RAG", "Qdrant", "pgvector"],
   ],
   [
     "Architecture & systems",
     Layers,
-    ["Project Architectures", "System Design", "Scaling Saffron", "OpenTelemetry", "Sentry"],
+    ["Project Architectures", "System Design", "Scaling Saffron", "Logging", "OpenTelemetry", "Sentry"],
   ],
 ] as const;
 const listed = new Set<string>(groups.flatMap(([, , folders]) => [...folders]));

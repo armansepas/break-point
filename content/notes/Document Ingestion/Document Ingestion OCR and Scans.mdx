@@ -1,0 +1,92 @@
+---
+id: document-ingestion/ocr-and-scans
+title: "Document Ingestion OCR and Scans"
+description: "Optical character recognition estimates text from pixels. Preserve the original page and test the fields that determine the answer."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 document extraction lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [document-ingestion, howto]
+---
+
+# Document Ingestion OCR and Scans
+
+## 80/20
+
+Optical character recognition estimates text from pixels. Preserve the original page and test the fields that determine the answer.[^focus]
+
+## Why a blank string is a routing decision
+
+A phone camera saves an image of the words “return within 14 days”. A PDF wrapper can hold that image without any letters for a text reader to return. **Optical character recognition**, usually called OCR, identifies marks and predicts characters. The resulting text is an interpretation of a page. A confident-looking 74 can still be the wrong deadline.
+
+Begin with three examples. A digital page containing selectable text normally goes through text extraction. A scanned page with no useful text needs recognition. A mixed page can contain a selectable heading and an image of the actual table. A rule that runs OCR only when the whole page is empty misses the third case.[^focus]
+
+## Reproduce the handoff
+
+From [[Document Ingestion Source Contracts#Open six files without installing a database|the intake lab]] run:
+
+```sh
+python -m unittest -v test_library.Library.test_blank_pdf
+```
+
+A page without readable text raises a review error naming page one. The test deliberately stops there. A blank page cannot tell the system which human language to recognize. Use source metadata and a reviewed sample to pick languages and inspect output on mixed scripts.
+
+For a disposable scan in a separate environment with OCRmyPDF and its dependencies installed, the cookbook gives this pattern. Keep input and output separate.
+
+```sh
+ocrmypdf --sidecar extracted.txt scan.pdf searchable.pdf
+```
+
+The additional text file is called a sidecar. It can omit text from pages that already carried a text layer. Reading only the sidecar from a mixed manual can discard the original digital terms. Re-extract the completed searchable document by page and compare page coverage with the original manifest. Decide deliberately whether to skip already recognized pages or redo an unreliable prior layer.
+
+## Watch the text layer disappear
+
+The optional [scan.py lab](https://github.com/armansepas/break-point/blob/main/labs/rag-library/scan.py) makes a controlled pair. Both pages look like the same express fee. The first carries text objects. The second contains only an image rendered from the first. This isolates the effect of representation while holding the intended words fixed.
+
+Use the same Python environment with Poppler's pdftoppm and Tesseract installed and English recognition data available. Run from the lab folder.
+
+```sh
+python scan.py
+```
+
+```text
+text layer: ''
+recognized: Express delivery costs 7 dollars.
+```
+
+The first step rasterizes page two at 200 dots per inch, meaning it draws the page into a grid of pixels. The script then places only that grid inside a new PDF. Its first page corresponds to the original second page. Keep that relationship in a production source manifest or the link will silently start pointing to standard delivery.
+
+The second rendering gives Tesseract the visible image. The language option selects English. Page segmentation mode 6 assumes one uniform block, a deliberate choice for this single-line fixture. A newspaper with several columns needs its own layout evaluation. The script compares the entire recognized sentence with the expected one and stops for review on disagreement. In a real collection the answer is unknown, so combine labeled samples, field constraints and human review.
+
+A changed scan can preserve the fee and lose the word “express”. Checking only digits would pass a claim nobody can attribute to the correct service. Keep a test for the label-to-amount relationship as well.[^focus]
+
+## Measure the mistakes that matter #level/mid
+
+A receipt contains 100 known characters. One substitution changes 14 to 74. With a single edit and a 100-character reference the character error ratio is one percent. The return deadline is completely wrong. Track exact agreement on amounts, dates, identifiers and negations as well as overall text error.
+
+Rotation correction can rescue sideways pages. Deskewing helps when lines slope slightly. Increasing image resolution can improve tiny print up to the detail actually present in the scan. Aggressive cleanup can erase decimal points or faint minus signs. Keep the original, the processing settings, page reference and resulting text so a reviewer can retrace the change.
+
+## The expensive branch #level/senior
+
+If 100 manuals contain 100 pages each and only one in ten pages needs recognition, processing every page can send 10,000 pages through the expensive path instead of 1,000. The saved work is useful only if the classifier does not systematically miss image-only tables. Audit some pages marked as already readable. Route uncertain amounts to human review before publishing a searchable answer.
+
+> [!ai] Verification boundary
+> Blank-page detection and the English image-only reconstruction passed locally with Tesseract 5.5.5 and Poppler 26.11.0. OCRmyPDF, noisy scans and multilingual recognition were not tested. Use a reviewed scan set before choosing thresholds.
+
+## Check yourself
+
+A PDF has recognizable body text and an image of a signed amendment. How can the correct answer still be absent?
+
+> [!success]- Answer
+> A page-level text check can pass while the amendment remains pixels. Inspect regions, preserve the amendment's location and use a suitable authorized recognition or review path.
+
+[^focus]: [[src 2026-12-29 document extraction lab#PDF and images]]
+
+> [!lesson-nav] Document Ingestion · 3 of 12
+> [[Document Ingestion PDF Text and Geometry|← Previous]] · [[_Document Ingestion|Topic map]] · [[Document Ingestion Markdown and Code|Next → Markdown and Code]]

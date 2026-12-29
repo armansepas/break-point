@@ -1,0 +1,67 @@
+---
+id: qdrant/production-operations
+title: "Qdrant Production Operations"
+description: "Investigate a slow or stale search service using health, per-node metrics, controlled queries and scoped access."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant Production Operations
+
+## 80/20
+
+A green readiness response tells you that the node considers its shards ready. A current, authorized citation requires an additional check through the actual application.[^focus] [Check yourself](#check-yourself)
+
+## Three observers of one outage
+
+Support says refunds search is slow. The browser reports three seconds. Qdrant reports a short query. The missing time might be spent waiting for a client connection, embedding the question, transferring oversized payloads or reranking text. A server measurement and a customer measurement can both be accurate while covering different intervals.
+
+Start with one request identifier. Record a bounded set of facts such as index revision, encoder revision, route, branch depth, matched count and stage durations. Avoid raw questions, authentication headers and full returned paragraphs. Do not turn point IDs or request IDs into metric labels, which would create a new series for each value. Keep them in controlled diagnostic events when needed. Compare [[_Logging]] and [[_OpenTelemetry]] for the distinction between records and trace spans.
+
+```sh
+base=http://127.0.0.1:17432
+curl -fsS "$base/readyz"
+curl -fsS "$base/collections/handbook_v1"
+curl -fsS "$base/metrics" -o node-metrics.txt
+```
+
+The [[Qdrant First Collection|local node]] exposes open endpoints on loopback. Restrict operational endpoints to authorized observers on a real network. Scrape every relevant node rather than relying on a load balancer that may send two samples to different machines.
+
+## Classify the symptom before tuning
+
+| Observation | What to compare next | Why |
+| --- | --- | --- |
+| Only one shop is slow | Its eligible count and shard placement | A large tenant can create a local hot spot |
+| Slow after restart, then faster | Read activity and file cache warmth | Mapped pages may need loading |
+| Worse during imports | Optimizer work, segment count and write rate | Search competes with index construction |
+| Fast response with missing citations | Source ledger, exact IDs and visibility | A stale importer can leave the node healthy |
+| All branches return quickly, reader waits | Reranker timing and response size | The bottleneck may lie after retrieval |
+
+Compare the distribution of a fixed query class before and after a change. The 99th percentile is the duration at or below which roughly 99 percent of observed requests fall. Throughput and concurrency must accompany that number. Quiet periods can hide overload and a single combined distribution can hide a small failing shop.
+
+## A hosting decision has an owner #level/senior
+
+A managed cluster delegates parts of provisioning, maintenance and backup execution. Verify region, authorized data paths, retention, restore options and monitoring access. A self-hosted node gives a team control of placement and configuration while assigning it disk capacity, certificates, updates, recovery tests and on-call responsibility. A desktop container is a learning tool with none of those guarantees.
+
+Use authenticated encrypted access, separate readers from writers, restrict administration and keep keys outside browser code. Apply page and candidate limits before a user-supplied request can multiply work. Read-only access can still disclose data. Check the effective scope for search, group, scroll and direct lookup routes.
+
+## Check yourself
+
+Why can the total search error rate look healthy while a small tenant receives nothing useful?
+
+> [!success]- Answer
+> Empty results can be valid HTTP successes and a small tenant contributes few samples. Measure expected-hit probes under representative identities and count empty answers separately from transport failures.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Operations]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 14 of 17
+> [[Qdrant Snapshots and Live Migration|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant What Is New|Next → What Is New]]

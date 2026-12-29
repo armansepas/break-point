@@ -1,0 +1,75 @@
+---
+id: rag/hybrid-search-and-rank-fusion
+title: "RAG Hybrid Search and Rank Fusion"
+description: "Hybrid retrieval runs complementary searches over eligible evidence and merges their ranked results before choosing passages for the reader."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 retrieving and judging evidence]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rag, howto]
+---
+
+# RAG Hybrid Search and Rank Fusion
+
+## 80/20
+
+Hybrid retrieval runs complementary searches over eligible evidence and merges their ranked results before choosing passages for the reader.[^focus]
+
+## Why adding two scores can reward the wrong branch
+
+A word engine scores a kettle row 8.4. A vector engine reports cosine similarity 0.86 for another. The first number depends on word statistics and scoring configuration. The second is a direction comparison. Adding them directly gives one system far more numerical influence without establishing that it is more useful.
+
+A hybrid service can instead use **reciprocal rank fusion**, often shortened to RRF. Give every candidate a contribution from each list in which it occurs. For position `r` starting at one, the contribution is `1 / (c + r)`. The constant controls how sharply earlier places are favored. A document missing from a list receives no contribution from that list.[^focus]
+
+## A tie that matters
+
+Run `python search.py` in [the lab](https://github.com/armansepas/break-point/tree/main/labs/rag-library). For `ZX-42 kettle`, lexical search ranks ZX-42 first. The dictionary represents both kettles identically and resolves that tie by the stable document key, giving ZX-41 first.
+
+| Product | Lexical rank | Concept rank | With a constant of 60 |
+| --- | ---: | ---: | --- |
+| ZX-41 | 2 | 1 | 1/62 plus 1/61 |
+| ZX-42 | 1 | 2 | 1/61 plus 1/62 |
+
+Both total about 0.03252. The deterministic tie break puts the wrong product first. That is useful evidence. Fusion did what its definition promised. The identifier was a required constraint, while the ranking system treated it as one piece of soft evidence.
+
+## The candidate window changes the winner #level/mid
+
+Suppose A is first in one list and absent from the other. B is fourth in both. With a window of three B never participates. With four, B receives twice 1/64, or 0.03125. A receives about 0.01639. Extending a window can promote a broadly related document over a narrow exact match.
+
+```python
+from search import fuse
+left = ["A", "C", "D", "B"]
+right = ["E", "F", "G", "B"]
+for depth in (3, 4):
+    scores = fuse([left[:depth], right[:depth]])
+    print(depth, scores.most_common(1))
+```
+
+The observed winner moves from A under insertion-order tie breaking to B. Production systems need an explicit tie policy. For another experiment with a real engine see [[Qdrant Dense and Sparse Fusion]].
+
+## A stronger design for identifiers #level/senior
+
+Recognize trustworthy product codes as structured constraints. Apply the caller's access filter to both branches. If the exact identifier exists, restrict eligible products or give a separate exact result a clearly defined priority. Keep nearby products only for an explicitly labeled suggestion flow. For a missing code ask for clarification. A model should never silently replace an exact identifier with its nearest neighbor.
+
+If the query is a vague description, a calibrated score combination may preserve useful confidence differences that rank fusion discards. Estimate weights on held-out questions, inspect distributions after index changes and test missing branches. Min-max normalization over a single candidate requires an explicit policy when maximum equals minimum. RRF avoids that division but still depends on window size, branch duplication and the number of rewrites.
+
+> [!ai] Transfer
+> Compare one lexical list with five nearly identical generated paraphrases. A document repeated in all five semantic lists can win by redundancy. Deduplicate rewrites or cap the total contribution of each retrieval family.
+
+## Check yourself
+
+Can reranking fix a result removed by every search branch before fusion?
+
+> [!success]- Answer
+> No. The reranker receives only the surviving candidates. Inspect eligible records, branch depth, analyzer and query representation before tuning the final order.
+
+[^focus]: [[src 2026-12-29 retrieving and judging evidence#Candidate generation]]
+
+> [!lesson-nav] RAG · 4 of 17
+> [[RAG Dense and Learned Sparse Retrieval|← Previous]] · [[_RAG|Topic map]] · [[RAG Reranking and Late Interaction|Next → Reranking and Late Interaction]]

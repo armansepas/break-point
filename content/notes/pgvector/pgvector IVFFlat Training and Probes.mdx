@@ -1,0 +1,66 @@
+---
+id: pgvector/ivfflat-training-and-probes
+title: "pgvector IVFFlat Training and Probes"
+description: "Explain why IVFFlat needs representative data, how probes affect coverage and why a distribution change can justify rebuilding."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector IVFFlat Training and Probes
+
+## 80/20
+
+IVFFlat groups nearby vectors into lists and searches selected lists. A perfect neighbor in an unvisited list is invisible to the final distance comparison.[^focus] [Check yourself](#check-yourself)
+
+## The nearest center can mislead
+
+Imagine one-dimensional addresses grouped around centers 0 and 10. A query at 4.9 is nearer center 0. A stored point at 5.1 belongs on the other side. If the closest stored point in the first group is 3, searching only the first group misses a much closer point only 0.2 away. This is a boundary effect. The distance comparison can be exact inside each visited group and still miss the global winner.
+
+At index build time a clustering procedure finds representative centers and assigns records to inverted lists. A query compares its vector to centers, chooses lists and searches the vectors there. **Probes** controls how many lists are explored. Unlike the [[pgvector HNSW Construction and Search#How a path replaces comparisons|graph]], these centers must be learned from representative data. Building an index too early can produce poor coverage even if later inserts succeed.
+
+## Build a second physical copy
+
+Run [[pgvector Exact Search and Query Plans#Create a repeatable planning fixture]] first. A separate table keeps competing indexes from confusing the experiment. It costs extra storage and should remain a disposable lab technique.
+
+```sql
+CREATE TABLE lab_lists AS SELECT * FROM lab_route;
+CREATE INDEX route_lists ON lab_lists
+  USING ivfflat (v vector_l2_ops) WITH (lists = 25);
+ANALYZE lab_lists;
+BEGIN;
+SET LOCAL ivfflat.probes = 3;
+EXPLAIN (ANALYZE, BUFFERS, SETTINGS)
+SELECT id FROM lab_lists ORDER BY v <-> '[5100,1,1]' LIMIT 5;
+COMMIT;
+```
+
+The plan used `route_lists`. Twenty-five lists and three probes mean three selected lists, not three result rows. A uniform split would average 400 vectors per list. Three lists would then cover about 1,200 vectors. Cluster sizes are rarely equal, so use this as arithmetic intuition rather than a trace of how many rows were visited.
+
+The guide offers a starting list count of rows divided by 1,000 up to one million rows, then the square root of the row count above that. Our 25-list teaching choice makes the automatic square root easy to see. For 25 lists the 1.0 default selects five unless overridden. Our explicit three deliberately spends less. Setting probes equal to the list count removes the shortcut and the planner may prefer a sequential scan.
+
+## A growing corpus can age the index #level/senior
+
+A system starts with short English menu descriptions. It later ingests long technical manuals in several languages. New vectors are assigned against centers built for the older data. An uneven concentration in a few lists can increase work and damage recall for some query classes. Compare old-language and new-language reference queries separately. A larger probe count might help temporarily. A fresh build from a representative sample can address outdated partitions.
+
+IVFFlat often costs less build memory and time than HNSW. High recall goals can require more list visits. A cheap nightly rebuild and predictable batch workloads may favor it. An interactive workload with tight tail-latency goals could favor a graph. Benchmark with the intended filters, data and concurrent readers.
+
+## Check yourself
+
+The table doubles, but the team keeps the same number of lists and probes. Why might some queries slow down?
+
+> [!success]- Answer
+> The selected lists can contain more points, especially if the added records cluster into a small set of older centers. The same probe count does not imply a constant number of comparisons.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Search plans]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 6 of 17
+> [[pgvector HNSW Construction and Search|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Filtering and Iterative Scans|Next → Filtering and Iterative Scans]]

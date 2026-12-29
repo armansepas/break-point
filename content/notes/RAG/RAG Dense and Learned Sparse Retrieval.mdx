@@ -1,0 +1,72 @@
+---
+id: rag/dense-and-learned-sparse-retrieval
+title: "RAG Dense and Learned Sparse Retrieval"
+description: "Learn how separate query and document representations let a retriever compare meaning, and why two different product codes can still look identical."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 retrieving and judging evidence]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rag, concept]
+---
+
+# RAG Dense and Learned Sparse Retrieval
+
+## 80/20
+
+Learn how separate query and document representations let a retriever compare meaning, and why two different product codes can still look identical.[^focus]
+
+## Turn three phrases into coordinates
+
+Give each passage three yes-or-no properties. Does it mention express service, delivery and cost? The question “rush shipping fee” maps to `[1, 1, 1]` because the lab's dictionary groups rush with express, shipping with delivery and fee with cost. The express sentence activates all three. The standard sentence activates the last two and a separate standard-service coordinate.
+
+An **embedding** represents an item as a point described by numbers. The fixture uses ten manually named dimensions. A trained encoder learns useful coordinates from examples and they generally do not have these neat individual names. Training can make related questions and passages close without exact word overlap. It does not guarantee that a small but decisive exception survives compression.[^focus]
+
+## Compute similarity before choosing an index
+
+Run in the [[Document Ingestion Source Contracts#Open six files without installing a database|evidence lab]].
+
+```python
+from search import vector, cosine
+query = vector("rush shipping fee")
+for text in ["Express delivery costs 7 dollars.",
+             "Standard delivery costs 3 dollars.", "ZX-41 kettle"]:
+    print(round(cosine(query, vector(text)), 3))
+```
+
+The output is 1.0, 0.667 and 0.0. The dot product multiplies corresponding coordinates and adds the results. For standard delivery the shared coordinates sum to two. Both vectors have three active positions, so both lengths are the square root of three. Dividing two by their length product gives two thirds. [[AI Embeddings and Similarity]] connects that geometry to learned representations.
+
+A query containing no recognized concepts creates the all-zero vector. Its cosine is mathematically undefined. The fixture explicitly assigns zero and excludes zero-score results. This is a local fallback. Never treat the outcome as proof that the source contains no answer.
+
+## What the encoder learned #level/mid
+
+A **bi-encoder** can encode a question separately from a passage. Once a passage is encoded, thousands of future questions can reuse its vector. A training example might pair “how long can I keep this?” with a return deadline as a positive, and a delivery estimate as a negative. A hard negative looks related but answers a different question. Opened and unopened tea are particularly revealing negatives because they share a product and disagree on eligibility.
+
+An asymmetric search model may use different instructions for short queries and long passages. Follow its query and document interfaces. Changing prompts, pooling, normalization or model revision can move the coordinate system. Equal vector length alone does not establish compatibility. Rebuild an isolated representation and compare known neighbors before promotion.
+
+## Learned sparse retrieval #level/senior
+
+A sparse representation stores mostly zero weights and keeps only active coordinates. Classic lexical matching uses observed terms. SPLADE-style systems can learn weighted vocabulary expansions so a passage mentioning a courier activates a related shipping term. An inverted index can exploit sparsity. Expansion can improve recall and also introduce unintended associations. Preserve literal identifiers and inspect the most influential expansions.
+
+Dense models typically use a compact continuous vector. A specialist sparse model, dense model and exact code lookup can all be useful on the same corpus. A point in one collection can carry more than one representation. See [[Qdrant Dense and Sparse Fusion]] or [[pgvector Hybrid Search and Reranking]].
+
+## Model error or index error?
+
+Search all authorized vectors exactly on a sampled collection first. If the expected document ranks 80th under exact scoring, making an approximate index more accurate cannot make the model rank it first. If it ranks second exactly and disappears under approximate search, inspect candidate depth and filters. [[Qdrant HNSW and Recall]] and [[pgvector Exact Search and Query Plans]] isolate those failures.
+
+## Check yourself
+
+Both ZX-41 and ZX-42 map to the kettle coordinate. Why does storing more decimal places fail to fix their tie?
+
+> [!success]- Answer
+> The representation discarded product identity before any rounding. Keep a keyword or structured identifier branch. More precise storage cannot recreate a missing feature.
+
+[^focus]: [[src 2026-12-29 retrieving and judging evidence#Candidate generation]]
+
+> [!lesson-nav] RAG · 3 of 17
+> [[RAG Lexical Search and BM25|← Previous]] · [[_RAG|Topic map]] · [[RAG Hybrid Search and Rank Fusion|Next → Hybrid Search and Rank Fusion]]

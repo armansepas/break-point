@@ -1,0 +1,71 @@
+---
+id: rag/lexical-search-and-bm25
+title: "RAG Lexical Search and BM25"
+description: "Lexical search matches analyzed terms. BM25 gives rare matches more influence while limiting the benefit of repeating a word."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 retrieving and judging evidence]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rag, howto]
+---
+
+# RAG Lexical Search and BM25
+
+## 80/20
+
+Lexical search matches analyzed terms. BM25 gives rare matches more influence while limiting the benefit of repeating a word.[^focus]
+
+## Why a kettle code deserves special treatment
+
+The customer supplies `ZX-42 kettle`. Two rows contain kettle. One promises a replacement within thirty days and the other says to contact support. A human immediately notices the product number. A retriever needs a representation that preserves the same distinction.
+
+An **analyzer** transforms text into the units the index can match. The [lab](https://github.com/armansepas/break-point/blob/main/labs/rag-library/search.py) lowercases with `casefold` and keeps hyphenated word groups. It turns `ZX-42 kettle` into `zx-42` and `kettle`. Splitting both codes into a common prefix and dropping numbers would destroy the strongest evidence. For real product search retain an exact identifier field and a searchable prose field. Analyze queries and indexed text compatibly.
+
+## From a word to a list of records
+
+An inverted index maps a term to the locations that contain it. For our two products, kettle points to both rows and zx-42 points to one. These location lists are called postings. A full-text engine can consult the lists instead of rereading every record. The teaching function scans the nine public passages so you can inspect the counts directly. Its cost will grow with the corpus.
+
+### Walk the score by hand
+
+Term frequency, abbreviated TF, counts occurrences inside one passage. Document frequency, DF, counts passages containing the word at least once. A third occurrence of kettle in the first passage changes its TF. It leaves DF unchanged. Inverse document frequency, IDF, gives a term found in fewer passages more distinguishing weight.[^focus]
+
+```python
+from math import log
+def weight(n, df):
+    return log(1 + (n - df + 0.5) / (df + 0.5))
+
+print(round(weight(9, 1), 3), round(weight(9, 2), 3))
+```
+
+The two weights are 1.897 and 1.386. The first belongs to zx-42. The second belongs to kettle. For a passage of average length containing each term once, the implementation's frequency multiplier is one. Matching both then scores about 3.283. Actual rows have different lengths, so the final numbers differ.
+
+## Repetition and length #level/mid
+
+The lab sets the saturation parameter `k1` to 1.2. At average length the frequency multiplier is `tf * 2.2 / (tf + 1.2)`. At frequencies one, two and ten the multipliers are 1, 1.375 and about 1.964. The tenth repetition buys little. A page cannot win unlimited points by repeating kettle.
+
+The length parameter `b` is 0.75. Inside the denominator the lab replaces 1.2 with `1.2 * (0.25 + 0.75 * length / average_length)`. At double average length the penalty grows to 2.1. With one match the multiplier drops to about 0.710. Long documents have more opportunities to hit a term. Normalization compensates, sometimes too much for a long authoritative manual.
+
+## What zero means #level/senior
+
+The public express sentence has no literal match for “rush shipping fee”. A BM25-style score of zero is a statement about analyzed terms under this configuration. Synonym expansion or a separate [[RAG Dense and Learned Sparse Retrieval|semantic branch]] can retrieve relevant evidence. Changing a tokenizer, stop-word list, stemming rule or chunk size changes the collection statistics as well as the terms. Compare ranked examples before changing a score threshold.
+
+> [!ai] Verify
+> In the activated lab run `python search.py`. For ZX-42 the lexical branch puts the correct row first, while the concept branch cannot distinguish the codes. Compare [[Elasticsearch Text Analysis]] before assuming an engine uses the fixture's exact analyzer.
+
+## Check yourself
+
+A manual repeats the warranty limit in every footer. Why might the term become less useful even though it appears more often?
+
+> [!success]- Answer
+> It now occurs in many passages, increasing document frequency and reducing its distinguishing weight. Remove navigation or boilerplate from the search field only after confirming the repeated text is not a required exception.
+
+[^focus]: [[src 2026-12-29 retrieving and judging evidence#Candidate generation]]
+
+> [!lesson-nav] RAG · 2 of 17
+> [[RAG From Question to Evidence|← Previous]] · [[_RAG|Topic map]] · [[RAG Dense and Learned Sparse Retrieval|Next → Dense and Learned Sparse Retrieval]]

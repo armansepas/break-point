@@ -1,0 +1,91 @@
+---
+id: qdrant/dense-and-sparse-fusion
+title: "Qdrant Dense and Sparse Fusion"
+description: "Trace reciprocal rank fusion through two retrieval branches and diagnose a counterintuitive loss when the pool grows."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "howto"]
+---
+
+# Qdrant Dense and Sparse Fusion
+
+## 80/20
+
+For the E17 question, taking two candidates per branch puts the answer first. Increasing the depth to three promotes a printer repair instead. [[RAG Hybrid Search and Rank Fusion#A tie that matters|Rank fusion]] rewards repeated appearances, including misleading ones.[^focus] [Check yourself](#check-yourself)
+
+## Two independent witnesses
+
+The dense query in [[Qdrant First Collection#Read the schema before the loop|policy.py]] rewards the refund direction. It orders 11, 12, 13. The sparse query looks up vocabulary position 17. Storing `indices=[17]` and `values=[3.]` records one nonzero coordinate without allocating space for all absent terms. Its dot product with a query of weight one there is three. It ranks printer repair 13 above policy 12. Point 11 has no terms vector in this fixture.
+
+These are deliberately invented weights. A production sparse encoder could use lexical term frequency and collection statistics or learned token weights. The query and the document must agree on the vocabulary mapping. Using slot 17 for E17 at ingestion and for shipping at search time is an invisible schema error.
+
+Adding the two raw scores would assume one unit of a learned similarity equals one unit of this arbitrary term score. Reciprocal rank fusion, or RRF, combines positions. With Qdrant's unweighted default, the first item contributes `1/(2+0)`, the second `1/(2+1)` and the third `1/(2+2)`. An item absent from a branch contributes zero from that branch. Other implementations use different constants and numbering.
+
+## Why the third candidate changes the winner
+
+At depth one the two branches have disjoint winners. Both earn 0.5. The correct passage never reaches fusion. At depth two the two witnesses independently place 12 second. It earns a third twice, approximately 0.667, beating each single-branch leader.
+
+At depth three the printer enters the dense list at position two, counting from zero. Its sparse lead gives 0.5, the new appearance contributes 0.25, and the total 0.75 beats the answer. No document changed. The ranking formula received a new vote.
+
+| ID | Dense rank from zero | Sparse rank from zero | Depth two total | Depth three total |
+| --- | --- | --- | --- | --- |
+| 11 | 0 | absent | 0.500 | 0.500 |
+| 12 | 1 | 1 | 0.667 | 0.667 |
+| 13 | 2 | 0 | 0.500 | 0.750 |
+
+## Run both ranking strategies
+
+Save as `mix.py` beside `policy.py`. The two prefetches form candidate pools. Repeating the trusted filter in both branches and at the final query makes the boundary explicit. The final limit controls what the service returns, while branch limits determine what gets a chance to compete. The second function is unpacked in [[Qdrant Multivectors and Reranking#Let each clue choose a witness]].
+
+```python
+from policy import C, Q, db, m, olive
+
+def candidates(scope, depth):
+    return [
+        m.Prefetch(query=Q, using="meaning", filter=scope, limit=depth),
+        m.Prefetch(query=m.SparseVector(indices=[17], values=[1.]),
+                   using="terms", filter=scope, limit=depth),
+    ]
+
+def fuse(scope, depth):
+    return db.query_points(
+        C, prefetch=candidates(scope, depth), query=m.FusionQuery(fusion=m.Fusion.RRF),
+        query_filter=scope, limit=3, with_payload=["doc", "text"]).points
+
+def rerank(scope, depth):
+    return db.query_points(
+        C, prefetch=candidates(scope, depth), query=[Q, [0., 1.]], using="tokens",
+        query_filter=scope, limit=3, with_payload=["doc", "text"]).points
+
+if __name__ == "__main__":
+    for operation in (fuse, rerank):
+        for depth in (1, 2, 3):
+            print(operation.__name__, depth,
+                  [(p.id, round(p.score, 3)) for p in operation(olive, depth)])
+```
+
+Run `python mix.py`. Compare tied IDs as sets. The interesting change is which ID wins outright. An offset used for pagination can consume part of the candidate budget. Size the prefetches for both the skipped and displayed rows, then inspect whether the union actually contains enough distinct results.
+
+## When position discards useful information #level/senior
+
+A narrow victory and a landslide give equal first-place votes. Distribution-based score fusion, DBSF, normalizes each branch using the distribution of returned scores before combining them. It retains more magnitude information but a tiny pool or an outlier changes that normalization. Weighted RRF lets one branch carry more influence. A product code lookup and a conversational question may deserve different settings. Use held-out examples for both and compare against a simple exact code filter where the code is mandatory.
+
+## Check yourself
+
+An answer is missing at depth one. Would changing the fusion weight guarantee a repair?
+
+> [!success]- Answer
+> Neither branch supplied 12. No weighting can promote a missing ID. First change the candidate set. Once it includes the passage, compare ranking choices on the same pool.
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Ranking]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 7 of 17
+> [[Qdrant HNSW and Recall|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Multivectors and Reranking|Next → Multivectors and Reranking]]

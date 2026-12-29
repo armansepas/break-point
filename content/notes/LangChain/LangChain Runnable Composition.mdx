@@ -1,0 +1,113 @@
+---
+id: langchain/runnable-composition
+title: "LangChain Runnable Composition"
+description: "Compose LangChain functions in sequence and parallel, then distinguish one malformed item from a failed batch."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 langchain hooks and state]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [langchain, enriched]
+---
+
+# LangChain Runnable Composition
+
+## 80/20
+
+A sequence passes one result to the next operation. Parallel branches receive the same input. A batch repeats a runnable for different inputs. Draw the values before deciding which form to use.[^focus] [Check yourself](#check-yourself)
+
+## A pipeline before a language model
+
+A support form sends `" CASE-17 "`. An employee expects ticket 17 and a queue named support. No model needs to invent either value. Remove the spaces, convert the letters to lowercase and use the service's ticket syntax. Keeping deterministic steps visible makes a malformed identifier explainable.
+
+A [[Programming Fundamentals First Words#Function|function]] is enough when the only operation is a direct call. A LangChain `Runnable` adds a common execution interface around work. `RunnableLambda(normalize)` stores a callable. `invoke` gives it one input now. `batch` describes many inputs. `ainvoke` provides an asynchronous interface. A runnable can also expose streaming. Whether early pieces really arrive depends on the operations inside it.[^focus]
+
+## Choose the shape from the dependency
+
+The parser needs the normalized spelling. If the parser started at the same time as normalization and received the original spaces, the combined result could be wrong. A sequence written `normalize_step | parser` means the parser receives the result of the earlier step. The vertical bar is Python operator syntax implemented by these runnable objects.
+
+The queue decision and the ticket-number parser can both start from `"case-17"`. Neither needs the other's answer. `RunnableParallel(ticket=..., queue=...)` gives that normalized input to both and assembles a dictionary under those names. A branch does not see a sibling's output. If the queue depends on the numeric range, move it after parsing.
+
+```mermaid
+flowchart LR
+ A["One form value"] --> B["Normalize text"]
+ B --> C["Extract ticket number"]
+ B --> D["Choose queue"]
+ C --> E["One result dictionary"]
+ D --> E
+```
+
+Both branches read normalized text and return different fields.[^focus]
+
+Parallel here describes independence. For two tiny local functions, scheduling them can cost more than calling them normally. A more compelling use is an account service and a policy service whose network waits may overlap. Both still compete for resources. A shared data structure changed by one branch can invalidate the other's assumptions.
+
+## A bad member of a batch
+
+Save the following as `pipe.py` and run it with Python 3.13. In a fresh environment use `python -m pip install langchain==1.7.1 langchain-core==1.9.8 langgraph==1.3.6` first. Run `python pipe.py`.
+
+```python
+from langchain_core.runnables import RunnableLambda, RunnableParallel
+
+
+def normalize(text):
+    return text.strip().lower()
+
+
+def request_id(text):
+    head, digits = text.split("-")
+    if head != "case" or not digits.isdecimal():
+        raise ValueError("expected case-number")
+    return int(digits)
+
+
+route = RunnableLambda(normalize) | RunnableParallel(
+    ticket=RunnableLambda(request_id),
+    queue=RunnableLambda(
+        lambda text: "support" if text.startswith("case-") else "other"
+    ),
+)
+print(route.invoke(" CASE-17 "))
+outcomes = route.batch(
+    ["Case-3", "absent", "CASE-9"],
+    config={"max_[[Programming Fundamentals First Words#Concurrency|concurrency]]": 2},
+    return_exceptions=True,
+)
+print([v["ticket"] if isinstance(v, dict) else type(v).__name__ for v in outcomes])
+```
+
+> [!ai] Verified offline
+> The first result contained ticket 17 and queue support. The batch printed `[3, 'ValueError', 9]`. The invalid middle input has no separator, so unpacking fails before the explicit prefix check. `other-3` reaches that check instead.
+
+The first call creates one dictionary. The second creates a list ordered by the original inputs. `return_exceptions=True` lets a caller inspect failing positions alongside valid results. That is useful for an importer with independent rows. It would be a poor way to quietly continue a transaction in which all rows must be accepted together. Reporting errors as values gives control back to the caller. It cannot undo work a branch already performed.
+
+## When asynchronous work helps #level/mid
+
+Suppose ten tickets need an API lookup. A completely sequential reader waits for each one before beginning the next. `abatch` gives an asynchronous caller a way to wait for the batch while allowing other work to progress. An implementation may delegate synchronous work to a thread. An async name alone cannot make a processor-heavy calculation faster. Limit concurrency against the capacity of the dependency. A setting on one call does not allocate a shared budget across all web workers.
+
+A consumer building a progress display can use `batch_as_completed` or `abatch_as_completed` to receive indexed results as they become available. Put them into the corresponding original slots. Appending in completion order and later joining by position can attach a fast customer's answer to a slow customer's ticket.
+
+## Why one step can delay a whole stream #level/senior
+
+A provider may stream words while a downstream JSON parser needs the final closing brace. That parser has a real dependency on future input. A plain `RunnableLambda` consuming a completed value can also create such a boundary. When the goal is an incremental transformation, choose a component that consumes and yields pieces as they arrive, such as a suitable `RunnableGenerator`. Define what happens when the last piece never arrives.
+
+For a fixed “lookup, retrieve, format” path, the shape above makes the dependency explicit. When the next operation depends on a model proposal, [[LangChain Choosing a Chain or Agent|an agent]] introduces a different source of control. Its loop and guardrails belong in [[LangChain Agent Middleware Lifecycle#One request can contain several decisions|the middleware lifecycle]].
+
+## Check yourself
+
+A support queue must depend on whether the number is above 100. One engineer adds a second parallel branch reading `value["ticket"]`. Predict its input and repair the dependency.
+
+> [!tip]- Hint
+> Write down the single output of normalization. Locate the first step at which a number actually exists.
+
+> [!success]- Worked answer
+> The branch receives normalized text, not the sibling’s dictionary. Parse the number once, then build the result from that number. If the original spelling is needed too, return both from an intermediate step.
+
+[^focus]: [[src 2026-12-29 langchain hooks and state]]
+
+> [!lesson-nav] LangChain · 15 of 19
+> [[LangChain Tool Middleware|← Previous]] · [[_LangChain|Topic map]] · [[LangChain Agent Middleware Lifecycle|Next → Agent Middleware Lifecycle]]

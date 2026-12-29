@@ -1,0 +1,101 @@
+---
+id: logging/typescript-with-pino
+title: "Logging TypeScript with Pino"
+description: "Build a typed Node logger with Pino, follow child bindings and keep machine-readable output through failures."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 hono and pino logging]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [logging, enriched, howto]
+---
+
+# Logging TypeScript with Pino
+
+## 80/20
+
+A quote belongs to request r1. A warning about the whole queue belongs to the process. Bind the request ID on a child logger so the global warning stays global.[^focus] [Check yourself](#check-yourself)
+
+## A logger with a destination
+
+Pino is a JavaScript logging package. In a Node service a call can produce one JSON line with a numeric level, time, event fields and a human message. A **destination** accepts those serialized bytes. A **transport** can receive events for further processing or delivery. Deciding which fields to include is independent from deciding where those bytes should go.[^focus]
+
+Consider a basket of one rice bowl with tofu. The meal costs 1,000 cents and delivery adds 300 in [[_Saffron|the delivery lab]]. A human wants to see “priced”. A reader aggregating quotes needs 1300 as a number, a unit and a stable name for the event. A support lookup needs the request ID. A coworker looking at the queue needs its depth without assuming that one customer caused the delay.
+
+Plain `console.log` is useful for seeing an unfamiliar value in a local script. Printing an object this way can produce a developer-friendly representation over several lines. Even `console.log(JSON.stringify(record))` can serve a small tool that owns its own contract. As several modules begin sharing thresholds, bindings, redaction rules and destinations, a configured logger avoids maintaining four slightly different implementations.
+
+## Set up a disposable Node project
+
+Use Node 24.22.3 and npm in an empty directory. The package file marks these files as ECMAScript modules. `tsx` runs the TypeScript examples and `tsc` checks them separately. This course also installs Hono so the next chapter can share the same directory.
+
+```bash
+npm init -y
+npm pkg set type=module
+npm install --save-exact pino@10.4.0 hono@5.0.6
+npm install -D --save-exact pino-pretty@13.2.0 typescript@7.1.2 @types/node@24.19.5 tsx@4.23.17
+```
+
+Save `gateway.ts`. Destination 1 is standard output. The synchronous option makes this short teaching script wait for each local write. An output destination can be slow, so this is a deliberate trade-off for a short-lived script.
+
+```ts
+import { pino } from 'pino'
+const sink = pino.destination({ dest: 1, sync: true })
+const root = pino({
+  level: 'info',
+  base: { service: 'gateway' },
+  redact: { paths: ['customer.note', 'credential'], remove: true }
+}, sink)
+const job = root.child({ request_id: 'r1' })
+job.debug('planning')
+job.info({ event: 'quote.ready', total_cents: 1300,
+           customer: { note: 'discard' }, credential: 'discard' }, 'priced')
+root.warn({ event: 'queue.late', depth: 8 }, 'waiting')
+```
+
+```bash
+npx tsc --strict --types node --noEmit --target es2022 --module nodenext --skipLibCheck gateway.ts
+npx tsx gateway.ts >gateway.jsonl
+cat gateway.jsonl
+npx pino-pretty --no-color <gateway.jsonl
+```
+
+The `base` object replaces Pino's ordinary base bindings for this example. The child inherits the service and adds the request ID. The first argument to `info` is an object whose fields belong in the record. The second supplies `msg`. Calling `info("priced", object)` does not request the same field merge. Put structured data first when a consumer needs independent fields.
+
+Two JSON lines survive. DEBUG falls below INFO. The price record has `level=30` and `request_id=r1`. The queue warning has `level=40` and no request ID. Its position after the quote reflects the script order, not a proven causal connection. The pretty printer changes how a person reads the stream while the saved file remains JSON Lines. Repeating the command with `>` replaces the previous fixture.
+
+## What redaction can miss #level/mid
+
+The configured paths remove `customer.note` and `credential`. The empty customer object can remain. A credential copied into the message string would survive because that string has a different path. A nested field spelling such as `customer.notes` would also miss the exact rule. The example deliberately supplies dummy data to demonstrate the boundary. A safer application constructs a record from approved fields first, then keeps static redaction as a backup.[^focus]
+
+A child also carries whatever was bound when it was created. Binding an entire request makes every subsequent line a potential copy of headers and query parameters. Bind the generated reference instead. Where TypeScript checks help, give event-building functions narrow input types. [[TypeScript Utility Types#A smaller type is still looking at the same object|A smaller static type]] alone cannot remove extra properties at runtime.
+
+## Make the write path deliberate #level/senior
+
+The direct synchronous path can place a slow output write on the request's critical path. An asynchronous destination can buffer several records into larger writes. A worker-based transport can move processing such as formatting away from the application thread. Neither a buffer nor a worker means the backend accepted the event. Abrupt process exit can strand pending records.
+
+For a long-running API, compare direct structured output captured by the platform with a multi-target transport. Direct output keeps retry and retention policy with the collector. A transport can send different levels to separate targets but adds startup, failure and shutdown paths. A target accepting DEBUG still cannot recover a DEBUG call discarded by an INFO source. With multiple targets, preserve the numeric level needed for routing. See [[Logging What Is New#Test the release boundary|the version check]].
+
+To reproduce a missing event, change the source level to `warn` and run again. Expect exactly the queue warning. If a production reader also loses that warning, compare the saved local stream with the collector, check the destination and inspect the query window before lowering the threshold. Changing a reader cannot restore records never emitted.
+
+> [!ai] Verified
+> Strict application type checking and execution passed on Node 24.22.3 with the packages above. The two JSON records contained neither dummy value. The pretty printer rendered both messages. No remote transport was tested.
+
+## Check yourself
+
+A process handles ten overlapping quotes and one queue alarm. Its alarm carries the last customer's ID. Give an ownership fix, an automated check and a reason to avoid direct synchronous forwarding to a slow service.
+
+> [!tip]- Hint
+> Ask whether the process or the request owns the queue. Compare a root record with two different child records.
+
+> [!success]- Worked solution
+> Keep the root logger for process events and create one child per quote. Parse the captured lines, assert the alarm lacks a request ID and the ten quote events carry their distinct expected IDs. A shared “current customer” variable can be overwritten during a wait. A slow synchronous destination also delays application work. Bound the wait or hand off to a monitored collector using [[Logging Delivery and Failure Recovery#Budget the queue|a measured capacity]].
+
+[^focus]: [[src 2026-12-29 hono and pino logging]]
+
+> [!lesson-nav] Logging · 6 of 15
+> [[Logging FastAPI and Uvicorn|← Previous]] · [[_Logging|Topic map]] · [[Logging Hono Middleware|Next → Hono Middleware]]

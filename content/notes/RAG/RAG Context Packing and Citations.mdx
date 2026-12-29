@@ -1,0 +1,78 @@
+---
+id: rag/context-packing-and-citations
+title: "RAG Context Packing and Citations"
+description: "Select evidence that fits the reader's budget, keep each exception with its rule and bind citations to the exact passages actually shown."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 retrieving and judging evidence]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [rag, howto]
+---
+
+# RAG Context Packing and Citations
+
+## 80/20
+
+Select evidence that fits the reader's budget, keep each exception with its rule and bind citations to the exact passages actually shown.[^focus]
+
+## The first result can consume the whole answer
+
+A search finds a 900-token return policy, a 140-token amendment and a 100-token description of which shop sold the item. The reader has space for 1,000 evidence tokens. Taking the first passage in full leaves no room for the amendment. A top-ranked source can crowd out the very clause that changes the answer.
+
+The **context window** is the amount the model can process in this exchange under its interface. For an illustrative combined limit of 4,096 tokens, reserve 700 for instructions and tool definitions, 600 for conversation history, 200 for question and formatting, and 800 for output. That leaves 1,796 for evidence. Confirm the actual provider's input, output and accounting rules. Character counts and whitespace-separated words can differ substantially from its tokenizer.[^focus]
+
+## Keep a manifest for this one call
+
+Each passage needs a stable source key and a short local reference. If a prompt labels the second selected passage S2, the application must remember what S2 referred to **after** filtering, reranking and trimming. The original search result in position two may now be absent.
+
+```text
+S1  shop-7 / fees.pdf / revision A / physical page 2
+S2  shop-7 / weekend.pdf / revision C / paragraph 4
+```
+
+If S1 establishes a base fee of seven and S2 adds two on Saturdays, a nine-dollar Saturday answer needs both sources and the arithmetic. A citation only to S1 establishes seven. A valid link can support part of a sentence while leaving the decisive part unjustified.
+
+## See what a budget drops #level/mid
+
+Run in the [[Document Ingestion Source Contracts#Open six files without installing a database|evidence library]].
+
+```python
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from intake import fixture
+from search import pack, search
+with TemporaryDirectory() as td:
+    hits = search("rush shipping fee", fixture(Path(td)))["final"]
+    for limit in (10, 35, 100):
+        print(limit, [row.place for row in pack(hits, limit)])
+```
+
+Ten characters fit neither sentence. Thirty-five fit page two alone. One hundred fit both. The toy packer preserves whole passages and skips a passage if it would exceed the character limit. It ignores prompt overhead and dependencies. If the highest-ranked evidence is too long, a smaller unrelated passage can survive by itself. Do not treat whatever fits as sufficient evidence.
+
+## Alternatives to chopping off the last paragraph
+
+Choose a smaller span with its heading and necessary qualifiers. Expand a matched child to its parent only if the additional context resolves a dependency. Deduplicate overlapping windows. Reserve one slot per independent claim before allowing a verbose source to fill the rest. For repetitive results, maximal marginal relevance balances relevance against similarity to already selected items. Its diversity penalty can also remove a nearly identical clause that contains the one important exception. Test that case.
+
+A compressing model can shorten long evidence. Keep quoted source spans and independently verify dates, negations and quantities. A summary of a summary should remain traceable to the original. The research on lost information in long contexts motivates testing position sensitivity by moving a decisive passage from the start to the middle to the end while holding the others fixed.
+
+## Recheck access at the click #level/senior
+
+A chat transcript may outlive permission to read a source. Resolve a citation through a viewer that checks current access. If a document is revoked, avoid showing an old excerpt merely because a saved answer still names it. [[Document Ingestion Versions and Deletion]] covers derived copies and removal.
+
+## Check yourself
+
+A model cites S3 but the prompt manifest contains only S1 and S2. Could the program use the third raw search result?
+
+> [!success]- Answer
+> No. S3 has no valid binding in this exchange. Reject the citation, regenerate under a bounded policy or decline. Attaching a convenient record invents a connection the model never had.
+
+[^focus]: [[src 2026-12-29 retrieving and judging evidence#Ranking and context]]
+
+> [!lesson-nav] RAG · 11 of 17
+> [[RAG Images Tables and Pages|← Previous]] · [[_RAG|Topic map]] · [[RAG Constrained Generation|Next → Constrained Generation]]

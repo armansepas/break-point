@@ -1,0 +1,202 @@
+---
+id: logging/interview/python-and-fastapi
+title: "Logging Interview - Python and FastAPI"
+description: "Explain twelve decisions about Python and FastAPI using the evidence in each case."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 python logging stack]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+questions: 12
+aliases: []
+tags: [logging, enriched, interview]
+---
+
+# Logging Interview - Python and FastAPI
+
+Give a prediction and one observable check before opening the explanation. See [[_Logging Interview]] for the other sets.[^focus]
+
+## Easy
+
+### Q1 · easy · A fresh named Python logger inherits WARNING. Will an INFO progress call reach its formatter?
+
+> [!tip]- Hint
+> Find the earliest level decision. Consider whether formatting could reverse it.
+
+> [!success]- Answer
+> **Short answer:** No. The logger rejects INFO before formatting.
+>
+> **Why:** The named logger inherits the root threshold unless configured otherwise. A formatter receives only admitted records routed to its handler.
+>
+> **Common wrong answer:** Changing the timestamp format cannot restore an excluded event.
+>
+> **Learn it:** [[Logging Python Standard Library#Follow a record]]
+
+### Q2 · easy · Three Python modules need the same destination and different source names. Who should configure the output?
+
+> [!tip]- Hint
+> Separate who names each event from who operates the destination. Think about importing a module twice.
+
+> [!success]- Answer
+> **Short answer:** Use module loggers and configure the shared handler in the application.
+>
+> **Why:** Names such as kitchen.stock and kitchen.orders identify the source. A common ancestor can own the output.
+>
+> **Common wrong answer:** Installing a new handler on every call can multiply lines.
+>
+> **Learn it:** [[Logging Python Standard Library#Follow a record]]
+
+### Q3 · easy · A batch logger carries batch b9. Only one warning concerns row 22. Where should the row field go?
+
+> [!tip]- Hint
+> Compare the row's lifetime with the batch lifetime. Check the final summary.
+
+> [!success]- Answer
+> **Short answer:** Bind a derived logger for row 22 or supply the field on that call.
+>
+> **Why:** The child carries the batch plus the row. The original logger can emit a clean summary after row processing.
+>
+> **Common wrong answer:** A shared mutable current row can accidentally describe the summary.
+>
+> **Learn it:** [[Logging Python with structlog#Bind facts once]]
+
+## Medium
+
+### Q4 · medium · A child logger is DEBUG, root logger ERROR, root handler INFO, and propagation is on. Which of child DEBUG and INFO arrives? #level/mid
+
+> [!tip]- Hint
+> Evaluate the originating threshold first. Identify which ancestor object evaluates the record next.
+
+> [!success]- Answer
+> **Short answer:** Only INFO reaches the destination.
+>
+> **Why:** The child admits both. Propagation passes records directly to the ancestor handler, which rejects DEBUG and admits INFO.
+>
+> **Common wrong answer:** The root logger's ERROR level is not reapplied to propagated records.
+>
+> **Learn it:** [[Logging Python Standard Library#Two gates and one route]]
+
+### Q5 · medium · A warning appears twice after attaching one handler to the root and the child. Give a fix that preserves other modules' output. #level/mid
+
+> [!tip]- Hint
+> Trace both routes taken by this child. Decide which route other modules still need.
+
+> [!success]- Answer
+> **Short answer:** Remove the redundant local attachment when the root owns output.
+>
+> **Why:** The local route and propagation both reach the handler. A fresh warning should now appear once while a sibling still reaches root.
+>
+> **Common wrong answer:** Removing the root handler can silence unrelated services.
+>
+> **Learn it:** [[Logging Python Standard Library#Two gates and one route]]
+
+### Q6 · medium · A structlog processor receives a string when it needs an event dictionary. What do you inspect first? #level/mid
+
+> [!tip]- Hint
+> Track the output of each stage. Locate the point at which fields become text.
+
+> [!success]- Answer
+> **Short answer:** Inspect the renderer's position in the processor chain.
+>
+> **Why:** A JSON renderer can turn the dictionary into a string. Run field selection before the final renderer and parse a test record to verify the shape.
+>
+> **Common wrong answer:** A second renderer may simply double-encode the payload.
+>
+> **Learn it:** [[Logging Python with structlog#How one call turns into a line]]
+
+### Q7 · medium · Uvicorn access lines stop after an option change, yet the kitchen's INFO lines continue. Which option could explain it? #level/mid
+
+> [!tip]- Hint
+> Identify the server and application writers. Find the setting limited to one stream.
+
+> [!success]- Answer
+> **Short answer:** The server may have been launched with --no-access-log.
+>
+> **Why:** The option suppresses Uvicorn access output independently of the application's named logger. Verify with one known request and both channels.
+>
+> **Common wrong answer:** A complete logging shutdown would not explain the remaining application events.
+>
+> **Learn it:** [[Logging FastAPI and Uvicorn#Three observers of one request]]
+
+## Hard
+
+### Q8 · hard · A FastAPI dependency updates context, but its caller never sees the change. Why might rebinding the same variable still fail? #level/senior
+
+> [!tip]- Hint
+> Identify the execution context on each side. Ask which direction the update must travel.
+
+> [!success]- Answer
+> **Short answer:** An execution boundary can isolate changes from the caller.
+>
+> **Why:** A synchronous dependency and an async caller can run with separate context state. Return the required value explicitly or bind it in the owner before crossing.
+>
+> **Common wrong answer:** Repeating the same assignment in the isolated context need not update its parent.
+>
+> **Learn it:** [[Logging Python with structlog#When the fields disappear]]
+
+### Q9 · hard · A stock route expects an integer. The observer sees 422 but no business log. What should you test before changing the logger? #level/senior
+
+> [!tip]- Hint
+> Identify which stage validates the URL. Compare a valid integer and a word.
+
+> [!success]- Answer
+> **Short answer:** Check whether parameter validation rejected the request before route execution.
+>
+> **Why:** A request for abc can return 422 while the handler never starts. A valid 7 should enter and produce normal output.
+>
+> **Common wrong answer:** The absence of a route event does not establish a disabled logger.
+>
+> **Learn it:** [[Logging FastAPI and Uvicorn#Test four branches without a listening port]]
+
+### Q10 · hard · The client received half a file. The access line says 200. Which additional observations would you request? #level/senior
+
+> [!tip]- Hint
+> Place headers, last body and client read on a timeline. Ask who observed each.
+
+> [!success]- Answer
+> **Short answer:** Check the last accepted ASGI body, send errors and the client's byte count.
+>
+> **Why:** A status can be selected before a producer fails. A final accepted handoff still leaves downstream delivery uncertain.
+>
+> **Common wrong answer:** The access status cannot certify receipt of every byte.
+>
+> **Learn it:** [[Logging FastAPI and Uvicorn#Compare with a real server]]
+
+## Expert
+
+### Q11 · expert · After migrating to Python 3.14 a listener inside a with block raises already running. What change preserves lifecycle ownership? #level/senior
+
+> [!tip]- Hint
+> Find the implicit start and the explicit start. Check older interpreter support.
+
+> [!success]- Answer
+> **Short answer:** Remove the second start when the context manager owns the listener.
+>
+> **Why:** Entering the scope starts the listener and exiting stops it. If older runtimes remain, use the explicit start and finally pattern consistently.
+>
+> **Common wrong answer:** Catching the exception leaves an ambiguous startup design.
+>
+> **Learn it:** [[Logging What Is New#Test the release boundary]]
+
+### Q12 · expert · A 500 has a completed body, an unhandled exception and zero elapsed milliseconds. Can those observations coexist? #level/senior
+
+> [!tip]- Hint
+> Separate the error response, exception propagation and timer resolution. Inspect the observer's location.
+
+> [!success]- Answer
+> **Short answer:** Yes. An outer observer can see a sent error body before the error propagates.
+>
+> **Why:** The framework may send 500 then raise. Dividing a duration under a millisecond into whole milliseconds gives zero. Test this with a client configured to inspect server error replies.
+>
+> **Common wrong answer:** A completed send does not mean the operation succeeded or consumed literally no time.
+>
+> **Learn it:** [[Logging FastAPI and Uvicorn#Build an observer outside the application]]
+
+[^focus]: [[src 2026-12-29 python logging stack]]
+
+> [!lesson-nav] Logging Interview · 2 of 4
+> [[Logging Interview - Events and Privacy|← Previous]] · [[_Logging Interview|Interview map]] · [[Logging Interview - TypeScript and Hono|Next → TypeScript and Hono]]

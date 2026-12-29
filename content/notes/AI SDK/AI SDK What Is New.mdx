@@ -1,10 +1,10 @@
 ---
 id: ai-sdk/what-is-new
 title: "AI SDK What Is New"
-description: "Compare AI SDK 7.1.21 with the preceding patch and test a reconnect before accepting an upgrade."
+description: "Distinguish the 7.1.22 approval replay lookup change from the 7.1.21 input reconstruction fix."
 type: howto
 status: draft
-sources: ["[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
+sources: ["[[src 2026-12-29 ai sdk middleware and approvals]]", "[[src 2026-12-29 ai sdk outcome checks]]", "[[src 2026-12-27 typescript ai sdk]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
@@ -22,6 +22,16 @@ tags: [ai-sdk, llm, enriched]
 Test the changed behavior directly. If an upgrade concerns streamed tool input, send arguments in fragments and check the reconstructed value. A complete text reply never exercises that path.[^focus] [A change you can observe](#a-change-you-can-observe)
 
 The package in [the offline desk](https://github.com/armansepas/break-point/tree/main/labs/ai-support) is `ai@7.1.21`. Its React companion has a separate version, `@ai-sdk/react@4.0.217`. Check the package name as well as the number.[^guide]
+
+## Approval history in 7.1.22
+
+Two browser tabs can show the same approved tool action after reconnecting. To restore the display, the stream processor needs to find the tool part associated with each incoming event. The 7.1.22 patch indexes tool parts in `processUIMessageStream` to avoid repeatedly searching the growing history during approval replay.[^patch]
+
+Imagine a history with 100 tool parts. Looking up each one by scanning from the beginning could inspect 1, then 2, then 3 and eventually 100 entries. That makes 5,050 comparisons for this constructed order. Doubling the history to 200 raises the count to 20,100. A lookup table costs memory to build but can avoid those repeated full scans. These are illustrative operation counts, not measured browser timings.
+
+A release test should compare the reconstructed tool IDs, arguments and decisions before comparing timings on equivalent recordings. Include a denial, a repeated event and two different calls with the same tool name. A faster replay attaching an approval to the wrong call is still broken. Separately inspect durable writes. An index in a UI processor cannot establish that a backend hold was issued only once. [[AI SDK Agent Steps and Tool Approval#Observe an action that has not happened yet|The offline proposal]] isolates the point before execution.
+
+The new middleware and tool chapters use `ai@7.1.22`. Keep the earlier desk's lockfile when reproducing the 7.1.21 behavior below. The four new mock programs exercise model and tool boundaries. They do not benchmark the browser replay patch.
 
 ## Why a reconnect needs the unfinished argument
 
@@ -99,11 +109,13 @@ Continue with [[AI SDK First Offline Reply#Catch a prompt wired to the wrong cus
 [^localcase]: [[src 2026-12-29 ai sdk outcome checks]]
 
 
+[^patch]: [[src 2026-12-29 ai sdk middleware and approvals]]
+
 [^focus]: [[src 2026-12-27 typescript ai sdk]]
 
 [^transfercase]: [[src 2026-12-27 typescript ai sdk]] · The practice inputs and outcomes are worked examples.
 
 [^explain]: [[src 2026-12-29 ai sdk outcome checks]] · [[src 2026-12-27 typescript ai sdk]].
 
-> [!lesson-nav] AI SDK · 10 of 10
-> [[AI SDK Provider Adapters|← Previous]] · [[_AI SDK|Topic map]] · [[_AI SDK Interview|Next → AI SDK Interview]]
+> [!lesson-nav] AI SDK · 14 of 14
+> [[AI SDK Agent Steps and Tool Approval|← Previous]] · [[_AI SDK|Topic map]] · [[_AI SDK Interview|Next → AI SDK Interview]]

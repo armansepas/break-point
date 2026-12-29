@@ -1,0 +1,110 @@
+---
+id: ai-fundamentals/ai-decoding-and-sampling
+title: "AI Decoding and Sampling"
+description: "Turn next-token scores into a probability distribution and compare greedy choice, temperature, top-k and nucleus sampling by hand."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 decoding and cache memory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [ai-fundamentals, enriched]
+---
+
+# AI Decoding and Sampling
+
+## 80/20
+
+A model can prefer A, then B, then C. Cooling can leave that order unchanged while making a random draw far more likely to select A. A probability cutoff can remove B and C entirely.[^focus] [Check yourself](#check-yourself)
+
+## Where the model stops and the decoder starts
+
+Imagine a travel assistant ending the phrase “Take platform …”. In this tiny vocabulary the possible continuations are “one”, “two” and “three”. The model assigns the raw scores 2, 1 and 0. A raw score, often called a **logit**, can be negative or larger than one. It becomes a probability only after a transformation across all the candidates.
+
+The model's next-token prediction depends on the preceding tokens. A **decoder** chooses what to append. After appending “two”, the model is asked a new question with a different prefix. One changed choice can redirect the rest of the explanation. This is the generation counterpart of [[AI Tokens and Language Models#Why the answer shifts one place to the right|training on next-token targets]].
+
+Picking the highest score every time is greedy decoding. It can be useful when comparing small changes to a fixed prompt. The locally strongest continuation need not lead to the most probable complete sequence. Suppose A has probability 0.6 but its best next continuation has probability 0.4. Their product is 0.24. B begins at 0.4 but its best next continuation has probability 0.9, giving 0.36. A search keeping several partial paths could retain B. That still would not establish which platform a real train uses.
+
+## From three scores to one draw
+
+The softmax calculation exponentiates each score and divides by the sum. Subtracting the same maximum first leaves every ratio unchanged and reduces the risk of very large exponentials. The shifted scores are 0, −1 and −2. Their exponentials are approximately 1, 0.368 and 0.135. Dividing by their sum gives approximately 0.665, 0.245 and 0.090.
+
+Picture a line from zero to one. The first 0.665 of its length belongs to A, the next 0.245 to B and the final 0.090 to C. A uniform random number of 0.70 lands on B. This is what sampling means. The scores do not require the winner of every draw to be A.
+
+Temperature divides the score differences before exponentiation. At temperature 0.5 the difference of one becomes two, so the leading candidate receives a larger share. At a higher positive temperature the same differences become smaller. For the mathematical rule here, zero would require division by zero. Use an explicit greedy choice to represent that limiting decision. Hosted APIs can expose different controls and restrictions.[^focus]
+
+```mermaid
+flowchart LR
+ A["Scores for the next token"] --> B["Scale by temperature"]
+ B --> C["Normalize"]
+ C --> D["Keep eligible candidates"]
+ D --> E["Normalize again and draw"]
+ E --> F["Append token to prefix"]
+```
+
+The chosen token becomes part of the next prediction’s input.[^focus]
+
+## Keep a count or a share of probability
+
+Top-k keeps a specified number of highest-scoring candidates. Top-p, also called nucleus sampling, keeps enough of the highest-probability candidates to reach a chosen cumulative mass. At `p = 0.8`, A alone has only 0.665. Adding B brings the sum to about 0.910. C drops out. Redistributing the retained mass makes A's new share about 0.731.
+
+With a cooled distribution, A alone can exceed the same 0.8 threshold. The filtered distribution now has only one possible answer. The setting did not ask for one token by name. It asked for enough probability, and the shape of the distribution changed.
+
+## Reproduce the probability table
+
+Save the following as `sample.py` and run it with Python 3.13 using only the standard library. Run `python sample.py`.
+
+```python
+from math import exp
+
+def distribution(scores, temperature, mass):
+    shifted = [exp((x - max(scores)) / temperature) for x in scores]
+    weights = [x / sum(shifted) for x in shifted]
+    selected = []
+    for i in sorted(range(len(scores)), key=lambda i: -weights[i]):
+        selected.append(i)
+        if sum(weights[j] for j in selected) >= mass:
+            break
+    total = sum(weights[j] for j in selected)
+    return [round(w / total, 3) if i in selected else 0
+            for i, w in enumerate(weights)]
+
+for temp, mass in [(1, 1), (0.5, 1), (1, 0.8), (0.5, 0.8)]:
+    print(temp, mass, distribution([2, 1, 0], temp, mass))
+```
+
+> [!ai] Verified with the standard library
+> Temperature 1 with all candidates produced `[0.665, 0.245, 0.09]`. Cooling to 0.5 gave `[0.867, 0.117, 0.016]`. The 0.8 cutoff produced `[0.731, 0.269, 0]` and `[1.0, 0, 0]` respectively.
+
+This function assumes a nonempty finite list, positive temperature and a mass greater than zero and at most one. It exposes the distribution so the calculation can be checked without relying on a lucky sample. It omits provider-specific penalties, constrained vocabularies, numerical precision differences and minimum-candidate settings.
+
+## Choose a policy for the actual task #level/mid
+
+A writing assistant generating several title ideas benefits from variation. A parser extracting a flight number benefits more from a constrained schema and a check against the original record. A travel assistant announcing a platform needs a fresh lookup. Cooling a wrong answer can make it more repeatable. It cannot retrieve the current platform.
+
+For a multiple-token identifier, the probability of the first token is not the probability of the entire code. A high score on a common prefix such as `AB` can coexist with uncertainty over the remaining digits. Measure [[AI Engineering Evaluating Assistants#Score a complete miniature evaluation|exact field correctness]] and abstentions on examples whose source of truth is known.
+
+## Reproducing an incident #level/senior
+
+Retain the model revision, tokenizer, structured input, retrieval versions, decoding settings, stop conditions and any supported seed under the appropriate privacy policy. A provider update can change the score distribution while the same filter remains in place. Compare repeated trials on the same cases when investigating variability. A single differing completion is weak evidence about average quality.
+
+A growing prefix also consumes resources before the next draw. [[AI Context Windows and KV Caches#Two phases of a reply|The next chapter]] traces why a long history can make even a tiny reply expensive.
+
+## Check yourself
+
+At temperature one, a draw of 0.70 selects B in the original distribution. Which token wins for that same draw after top-p of 0.8? Why did removing C change a choice between A and B?
+
+> [!tip]- Hint
+> Recalculate the length of A's interval after the retained weights are divided by their new total.
+
+> [!success]- Worked answer
+> A now occupies approximately 0.731 of the line. The same draw lands inside it. Filtering changed the normalization of every retained candidate.
+
+[^focus]: [[src 2026-12-29 decoding and cache memory]]
+
+> [!lesson-nav] AI Fundamentals · 21 of 23
+> [[AI Post-Training and Preferences|← Previous]] · [[_AI Fundamentals|Topic map]] · [[AI Context Windows and KV Caches|Next → AI Context Windows and KV Caches]]

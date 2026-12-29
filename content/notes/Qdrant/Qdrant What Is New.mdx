@@ -1,0 +1,62 @@
+---
+id: qdrant/what-is-new
+title: "Qdrant What Is New"
+description: "Read Qdrant 1.21 release behavior in the context of collection age, segment construction and rollback limits."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 qdrant policy engine]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["qdrant", "retrieval", "concept"]
+---
+
+# Qdrant What Is New
+
+## 80/20
+
+Qdrant 1.21 can build eligible large segments with PiPNN. Two servers on the same version can still use graphs built by different methods because installation does not rebuild every existing segment.[^focus] [Check yourself](#check-yourself)
+
+## Why changing one build setting can do nothing
+
+A team changes `ef_construct` and expects a new accuracy curve. First distinguish the graph used at query time from the algorithm used to build its edges. Historically HNSW insertion searches the partially built graph to choose neighbors. Pick-in-Partitions Nearest Neighbors, or PiPNN, constructs links using a different process. Both can produce a graph used for HNSW search.
+
+With the default `indexing_algorithm` of `auto`, eligible segments built from scratch at 30,000 or more points can use PiPNN. Eligibility is per segment and also depends on the type of build and configuration. A collection with 60,000 points split across six small segments does not establish eligibility. PiPNN follows `indexing_effort` and `m` and ignores `ef_construct`. Existing segments persist until rebuilding. Inspect the actual path before attributing a change to the parameter.
+
+The 1.21 upgrade guide also describes a case where a payload index with many values or a full-text index can cause a graph to be built despite setting the main degree to zero. Check field-level `enable_hnsw` where applicable. Do not extrapolate from a token-only [[Qdrant Multivectors and Reranking|rescoring fixture]].[^upgrade]
+
+## A release can change the evidence pool
+
+The release adds approximate sparse retrieval options. If a previously exhaustive term search becomes approximate, compare exact code lookups and infrequent terms separately from common language. A final recall measurement can hide whether a code disappeared at sparse retrieval or was demoted during fusion. Record the IDs entering each stage.
+
+A different release detail affects deeply composed requests. Version 1.21 limits nested prefetch depth to 64 and payload nesting to 100 levels. A generator composing many layers can now fail before search begins. Capture the serialized request shape under synthetic inputs and flatten unnecessary layers. Adding candidates to an invalid request cannot help.[^upgrade]
+
+## Build a rollback argument #level/senior
+
+Read every intermediate minor upgrade note and verify server and client compatibility. Update the server before using newer client features. The documented rollback floor for collections created on 1.21 is 1.20.2. Older clients may not understand newer configuration fields. Rehearse restore on a disposable copy before promising that an old binary will read newly written data.
+
+```python
+from policy import db, C
+print(db.info().version)
+print(db.get_collection(C).config.hnsw_config)
+```
+
+Run with [[Qdrant First Collection]]. This reports server and collection settings. It cannot prove the history of each segment. Compare a fresh full build with an upgraded existing collection under matching queries and document the difference.
+
+## Check yourself
+
+A small pilot shows no effect from changing build effort. Does this disprove the release note?
+
+> [!success]- Answer
+> Check size per segment, whether a build actually ran and which method was selected. The pilot may never have exercised the intended construction path.
+
+[^upgrade]: [1.21 upgrade notes](https://qdrant.tech/documentation/upgrades/#upgrading-to-v121) and [Qdrant 1.21.0 release](https://github.com/qdrant/qdrant/releases/tag/v1.21.0).
+
+[^focus]: [[src 2026-12-29 qdrant policy engine#Physical design]] · [[src 2026-12-29 qdrant policy engine#Lab evidence]]
+
+> [!lesson-nav] Qdrant · 15 of 17
+> [[Qdrant Production Operations|← Previous]] · [[_Qdrant|Topic map]] · [[Qdrant Scenario - The Missing Policy|Next → Scenario - The Missing Policy]]

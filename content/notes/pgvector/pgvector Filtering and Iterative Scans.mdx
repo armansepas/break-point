@@ -1,0 +1,72 @@
+---
+id: pgvector/filtering-and-iterative-scans
+title: "pgvector Filtering and Iterative Scans"
+description: "Recreate a selective query that returns zero with a fixed search and three with iterative exploration."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Filtering and Iterative Scans
+
+## 80/20
+
+A filter can be logically correct while an approximate index supplies too few qualifying rows. A bigger SQL limit alone cannot guarantee that the search reaches the right tenant.[^focus] [Check yourself](#check-yourself)
+
+## How a hundred eligible rows become zero
+
+The [[pgvector Exact Search and Query Plans#Create a repeatable planning fixture|route dataset]] assigns shop 42 to IDs ending in 42. There are 100 eligible rows. The question begins at coordinate 5,100. Nearby IDs include 5,099 and 5,101. Neither belongs to 42. Even the closest eligible first coordinate, 5,142, is 42 units away.
+
+An approximate index can produce promising neighbors across the whole table. The database then tests the row condition as it consumes the candidates. With a small initial search and iteration disabled, all supplied candidates can fail the condition. That execution still obeys the rule about which rows may be returned. It has failed to find enough of them.
+
+## Reproduce the short list
+
+Run after [[pgvector HNSW Construction and Search#Follow the change in the plan]]. This transaction uses the same condition and search breadth for both reads. Only the continuation policy changes.
+
+```sql
+BEGIN;
+SET LOCAL hnsw.ef_search = 20;
+SET LOCAL hnsw.iterative_scan = off;
+SELECT id FROM lab_route WHERE shop = 42
+ORDER BY v <-> '[5100,1,1]' LIMIT 3;
+
+SET LOCAL hnsw.iterative_scan = strict_order;
+EXPLAIN (ANALYZE, BUFFERS, SETTINGS)
+SELECT id FROM lab_route WHERE shop = 42
+ORDER BY v <-> '[5100,1,1]' LIMIT 3;
+SELECT id FROM lab_route WHERE shop = 42
+ORDER BY v <-> '[5100,1,1]' LIMIT 3;
+COMMIT;
+```
+
+The captured run produced zero rows, then 5142, 5042 and 5242. The second plan used `route_graph` and reported 281 rows removed by the filter. These observations are specific to that graph and planner. If both reads return three, inspect the plan before drawing a conclusion. A sequential scan or another exact filtered route can bypass approximate exploration entirely.
+
+Strict order asks the index to continue searching while keeping returned distances ordered. That can help satisfy a limit, but work and memory limits still apply, including `hnsw.max_scan_tuples` and `hnsw.scan_mem_multiplier`. Strict ordering does not certify globally exact membership. A relaxed order can allow a different exploration trade-off. Sort a materialized shortlist again when the caller needs a final strict order. A sort cannot recover missing rows.
+
+## Choose which set to search #level/senior
+
+A conventional index on shop followed by an exact sort often wins when only a handful survive. A partial vector index built for an important stable condition searches a smaller universe. The planner needs to prove the query implies that condition. A generic prepared plan with an unknown shop value may lose this opportunity. One partial index per tiny tenant can become an expensive maintenance problem.
+
+Partitioning can physically separate large populations when the query can prune partitions. A shared graph saves object management but one shop's inserts may change another shop's recall. Record tenant-level outcomes even when [[pgvector Tenant Isolation and Connection Pools|row security]] correctly prevents any cross-tenant result.
+
+For [[pgvector IVFFlat Training and Probes|IVFFlat]], the analogous controls include `ivfflat.probes`, `ivfflat.iterative_scan` and `ivfflat.max_probes`. Its iteration setting was off in the 1.0.0 lab. Enabling the HNSW control cannot affect an IVFFlat plan.
+
+## Check yourself
+
+Why is “we got three rows again” insufficient to release the change?
+
+> [!success]- Answer
+> Compare identities with the [[pgvector Recall and Latency Experiments|exact legal reference]] and measure latency under load. A full result page can contain three poor substitutes, and one selective request can consume an unreasonable amount of work.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Search plans]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 7 of 17
+> [[pgvector IVFFlat Training and Probes|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Tenant Isolation and Connection Pools|Next → Tenant Isolation and Connection Pools]]

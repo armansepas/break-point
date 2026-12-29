@@ -1,0 +1,70 @@
+---
+id: pgvector/tenant-isolation-and-connection-pools
+title: "pgvector Tenant Isolation and Connection Pools"
+description: "Use a non-owner role to test visibility and keep transaction-specific scope from leaking through a reused connection."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 pgvector plan laboratory]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: ["pgvector", "retrieval", "howto"]
+---
+
+# pgvector Tenant Isolation and Connection Pools
+
+## 80/20
+
+A shop predicate limits one query. A row security policy can also protect a second query whose author forgot that predicate. The identity feeding either rule must still come from trusted code.[^focus] [Check yourself](#check-yourself)
+
+## Who is allowed to ask
+
+A shop owner searches a handbook and then clicks a citation. The search route remembered `shop = 'olive'`. The citation route only sees `id = 14`. Without another boundary it could return Cedar's private paragraph. PostgreSQL row-level security, often called RLS, attaches visibility conditions to a table and the roles using it. A permitted query still needs ordinary privileges. A policy cannot grant table access by itself.
+
+A **role** is a database identity or group of privileges. The table owner usually bypasses RLS. Superusers and roles with the bypass privilege also bypass it. A comforting result obtained as an administrator is weak evidence for application behavior. Test the exact privileges of the service.
+
+## See the effective role change
+
+Use an isolated instance from [[pgvector First Search#Prepare an isolated database]] with a lab administrator allowed to create a role. Run this in one fresh session. The transaction creates a temporary demonstration of privileges, then rolls back the role and policy. It does not protect later exercises automatically.
+
+```sql
+BEGIN;
+CREATE ROLE handbook_reader NOLOGIN;
+GRANT USAGE ON SCHEMA public TO handbook_reader;
+GRANT SELECT ON passage TO handbook_reader;
+ALTER TABLE passage ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own_publications ON passage FOR SELECT TO handbook_reader
+  USING (live AND shop = current_setting('app.shop', true));
+SET LOCAL ROLE handbook_reader;
+SELECT count(*) FROM passage;
+SELECT set_config('app.shop', 'olive', true);
+SELECT array_agg(id ORDER BY id) FROM passage;
+SELECT count(*) FROM passage WHERE id IN (14,15);
+ROLLBACK;
+```
+
+The first count was zero. Missing configuration gives a null value in this session and no equality succeeds. Once the trusted context says Olive the IDs are 11, 12 and 13. Even a direct request for 14 and 15 returns zero. The exercise uses a read-only permission and a selection policy. A writer also needs explicit rules for which rows it can change and which resulting values pass a `WITH CHECK` condition.
+
+## The limit of the demonstration #level/senior
+
+The setting `app.shop` is data supplied by the application. A database user able to set an arbitrary value can also supply another shop. This pattern assumes a trusted application controls the database session, validates memberships, binds values and exposes no arbitrary SQL interface. It is unsuitable as the sole boundary for untrusted SQL clients. Stronger isolation might use distinct database identities with policies tied to those identities, separate schemas with privileges or separate databases.
+
+A connection pool reuses sessions. If request A sets session-wide scope then returns the connection, request B can inherit the value. Start a transaction, set the trusted context locally, execute every dependent query on that same checked-out connection and commit or roll back before returning it. Separate pooled calls outside a transaction can use different backends. Compare [[PostgreSQL Connection Pools and Session State]].
+
+Test search, counts, direct citations, keyword fallback and administrative paths separately. A shared approximate index can still suffer cross-tenant effects on performance and recall. [[pgvector Filtering and Iterative Scans]] explains that distinction. Confidentiality, complete search and predictable latency need different checks.
+
+## Check yourself
+
+A policy works under the test role. Production connects as the owner and omits the tenant condition on one endpoint. What proof is missing?
+
+> [!success]- Answer
+> The observed role differs from the deployed role. Use an appropriately constrained non-owner identity and test the direct endpoint through that actual connection. Review bypass privileges and every policy that combines with this one.
+
+[^focus]: [[src 2026-12-29 pgvector plan laboratory#Boundaries]] · [[src 2026-12-29 pgvector plan laboratory#Lab evidence]]
+
+> [!lesson-nav] pgvector · 8 of 17
+> [[pgvector Filtering and Iterative Scans|← Previous]] · [[_pgvector|Topic map]] · [[pgvector Hybrid Search and Reranking|Next → Hybrid Search and Reranking]]

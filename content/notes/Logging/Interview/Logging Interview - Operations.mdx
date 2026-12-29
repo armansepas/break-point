@@ -1,0 +1,202 @@
+---
+id: logging/interview/operations
+title: "Logging Interview - Operations"
+description: "Explain twelve decisions about Operations using the evidence in each case."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 collecting and reading logs]]", "[[src 2026-12-29 logging signals and privacy]]", "[[src 2026-12-29 python logging stack]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+questions: 12
+aliases: []
+tags: [logging, enriched, interview]
+---
+
+# Logging Interview - Operations
+
+Give a prediction and one observable check before opening the explanation. See [[_Logging Interview]] for the other sets.[^focus]
+
+## Easy
+
+### Q1 · easy · An application prints one line and a remote dashboard shows it. Name two components between them and their roles.
+
+> [!tip]- Hint
+> Locate the reader of application output and the owner of queryable history. Separate writing from querying.
+
+> [!success]- Answer
+> **Short answer:** A collector forwards the line and a backend stores it for search.
+>
+> **Why:** These roles may be bundled by a platform. A dashboard can query the backend without retaining the original bytes itself.
+>
+> **Common wrong answer:** A dashboard alone does not explain how the line left the host.
+>
+> **Learn it:** [[Logging Collection and Hosting#Who owns each copy]]
+
+### Q2 · easy · Which is usually a safer Loki label for a large service, service name or a unique request ID?
+
+> [!tip]- Hint
+> Estimate how many distinct combinations each choice creates. Consider one million requests.
+
+> [!success]- Answer
+> **Short answer:** Start with the service name.
+>
+> **Why:** A stable service produces far fewer streams. Keep the request ID in the record and filter it after narrowing the time range.
+>
+> **Common wrong answer:** A separate stream for each request creates high cardinality.
+>
+> **Learn it:** [[Logging Loki and LogQL#Choose a stream]]
+
+### Q3 · easy · A worker writes only to a private file. Why might docker logs show nothing?
+
+> [!tip]- Hint
+> Compare the output channel the worker uses with the one the driver captures. Locate the actual bytes.
+
+> [!success]- Answer
+> **Short answer:** The worker did not send those events to container standard output or error.
+>
+> **Why:** The driver handles process streams. Either route structured output there or explicitly collect the file from an authorized mount.
+>
+> **Common wrong answer:** Restarting a dashboard cannot make an unobserved file arrive.
+>
+> **Learn it:** [[Logging Collection and Hosting#Start at the nearest reader]]
+
+## Medium
+
+### Q4 · medium · A producer sends 90 events each second and the destination accepts 60. How long until a 600-event empty queue fills under steady conditions? #level/mid
+
+> [!tip]- Hint
+> Compute the growth per second. Divide empty slots by that growth.
+
+> [!success]- Answer
+> **Short answer:** Twenty seconds.
+>
+> **Why:** The queue gains 30 records a second. Six hundred divided by 30 gives 20, before accounting for bursts or varying sizes.
+>
+> **Common wrong answer:** Dividing by 90 ignores the working reader.
+>
+> **Learn it:** [[Logging Delivery and Failure Recovery#Budget the queue]]
+
+### Q5 · medium · A Loki stream contains three valid JSON lines and one malformed line. A parsed status query finds one 503. How do you account for the missing line? #level/mid
+
+> [!tip]- Hint
+> Compare the raw selector with the parser. Inspect the error label after parsing.
+
+> [!success]- Answer
+> **Short answer:** Run a separate query selecting nonempty parser errors.
+>
+> **Why:** The malformed line can still be stored but lacks a usable status. Three of four lines are classifiable if the other three carry valid statuses.
+>
+> **Common wrong answer:** Reporting one failure in three as a complete population silently discards uncertainty.
+>
+> **Learn it:** [[Logging Loki and LogQL#Make the parser miss a line]]
+
+### Q6 · medium · An event occurred at noon, arrived at 12:08 and is missing from a five-minute search at 12:09. Give one query adjustment and its rationale. #level/mid
+
+> [!tip]- Hint
+> Determine which clock defines the index. Calculate the lower boundary.
+
+> [!success]- Answer
+> **Short answer:** Search from before noon through the arrival time and inspect both timestamps.
+>
+> **Why:** A five-minute window begins at 12:04. An event indexed by occurrence time can be excluded despite recent delivery.
+>
+> **Common wrong answer:** A fresh dashboard refresh does not alter the selected interval.
+>
+> **Learn it:** [[Logging Scenario - The Silent Checkout#Make the timeline explicit]]
+
+### Q7 · medium · Eight replaceable workers hold only local files. Support requires last week's incidents. What storage property is missing? #level/mid
+
+> [!tip]- Hint
+> Imagine deleting each worker. Ask which authorized reader still owns last week's data.
+
+> [!success]- Answer
+> **Short answer:** Independent storage with explicit retention and working access.
+>
+> **Why:** Ship approved records outside the workers. Verify the same marker after replacement and validate the retention configuration.
+>
+> **Common wrong answer:** Adding local file rotation alone cannot survive removal of the host.
+>
+> **Learn it:** [[Logging Collection and Hosting#Decide where to host the searchable copy]]
+
+## Hard
+
+### Q8 · hard · A restored service takes 160 records a second while 140 still arrive. How long should 2,400 waiting records take to clear? #level/senior
+
+> [!tip]- Hint
+> Subtract normal traffic from total throughput. Examine the oldest waiting item as well as depth.
+
+> [!success]- Answer
+> **Short answer:** About 120 seconds if rates remain steady.
+>
+> **Why:** Only 20 records per second of capacity remain for history. Compare predicted decline with the observed queue.
+>
+> **Common wrong answer:** Dividing 2,400 by 160 assumes all production stops.
+>
+> **Learn it:** [[Logging Delivery and Failure Recovery#Recover after an outage]]
+
+### Q9 · hard · A record disappeared from a query after retention was enabled. What else must be checked before claiming all copies expired? #level/senior
+
+> [!tip]- Hint
+> Map every copy and separate indexing from deletion. Include destinations outside the primary store.
+
+> [!success]- Answer
+> **Short answer:** Check stored chunks, deletion delays, buffers, archives and downstream exports.
+>
+> **Why:** A query can lose access to an entry before its physical copies are removed. Each extra export can have another retention policy.
+>
+> **Common wrong answer:** An empty dashboard cannot demonstrate deletion from backups.
+>
+> **Learn it:** [[Logging Collection and Hosting#Plan how data leaves the system]]
+
+### Q10 · hard · A saturated diagnostic queue fails while reporting the failure of another request. How should the drop itself become visible? #level/senior
+
+> [!tip]- Hint
+> Identify which resource is already failing. Choose a signal that does not enqueue into it again.
+
+> [!success]- Answer
+> **Short answer:** Count loss through an independent health path.
+>
+> **Why:** A bounded queue can reject the next write. A separate counter and controlled test expose the failure without using the same overloaded route.
+>
+> **Common wrong answer:** Logging each drop recursively into that queue can amplify failure.
+>
+> **Learn it:** [[Logging Delivery and Failure Recovery#See an intentional drop]]
+
+## Expert
+
+### Q11 · expert · A file reader restarts with empty position storage while the original file still exists. What risk should be tested before switching production readers? #level/senior
+
+> [!tip]- Hint
+> Separate the source file lifetime from its saved offset. Consider starting at both ends.
+
+> [!success]- Answer
+> **Short answer:** The reader may replay old lines or skip unread lines depending on its restart policy.
+>
+> **Why:** Send marked records on either side of a controlled restart and compare their identities at the backend. A persisted cursor helps but does not prove remote acceptance.
+>
+> **Common wrong answer:** A healthy connection after restart establishes neither completeness nor uniqueness.
+>
+> **Learn it:** [[Logging Loki and LogQL#Start the isolated stack]]
+
+### Q12 · expert · A sender times out after delivering a batch. A retry later appears twice in search. How can you distinguish replay from two business events? #level/senior
+
+> [!tip]- Hint
+> Look for an event identity created before the first handoff. Compare it with a durable business reference.
+
+> [!success]- Answer
+> **Short answer:** Compare stable event IDs, attempt references and authoritative records.
+>
+> **Why:** An acknowledgement can be lost after a successful write. A second transmission may have a different arrival time yet the same source event. Preserve evidence and reconcile separately.
+>
+> **Common wrong answer:** Deduplicating solely by message text can merge two legitimate orders with equal totals.
+>
+> **Learn it:** [[Logging Delivery and Failure Recovery#Recover after an outage]]
+
+[^focus]: [[src 2026-12-29 collecting and reading logs]], [[src 2026-12-29 logging signals and privacy]], [[src 2026-12-29 python logging stack]]
+
+> [!lesson-nav] Logging Interview · 4 of 4
+> [[Logging Interview - TypeScript and Hono|← Previous]] · [[_Logging Interview|Interview map]] · [[_Document Ingestion|Next → Document Ingestion]]

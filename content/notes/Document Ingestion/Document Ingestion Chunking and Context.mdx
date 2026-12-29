@@ -1,0 +1,85 @@
+---
+id: document-ingestion/chunking-and-context
+title: "Document Ingestion Chunking and Context"
+description: "Choose the smallest passage that can be found reliably and recover the surrounding conditions needed to answer correctly."
+type: concept
+status: draft
+sources: ["[[src 2026-12-29 document extraction lab]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+levels: [junior, mid, senior]
+aliases: []
+tags: [document-ingestion, concept]
+---
+
+# Document Ingestion Chunking and Context
+
+## 80/20
+
+Choose the smallest passage that can be found reliably and recover the surrounding conditions needed to answer correctly.[^focus]
+
+## The sentence that flips an answer
+
+A shop writes “Returns are accepted for fourteen days. Opened tea is excluded.” Splitting after the first sentence produces an attractive match to “Can I return opened tea after a week?” A reader seeing only that match could confidently approve the wrong return. A **chunk** is the searchable unit chosen from the source. The best search unit and the best evidence unit need not be identical.
+
+One design stores both sentences together. Another indexes each sentence but links it to a parent section. When either sentence matches, the reader receives the complete section. The first design trades specificity for simplicity. The second needs an extra lookup, a permission check on expansion and a way to avoid returning the same parent repeatedly.[^focus]
+
+## Work out the cost of overlap
+
+A policy contains 1,000 model tokens. A window of 300 with an overlap of 50 advances 250 tokens per step. The first window covers positions 0 through 299. The final one begins at 750 and ends at 999. The four windows encode 1,150 token occurrences. Overlap accounts for the extra 150.
+
+```python
+def spans(length, width, overlap):
+    if not 0 <= overlap < width:
+        raise ValueError("non-progressing window")
+    start = 0
+    while start < length:
+        end = min(start + width, length)
+        yield start, end
+        if end == length:
+            break
+        start = end - overlap
+
+assert list(spans(1000, 300, 50)) == [(0,300), (250,550), (500,800), (750,1000)]
+```
+
+The end is exclusive. Stopping when it reaches the input length prevents a redundant trailing fragment. With width 300 and overlap 299, each step advances only one token. A safety check can reject invalid values while still permitting a very expensive valid configuration. Set a budget on the number of outputs too.
+
+## Compare methods on one source #level/mid
+
+| Strategy | Preserve | Investigate |
+| --- | --- | --- |
+| Fixed windows | Bounded encoder input | A heading disappears at a boundary |
+| Recursive splitting | Sections, then paragraphs, then smaller units when needed | A single huge table falls through to an unsafe split |
+| Semantic boundaries | Topic continuity estimated from neighboring passages | A short exception looks unlike the rule and gets separated |
+| Parent and child | Precise match with broader evidence | Four hits expand into the same large section |
+| Neighbor expansion | Nearby context without embedding it repeatedly | Adjacent pages belong to another section or audience |
+| Long units | Cross-paragraph dependencies | An isolated product code is diluted among many unrelated terms |
+
+A suitable split for a troubleshooting guide may be one symptom and its remediation. A table needs the applicable headings and units. A code example needs imports and assumptions. Compare methods with the same questions and same reader budget. Larger chunks otherwise win simply by supplying more text.
+
+## Three ways to preserve context #level/senior
+
+**Prefixing** adds a known heading path to the search representation. A fragment saying “within 14 days” becomes discoverable under Tea, Returns. Keep the original quote separate from the added labels.
+
+**Contextual retrieval** can use a model to write a short description of where the chunk fits in the larger document before indexing it. That text can help lexical and dense search, but a generated description can invent a condition. Mark it as derived material and never quote it as original policy.
+
+**Late chunking** runs a compatible long-context encoder over a larger span and pools token representations for each smaller part afterward. A pronoun can then carry information from an earlier sentence. This requires access to token representations and correct offsets. A hosted endpoint returning only one vector per input cannot implement this procedure by splitting that final vector.
+
+> [!ai] Practice
+> Index the two return sentences together and separately. Measure whether each retrieves the exception and how many distinct source sections survive a three-result limit. Give the isolated rule a high similarity score and show why a good match still produces a bad answer.
+
+## Check yourself
+
+Can a 50-token overlap guarantee that all exceptions accompany their rules?
+
+> [!success]- Answer
+> No. A qualifying paragraph may be farther away or in another referenced section. Preserve explicit relationships and test answer-bearing spans across realistic boundary cases.
+
+[^focus]: [[src 2026-12-29 document extraction lab#Chunking]]
+
+> [!lesson-nav] Document Ingestion · 8 of 12
+> [[Document Ingestion Layout and Office Files|← Previous]] · [[_Document Ingestion|Topic map]] · [[Document Ingestion Versions and Deletion|Next → Versions and Deletion]]
