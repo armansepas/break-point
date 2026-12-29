@@ -67,3 +67,17 @@ for (const topic of new Set(lessons.map(l => l.topicId))) {
   const map = lessons.find(l => l.topicId === topic && l.type === "map" && !l.docsUrl.includes("/Interview/"));
   if (map) assert.ok(home.includes('href="' + map.docsUrl + '"'), "Missing homepage subject " + topic);
 }
+
+// Guides are docs-only and must never add prerequisites to the game manifest.
+const library = JSON.parse(read("../out/api/library"));
+for (const topicId of new Set(lessons.map(l => l.topicId))) {
+  const url = "/80-20/" + topicId;
+  assert.equal(library.filter(n => n.topicId === topicId && n.docsUrl === url).length, 1, url);
+  const guide = page(url);
+  const links = [...guide.matchAll(/href="(\/docs\/[^"]+#8020)"/g)];
+  assert.ok(links.length && guide.includes("Show the answer"), url);
+  for (const [, href] of links) {
+    assert.ok(lessons.some(l => l.topicId === topicId && l.docsUrl + "#8020" === href), href);
+    page(href);
+  }
+}

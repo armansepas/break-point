@@ -29,3 +29,10 @@ export function readPins(raw: string | null): string[] {
 export function togglePin(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
 }
+
+export function compareLabels(a: string, b: string) {
+  if (a === b) return 0;
+  if (a === "80/20") return -1;
+  if (b === "80/20") return 1;
+  return alphabetical(a, b);
+}
