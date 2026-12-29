@@ -21,7 +21,7 @@ Then scan `content/` for:
 - **Drafts:** `status: draft`, oldest first.
 - **Open conflicts:** `[!conflict]` callouts.
 - **Unchecked AI:** `[!ai]` blocks inside `verified` notes.
-- **Structure drift:** topics missing from `content/index.mdx`, notes missing from `_<Topic>.mdx`, oversized notes (> ~150 lines), missing `meta.json`.
+- **Structure drift:** topics missing from `content/index.mdx`, notes missing from `_<Topic>.mdx`, missing teaching sections, untested examples and orphaned practice, missing `meta.json`.
 - **Raw cleanup:** `content/raw/` files ingested > 30 days ago whose `content/sources/` note already holds origin + verbatim quotes.
 
 Present a compact checklist with counts, top 5 priorities first.

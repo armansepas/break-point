@@ -14,27 +14,27 @@ Follow `AGENTS.md` (trust, freshness, MDX rules, stable IDs, git). **Fetch the l
 ## Frontmatter & Stable ID contract
 
 Every lesson `.mdx` MUST have:
-- `id:` immutable slug (`<topic-slug>/<note-slug>`, e.g. `react/components-and-props`). **Never change `id:` once published** — Postgres progress and deep-links depend on it.
+- `id:` immutable slug (`<topic-slug>/<note-slug>`, e.g. `react/components-and-props`). **Never change `id:` once published** — SQLite/libSQL progress and deep-links depend on it.
 - `title:` exact human title (required by Fumadocs).
 - `description:` concise 1-sentence summary (used by Fumadocs SEO, cards, and search).
 - `type: concept` (or `howto`), `status: draft`, `sources:`, `created:`, `updated:`, `review_after:`, `generated_by:`, `levels:`, `aliases:`, `tags:`.
 
-## Shape: a ballpark, not a form
+## Write full chapters
 
-- **Backbone (always):** frontmatter → `[!abstract]` one-breath summary → core sections → `Related` and footnotes.
-- **Optional sections:** include only when they earn their place. Never pad.
-- **Scale with complexity:** tiny concept = 20–40 lines; normal = full template core; big = split into atomic lessons ordered in `_<Topic>.mdx`.
+Apply every part of [Teach a decision through several applications](../TEACHING.md#teach-a-decision-through-several-applications). Teach the mechanism, the alternatives and the failure investigation in the body of the chapter. Work from the current official reference and actual application code. Use the [enrichment review](../enrich/review.md) for single lessons too. No abbreviated lesson mode or line budget applies.
+
+For concept and how-to pages, retain the published `## 80/20` index excerpt and its `[^focus]` evidence. The static reading route extracts this paragraph. Include it alongside the complete chapter. Use informative headings and a small route through the chapter so readers can find the derivation, build, trade-offs and troubleshooting independently.
 
 ## Writing & MDX rules
 
 - **Story before API.** Open with a concrete scenario (who is building what, and what hurts). Reuse the topic's running example across notes.
 - **A picture wherever there's a shape.** Use Mermaid (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`). Never ASCII-art diagrams. Folder trees in `text` fences are fine.
 - **Diagrams are claims:** every diagram matches cited facts and carries a one-line caption with a footnote.
-- **No walls.** Paragraphs ≤ 3 lines, one idea per section, tables for comparisons, Obsidian callouts (`[!tip]`, `[!warning]`, `[!example]-`, `[!question]-`) — compiled automatically by `packages/content-sdk`.
+- **No walls.** Use readable paragraphs and headings for each decision, tables for comparisons, Obsidian callouts (`[!tip]`, `[!warning]`, `[!example]-`, `[!question]-`) — compiled automatically by `packages/content-sdk`.
 - **Real use, then pattern.** Trace the running example first, then extract the reusable **Pattern** with concise `//` comments on non-obvious lines. Collapse full files in `> [!example]- path`.
-- **Define terms on first use**, in one plain-English clause. Name every file path and why it lives there.
+- **Define terms on first use**, with an everyday explanation, a concrete input, its result and an exact learning link. Name every file path and why it lives there.
 - **MDX v3 safety:** escape literal `<` (`\<10ms`, `\<T>`) and bare `{` / `}` outside code fences and inline backticks. Use `{/* comment */}` instead of `%% ... %%` or `<!-- ... -->`. Registered JSX components (e.g. `<PracticeCta />`) are allowed when they add real interactive value.
-- **End with "Check yourself":** 2–3 collapsed `[!question]-` callouts.
+- **End with "Check yourself":** cover every central decision with an answered self-check and link the independent tasks.
 - **Cite** every factual claim (`[^n]` → `[[src …]]`). Model-added context goes in `> [!ai]` callouts.
 
 ## Levels

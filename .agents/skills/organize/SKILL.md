@@ -21,11 +21,11 @@ Follow `AGENTS.md`. Commit or stash pending work first so every structural chang
 | Signal | Operation |
 |---|---|
 | Two notes teach the same concept, or a stub (< 5 lines) belongs inside another | **Merge** (ask first) |
-| A note covers 2+ separately linkable concepts or exceeds ~150 lines (excluding cheatsheets/worked builds) | **Split** (ask first) |
+| An independent branch needs a separate learning path and the original chapter stays useful after extraction | **Split** (ask first) |
 | Same concept repeated across 2+ library topics | **Promote** to a shared topic (`React`, `Web Platform`, `TypeScript`) (ask first) |
 | Better topic fit or improved title | **Move / Rename** (keep `id:`, no need to ask) |
 | ≥ 3 notes need a missing topic | **New topic** |
-| Topic folder exceeds ~25 notes with 2 distinct sub-themes | **Split topic** into two sibling folders (never nest subfolders other than `Interview/`) (ask first) |
+| Two independently navigable subjects need distinct prerequisites and maps | **Split topic** into two sibling folders (never nest subfolders other than `Interview/`) (ask first) |
 
 ## Procedures
 

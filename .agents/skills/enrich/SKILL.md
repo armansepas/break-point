@@ -20,7 +20,7 @@ Follow `AGENTS.md` (trust, freshness, MDX safety, stable IDs, git) and load `les
 
 Scope can be a whole topic (`TypeScript`), a subtopic ("generics in TypeScript"), or a cross-topic theme ("middleware in Node and Hono"). If scope or level mix is unclear, run `grill-me` first.
 
-A topic name means the full subject by default. A starter, a workshop, the existing sidebar and the features used by Saffron are possible routes through it. None sets its boundary. Keep a short first route and build the full reference alongside it. For an explicitly narrow request, record the boundary and report completion only for that slice.
+A topic name means the full subject by default. A starter, a workshop, the existing sidebar and the features used by Saffron are possible routes through it. None sets its boundary. Keep published navigation working and write full chapters at every entry point. For an explicitly narrow request, record the boundary and report completion only for that slice.
 
 ## 1. Derive the syllabus independently
 
@@ -49,7 +49,14 @@ Maintain a **resumable coverage table** per topic in the topic map’s `## Cover
 
 Summarize by branch with missing decisions, evidence of shallow teaching, prerequisite repairs, planned lessons, practice and interview sets. Include the version checkpoint and any unresolved source gaps. For up to three notes state the plan briefly and execute. For larger work present the grouped map for approval before writing unless the human has already authorized the scope. Work in dependency order. Resolve genuine scope ambiguity with `grill-me`.
 
-## 4. Teach one decision at a time
+## 4. Build full chapters and teach one decision at a time
+
+Use [the chapter requirements](../TEACHING.md#teach-a-decision-through-several-applications) on **each lesson**. Work through the full body before attaching exercises. For every chapter record the application, changed constraint, competing design, discriminating evidence, tested result and unresolved branch. A practice pass is a separate milestone. Never relabel a practice pass as full source coverage.
+
+For a framework family, enumerate the official children before drafting. For example, open every Hono built-in middleware guide. For each middleware teach when it runs, what it reads and changes, what short-circuits, how order affects another layer, the deployment assumptions, a working integration, a failing input and the observable test. Account for adapter differences, third-party dependencies and when application-specific code is preferable. A link to the API index cannot teach an omitted child.
+
+For a whole vault, reconcile the curriculum’s missing subjects against existing maps, actual application imports, prerequisites and deployment tasks. Allocate independent ownership by subject when delegation is requested. Keep one integrator responsible for shared navigation, source reconciliation, executable checks and published IDs. Review the weakest new chapter in each branch before expanding the pattern. Reject repeated exercises with only renamed inputs, unexplained helpers and examples whose only evidence is a success status.
+
 
 1. Start with a person, a goal, a concrete input and an observable outcome. Use Saffron across subjects. Use an everyday analogy when it makes a first concept easier, then return to real data. Identify units, ownership and which facts are simulated.
 2. Show the smallest working example. Read unfamiliar syntax aloud. Trace the actual values in execution order, including intermediate state and what the customer sees. Explain each new term before relying on it.
