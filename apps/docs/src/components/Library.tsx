@@ -91,6 +91,7 @@ export function Library({
       const a = (e.target as Element).closest<HTMLAnchorElement>("article a");
       if (
         !a ||
+        a.hasAttribute("data-preview") || // LinkPreview owns these links.
         a.closest(".lesson-nav") ||
         a.origin !== location.origin ||
         a.pathname === location.pathname
