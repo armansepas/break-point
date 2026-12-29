@@ -1,21 +1,23 @@
 // Baku Psychoscript. Run from apps/game in a fresh session.
 // Model space is Blender Z up, forward +Y. Bake to a compact Y-up palette mesh.
-const iron = "243744",
-  brass = "e89b4a",
-  linen = "ffedbb",
-  light = "74ffec",
+const iron = "44494b",
+  brass = "bc8953",
+  linen = "d8c7a7",
+  light = "ffe5a7",
   red = "db5038",
-  blue = "287d87";
+  blue = "49706a";
 const library = {};
 let mesh;
 function model(name) {
   mesh = library[name] = { points: [], faces: [] };
 }
 function part(color, x, y, z, w, d, h, n = 8, taper = 1, angle = 0) {
-  if (!n) bpy.ops.mesh.primitive_cube_add({ size: 2 });
+  if (n === -1)
+    bpy.ops.mesh.primitive_uv_sphere_add({ segments: 16, ring_count: 10 });
+  else if (!n) bpy.ops.mesh.primitive_cube_add({ size: 2 });
   else
     bpy.ops.mesh.primitive_cone_add({
-      vertices: n,
+      vertices: n < 7 ? n : n * 2,
       radius1: 1,
       radius2: taper,
       depth: 2,
@@ -52,18 +54,42 @@ function part(color, x, y, z, w, d, h, n = 8, taper = 1, angle = 0) {
       mesh.faces.push([color, ids[0], ids[i - 1], ids[i]]);
   }
 }
+// Oilskin coat, diving hood, leather field pack and layered shoulder guards.
+const leather = "795238",
+  boots = "342d28",
+  seam = "a87a50";
 model("courier");
-part(red, 0, 0, 1.02, 1, 0.74, 1, 8, 0.62);
-part(iron, 0, 0, 1.67, 0.65, 0.64, 0.55, 10, 0.88);
-part(brass, 0, 0, 1.9, 0.77, 0.78, 0.26, 10, 0.62);
-part(light, 0, 0.305, 1.68, 0.45, 0.08, 0.11, 0);
-part(linen, 0, 0, 1.41, 0.83, 0.84, 0.19);
-part(iron, 0, -0.39, 1.08, 0.67, 0.36, 0.75, 0);
-part(brass, 0, -0.42, 1.25, 0.72, 0.36, 0.17, 0);
+part(red, 0, 0, 0.9, 0.61, 0.41, 0.54, 10, 0.74);
+part(red, 0, 0, 1.26, 0.48, 0.355, 0.42, 10, 1.19);
+part(leather, 0, 0, 1.04, 0.53, 0.41, 0.075, 10);
+part(boots, 0, 0, 1.54, 0.35, 0.32, 0.19, 10);
+part(leather, 0, -0.01, 1.723, 0.345, 0.39, 0.412, -1);
+part(red, 0, -0.078, 1.71, 0.37, 0.328, 0.44, -1);
+part(iron, 0, 0.135, 1.7, 0.283, 0.15, 0.27, -1);
+part(boots, 0, 0, 1.505, 0.496, 0.453, 0.105, 10, 1.04);
+part(linen, 0, 0, 1.548, 0.45, 0.427, 0.062, 10, 1.04);
+part(leather, 0, -0.231, 1.233, 0.422, 0.215, 0.485, 8, 0.95);
+part(boots, 0, -0.248, 1.38, 0.434, 0.235, 0.106, 8);
+part(seam, 0, -0.25, 1.432, 0.43, 0.24, 0.036, 8);
+part(leather, 0, -0.348, 1.185, 0.307, 0.087, 0.214, 0);
+part(boots, 0, -0.363, 1.254, 0.316, 0.07, 0.051, 0);
+part(brass, 0, -0.404, 1.218, 0.049, 0.018, 0.052, 0);
 for (const s of [-1, 1]) {
-  part(iron, s * 0.19, 0, 0.32, 0.28, 0.36, 0.65);
-  part(brass, s * 0.43, 0, 1.08, 0.25, 0.32, 0.61, 7, 1, s * 0.2);
-  part(iron, s * 0.5, 0, 0.74, 0.23, 0.26, 0.22);
+  part(boots, s * 0.121, 0, 0.64, 0.204, 0.237, 0.54, 9, 0.95, s * 0.041);
+  part(leather, s * 0.136, 0, 0.293, 0.156, 0.195, 0.463, 9, 1.27);
+  part(boots, s * 0.137, 0.046, 0.105, 0.177, 0.322, 0.194, -1);
+  part(boots, s * 0.135, 0.037, 0.044, 0.19, 0.317, 0.072, 8);
+  part(seam, s * 0.136, 0, 0.466, 0.196, 0.233, 0.049, 9);
+  part(red, s * 0.302, 0.003, 1.252, 0.174, 0.215, 0.43, 9, 1.17, -s * 0.11);
+  part(leather, s * 0.29, 0, 1.42, 0.236, 0.294, 0.189, -1);
+  part(boots, s * 0.332, 0.046, 0.963, 0.161, 0.188, 0.3, 9, 1.1);
+  part(leather, s * 0.333, 0.044, 1.057, 0.19, 0.21, 0.071, 8);
+  part(boots, s * 0.337, 0.072, 0.806, 0.135, 0.183, 0.209, -1);
+  part(seam, s * 0.17, -0.34, 1.23, 0.042, 0.039, 0.46, 0);
+  part(brass, s * 0.17, -0.364, 1.323, 0.06, 0.02, 0.052, 0);
+  part(brass, s * 0.074, 0.202, 1.739, 0.094, 0.03, 0.095, -1);
+  part(iron, s * 0.074, 0.218, 1.739, 0.072, 0.024, 0.073, -1);
+  part(leather, s * 0.226, -0.04, 0.981, 0.137, 0.245, 0.22, 0);
 }
 model("moth");
 part(iron, 0, 0, 0, 0.9, 0.98, 0.55, 8, 0.63);
@@ -74,18 +100,52 @@ for (const s of [-1, 1]) {
   part(blue, s * 0.48, 0, -0.19, 0.22, 0.55, 0.63, 5, 0.75, -s * 0.77);
 }
 model("beacon");
-for (const [z, w, h, c] of [
-  [0.5, 5, 1, iron],
-  [1.3, 4, 0.65, brass],
-  [3, 3, 3, blue],
-  [4.7, 4, 0.52, iron],
-  [6.2, 2.6, 2.5, light],
-  [7.6, 4, 0.42, brass],
+// Tapered cast iron watchtower with bolted ribs, gallery, lantern and copper finial.
+for (const [z, w, h, c, t] of [
+  [0.32, 5.2, 0.64, iron, 0.9],
+  [0.74, 4.7, 0.18, brass, 1],
+  [2.86, 4.43, 4.2, blue, 0.69],
+  [5.06, 3.52, 0.25, iron, 1.29],
+  [5.28, 4.76, 0.18, brass, 1],
+  [5.63, 3.08, 0.56, iron, 1],
+  [6.57, 2.85, 1.42, light, 1],
+  [7.34, 3.63, 0.19, iron, 1],
+  [7.97, 4.15, 1.14, blue, 0.24],
+  [8.67, 0.814, 0.38, brass, 0.34],
+  [9.48, 0.186, 1.4, iron, 0.2],
 ])
-  part(c, 0, 0, z, w, w, h);
-part(red, 0, 0, 9, 5, 5, 2.5, 8, 0.12);
-for (const s of [-1, 1]) part(iron, s * 1.58, 0, 5.9, 0.34, 0.38, 3.6);
-part(brass, 0, 0, 10.8, 0.21, 0.21, 2);
+  part(c, 0, 0, z, w, w, h, 16, t);
+for (let i = 0; i < 16; i++) {
+  const a = (i * Math.PI) / 8,
+    x = Math.cos(a),
+    y = Math.sin(a);
+  part(iron, 1.449 * x, 1.449 * y, 6.58, 0.107, 0.107, 1.47, 4);
+  part(iron, 2.27 * x, 2.27 * y, 5.856, 0.063, 0.063, 1.06, 4);
+  for (const h of [5.85, 6.35]) {
+    const begin = mesh.points.length;
+    part(iron, 0, 2.27 * Math.cos(Math.PI / 16), h, 0.916, 0.063, 0.068, 0);
+    const theta = a - Math.PI / 2 + Math.PI / 16;
+    for (let k = begin; k < mesh.points.length; k += 3) {
+      const u = mesh.points[k],
+        v = -mesh.points[k + 2];
+      mesh.points[k] = +(u * Math.cos(theta) - v * Math.sin(theta)).toFixed(3);
+      mesh.points[k + 2] = -(u * Math.sin(theta) + v * Math.cos(theta)).toFixed(
+        3,
+      );
+    }
+  }
+}
+for (let j = 0; j < 4; j++) {
+  const w = 4.45 - j * 0.344;
+  part(iron, 0, 0, 1.03 + j * 1.05, w, w, 0.108, 16);
+  part(brass, 0, 0, 1.1 + j * 1.05, w, w, 0.035, 16);
+}
+part(boots, 0, -2.04, 1.72, 1.38, 0.35, 2.68, 0);
+part(leather, 0, -2.234, 1.7, 1.19, 0.055, 2.4, 0);
+for (let j = -3; j <= 3; j++)
+  part(boots, j * 0.16, -2.27, 1.7, 0.014, 0.02, 2.39, 0);
+for (const j of [0.86, 2.47]) part(iron, 0, -2.292, j, 1.21, 0.063, 0.12, 0);
+part(brass, 0.39, -2.357, 1.54, 0.129, 0.108, 0.129, -1);
 model("skiff");
 part(iron, 0, 0, 0.35, 1.6, 4.7, 0.88, 8, 1.55);
 part(brass, 0, 0, 0.84, 2.55, 7.4, 0.13);
@@ -124,7 +184,7 @@ for (let i = 0; i < 4; i++) {
 }
 part(iron, 0, 3.96, 8, 1.45, 1.35, 1.35);
 // Brass sentinels share a chassis. Each shrine rebuilds its own silhouette.
-for (const [index, metal] of [brass, "a2d374", "b28aff", "f25e55"].entries()) {
+for (const [index, metal] of [brass, "879964", "89809d", "b94d34"].entries()) {
   model(["nautilus", "briar", "vesper", "meridian"][index]);
   part(iron, 0, 0, 1.15, 2.2, 1.55, 1.9, 7, 0.66);
   part(metal, 0, 0, 1.8, 2.35, 1.8, 0.35, 8, 0.88);
@@ -132,7 +192,59 @@ for (const [index, metal] of [brass, "a2d374", "b28aff", "f25e55"].entries()) {
   part(metal, 0, 0, 2.93, 1.81, 1.65, 0.36, 7, 0.58);
   part(red, 0, 0.72, 2.42, 1.16, 0.2, 0.18, 0);
   part(light, 0, 0.86, 1.36, 0.59, 0.34, 0.63, 6, 0.48);
+  for (let j = 0; j < 4; j++) {
+    part(
+      j % 2 ? iron : metal,
+      0,
+      0,
+      0.78 + j * 0.247,
+      2.12 - j * 0.115,
+      1.54 - j * 0.09,
+      0.204,
+      12,
+      0.96,
+    );
+    part(
+      brass,
+      0,
+      0,
+      0.86 + j * 0.247,
+      2.12 - j * 0.115,
+      1.54 - j * 0.09,
+      0.034,
+      12,
+    );
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6;
+    part(
+      brass,
+      0.424 * Math.cos(a),
+      0.868,
+      1.36 + 0.424 * Math.sin(a),
+      0.085,
+      0.09,
+      0.085,
+      6,
+    );
+  }
   for (const s of [-1, 1]) {
+    part(iron, s * 0.79, 0, 2.46, 0.33, 0.64, 0.72, -1);
+    part(brass, s * 0.6, 0.437, 2.46, 0.14, 0.14, 0.14, -1);
+    for (let j = 0; j < 4; j++)
+      part(brass, s * 1.44, 0.02, 0.716 + j * 0.194, 0.733, 0.766, 0.054, 9);
+    for (let j = 0; j < 3; j++)
+      part(
+        iron,
+        s * (1.284 + j * 0.18),
+        0.33,
+        0.239,
+        0.14,
+        0.435,
+        0.42,
+        7,
+        0.91,
+      );
     part(iron, s * 1.32, 0, 1.13, 0.68, 0.7, 1.24, 7, 0.9, s * 0.22);
     part(metal, s * 1.42, 0, 1.76, 0.96, 1, 0.78, 6, 0.45, s * 0.33);
     part(metal, s * 1.46, 0.15, 0.5, 0.7, 0.7, 0.74, 6, 1.25);

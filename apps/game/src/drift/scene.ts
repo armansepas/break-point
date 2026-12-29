@@ -1,4 +1,5 @@
 import * as T from "three";
+import { coast, fir } from "./materials";
 import { hunts, type Weapon } from "./hunts";
 import { atlas, crew } from "./atlas";
 import {
@@ -59,6 +60,19 @@ function bake(data: Asset, coat?: string) {
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
+  const uv = [];
+  const normal = geometry.attributes.normal;
+  for (let i = 0; i < positions.length; i += 3) {
+    const axis = i / 3;
+    const x = Math.abs(normal.getX(axis)),
+      y = Math.abs(normal.getY(axis)),
+      z = Math.abs(normal.getZ(axis));
+    uv.push(
+      positions[i + (x > z ? 2 : 0)] * 0.68,
+      positions[i + (y > Math.max(x, z) ? 2 : 1)] * 0.68,
+    );
+  }
+  geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   return geometry;
 }
 export function explore(
@@ -72,6 +86,8 @@ export function explore(
     antialias: true,
     powerPreference: "high-performance",
   });
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(61, 1, 0.1, 1200);
@@ -85,10 +101,10 @@ export function explore(
     }
   });
   resize.observe(canvas);
-  scene.fog = new T.FogExp2(0xffe6c5, 0.0046);
-  scene.background = new T.Color(0xffe6c5);
-  scene.add(new T.HemisphereLight(0xfff6de, 0x96a3ca, 1.55));
-  const sun = new T.DirectionalLight(0xffe2b6, 2.65);
+  scene.fog = new T.FogExp2(0xc7cfd0, 0.006);
+  scene.background = new T.Color(0xc7cfd0);
+  scene.add(new T.HemisphereLight(0xd8e8f4, 0x998575, 1.18));
+  const sun = new T.DirectionalLight(0xffedcf, 2.12);
   sun.position.set(-90, 100, 45);
   scene.add(sun, sun.target);
   // Cache the static island shadow map. Dynamic actors use contact shadows.
@@ -109,38 +125,32 @@ export function explore(
   sun.shadow.normalBias = 0.13;
   sun.shadow.bias = -0.0004;
   let lit: Island | undefined;
-  const sky = new T.Mesh(
-    new T.SphereGeometry(850, 32, 16),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      vertexShader:
-        "varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `varying vec3 v;
- void main(){vec3 n=normalize(v);float h=max(n.y,0.);
- float d=distance(n,normalize(vec3(-.52,.32,-1.)));
- vec3 sky=mix(vec3(1.,.80,.59),vec3(.095,.50,.78),smoothstep(0.,.59,h));
- gl_FragColor=vec4(sky+vec3(1.,.73,.31)*(.25*exp(-5.*d)+1.-smoothstep(.058,.061,d)),1.);
- #include <colorspace_fragment>
- }`,
-    }),
-  );
-  scene.add(sky);
-  const water = new T.Mesh(
-    new T.PlaneGeometry(3400, 3400),
-    new T.MeshPhongMaterial({ color: 0x208e9e, shininess: 65 }),
-  );
+  const palette = coast(scene);
+  const water = new T.Mesh(new T.PlaneGeometry(3400, 3400), palette.sea);
   water.rotation.x = -Math.PI / 2;
   scene.add(water);
-  const block = new T.BoxGeometry(),
-    rock = new T.DodecahedronGeometry(1),
-    spire = new T.ConeGeometry(1, 1, 7),
-    pole = new T.CylinderGeometry(1, 1, 1, 8);
-  const base = new T.MeshStandardMaterial({ flatShading: true });
-  const painted = new T.MeshStandardMaterial({
+  const masonry = new T.BoxGeometry(),
+    beam = new T.BoxGeometry(),
+    slate = new T.BoxGeometry(),
+    pine = fir();
+  const boughs = new T.MeshStandardMaterial({
+    side: T.DoubleSide,
     vertexColors: true,
-    flatShading: true,
+    roughness: 1,
   });
+  const result = new Map<T.BufferGeometry, T.Material>([
+    [masonry, palette.wall],
+    [beam, palette.wood],
+    [slate, palette.roof],
+    [pine, boughs],
+  ]);
+  const block = new T.BoxGeometry(),
+    rock = new T.IcosahedronGeometry(1, 1),
+    spire = new T.ConeGeometry(1, 1, 7),
+    pole = new T.CylinderGeometry(1, 1, 1, 20);
+  result.set(rock, palette.stone);
+  const base = new T.MeshStandardMaterial({ roughness: 0.8 });
+  const painted = palette.metal;
   const models = Object.fromEntries(
     Object.entries(assets).map(([k, v]) => [k, bake(v)]),
   );
@@ -159,10 +169,11 @@ export function explore(
     sy = sx,
     sz = sx,
     ry = 0,
+    rz = 0,
   ) {
     temp.position.set(x, y, z);
     temp.scale.set(sx, sy, sz);
-    temp.rotation.set(0, ry, 0);
+    temp.rotation.set(0, ry, rz);
     temp.updateMatrix();
     if (!batches.has(g)) batches.set(g, []);
     batches
@@ -201,15 +212,20 @@ export function explore(
                 ? "cfaa74"
                 : a.ground),
       );
-      colors.push(...shade.multiplyScalar(0.8 + rand() * 0.27).toArray());
+      colors.push(
+        ...shade
+          .lerp(new T.Color(0xeef0e2), 0.45)
+          .multiplyScalar(1.8 + rand() * 0.24)
+          .toArray(),
+      );
     }
     terrain.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
     terrain.computeVertexNormals();
-    const land = new T.Mesh(terrain, painted);
+    const land = new T.Mesh(terrain, palette.turf);
     land.receiveShadow = true;
     group.add(land);
     add(models.beacon, "ffffff", a.x, 6, a.z, 1);
-    add(pole, "b67c44", a.x, 6.08, a.z, 5, 0.2, 5);
+    add(pole, "62594c", a.x, 6.08, a.z, 5, 0.2, 5);
     const signal = new T.Mesh(
       pole,
       new T.MeshBasicMaterial({
@@ -218,7 +234,7 @@ export function explore(
         depthWrite: false,
       }),
     );
-    signal.scale.set(0.48, 72, 0.48);
+    signal.scale.set(0.105, 72, 0.105);
     signal.position.set(a.x, 46, a.z);
     signals.push(signal);
     group.add(signal);
@@ -227,14 +243,27 @@ export function explore(
     flag.position.set(a.x + 2, 17.5, a.z);
     flags.push(flag);
     group.add(flag);
-    const pond = new T.Mesh(
-      pole,
-      new T.MeshPhongMaterial({
-        color: 0x45c9cf,
-        transparent: true,
-        opacity: 0.78,
-      }),
-    );
+    // The landing stays in place when the pumps empty the basin.
+    for (let k = 0; k < 27; k++) {
+      add(
+        beam,
+        k % 3 === 0 ? "b69e82" : "c2aa8d",
+        a.x,
+        6.225,
+        a.z + 2.55 + k * 0.43,
+        k >= 13 ? 9.2 : 3.5,
+        0.18,
+        0.412,
+      );
+    }
+    for (const side of [-1, 1])
+      for (let k = 0; k < 6; k++) {
+        const x = a.x + side * (k < 3 ? 1.69 : 4.53),
+          z = a.z + 2.9 + k * 1.93;
+        add(pole, "5a4534", x, 6.39, z, 0.134, 1.23, 0.134);
+        add(pole, "958168", x, 6.96, z, 0.15, 0.104, 0.15);
+      }
+    const pond = new T.Mesh(pole, palette.sea);
     pond.position.set(a.x, 6.16, a.z);
     pond.scale.set(12, 0.08, 12);
     flood.push(pond);
@@ -250,9 +279,9 @@ export function explore(
     for (const f of files.filter((f) => f.region === a.id)) {
       const y = height(a, f.x, f.z);
       const h = 3 + Math.min(f.imports.length * 1.2, 12);
-      add(block, "344550", f.x, y + h / 2 - 1, f.z, 2.8, h + 2, 2.8);
-      add(block, "78ffed", f.x, y + h - 0.46, f.z, 3, 0.48, 3);
-      add(spire, "d98941", f.x, y + h + 1.5, f.z, 2.5, 3, 2.5);
+      add(masonry, "c6bfad", f.x, y + h / 2 - 1, f.z, 2.8, h + 2, 2.8);
+      add(block, "e2ba78", f.x, y + h - 0.46, f.z, 3, 0.48, 3);
+      add(spire, "4b4e4b", f.x, y + h + 1.5, f.z, 2.5, 3, 2.5);
     }
     // The regional skyline is visible from the water before the station comes into view.
     const crown = [
@@ -353,33 +382,104 @@ export function explore(
         add(models.mill, "ffffff", x, y, z, 1.1);
         continue;
       }
-      const h = 3 + rand() * 5 + (i % 4) * 1.1;
-      add(
-        block,
-        i % 3 === 0 ? "ebc698" : "f5dcb3",
-        x,
-        y + h / 2 - 1,
-        z,
-        5,
-        h + 2,
-        5,
-      );
-      add(
-        spire,
-        ["ac4636", "296370", "c17d36"][i % 3],
-        x,
-        y + h + 1.9,
-        z,
-        4.8,
-        4,
-        4.8,
-      );
-      add(block, "34414d", x, y + h - 0.55, z, 5.2, 0.36, 5.2);
-      add(block, "995533", x + 1.6, y + h + 1.5, z, 1, 4, 1);
-      for (const side of [-1, 1]) {
-        add(block, "324a53", x + side * 2.51, y + 1.3, z, 0.1, 2.6, 1.4);
-        add(block, "3a636c", x, y + h - 1.6, z + side * 2.51, 1.6, 1.1, 0.1);
+      const floors = rand() > 0.53 ? 2 : 1;
+      const h = 3.1 * floors;
+      // Local X runs across the gable. Rotate each doorway toward the station.
+      const yaw = Math.atan2(a.x - x, a.z - z);
+      function place(
+        g: T.BufferGeometry,
+        color: string,
+        u: number,
+        v: number,
+        w: number,
+        width: number,
+        high: number,
+        depth: number,
+        tilt = 0,
+      ) {
+        add(
+          g,
+          color,
+          x + Math.cos(yaw) * u + Math.sin(yaw) * w,
+          y + v,
+          z - Math.sin(yaw) * u + Math.cos(yaw) * w,
+          width,
+          high,
+          depth,
+          yaw,
+          tilt,
+        );
       }
+      place(masonry, "e5d8bc", 0, h / 2 - 0.7, 0, 5, h + 1.4, 6);
+      place(masonry, "9f9c96", 1.4, h + 1.25, -1.6, 0.74, 2.9, 0.78);
+      place(beam, "9e836b", 0, h + 0.15, 0, 0.35, 0.38, 6.65);
+      for (let k = 0; k < 10; k++)
+        place(
+          beam,
+          "beafa2",
+          0,
+          h + 0.09 + 0.182 * k,
+          0,
+          5 - 0.49 * k,
+          0.19,
+          5.99,
+        );
+      for (const side of [-1, 1]) {
+        place(
+          slate,
+          "cecbbe",
+          side * 1.39,
+          h + 0.85,
+          0,
+          3.62,
+          0.18,
+          6.74,
+          -side * 0.644,
+        );
+        place(beam, "84654a", side * 2.43, h * 0.5, 3.02, 0.19, h, 0.18);
+        place(
+          beam,
+          "b59477",
+          side * 1.39,
+          h + 0.78,
+          3.34,
+          3.62,
+          0.19,
+          0.15,
+          -side * 0.644,
+        );
+        for (let f = 0; f < floors; f++) {
+          const v = 1.65 + 3.1 * f;
+          place(beam, "aa9780", side * 1.54, v, 3.04, 1.11, 1.63, 0.15);
+          place(
+            block,
+            j % 3 === 1 ? "dda758" : "384347",
+            side * 1.54,
+            v,
+            3.13,
+            0.88,
+            1.37,
+            0.05,
+          );
+          place(beam, "b2a485", side * 1.54, v, 3.18, 0.08, 1.42, 0.05);
+          place(beam, "b2a485", side * 1.54, v, 3.18, 0.93, 0.08, 0.05);
+          place(beam, "a79783", side * 1.54, v - 0.81, 3.14, 1.29, 0.11, 0.32);
+          for (const end of [-1, 1])
+            place(
+              block,
+              "303638",
+              side * 2.52,
+              v,
+              end * 1.69,
+              0.08,
+              1.38,
+              0.85,
+            );
+        }
+      }
+      place(beam, "b19370", 0, 1.2, 3.06, 1.22, 2.4, 0.2);
+      place(beam, "897967", 0, 2.43, 3.22, 1.56, 0.2, 0.62);
+      place(masonry, "ded1b7", 0, 0.09, 3.43, 1.68, 0.18, 0.9);
     }
     for (let j = 0; j < 282; j++) {
       const t = rand() * Math.PI * 2,
@@ -408,27 +508,15 @@ export function explore(
         );
       } else if (r > 28 && j % 3 !== 0) {
         add(pole, "64453a", x, y + 1.5 * s, z, 0.28 * s, 4 * s, 0.28 * s);
-        const gold = (i + j) % 5 === 0;
         add(
-          spire,
-          gold ? "c86e36" : "1b544c",
+          pine,
+          j % 3 ? "456143" : "596341",
           x,
-          y + 3.6 * s,
+          y,
           z,
-          1.68 * s,
-          4.9 * s,
-          1.68 * s,
-          t,
-        );
-        add(
-          spire,
-          gold ? "ecab43" : "32816a",
-          x,
-          y + 5.2 * s,
-          z,
-          1.25 * s,
-          4.1 * s,
-          1.25 * s,
+          2.46 * s,
+          8.63 * s,
+          2.46 * s,
           t,
         );
       } else
@@ -446,7 +534,7 @@ export function explore(
     for (const [g, items] of batches) {
       const mesh = new T.InstancedMesh(
         g,
-        g.hasAttribute("color") ? painted : base,
+        result.get(g) ?? (g.hasAttribute("color") ? painted : base),
         items.length,
       );
       items.forEach((item, k) => {
@@ -472,35 +560,6 @@ export function explore(
     });
     scene.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), railMat));
   }
-  const clouds = new T.InstancedMesh(
-    rock,
-    new T.MeshBasicMaterial({ color: 0xfff4dc, fog: false }),
-    96,
-  );
-  for (let i = 0; i < 96; i++) {
-    const t = Math.floor(i / 4) * 2.4;
-    temp.position.set(
-      Math.cos(t) * 360 + rand() * 65,
-      55 + Math.sin(t * 12) * 34 + rand() * 8,
-      Math.sin(t) * 360,
-    );
-    temp.scale.set(rand() * 42 + 15, rand() * 10 + 4, 25);
-    temp.updateMatrix();
-    clouds.setMatrixAt(i, temp.matrix);
-  }
-  scene.add(clouds);
-  const waves = new T.InstancedMesh(
-    block,
-    new T.MeshBasicMaterial({ color: 0x9eddd2 }),
-    900,
-  );
-  for (let i = 0; i < 900; i++) {
-    temp.position.set(rand() * 600 - 300, 0.07, rand() * 600 - 300);
-    temp.scale.set(1 + rand() * 5, 0.04, 0.25);
-    temp.updateMatrix();
-    waves.setMatrixAt(i, temp.matrix);
-  }
-  scene.add(waves);
   const actor = (geo: T.BufferGeometry) => {
     const m = new T.Mesh(geo, painted);
     scene.add(m);
@@ -521,10 +580,7 @@ export function explore(
   // The combat deck floats above the current station. The courier never moves in the save.
   const deck = new T.Group();
   scene.add(deck);
-  const platform = new T.Mesh(
-    pole,
-    new T.MeshStandardMaterial({ color: 0x254652 }),
-  );
+  const platform = new T.Mesh(pole, palette.wall);
   platform.scale.set(10, 0.55, 10);
   platform.position.y = -0.3;
   deck.add(platform);
@@ -646,6 +702,13 @@ export function explore(
       boat.rotation.y = hero.rotation.y;
       y = boat.position.y + 0.84;
     } else if (!state.ride) y = Math.max(0.05, y);
+    const landingHeight = (x: number, z: number) =>
+      z - a.z >= 2.32 &&
+      z - a.z < 14 &&
+      Math.abs(x - a.x) < (z - a.z > 7.9 ? 4.6 : 1.75)
+        ? 6.32
+        : 0;
+    if (!atSea && !state.ride) y = Math.max(y, landingHeight(p.x, p.z));
     hero.position.set(
       p.x,
       y + (moving && !atSea ? Math.abs(Math.sin(clock * 12)) * 0.17 : 0),
@@ -666,7 +729,11 @@ export function explore(
       const angle = yaw + (j ? 1.17 : -1.17),
         x = p.x - Math.sin(angle) * 3.8,
         z = p.z + Math.cos(angle) * 3.8;
-      friend.position.set(x, Math.max(0.1, height(a, x, z)), z);
+      friend.position.set(
+        x,
+        Math.max(0.1, height(a, x, z), landingHeight(x, z)),
+        z,
+      );
       friend.rotation.y = -yaw;
     });
     drones.forEach((d, j) => {
@@ -682,7 +749,7 @@ export function explore(
     });
     districts.forEach((group, i) => {
       const island = atlas[i];
-      group.visible = distance(p, island) < 520;
+      group.visible = distance(p, island) < 430;
       const count = island.jobs.filter((job) =>
         state.earned.includes(job.mark),
       ).length;
@@ -704,7 +771,7 @@ export function explore(
       state.goal.z,
     );
     marker.rotation.y = clock;
-    const r = state.ride ? 16 : atSea ? 13 : 10;
+    const r = state.ride ? 16 : atSea ? 13 : 7.6;
     const backX = -Math.sin(yaw) * r,
       backZ = Math.cos(yaw) * r;
     const cameraY = Math.max(
@@ -767,13 +834,7 @@ export function explore(
       camera.position.set(p.x + offset, 134.5, p.z + (narrow ? 16 : 12));
       camera.lookAt(p.x + offset, 130 + (narrow ? -3.1 : 1.6), p.z);
     }
-    sky.position.copy(camera.position);
-    clouds.position.set(p.x + Math.sin(clock * 0.02) * 30, 0, p.z);
-    waves.position.set(
-      Math.round(p.x / 100) * 100,
-      Math.sin(clock * 2) * 0.045,
-      Math.round(p.z / 100) * 100,
-    );
+    palette.phase.value = clock;
     if (lit !== a) {
       lit = a;
       sun.position.set(a.x - 90, 100, a.z + 45);
@@ -797,6 +858,7 @@ export function explore(
         if (o instanceof T.InstancedMesh) o.dispose();
       }
     });
+    palette.dispose();
     sun.shadow.dispose();
     renderer.dispose();
   };
