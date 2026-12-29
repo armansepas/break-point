@@ -31,7 +31,7 @@ For concept and how-to pages, retain the published `## 80/20` index excerpt and 
 - **A picture wherever there's a shape.** Use Mermaid (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`). Never ASCII-art diagrams. Folder trees in `text` fences are fine.
 - **Diagrams are claims:** every diagram matches cited facts and carries a one-line caption with a footnote.
 - **No walls.** Use readable paragraphs and headings for each decision, tables for comparisons, Obsidian callouts (`[!tip]`, `[!warning]`, `[!example]-`, `[!question]-`) — compiled automatically by `packages/content-sdk`.
-- **Real use, then pattern.** Trace the running example first, then extract the reusable **Pattern** with concise `//` comments on non-obvious lines. Collapse full files in `> [!example]- path`.
+- **Real use, then pattern.** Trace the running example first, then extract the reusable **Pattern** with explanatory `//` comments on non-obvious lines. Collapse full files in `> [!example]- path`.
 - **Define terms on first use**, with an everyday explanation, a concrete input, its result and an exact learning link. Name every file path and why it lives there.
 - **MDX v3 safety:** escape literal `<` (`\<10ms`, `\<T>`) and bare `{` / `}` outside code fences and inline backticks. Use `{/* comment */}` instead of `%% ... %%` or `<!-- ... -->`. Registered JSX components (e.g. `<PracticeCta />`) are allowed when they add real interactive value.
 - **End with "Check yourself":** cover every central decision with an answered self-check and link the independent tasks.
@@ -39,7 +39,7 @@ For concept and how-to pages, retain the published `## 80/20` index excerpt and 
 
 ## Levels
 
-Follow `AGENTS.md`: blend `junior`, `mid`, and `senior` naturally in one cohesive lesson. Never split or reorder by level. Tag elevated sections/paragraphs inline with `#level/mid` or `#level/senior` (rendered as `<LevelBadge />` in Fumadocs). Never mix `nerd` content into lessons — add candidate subjects as plain text in `_<Topic>.mdx`'s **Nerd corner**.
+Follow `AGENTS.md`: blend `junior`, `mid`, and `senior` naturally in one cohesive lesson. Never split or reorder by level. Tag elevated sections/paragraphs inline with `#level/mid` or `#level/senior` (rendered as `<LevelBadge />` in Fumadocs). Explain internals and advanced failure modes in the chapter. Reserve separate `levels: [nerd]` notes for explicit requests.
 
 ## Verify
 

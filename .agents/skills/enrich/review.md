@@ -26,3 +26,23 @@ Open the debugging exercise first. Follow the first unfamiliar operation to its 
 ## What evidence would change the verdict?
 
 Record the failing input, missing source branch or broken teaching path in the corresponding row. After repair, rerun the check and record where the reader can verify the result. For a passing row, remove its exercise mentally. If the same evidence would still pass, the review missed the practice requirement.
+
+## Follow one operation through an application
+
+Use this as a worked example of the depth expected for a single operation. Verify the contracts against the current official documentation for the versions taught. Derive an equally specific set of decisions for other subjects.
+
+### Sending a POST with fetch
+
+- **Start with bytes.** A reader enters two tickets. Follow the click through a form, URL, method, headers, encoded body, server parser, validation, stored record and screen. Show both sides running locally. Inspect the actual exchange. Change the content type, send a missing field and return an empty success response. Explain each result.
+- **Change the product.** Submit a JSON reservation, upload a receipt with multipart form data, send a URL-encoded form and run a read-only search with a complex body. Explain what the browser supplies, which bytes arrive, what can be replayed and why the same method has different business consequences. Compare a native form, a JavaScript client and a server-side call under the same requirement.
+- **Change the boundary.** Move from same-origin to a separate service. Trace preflight, credential policy, authorization, validation, redirects and secret ownership. Compare a browser report with server observations. Keep privileged credentials on the server.
+- **Break the response.** Distinguish transport rejection, HTTP errors, invalid JSON, an empty body, a consumed stream and cancellation after headers. Show a slow reader, partial output and cleanup. Provide decision-specific UI states and tests.
+- **Lose the acknowledgement.** Reproduce double submit, concurrent tabs and a disconnect after commit. Count attempts and durable writes separately. Compare safe retries, reconciliation and a refusal to replay. Demonstrate key scoping, payload mismatch, expiry and recovery using disposable data.
+
+### Follow that request through Next.js
+
+Start with a concrete journey such as opening a linked product, reading stock, reserving one, and returning to the list. Implement and compare the relevant paths through a Server Component, client interaction, Route Handler and Server Action. Show where each runs, which network hops occur, and how the decision changes for an external client. Use the installed router, version, runtime and configuration explicitly.
+
+Trace data retrieval, parallel versus dependent reads, streaming with loading boundaries, navigation and prefetch. Show what appears first and what happens when one dependency stalls or fails. Separate request deduplication, persistent data, rendered output, browser HTTP caching and client navigation state where applicable. For each identify the owner, key, lifetime, invalidation mechanism and observable evidence. Test a cold load, warm navigation, back/forward, mutation, another viewer and a fresh session. Compare refresh with targeted invalidation. Include personalized data, stale reads after success, a deployment constraint, error recovery and a production build check. Tie together the visible UI, request log and stored rows.
+
+A single successful snippet plus links to caching and streaming fails. The reader must see them interact. Verify each meaningful combination, record unsupported or untested paths, and use the same approach for other subjects without forcing web-specific examples into them.
