@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   alphabetical,
+  compareLabels,
   byTitle,
   noteLabel,
   readPins,
@@ -40,4 +41,9 @@ test("topic and interview pins persist separately and unpin independently", () =
 test("rejects malformed pin storage instead of treating it as an empty list", () => {
   for (const value of ["broken", "{}", "[42]"])
     assert.throws(() => readPins(value));
+});
+
+test("80/20 always comes before numbered and alphabetic lessons", () => {
+  assert.deepEqual(["Z", "3 Changes", "80/20", "A"].sort(compareLabels),
+    ["80/20", "3 Changes", "A", "Z"]);
 });

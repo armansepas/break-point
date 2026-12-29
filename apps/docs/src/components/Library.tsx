@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { PinButton, Pinned, Pins, useLibraryPins } from "./Pins";
-import { alphabetical, byTitle, noteLabel } from "@/lib/library-items";
+import { compareLabels, byTitle, noteLabel } from "@/lib/library-items";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
@@ -287,11 +287,11 @@ export function Library({
                 <div className="files">
                   {notes
                     .filter((n) => n.topicId === t.id)
-                    .sort((a, b) => alphabetical(noteLabel(a, t), noteLabel(b, t)))
+                    .sort((a, b) => compareLabels(noteLabel(a, t), noteLabel(b, t)))
                     .map((n) => (
                       <div className="pin-row" key={n.id}>
                         <a href={n.docsUrl} aria-current={note?.id === n.id ? "page" : undefined}>
-                          <span>{noteLabel(n, t)}</span>
+                          <span className={n.docsUrl.startsWith("/80-20/") ? "essentials-label" : undefined}>{noteLabel(n, t)}</span>
                         </a>
                         <PinButton id={pinId(n)} title={n.title} />
                       </div>
