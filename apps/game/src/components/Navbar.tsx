@@ -7,6 +7,7 @@ import { signOut } from "@/lib/auth-client";
 import { docs } from "@/lib/world";
 import type { UserDashboardState } from "@/lib/progress-service";
 import { createContext, useContext } from "react";
+import { GameFrame } from "./GameFrame";
 import { modeFor } from "./Modes";
 export const Player = createContext<string | undefined>(undefined);
 export const Profile = createContext<UserDashboardState | null | undefined>(
@@ -91,7 +92,7 @@ export function Navbar({ children }: { children: React.ReactNode }) {
               {[
                 ["/play", "All games"],
                 ["/", "Home"],
-                ...(mode ? [[mode.path, mode.name]] : []),
+
 
                 ["/progress", "Progress"],
                 ["/quests", "Journal"],
@@ -103,7 +104,7 @@ export function Navbar({ children }: { children: React.ReactNode }) {
                     (
                       url === "/"
                         ? path === "/" || path.startsWith("/journeys")
-                        : path.startsWith(url)
+                        : path.startsWith(url) || (url === "/play" && !!mode)
                     )
                       ? "page"
                       : undefined
@@ -142,7 +143,7 @@ export function Navbar({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        {children}
+        {mode ? <GameFrame key={path} mode={mode}>{children}</GameFrame> : children}
       </Player.Provider>
     </Profile.Provider>
   );

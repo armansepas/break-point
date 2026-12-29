@@ -1,4 +1,5 @@
 "use client";
+import {GameTools} from "@/components/GameFrame";
 import { useState } from "react";
 import { Experiment } from "./Experiment";
 import { Workshop, RouteMap, type Library } from "./Workshop";
@@ -52,10 +53,10 @@ export function Archive({
   }
   return (
     <main className="city">
-      <div className="encounter">
+      <div className="archive">
         <div className="encounter-body c-card">
-          <a href="/world">← Driftline</a> · <a href="/progress">Progress</a>
-          <h2>Exercise archive</h2>
+          <GameTools><a href="/world">Return to world</a></GameTools>
+          <h1>Exercise archive</h1>
           <p>{status}</p>
           <div className="c-row">
             <button onClick={() => set("map")}>Workshops</button>

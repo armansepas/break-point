@@ -1,4 +1,5 @@
 "use client";
+import {GameTools} from "@/components/GameFrame";
 
 import { useEffect, useState } from "react";
 import { BookOpen, Download, Feather, RotateCcw } from "lucide-react";
@@ -124,7 +125,7 @@ export default function Mistakes() {
   </main>;
   if (!book) return <main className="wrap py-16" role="status">Opening your notebook…</main>;
   if (retry) return <main hidden={checking} className="mx-auto max-w-5xl px-5 py-10">
-    <a className="mb-6 block text-amber-200" href="/mistakes">← Return to your notebook</a>
+    <GameTools><a href="/mistakes">Return to notebook</a></GameTools>
     <PracticeSession title="Second chances" expectedOwner={book.owner} challenges={retry}/>
   </main>;
 
@@ -138,6 +139,7 @@ export default function Mistakes() {
   const button = "inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 text-sm hover:border-amber-200";
   return (
     <main hidden={checking} className="mx-auto max-w-4xl px-5 py-12">
+      <GameTools><a href="/review">Daily review</a></GameTools>
       <div className="eyebrow"><Feather size={16}/> Personal journal</div>
       <h1 className="mt-4 text-5xl tracking-tight text-amber-50 sm:text-6xl" style={{fontFamily:"var(--serif)"}}>Book of Mistakes</h1>
       <p className="mt-3 text-sm leading-6 text-slate-400">

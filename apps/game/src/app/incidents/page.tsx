@@ -1,4 +1,5 @@
 "use client";
+import {GameTools} from "@/components/GameFrame";
 
 import { Player } from "@/components/Navbar";
 import { useState, useContext, useEffect } from "react";
@@ -63,10 +64,9 @@ export default function Incident() {
     "Prevention: " + note.trim() + "\n";
   return (
     <main className="incident wrap">
-      <div className="flex flex-wrap justify-between gap-3 font-mono text-xs">
-        <span>ON-CALL SIMULATOR</span>
+      <div className="eyebrow">
         <span className={resolved ? "healthy" : "alert"}>
-          ● INC-042 · {resolved ? "RESOLVED" : "P1 / CHECKOUT"}
+          INC-042 · {resolved ? "Resolved" : "P1 / Checkout"}
         </span>
       </div>
       <h1>One dinner, two charges</h1>
@@ -83,7 +83,7 @@ export default function Incident() {
           </div>
           <pre>{evidence[source].join("\n")}</pre>
           <p>In this simulation the provider saves a receipt under a key. Sending the same payment with that key returns the receipt without charging again.</p>
-          <a href={docs + "/docs/Saffron/Saffron%20Payment%20and%20Refund%20Lifecycle"} target="_blank" rel="noreferrer">Field guide · Payments and refunds ↗</a>
+          <GameTools><a href={docs + "/docs/Saffron/Saffron%20Payment%20and%20Refund%20Lifecycle"} target="_blank" rel="noreferrer">Payments and refunds ↗</a></GameTools>
         </section>
         <section>
           {stage === 0 && <>
