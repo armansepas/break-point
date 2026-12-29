@@ -4,7 +4,7 @@ title: "TypeScript Inference and Literal Types"
 description: "TypeScript infers most types from the values and the context around them, so you annotate far less than you'd think. The one surprise is widening: let x = \"open\" is string, not \"open\", because the value could change."
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -131,6 +131,48 @@ console.log(label(read(false)));
 
 Continue with [[TypeScript satisfies and as const]].
 
+## Keep a button step precise while letting the count change
+
+A minus button sends exactly `-1`, a plus sends `1`, and the resulting count can reach 17. The step has two allowed values. Giving the count that same restriction would break an ordinary second tap.[^workbench]
+
+In `apps/docs/src/app/saffron/page.tsx`, find `([-1, 1] as const).map`. The list supplies a type for the [[Programming Fundamentals First Words#Callback|function called on each element]]. Compare three ways to supply that information in [[_TypeScript#Run the examples|dish.ts]].
+
+```ts
+type Step = -1 | 1
+const change = (by: Step) => 2 + by
+const ordinary = [-1, 1]
+const fixed = [-1, 1] as const
+const editable: Step[] = [-1, 1]
+editable.push(1)
+console.log(fixed.map(change), editable.map(change))
+ordinary.push(4)
+console.log(ordinary.map(by => 2 + by))
+if (false) {
+  // @ts-expect-error ordinary elements might include 4
+  ordinary.map(change)
+}
+```
+
+Expect `[1, 3]`, `[1, 3, 3]` and `[1, 3, 6]`. Each calculation starts from two. The list name cannot be rebound, but the ordinary list accepts new numbers. Remove just the push of four and the rejected call still fails. The element type was selected at creation. The explicit `Step[]` allows editing within the rule. The fixed tuple remembers even the order.
+
+#level/senior In a volume slider, dragging from 2 to 6 legitimately adds four. A type assertion pretending four is a button step leaves four in the calculation. Give dragging its own operation with a checked target volume. A stored target of 6 can be replayed twice and still ends at 6. Two relative increases of four end at 10. The interaction determines which value the program should remember.
+
+### Configure a retry schedule
+
+A worker waits 1 or 5 seconds. Build an editable list allowing repetitions. A copied list from `const source = [1, 5]` fails a check before anyone edits it. Explain why and change the design when the first delay must always be one.
+
+> [!tip]- Inspect the element
+> Ask whether `source.push(9)` would compile.
+
+> [!tip]- Inspect the position
+> A union limits each value independently. Which type also records the first position?
+
+> [!success]- Worked answer
+> Write `const delays: (1 | 5)[] = [1, 5]` at creation. Appending 5 works and 9 fails. Copying an existing number array retains the wider element type. For the fixed first slot accept `readonly [1, ...(1 | 5)[]]`, which rejects an empty list and a leading 5. See [[TypeScript Tuples and Rest Parameters#Keep each argument in its position|positions and repetition]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Draw the allowed states
 
 A receipt starts as pending and can become paid. A variable that accepts only pending is too narrow. Specify a type that permits the transition and rejects a misspelling.
@@ -191,6 +233,8 @@ The app must also support GET later. Would permanently fixing the property to PO
 [^4]: [[src 2026-11-29 typescript docs]]: handbook Everyday Types (`noImplicitAny`)
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

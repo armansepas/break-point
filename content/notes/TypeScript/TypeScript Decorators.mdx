@@ -4,7 +4,7 @@ title: "TypeScript Decorators"
 description: "The dish service needs a trace when a lookup runs. A method decorator receives the original method and information about its declaration. It can return a replacement.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -69,6 +69,60 @@ console.log(new Dishes().link("j1"));
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `link · dish/j1`.
 
+## Measure attempts separately from accepted work
+
+A kitchen rejects an empty print job. Support wants to count every attempted print. The operations team wants the number of completed jobs. The same wrapper placed at a different point can answer a different question.[^workbench]
+
+Run [[_TypeScript#Run the examples|dish.ts]] with standard decorators. The `@` applies a function to a declaration. Here each function returns a replacement method. Read `.call(this, n)` as “run the previous method with this same printer and count”.
+
+```ts
+class Counter { attempts = 0; done = 0 }
+type Job = (this: Counter, n: number) => number
+function measure(next: Job) {
+  return function(this: Counter, n: number) {
+    this.attempts++
+    const result = next.call(this, n)
+    this.done++
+    return result
+  }
+}
+function check(next: Job) {
+  return function(this: Counter, n: number) {
+    if (n <= 0) throw Error("empty")
+    return next.call(this, n)
+  }
+}
+class Printer extends Counter {
+  @measure @check print(n: number) { return n * 2 }
+  @check @measure valid(n: number) { return n * 2 }
+}
+for (const key of ["print", "valid"] as const) {
+  const printer = new Printer()
+  try { printer[key](0) } catch { console.log("rejected") }
+  console.log(printer[key](2), printer.attempts, printer.done)
+}
+```
+
+For print, check wraps the original first. Measure wraps that result and runs first on entry. Zero increments attempts before throwing. Two returns four. The counters are 2 and 1. For valid, the outer check stops zero before measurement. The same returned four now accompanies 1 and 1. If counts are low, compare rejected calls before blaming lost logs.
+
+#level/senior If the method starts an asynchronous print, returning a [[Programming Fundamentals First Words#Promise|promise]] leaves the outcome undecided. A completion counter must wait for fulfillment and preserve rejection. Use a separate promise-aware wrapper for that contract. If only one call site needs timing, explicit code around that call makes the measured interval easier to inspect and avoids altering every caller.
+
+### Count retries
+
+One customer action tries a remote lookup twice. The first attempt throws and the second succeeds. Place counters for customer actions, network attempts and completed actions. Diagnose a dashboard showing two customers.
+
+> [!tip]- Draw the loop
+> Which code runs once before the loop and which runs twice?
+
+> [!tip]- Place each increment
+> A counter after a throwing call cannot count that failure.
+
+> [!success]- Worked answer
+> Increment actions before the retry loop, attempts just before each lookup and completions once after a successful result. Expect 1, 2, 1. An inner action counter measures attempts. If both attempts throw expect 1, 2, 0. See [[TypeScript Decorators#Wrap a method without losing its receiver|forwarding calls]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Wrap a receiver safely
 
 A method multiplies its object’s price by quantity. A wrapper gets price 6 and argument 3. What must it preserve?
@@ -97,6 +151,8 @@ The wrapper prints 18 but the caller gets undefined. Which assertion exposes the
 [[TypeScript Classes and Mixins]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Executable constructs]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

@@ -577,6 +577,13 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 
 ## Elasticsearch
 
+- `elasticsearch/capstone-publish-a-searchable-catalogue` · Draft added — Elasticsearch Capstone - Publish a Searchable Catalogue · Independent review pending.
+- `elasticsearch/data-streams-and-rollover` · Draft added — Elasticsearch Data Streams and Rollover · Independent review pending.
+- `elasticsearch/ingest-pipelines-and-templates` · Draft added — Elasticsearch Ingest Pipelines and Templates · Independent review pending.
+- `elasticsearch/scenario-recover-a-deleted-menu` · Draft added — Elasticsearch Scenario - Recover a Deleted Menu · Independent review pending.
+- `elasticsearch/interview/production-workflows` · Draft added — Elasticsearch Interview - Production Workflows · Independent review pending.
+- `elasticsearch/interview/index` · Draft added — _Elasticsearch Interview · Independent review pending.
+
 - `elasticsearch/aggregations` · Applied practice — Count the facet before narrowing
 - `elasticsearch/aliases-and-reindexing` · Applied practice — Switch a search name safely
 - `elasticsearch/documents-and-indexing` · Applied practice — Separate a retry from a replacement

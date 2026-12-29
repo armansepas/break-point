@@ -4,7 +4,7 @@ title: "JavaScript Fetch and Cancellation"
 description: "The feed reports success on a 404 and sometimes displays yesterday’s search. Treat transport, status, parsing, validation and ownership as separate decisions."
 type: concept
 status: draft
-sources: ["[[src 2026-12-29 repeated field values]]", "[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-29 repeated field values]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -22,7 +22,7 @@ tags: [javascript, enriched, concept]
 When a second search replaces the first, cancel unnecessary work and guard the final update. A late first response must never replace newer results.[^focus] [Check yourself](#check-yourself)
 
 > [!ai] Saffron · Try it
-> Mina [[Programming Fundamentals First Words#Type|types]] a new city before the previous search completes. Which reply should draw the page?
+> Mina types a new city before the previous search completes. Which reply should draw the page?
 
 > [!example]- Walk through the answer
 > Only the current search may update the results. Cancel old work where possible and check which [[Programming Fundamentals First Words#Request|request]] owns the screen.
@@ -87,6 +87,123 @@ assert.equal(missing.ok,false)
 await missing.text()
 await assert.rejects(missing.text(),TypeError)
 ```
+
+### Follow a reservation from bytes to a receipt
+
+A clerk presses Reserve for two seats. The desk needs a receipt number before printing a ticket. A successful [[Programming Fundamentals First Words#HTTP|HTTP]] status can also mean the desk recorded a reservation and returned no receipt. Run both ends locally to see which step changed the count.
+
+Save this complete example as `case.mjs` and run `node case.mjs`. The server listens only on this computer. Port zero asks the system for a free port. Each run starts with an empty in-memory ledger. The loop stands in for four button presses. Predict the final number of writes before running it.[^observed]
+
+```js
+import { createServer } from "node:http"
+import { once } from "node:events"
+
+const ledger = []
+const server = createServer(async (req, res) => {
+  let body = ""
+  req.setEncoding("utf8")
+  for await (const chunk of req) body += chunk
+  console.log(req.method, req.headers["content-type"], body)
+  if (req.headers["content-type"] !== "application/json") {
+    res.writeHead(415).end()
+    return
+  }
+  let order
+  try { order = JSON.parse(body) }
+  catch { res.writeHead(400).end(); return }
+  if (!Number.isSafeInteger(order?.seats) || order.seats < 1) {
+    res.writeHead(422).end()
+    return
+  }
+  ledger.push(order.seats)
+  if (req.url === "/silent") res.writeHead(204).end()
+  else res.writeHead(201, { "Content-Type": "application/json" })
+    .end(JSON.stringify({ receipt: ledger.length }))
+})
+server.listen(0, "127.0.0.1")
+await once(server, "listening")
+try {
+  const json = "application/json"
+  const two = { seats: 2 }
+  for (const [path, type, data] of [
+    ["/reserve", json, two], ["/reserve", "text/plain", two],
+    ["/reserve", json, {}], ["/silent", json, two]
+  ]) {
+    const response = await fetch("http://127.0.0.1:" + server.address().port + path, {
+      method: "POST", headers: { "Content-Type": type }, body: JSON.stringify(data)
+    })
+    const screen = !response.ok ? "rejected"
+      : response.status === 204 ? "check ledger"
+      : "receipt " + (await response.json()).receipt
+    console.log(response.status, screen, ledger.length)
+  }
+} finally {
+  server.close()
+}
+```
+
+```text
+POST application/json {"seats":2}
+201 receipt 1 1
+POST text/plain {"seats":2}
+415 rejected 1
+POST application/json {}
+422 rejected 1
+POST application/json {"seats":2}
+204 check ledger 2
+```
+
+The first object becomes the text `{"seats":2}`. The header tells the server which format to expect. The server decodes incoming bytes as UTF-8, joins the pieces and parses the complete text. The field must contain a positive whole number. The first response contains a receipt object. The next request carries identical text under the wrong label. The third has valid [[Programming Fundamentals First Words#JSON|JSON]] and no seat count. Neither reaches the write.
+
+#level/senior The last request **did** write. Calling `response.json()` on its empty body would fail after the write. Retrying blindly could reserve two more seats. Keep the screen pending until the desk can look up the original operation. A real desk needs a durable operation identifier and a rule for reusing it. This toy ledger disappears on exit, accepts only the exact media type shown and places no size limit on trusted local input. Keep it off public interfaces.
+
+> [!question]- How would you distinguish malformed JSON from a seat count accidentally sent as text?
+> With the JSON header, replace the outgoing body first with the string `"{"`, then with `JSON.stringify({ seats: "2" })`. The first fails parsing with 400. The second reaches validation and gets 422. Both leave the ledger untouched. For controls that can repeat, follow [[JavaScript Fetch and Cancellation#Read repeated form fields|the form entry list]] before making an object.
+
+### Cancel after the status arrives
+
+A train board starts downloading departures. The operator changes stations after the original server has sent a 200 status. The [[Programming Fundamentals First Words#Response|response]] exists while the list is still incomplete. Which wait can still fail?[^observed]
+
+Run this second file on its own. The server sends the opening bracket of a list. In the first run it closes the list immediately. In the second it deliberately leaves the list open. That gives the client a reliable place to cancel without racing a timer.
+
+```js
+import { createServer } from "node:http"
+import { once } from "node:events"
+const server = createServer((req, res) => {
+  res.writeHead(200, { "Content-Type": "application/json" })
+  res.write("[")
+  if (req.url === "/complete") res.end("7]")
+})
+server.listen(0, "127.0.0.1")
+await once(server, "listening")
+try {
+  for (const path of ["/complete", "/pending"]) {
+    const controller = new AbortController()
+    const url = "http://127.0.0.1:" + server.address().port + path
+    const response = await fetch(url, { signal: controller.signal })
+    console.log(path, response.status)
+    const reading = response.json()
+    if (path === "/pending") controller.abort()
+    try { console.log(await reading) }
+    catch (error) { console.log(error.name, controller.signal.aborted) }
+  }
+} finally {
+  server.close()
+  server.closeAllConnections()
+}
+```
+
+```text
+/complete 200
+[ 7 ]
+/pending 200
+AbortError true
+```
+
+Both status lines appear. Only the first body completes. Cancelling cannot undo an already fulfilled fetch promise. It can interrupt consumption of the still-readable body. A station switch should retire the old request silently. A broken payload from the current station deserves an error state.
+
+> [!question]- The server ends the second body after just the opening bracket. Remove the abort too. What evidence should change?
+> Expect `SyntaxError false`. The reader reached the end of malformed JSON. A 200 status alone cannot discriminate these failures. Check the signal and the stage of the failed operation. Keep the [[JavaScript Fetch and Cancellation#Guard a late search|final ownership check]] even after cancellation, since an earlier body may already have finished.
 
 ### What can break #level/senior
 
@@ -198,6 +315,8 @@ A ticket office receiving someone else’s draft has a different obligation. Cal
 [[_JavaScript|JavaScript]] · [[JavaScript What Is New]] · [[JavaScript Axios and Native Fetch]] · [[JavaScript Scenario - Stale Search Results]] · [[JavaScript Retry and Cancellation Policy]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — WHATWG Fetch, MDN Using Fetch, AbortSignal and Node globals. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

@@ -4,7 +4,7 @@ title: "TypeScript tsconfig and Strict Options"
 description: "The first result is missing when a search is empty. Why did the checker allow reading its title?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-29 optional edit commands]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-29 optional edit commands]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -299,6 +299,49 @@ A bulk editor can keep the smaller optional shape when omission always means lea
 
 [^optional-edit-commands]: [[src 2026-12-29 optional edit commands#Optional properties and presence checks]]
 
+## Decide what a missing index means
+
+Mina has never added line 1. Its missing count should start at zero. If the price for that same line is missing, charging zero would give away a meal. The same lookup result needs two business decisions.[^workbench]
+
+Use [[_TypeScript#Run the examples|dish.ts]]. `Record<number, number>` describes numeric keys and values. The extra indexed access check asks what happens when no entry exists at a requested key.
+
+```ts
+const counts: Record<number, number> = {}
+const prices: Record<number, number> = { 1: 1000, 2: 0 }
+function quote(id: number) {
+  const next = (counts[id] ?? 0) + 1
+  const cents = prices[id]
+  if (cents === undefined) return "refresh menu"
+  return cents * next
+}
+console.log(quote(1), quote(2), quote(99))
+function unsafe(id: number) {
+  // @ts-expect-error price may be absent
+  return prices[id] * 2
+}
+console.log(unsafe(99))
+```
+
+Expect 1000, 0 and refresh menu. The unguarded calculation prints NaN, the numeric result of invalid arithmetic here. Remove the directive to expose TS2532 at the unchecked read. Restore it and rerun the compiler command **without** `--noUncheckedIndexedAccess`. TS2578 reports that the directive is unused. The key is still absent at runtime. Restore the flag and eliminate the unsafe function for real use.
+
+#level/senior In `apps/docs/src/app/saffron/order.ts`, `update` supplies the zero count while `lines` indexes menu entries derived from local buttons. If saved baskets can outlive menu changes, verify the dish identity too. Reordering a menu can produce an existing index for the wrong meal. A successful bounds check cannot detect that. Persist stable item identifiers and ask for confirmation when a saved item changes.
+
+### Design a translation fallback
+
+A table contains an intentionally empty subtitle and lacks a heading. Write a lookup preserving the empty subtitle. A test passes under strict checking alone but crashes on a missing key. Give a configuration comparison and decide when fallback text is unacceptable.
+
+> [!tip]- Compare empty and absent
+> Would a truth check replace both?
+
+> [!tip]- Inspect the read
+> Enable the indexed access check and look at the type immediately before calling a string method.
+
+> [!success]- Worked answer
+> Use `labels[key] ?? fallback` for ordinary copy. An empty string survives. Compare with and without the indexed access flag on the same project. For required consent wording, block acceptance until the approved text loads. See [[TypeScript tsconfig and Strict Options#Model absent keys and missing lookups|missing lookup rules]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Read a missing menu item
 
 An array has one item. A function looks up index 2 before reading the title. What can an unchecked-index warning reveal?
@@ -343,6 +386,8 @@ Strict mode is on but the indexed read still appears safe. Which separate settin
 [^8]: [[src 2026-11-29 typescript docs]]: release notes 6.0 (Simple Default Changes; `rootDir` now defaults to `.`; `types` now defaults to `[]`)
 
 [^dec16]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Compiler options]]
 
 [^focus]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

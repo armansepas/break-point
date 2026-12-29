@@ -4,7 +4,7 @@ title: "JavaScript Values and Types"
 description: "An owner enters “0” in a price box. Is this already a number?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -34,7 +34,7 @@ Check the input type before calculating. Adding 1 to the text `"2"` produces `"2
 
 The menu reads its filters from the [[Programming Fundamentals First Words#URL|URL]]: `?vegan=false&minPrice=60000`.
 Each parameter read through URLSearchParams.get, when present, is a **[[Programming Fundamentals First Words#String|string]]**. So `if (vegan)` is true for `"false"`, and `minPrice + 5000` gives `"600005000"`.
-A mild role with `priceMin: 0` shows "TBD" because `0 || "TBD"` treats zero as missing. None of these throw an error; they just show wrong dishes.
+A dish with `priceMin: 0` shows "TBD" because `0 || "TBD"` treats zero as missing. None of these throw an error; they just show wrong dishes.
 
 ## The picture
 
@@ -79,14 +79,16 @@ bumpPrice(dish)                                      // dish.priceMin is now 610
 Rule for Saffron: the [[Programming Fundamentals First Words#API|API]] sends `null` for "deliberately empty", and you read `undefined` as "not sent".
 
 ### 3. Coercion
-**Coercion** is JavaScript converting a value to another type for you. `+` prefers strings; `-`, `*`, `<` prefer numbers; `if` converts to [[Programming Fundamentals First Words#Boolean|boolean]].[^1]
+[[Programming Fundamentals Conversion and Coercion#Coercion|Coercion]] happens when an operation converts a value for you. With `"2" + 1`, the plus joins text and produces `"21"`. With `"2" * 3`, multiplication needs numbers and produces 6. An `if` tests a [[Programming Fundamentals First Words#Boolean|yes or no value]], so even the nonempty text `"false"` takes the yes branch.[^1]
+
+A ticket desk compares two queue numbers read from text inputs. Predict `"10" < "2"` before trying it. Both sides are strings, so JavaScript compares their UTF-16 units in order. The first difference is already decisive. The digit 1 precedes 2, so the expression returns true. Change the right input to the number 2 and the comparison becomes numeric. Ten is larger, so `"10" < 2` returns false. For queue positions, check the input spelling and convert both sides before ordering. For fixed labels like “B10”, first decide whether you want text order or [[JavaScript Internationalization#Sort numbered counters|number-aware ordering]].[^observed]
 
 **Pattern:** convert at the edge, explicitly.
 ```js
 Number(" 42 ")     // 42      trims whitespace
 Number("")         // 0       ← surprising: an empty field becomes 0
 Number("abc")      // NaN     check with Number.isNaN()
-String([1, 2])     // "1,2"   objects go through valueOf() then toString()
+String([1, 2])     // "1,2"   this array supplies its text through toString()
 ```
 
 **In the menu** (`src/filters.js` reads the URL once, so the rest of the code sees real types):
@@ -95,7 +97,7 @@ const params = new URLSearchParams(location.search)   // ?vegan=false&minPrice=6
 const vegan = params.get("vegan") === "true"         // "false" → false (Boolean("false") would be true)
 const minPrice = Number(params.get("minPrice") ?? 0) // "60000" → 60000
 ```
-The **[[Programming Fundamentals Missing Values and Defaults#Falsy|falsy]]** values (those that act as `false` in an `if`) are `false`, `0`, `-0`, `0n`, `""`, `null`, `undefined` and `NaN`. Every other value is truthy, including `"false"`, `"0"`, `[]` and `{}`.
+The **[[Programming Fundamentals Missing Values and Defaults#Falsy|falsy]]** values (those that act as `false` in an `if`) are `false`, `0`, `-0`, `0n`, `""`, `null`, `undefined` and `NaN`. Other common truthy values include `"false"`, `"0"`, `[]` and `{}`.
 
 ### 4. Equality: `===`, `==`, `Object.is`
 | | converts types? | `NaN` equals `NaN`? | `0` equals `-0`? | Use for |
@@ -131,6 +133,33 @@ bowl.priceMin ?? "TBD"      // 0
 mild.restaurant?.name           // undefined instead of a TypeError when restaurant is missing
 ```
 You can't mix `??` with `||` or `&&` without parentheses. That's a `SyntaxError`, on purpose.[^3]
+
+## When a blank reading looks like a measurement
+
+A lab accepts a temperature of zero. An empty box means nobody measured it. A [[Programming Fundamentals First Words#String|string]] in quotes records what someone typed, including spaces. Predict which entries become zero if a report converts every box to a number first.[^observed]
+
+```js
+for (const box of [null, "", "  ", "0", "7C", "7"]) {
+  const reading = box === null || box.trim() === "" ? null : Number(box)
+  console.log(Number(box), reading, Number.isFinite(reading))
+}
+```
+
+```text
+0 null false
+0 null false
+0 null false
+0 0 true
+NaN NaN false
+7 7 true
+```
+
+Read `for … of` as “take each box in turn”. The two bars mean either condition suffices. When the first one succeeds, JavaScript skips the second, so it never asks a missing box to trim spaces. The question mark chooses the missing marker or the converted number. The last test accepts only finite numbers. `NaN` means the attempted conversion produced no usable number.
+
+#level/senior A dashboard may omit missing readings but flag malformed ones for repair. Keep the original box until that decision. If only numeric zero survives, a genuine freezing point and three missing cases are indistinguishable. Compare the raw row with the converted row before blaming the sensor. For a locker code “007”, even a successful [[Programming Fundamentals Conversion and Coercion#Conversion|conversion]] destroys information. Keep text.
+
+> [!question]- The lab allows scientific notation. Should “1e2” be rejected alongside “7C”?
+> It converts to 100, a finite reading. A digits-only locker rule would reject it. Decide which spellings are legal before choosing a conversion.
 
 ## Gotchas
 
@@ -258,6 +287,8 @@ Two different orders cost 800 and a deduplication rule merges them. What should 
 [^3]: [[src 2026-11-29 javascript docs]]: MDN, Nullish coalescing operator
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN Number, equality and operators. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-11-29 javascript docs]]
 

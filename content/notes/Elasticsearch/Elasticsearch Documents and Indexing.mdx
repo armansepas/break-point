@@ -4,7 +4,7 @@ title: "Elasticsearch Documents and Indexing"
 description: "A manager edits a title twice. Should search return two copies of the same position?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -330,6 +330,30 @@ Dish 7 is indexed twice under the same document ID. The second body contains a n
 >
 > Revisit [[Elasticsearch Documents and Indexing#2. Index: create or replace|2. Index: create or replace]], then [[Elasticsearch Syncing from PostgreSQL#Reject a late search update|reject a late search update]].
 
+## Try a repeated create
+
+An acknowledgement is lost after document 1 has reached the catalogue. A worker repeats a create with a different amount. Predict the stored amount.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab PUT menu-v1/_create/1 <<<'{"kitchen":"OLIVE","cents":950}'
+search_lab GET menu-v1/_doc/1 </dev/null
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The create conflicts with status 409. Reading document 1 still shows 800. A conflict proves the ID exists, not that these payloads match.
+
+**Your turn.** When is a conflict safe to acknowledge as success?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Syncing from PostgreSQL#Reject a late search update]] with the result of this experiment.
+
+> [!success]- Worked answer
+> Compare stable business identity, authoritative revision and relevant data. The new 950 conflicts with 800 here. A correction needs a version-aware update. Blind replacement could undo a newer edit.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Ingestion]]
+
 ## Check yourself
 
 > [!question]- You `PUT` the same dish twice with the same body. What changes?
@@ -364,5 +388,5 @@ Dish 7 is indexed twice under the same document ID. The second body contains a n
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 3 of 15
+> [!lesson-nav] Elasticsearch · 3 of 19
 > [[Elasticsearch Local Setup|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Mappings|Next → Mappings]]

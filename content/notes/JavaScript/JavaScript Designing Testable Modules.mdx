@@ -4,7 +4,7 @@ title: "JavaScript Designing Testable Modules"
 description: "A ranking change currently requires a network server and a DOM test. Separate calculation from wiring so failures have a smaller search area."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -61,6 +61,36 @@ assert.deepEqual(rank(input).map(x=>x.id),["a","b"])
 assert.equal(input[0].id,"b") // preserve the caller's array
 ```
 
+### Separate a shipping decision from sending a label
+
+An order qualifies for free shipping at 50. The label service sometimes fails. A [[Programming Fundamentals First Words#Dependency|dependency]] supplied by the caller lets you test the amount and the attempted delivery separately without printing a real label.[^observed]
+
+```js
+function fee(total) { return total >= 50 ? 0 : 4 }
+async function issue(total, send) {
+  const amount = fee(total)
+  await send(amount)
+  return "printed"
+}
+const calls = []
+console.log(fee(49), fee(50))
+console.log(await issue(50, amount => calls.push(amount)))
+try {
+  await issue(49, amount => { calls.push(amount); throw new Error("jam") })
+} catch (error) { console.log(error.message, calls) }
+```
+
+```text
+4 0
+printed
+jam [ 0, 4 ]
+```
+
+The first two numbers isolate the boundary. The list of calls records what crossed into the printer. Four was correct even though the second request failed. A test of the fee alone misses a swallowed printer error. A test checking only the word printed misses an incorrect amount.
+
+> [!question]- The printer now acknowledges queue admission immediately. Can the caller still promise “printed”?
+> Change the result to “queued” and track completion separately. Use a fake that acknowledges admission but never reports completion, then verify that the UI does not claim delivery.
+
 ### What can break #level/senior
 
 **Why require a tie-breaker when sort is stable?** Stability preserves incoming order among equals. Different page arrival orders can still move tied dishes. A unique secondary key makes ordering reproducible.[^lab]
@@ -106,6 +136,8 @@ Both checks pass locally but fail near midnight in another zone. What other hidd
 [[_JavaScript|JavaScript]] · [[JavaScript Retry and Cancellation Policy]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN closures, modules and object immutability. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

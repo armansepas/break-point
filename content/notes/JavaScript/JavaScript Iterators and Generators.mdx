@@ -4,7 +4,7 @@ title: "JavaScript Iterators and Generators"
 description: "A manager opens only the first ten results. Must the program prepare all ten thousand immediately?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -153,6 +153,43 @@ const all = await Array.fromAsync(dishPages(baseUrl))        // [[j1, j2], [j3, 
 | data is big, infinite, or arrives in pages | it's small and already in memory |
 | you want to stop early (`take`, `find`, `break`) | you need indexing, `length`, sorting or reuse |
 
+## Stop a reader halfway through a file
+
+A librarian wants the first damaged line. A [[Programming Fundamentals First Words#Iterable|source of successive values]] may also own an open file. This simulated reader prints each access and release. Predict which lines a simple exit actually touches.[^observed]
+
+```js
+function* lines() {
+  try {
+    for (const line of ["ok", "bad", "end"]) {
+      console.log("read", line)
+      yield line
+    }
+  } finally {
+    console.log("close")
+  }
+}
+for (const line of lines()) if (line === "bad") break
+const cursor = lines()
+console.log(cursor.next().value)
+console.log("pause")
+cursor.return()
+```
+
+```text
+read ok
+read bad
+close
+read ok
+ok
+pause
+close
+```
+
+The star makes a generator. Each `yield` hands out one line and pauses inside the protected block. Breaking the loop asks the generator to return, so cleanup runs before the next reader starts. Manual stepping leaves the second reader suspended until the explicit return. See [[JavaScript Error Handling#When cleanup hides the first failure|cleanup on exit]].
+
+> [!question]- A preview needs one line now and another on demand. Can it break and resume the same generator?
+> Breaking closes this generator. Hold a cursor between requests and call its return method when the preview closes. If nobody needs a second line, the loop is simpler and gives cleanup a clear owner.
+
 ## Gotchas
 
 > [!warning] Iterators are one-shot
@@ -255,6 +292,8 @@ A second report collects nothing. How can it show all three values independently
 [^4]: [[src 2026-11-29 javascript docs]]: browser-compat-data 8.1.11; tc39 finished-proposals.md
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN iteration protocols and async generators. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-11-29 javascript docs]]
 

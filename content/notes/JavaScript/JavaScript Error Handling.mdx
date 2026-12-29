@@ -4,7 +4,7 @@ title: "JavaScript Error Handling"
 description: "A price service fails. Is it safe to show zero?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -157,6 +157,38 @@ function renderFeed() {
 
 Support: Chrome 134, Firefox 141, Safari 27.3, Node 24 (as of 2026-11), though the edition that names it is ES2027.[^8]
 
+## When cleanup hides the first failure
+
+A recorder runs out of space, then fails while closing its file. The last [[Programming Fundamentals First Words#Exception|exception]] a caller sees can point to cleanup even though the recording was already lost. Which message survives?[^observed]
+
+```js
+function write() { throw new Error("disk full") }
+function close() { throw new Error("close failed") }
+try {
+  try { write() } finally { close() }
+} catch (error) {
+  console.log(error.message)
+}
+try {
+  using file = { [Symbol.dispose]: close }
+  write()
+} catch (error) {
+  console.log(error.name, error.error.message, error.suppressed.message)
+}
+```
+
+```text
+close failed
+SuppressedError close failed disk full
+```
+
+The first close throws while a failure is already leaving the block. It replaces the earlier failure. The second block registers a cleanup function under the special [[JavaScript Property Descriptors and Symbols#Design and behavior|symbol key]] used by `using`. The runtime preserves both errors when disposal throws during failure. The newer error is under `error`, the earlier one under `suppressed`.
+
+#level/senior Inspect both before retrying. A close failure alone cannot tell you which bytes reached storage. Preserve the original file, check its length and contents against the expected recording, then decide whether recovery is possible. Older parsers may reject this whole file before it runs.
+
+> [!question]- If closing succeeds, can this catch still read `error.suppressed.message`?
+> The original disk error arrives directly. Check the error shape before unpacking it. If writing and closing both succeed, neither catch runs.
+
 ## Gotchas
 
 > [!warning] `return` in `finally` overrides everything
@@ -261,6 +293,8 @@ The cause vanishes when the catch receives the string `offline`. Why can reading
 [^8]: [[src 2026-11-29 javascript docs]]: browser-compat-data 8.1.11; tc39 finished-proposals.md (Explicit Resource Management, 2027)
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN Error.cause, AggregateError and finally. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-11-29 javascript docs]]
 

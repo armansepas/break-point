@@ -4,7 +4,7 @@ title: "TypeScript satisfies and as const"
 description: "We want every status to have a label but still remember each exact label. What might a broad annotation lose?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -154,6 +154,49 @@ console.log(exact);
 
 Continue with [[TypeScript Type Tests]].
 
+## Check a price board without freezing the wrong thing
+
+The board shows a number for a bowl and “sold out” for soup. A broad annotation permits either value in each slot. The bowl formatter needs to know which one it actually received.[^workbench]
+
+In [[_TypeScript#Run the examples|dish.ts]], read `Record` as one required entry for each listed name. Predict which prices change after the kitchen edits the shared row.
+
+```ts
+type Board = Record<"bowl" | "soup", number | "sold out">
+const annotated: Board = { bowl: 800, soup: "sold out" }
+const checked = { bowl: 800, soup: "sold out" } satisfies Board
+const row = { cents: 800 }
+const board = { row } as const
+const snapshot = { cents: row.cents } as const
+row.cents += 200
+console.log(checked.bowl.toFixed(0), board.row.cents, snapshot.cents)
+if (false) {
+  // @ts-expect-error the annotation permits text
+  annotated.bowl.toFixed()
+  // @ts-expect-error soup is required
+  const missing = { bowl: 800 } satisfies Board
+}
+```
+
+The results are 800, 1000 and 800. The property check preserved a numeric bowl. The const assertion prevented replacing the row through this view, but the kitchen retained the original object. The snapshot copied a primitive. Remove the directives to separate an uncertain field from an incomplete table.
+
+#level/senior If soup becomes available during service, assigning 500 to the inferred text slot fails. Use the broad annotation for changing state and narrow on read. For fixed translations, use `as const satisfies` to retain exact words and detect missing languages. Neither check validates translations downloaded later.
+
+### Configure a changing feature
+
+A flag starts at false and an operator must turn it on. A checked literal gives an error assigning true. Design one editable flag and one immutable default. Diagnose a missing second flag independently.
+
+> [!tip]- Inspect the inferred value
+> Is the field Boolean or only false?
+
+> [!tip]- Separate the two objects
+> Require keys on the defaults and choose an explicit wider type for state.
+
+> [!success]- Worked answer
+> Use `type Flags = Record<"search" | "print", boolean>` and `const defaults = { search: false, print: true } as const satisfies Flags`. Copy into `const live: Flags = { ...defaults }`. Turning on live search leaves defaults false. Removing print fails at construction. See [[TypeScript satisfies and as const#Check completeness without losing details|key coverage]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Checking a label map
 
 > [!ai] Try this case
@@ -200,6 +243,8 @@ A const assertion alone accepts the incomplete object. Why?
 [^5]: [[src 2026-11-29 typescript docs]]: release notes 3.4 (`const` assertions → Caveats)
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Derived contracts]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

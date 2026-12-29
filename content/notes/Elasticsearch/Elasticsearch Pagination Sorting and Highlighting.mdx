@@ -4,7 +4,7 @@ title: "Elasticsearch Pagination Sorting and Highlighting"
 description: "Two dishes tie on score. How do we continue to the next page accurately?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -237,6 +237,30 @@ Three dishes share a score and have unique sort IDs 5, 8 and 9. Ascending ID bre
 >
 > Revisit [[Elasticsearch Pagination Sorting and Highlighting#2. Sorting|2. Sorting]], then [[SQL Ordering and Pagination#Continue after a tied time|continue after a tied time]].
 
+## Read a continuation from real results
+
+An alphabetical kitchen list starts at lime. Two olive documents share the next kitchen. Use kitchen and number in ascending order. Ask for two rows and inspect the emitted sort values.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab POST current-menu/_search <<<'{"size":2,"sort":["kitchen","number"]}'
+search_lab POST current-menu/_search <<<'{"size":2,"sort":["kitchen","number"],"search_after":["olive",1]}'
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The first page contains 3 then 1. The final pair is olive and 1. Resuming after that pair gives 2. A kitchen-only continuation would discard the other olive document.
+
+**Your turn.** A new lime dish arrives after page one. Will the continuation include it?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Aliases and Reindexing#Switch a search name safely]] with the result of this experiment.
+
+> [!success]- Worked answer
+> It sorts before the saved pair and can be missed. For a stable export use a point in time and the complete returned sort values. Keep the snapshot alive during use and close it afterward.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Queries]]
+
 ## Check yourself
 
 > [!question]- A bot requests page 2,000 with `pageSize: 20`. What happens, and what do you do?
@@ -266,5 +290,5 @@ Three dishes share a score and have unique sort IDs 5, 8 and 9. Ascending ID bre
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 8 of 15
+> [!lesson-nav] Elasticsearch · 8 of 19
 > [[Elasticsearch Relevance Tuning|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Aggregations|Next → Aggregations]]

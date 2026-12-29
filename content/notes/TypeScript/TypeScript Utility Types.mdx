@@ -4,7 +4,7 @@ title: "TypeScript Utility Types"
 description: "An edit form should allow price changes but forbid changing the dish ID. Which fields belong in its input?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -156,6 +156,50 @@ console.log(label({kind:"search", query:"ts"}));
 
 Continue with [[TypeScript Mapped and Conditional Types]].
 
+## Separate an edit form from a public response
+
+The owner changes a bowl price from 800 to zero. A public reader may see the new price but must never see the supplier cost. Picking keys for a type and picking fields for an actual response are separate operations.[^workbench]
+
+Run [[_TypeScript#Run the examples|dish.ts]]. Work from the inside out. `Pick` selects permitted keys. `Partial` lets an edit omit any of those keys. The identifier stays outside because every edit needs a target. The ampersand combines both requirements, as in [[TypeScript Types and Interfaces#Publish a receipt without publishing the kitchen note|the receipt example]].
+
+```ts
+type Row = { id: string; title: string; cents: number; cost: number }
+type Edit = Pick<Row, "id"> & Partial<Pick<Row, "title" | "cents">>
+type Card = Omit<Row, "cost">
+function update(row: Row, edit: Edit): Card {
+  if (row.id !== edit.id) throw Error("wrong target")
+  return { id: row.id, title: edit.title ?? row.title, cents: edit.cents ?? row.cents }
+}
+const row = { id: "7", title: "Bowl", cents: 800, cost: 300 }
+const alias: Card = row
+console.log(Object.keys(alias), update(row, { id: "7", cents: 0 }))
+console.log(update(row, { id: "7" }).cents)
+if (false) {
+  // @ts-expect-error cost is outside this fresh edit
+  update(row, { id: "7", cost: 1 })
+}
+```
+
+The alias still lists cost. The new card has only three fields and keeps zero. The last call returns 800 because the original record was never mutated. A truth-based fallback would quietly undo the free promotion. A spread of the original would leak cost even with the declared return type.
+
+#level/senior Add a private `supplier` field to Row. Omit now demands that new field in the returned card. For a public contract, switch to `Pick<Row, "id" | "title" | "cents">` and keep the explicit construction. For internal tools deliberately tracking every field except one, the automatic expansion can be useful. Validate incoming edits separately.
+
+### Derive a report from a loader
+
+A loader returns a promise for a list of records containing name and email. Derive a row type and produce a name-only export. The export type passes but a test finds an email. Which assertion belongs in the runtime test?
+
+> [!tip]- Unwrap in order
+> First resolve the promise, then ask for the element at a numeric position.
+
+> [!tip]- Inspect the actual keys
+> A type annotation alone never deletes a field.
+
+> [!success]- Worked answer
+> Use `type Entry = Awaited<ReturnType<typeof load>>[number]` and `Pick<Entry, "name">`. Map each row to `{ name: row.name }`. Assert the only key is name on a fixture containing email. Returning each original row passes a structural check and fails the key test. See [[TypeScript Utility Types#Preserve each variant in a public DTO|public representations]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Reusing a dish type
 
 > [!ai] Try this case
@@ -199,6 +243,8 @@ An empty patch passes the type check. Why, and where should the product rule go?
 [^2]: [[src 2026-11-29 typescript docs]]: handbook Keyof Type Operator; Typeof Type Operator; Indexed Access Types
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Derived contracts]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

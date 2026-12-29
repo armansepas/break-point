@@ -4,7 +4,7 @@ title: "JavaScript Two Pointers and Sliding Windows"
 description: "Find the longest contiguous block with at most k distinct owners. Restarting at every position repeats most of the work."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -73,6 +73,44 @@ Use `src/windows.mjs` for this isolated menu exercise. Run `node src/windows.mjs
 > assert.equal(longest(["a"],0),0)
 > ```
 
+### Refunds can rescue a discarded start
+
+A travel report wants the longest consecutive run costing at most five. With expenses alone, exceeding five is permanent for a fixed start. A refund breaks that [[Programming Fundamentals First Words#Condition|condition]]. Compare the fast scan with a small exhaustive check.[^observed]
+
+```js
+function shrink(xs) {
+  let left = 0, sum = 0, best = 0
+  for (const [right, x] of xs.entries()) {
+    sum += x
+    while (sum > 5) sum -= xs[left++]
+    best = Math.max(best, right - left + 1)
+  }
+  return best
+}
+function check(xs) {
+  let best = 0
+  for (let start = 0; start < xs.length; start++) {
+    let sum = 0
+    for (let end = start; end < xs.length; end++) {
+      sum += xs[end]
+      if (sum <= 5) best = Math.max(best, end - start + 1)
+    }
+  }
+  return best
+}
+for (const xs of [[6, 1, 1], [6, -2, 1]]) console.log(shrink(xs), check(xs))
+```
+
+```text
+2 2
+2 3
+```
+
+On both inputs the fast scan discards six immediately. In the second run the refund brings the full prefix to four, then one more makes five. The left cursor cannot travel back. The slower check considers every start and keeps examining ends even after the sum gets too high. It works as a reference on small inputs.
+
+> [!question]- Would a later repeated owner repair an excessive number of distinct owners in the original problem?
+> No. Adding an owner can leave the count unchanged or increase it. That explains why the original window can discard starts safely while the signed expense version cannot.
+
 ### What can break #level/senior
 
 **Why can a shrinking-window loop nested inside a scan still be linear?** The left cursor never retreats. Charge each removal to the unique index that leaves. Across the entire run there are at most n removals.[^lab]
@@ -118,6 +156,8 @@ The final a moves the boundary back to 1. Why is the resulting length three wron
 [[_JavaScript|JavaScript]] · [[JavaScript Hashing and Two Sum]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-12-15 javascript algorithms]] — Algorithms · MIT 6.006 lecture 1, monotone boundary exercise. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]] · [[src 2026-12-15 javascript algorithms]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-12-15 javascript algorithms]]
 

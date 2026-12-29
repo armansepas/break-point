@@ -1,0 +1,119 @@
+---
+id: elasticsearch/data-streams-and-rollover
+title: "Elasticsearch Data Streams and Rollover"
+description: "Follow one arrival event across two backing indices, reproduce a duplicate ID and inspect a retention policy."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [elasticsearch, enriched, howto]
+---
+
+# Elasticsearch Data Streams and Rollover
+
+## 80/20
+
+Follow one arrival event across two backing indices, reproduce a duplicate ID and inspect a retention policy.[^focus] [Check yourself](#check-yourself)
+
+A courier reports an eight-minute journey. The acknowledgement gets lost. A retry reaches Elasticsearch just after the service opens a new write index. A daily dashboard counts two trips. How can two creates with exactly the same ID both succeed?
+
+## Choose between an event and current state
+
+A data stream presents a single name for time-stamped records stored across several backing indices. New arrivals go to the current write index. Searches against the stream can find records in older indices too. Rollover creates the next backing index and makes it the write target.[^focus]
+
+An arrival event describes something that happened. A stream of such observations can support historical dashboards. The current availability of dish 42 is a different problem. A replacement should supersede the previous value for one stable identity. Compare [[Elasticsearch Syncing from PostgreSQL#Reject the same revision twice]] before treating a stream as an inventory table.
+
+## Repeat an ID across rollover
+
+Start the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private server and Bash function]]. The menu data is unnecessary here. Run these commands once, pausing before rollover. The template applies settings and field types to matching stream names. The empty data_stream object permits a data stream. The timestamp ending in Z uses UTC. The integer measures elapsed minutes.
+
+
+```sh
+search_lab PUT _index_template/arrival-events <<'JSON'
+{"index_patterns":["arrival-*"],"data_stream":{},
+ "template":{"settings":{"number_of_replicas":0},
+ "mappings":{"properties":{"@timestamp":{"type":"date"},
+ "trip":{"type":"keyword"},"minutes":{"type":"integer"}}}}}
+JSON
+search_lab PUT _data_stream/arrival-demo </dev/null
+search_lab PUT 'arrival-demo/_create/t1?refresh=true' <<'JSON'
+{"@timestamp":"2026-12-01T12:00:00Z","trip":"a","minutes":8}
+JSON
+search_lab PUT 'arrival-demo/_create/t2?refresh=true' <<<'{"trip":"b","minutes":5}'
+search_lab POST arrival-demo/_rollover <<<'{}'
+search_lab PUT 'arrival-demo/_create/t1?refresh=true' <<'JSON'
+{"@timestamp":"2026-12-01T12:00:00Z","trip":"a","minutes":8}
+JSON
+search_lab POST arrival-demo/_search <<'JSON'
+{"size":0,"aggs":{"routes":{"terms":{"field":"trip"}}}}
+JSON
+```
+
+
+Inspect the concrete `_index` values. The first t1 lands in the first backing index. The event without a timestamp fails with 400. Rollover identifies the previous and next indices. The second t1 also succeeds, this time in the new backing index. One search against the stream produces a bucket named a with count two. The two minutes fields would sum to 16 although the example represents one eight-minute trip.
+
+A counterexample separates the mechanisms. Repeating the same create **before** rollover targets the same index and can conflict as in [[Elasticsearch Documents and Indexing#Try a repeated create]]. A stream-level name does not turn that per-index check into a global event registry.
+
+## Bound the cost of retention
+
+#level/mid
+
+Index lifecycle management, abbreviated ILM, can move an index through stages according to a policy. This example keeps new data in a hot phase, requests rollover by age or primary shard size, and makes rolled indices eligible for deletion after a further interval. It applies to a separate test family. No real courier records belong here.[^focus]
+
+
+```sh
+search_lab PUT _ilm/policy/arrival-retention <<'JSON'
+{"policy":{"phases":{
+ "hot":{"actions":{"rollover":{"max_age":"1d","max_primary_shard_size":"25gb"}}},
+ "delete":{"min_age":"7d","actions":{"delete":{}}}
+}}}
+JSON
+search_lab PUT _index_template/managed-arrivals <<'JSON'
+{"index_patterns":["managed-trip-*"],"data_stream":{},
+ "template":{"settings":{"number_of_replicas":0,
+ "index.lifecycle.name":"arrival-retention"}}}
+JSON
+search_lab PUT _data_stream/managed-trip-demo </dev/null
+search_lab GET managed-trip-demo/_ilm/explain </dev/null
+```
+
+
+Look for managed true and policy arrival-retention. An immediate response can still show the new phase. The two maximum conditions offer alternative triggers. The 25 GB threshold refers to a primary shard. One day refers to index age. Empty indices and periodic checks affect when a rollover occurs. The example inspects configuration only.
+
+For an index that rolls over, the phase age for deletion is measured from rollover. If data arrives at noon on Monday and the index rolls at noon on Tuesday, seven more days takes the earliest eligibility to the next Tuesday at noon. A late event describing last month can enter the same current write index. Its event timestamp does not force immediate deletion. For per-event deadlines, a coarse index policy alone may not satisfy the requirement. Compare age, backing index and actual deletion evidence.
+
+## Protect an exact trip ledger
+
+#level/senior
+
+For an informal traffic chart an approximate trend with visible retry counts may suffice. For billing, record the stable journey and event identity at the authoritative write boundary and publish accepted changes downstream. Distinguish two genuine arrivals of the same courier from two attempts for one arrival. A repeated ID with a different duration needs investigation. Grouping by courier or timestamp would combine legitimate observations.
+
+A separate deduplication store also needs a retention contract. If it forgets a reference after one day while senders can replay a week of data, a two-day-old retry can escape. Choose a replay window backed by evidence and define how older imports are reconciled. Verify the delivery history alongside the dashboard before adjusting bills.
+
+## Check yourself
+
+1. Predict the stream count if the second t1 had a distinct trip label b instead of a. What would each bucket say?
+2. A dashboard shows two events. Design the smallest comparison that distinguishes rollover duplication from two genuine trips.
+3. A policy is attached and the phase says new. Has deletion been demonstrated?
+
+> [!tip]- Hint
+> Compare the backing index, stable source reference and event fields. Separate policy assignment from lifecycle execution.
+
+> [!success]- Worked answer
+> Two documents remain, one per bucket. Compare the two concrete indices and source records. Distinct labels alone do not resolve whether the sender reused an ID. Check against the authoritative journey record and delivery attempts. A managed flag establishes policy attachment only. Observe rollover and later actual deletion separately. Review [[Elasticsearch Data Streams and Rollover#Bound the cost of retention]].
+
+> [!ai] Verified
+> On Elasticsearch 9.6.0 the two creates for t1 succeeded across rollover. A missing timestamp failed. The a bucket counted two. The second stream reported managed true. No timed deletion was run.
+
+Run `docker stop bp-search-lab` to discard the lab.
+
+[^focus]: [[src 2026-12-29 elasticsearch production workflows#Streams]]
+
+> [!lesson-nav] Elasticsearch · 17 of 19
+> [[Elasticsearch Ingest Pipelines and Templates|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Scenario - Recover a Deleted Menu|Next → Scenario - Recover a Deleted Menu]]

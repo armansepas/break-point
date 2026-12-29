@@ -4,7 +4,7 @@ title: "TypeScript Module Augmentation"
 description: "A plugin adds a label method to an existing dish class. The runtime patch and the compiler’s view must agree.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -106,6 +106,34 @@ Run `tsc -p . && node dist/main.js` from the scratch folder.
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `qa`.
 
+## Separate a missing type from a missing installation
+
+A team sees a working autocomplete suggestion for `label`, yet the page crashes at the call. The checker reads files selected by the project. JavaScript executes [[Programming Fundamentals First Words#Module|modules]] reached through the program’s imports. These sets can differ.[^workbench]
+
+Start with the three source files above and run `npx tsc -p . && node dist/main.js` after each edit.
+
+1. With the original import, the plugin assigns a function to the shared prototype. A newly constructed dish finds it and returns qa.
+2. Remove `import "./plugin.js"` from main. The project still includes every TypeScript file. The merged interface survives and compilation succeeds. Execution throws a TypeError because label is missing.
+3. Change the include list to `["main.ts"]`. Main still imports Dish but nothing reaches the plugin. TS2339 now reports a missing property before execution. Restore the side-effect import. Even this narrow project follows the explicit dependency and the method works again.
+
+#level/senior For one optional export screen, avoid changing the class everywhere. Replace the method call with `function label(dish: Dish) { return dish.title.toLowerCase() }` and call `label(new Dish())`. The helper has an ordinary import path and cannot conflict with another plugin choosing the same method name. For a required integration keep a startup check and test each application entry point in a fresh process.
+
+### Isolate a worker failure
+
+A web entry and a background worker share one project. The web entry imports a date plugin. The worker calls its method but fails in a separate process. Design a reproduction and a fix when the worker must stay independent.
+
+> [!tip]- Start only the worker
+> Does its own import graph ever execute the installer?
+
+> [!tip]- Test the optional path
+> Run once with no plugin loaded anywhere.
+
+> [!success]- Worked answer
+> Launch the worker directly and inspect the method before its first call. If required, import the plugin in that entry too. For an independent worker, import a standalone date formatter and test it without the web entry. A shared type declaration cannot transfer runtime state between processes. See [[TypeScript Module Augmentation#Keep runtime patches and types together|installation and checking]].
+
+> [!ai] Verified on 2026-12-29
+> Reproduced the preceding project fixture and its failure in a disposable directory with TypeScript 7.1.2 and Node 24.22.3. The design exercise is a teaching case.[^workbench]
+
 ## Load the patch as well
 
 A package declaration announces a receipt method added by a side-effect module. Compare a consumer importing only types with one loading the patch.
@@ -134,6 +162,8 @@ The test suite passes while a fresh consumer fails. Which hidden setup should yo
 [[TypeScript Declaration Files]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Package boundaries]]
 
 [^focus]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]]
 

@@ -4,14 +4,14 @@ title: "Elasticsearch ESQL"
 description: "An analyst wants the average price by city for open dishes. How can the steps stay readable?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
 review_after: 2027-06-01
 generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
 levels: [junior, mid, senior]
-aliases: [ESQL, ES|QL, Elasticsearch Query Language, esql, _query API, STPOS BY, MATCH function, piped query language]
+aliases: [ESQL, ES|QL, Elasticsearch Query Language, esql, _query API, STPOS BY, STATS BY, MATCH function, piped query language]
 tags: [elasticsearch, search, esql, analytics]
 ---
 
@@ -28,7 +28,7 @@ Read an `ES|QL` query as a sequence of tables. Start with dishes, keep the match
 > Start from the listings, filter open dishes, summarize price by city, then order the summaries. Check the result after each step.
 
 > [!abstract] In one breath
-> **ES|QL** is a piped query language for Elasticsearch: `FROM dishes | WHERE … | STPOS … BY … | SORT … | LIMIT …`, run through the `_query` [[Programming Fundamentals First Words#Endpoint|endpoint]]. It reads like SQL with pipes, returns a table, and is the comfortable choice for **stats and ad hoc questions** (the admin's price dashboard). The **Query DSL** stays the choice for the search page, with its facets, highlighting and cursors.
+> **ES|QL** is a piped query language for Elasticsearch: `FROM dishes | WHERE … | STATS … BY … | SORT … | LIMIT …`, run through the `_query` [[Programming Fundamentals First Words#Endpoint|endpoint]]. It reads like SQL with pipes, returns a table, and is the comfortable choice for **stats and ad hoc questions** (the admin's price dashboard). The **Query DSL** stays the choice for the search page, with its facets, highlighting and cursors.
 
 ## The story
 
@@ -40,7 +40,7 @@ Ada writes it in ES|QL instead: four lines, a flat table back. She also checks t
 ```mermaid
 flowchart TB
   S["FROM dishes<br/>12 rows"] --> W["WHERE status == open<br/>AND currency == EUR<br/>9 rows"]
-  W --> T["STPOS dishes = COUNT(*),<br/>avg_min = AVG(priceMin)<br/>BY heatLevel<br/>4 rows"]
+  W --> T["STATS dishes = COUNT(*),<br/>avg_min = AVG(priceMin)<br/>BY heatLevel<br/>4 rows"]
   T --> O["SORT dishes DESC<br/>4 rows"]
   O --> R["LIMIT 1000 by default<br/>result table"]
 ```
@@ -56,7 +56,7 @@ flowchart TB
 ```esql
 FROM <index or alias>
 | WHERE <condition>
-| STPOS <name> = <aggregate>(<field>) BY <group>
+| STATS <name> = <aggregate>(<field>) BY <group>
 | SORT <column> DESC
 | LIMIT <n>
 ```
@@ -65,7 +65,7 @@ FROM <index or alias>
 ```esql
 FROM dishes
 | WHERE status == "open" AND currency == "EUR"
-| STPOS dishes = COUNT(*), avg_min = AVG(priceMin), max_max = MAX(priceMax) BY heatLevel
+| STATS dishes = COUNT(*), avg_min = AVG(priceMin), max_max = MAX(priceMax) BY heatLevel
 | SORT dishes DESC, heatLevel
 ```
 ```text
@@ -88,7 +88,7 @@ POST /_query?format=txt                                  // txt = a readable tab
   "query": """
     FROM dishes
     | WHERE status == "open" AND currency == ?currency
-    | STPOS dishes = COUNT(*) BY heatLevel
+    | STATS dishes = COUNT(*) BY heatLevel
     | SORT dishes DESC
   """,
   "params": [ { "currency": "EUR" } ]                    // values go here, not into the query string
@@ -97,27 +97,27 @@ POST /_query?format=txt                                  // txt = a readable tab
 Other request options from the docs (only `format`, `params` and `filter` were run):[^3]
 - `format`: `json`, `yaml`, `csv`, `tsv`, `txt`, plus binary `cbor`, `smile` and (experimental) `arrow`.
 - `params`: named (`?currency`), positional (`?1`) or anonymous (`?`) values. The docs: parameters prevent "injection attacks when queries include user input". Don't mix styles in one query.
-- `filter`: a **Query DSL** query that narrows the documents the ES|QL query runs on. Real: `FROM dishes | STPOS dishes = COUNT(*)` with `"filter": {"term": {"status": "open"}}` returned `10`.
+- `filter`: a **Query DSL** query that narrows the documents the ES|QL query runs on. Real: `FROM dishes | STATS dishes = COUNT(*)` with `"filter": {"term": {"status": "open"}}` returned `10`.
 - `columnar: true`, `time_zone` and `locale` change the shape and formatting of the response.
 
-The default [[Programming Fundamentals First Words#JSON|JSON]] response has `columns` (name and type each) and `values` ([[Programming Fundamentals First Words#Array|arrays]] of rows). Real example for `STPOS n = COUNT(*) BY currency`: `"columns": [{"name":"n","type":"long"},{"name":"currency","type":"keyword"}]`, `"values": [ [9, "EUR"], [1, "GBP"] ]`.
+The default [[Programming Fundamentals First Words#JSON|JSON]] response has `columns` (name and type each) and `values` ([[Programming Fundamentals First Words#Array|arrays]] of rows). Real example for `STATS n = COUNT(*) BY currency`: `"columns": [{"name":"n","type":"long"},{"name":"currency","type":"keyword"}]`, `"values": [ [9, "EUR"], [1, "GBP"] ]`.
 
 > [!warning] A default of 1,000 rows
 > "By default, an ES|QL query returns up to 1,000 rows. You can increase the number of rows up to 10,000 using the `LIMIT` command."[^4] That is a limit on rows retrieved: aggregations still run on all matching data. Page through big results with the DSL ([[Elasticsearch Pagination Sorting and Highlighting]]), not ES|QL.
 
-### 3. `STPOS … BY`, `EVAL`, and the DSL aggregations you already know
+### 3. `STATS … BY`, `EVAL`, and the DSL aggregations you already know
 
 | Question | ES\|QL (real result) | DSL equivalent |
 |---|---|---|
-| dishes per week | `STPOS dishes = COUNT(*) BY week = DATE_TRUNC(1 week, postedAt)` → 11-09: 2, 11-16: 2, 11-23: 6 | `date_histogram` with `calendar_interval: week` |
-| price bands | `EVAL band = CASE(priceMin < 50000, "under 50k", priceMin < 80000, "50k-80k", "80k+") \| STPOS dishes = COUNT(*) BY band` → under 50k 1, 50k-80k 4, 80k+ 5 | `range` aggregation |
-| percentiles | `STPOS p50 = PERCENTILE(priceMin, 50), p90 = PERCENTILE(priceMin, 90)` → 70000.0, 112000.0 | `percentiles` |
-| trending tags | `MV_EXPAND tags \| STPOS dishes = COUNT(*) BY tags \| SORT dishes DESC, tags` → postgresql 6, api 2, go 2, node 2, python 2 | `terms` on `tags` |
-| vegan or not | `STPOS dishes = COUNT(*) BY vegan` → false 4, true 6 (open dishes) | `terms` on `vegan` |
+| dishes per week | `STATS dishes = COUNT(*) BY week = DATE_TRUNC(1 week, postedAt)` → 11-09: 2, 11-16: 2, 11-23: 6 | `date_histogram` with `calendar_interval: week` |
+| price bands | `EVAL band = CASE(priceMin < 50000, "under 50k", priceMin < 80000, "50k-80k", "80k+") \| STATS dishes = COUNT(*) BY band` → under 50k 1, 50k-80k 4, 80k+ 5 | `range` aggregation |
+| percentiles | `STATS p50 = PERCENTILE(priceMin, 50), p90 = PERCENTILE(priceMin, 90)` → 70000.0, 112000.0 | `percentiles` |
+| trending tags | `MV_EXPAND tags \| STATS dishes = COUNT(*) BY tags \| SORT dishes DESC, tags` → postgresql 6, api 2, go 2, node 2, python 2 | `terms` on `tags` |
+| vegan or not | `STATS dishes = COUNT(*) BY vegan` → false 4, true 6 (open dishes) | `terms` on `vegan` |
 
 The numbers are the same as the DSL aggregations on the same data, which is the point: one question, two languages.
 
-`tags` is a multi-valued field (an array). Grouping `STPOS … BY tags` already counted each value; `MV_EXPAND tags` first turns each tag into its own row, which makes the step visible. Both gave `postgresql` 6.
+`tags` is a multi-valued field (an array). Grouping `STATS … BY tags` already counted each value; `MV_EXPAND tags` first turns each tag into its own row, which makes the step visible. Both gave `postgresql` 6.
 
 > [!tip] Group on fewer things
 > The docs: "`STATS` without any groups is much much faster than adding a group", and "grouping on a single expression is currently much more optimized than grouping on many".[^5]
@@ -153,7 +153,7 @@ FROM dishes METADATA _score
 Real: `dish_104` 0.8644, `dish_107` 0.8644, `dish_111` 0.8251, the same scores as the DSL `fuzziness` query in [[Elasticsearch Relevance Tuning]].
 
 > [!warning] `MATCH` must sit next to `FROM`
-> "It is necessary to use the search function, like `MATCH`, in a `WHERE` command directly after the `FROM` command, or close enough to it. Otherwise, the query will fail with a [[Programming Fundamentals First Words#Validation|validation]] error."[^8] Real: `FROM dishes | STPOS n = COUNT(*) BY heatLevel | WHERE MATCH(heatLevel, "medium")` fails with `[MATCH] function cannot be used after STATS`. (In 9.5, `MATCH` on computed columns is a technical preview; it doesn't support options and doesn't add to `_score`.[^7])
+> "It is necessary to use the search function, like `MATCH`, in a `WHERE` command directly after the `FROM` command, or close enough to it. Otherwise, the query will fail with a [[Programming Fundamentals First Words#Validation|validation]] error."[^8] Real: `FROM dishes | STATS n = COUNT(*) BY heatLevel | WHERE MATCH(heatLevel, "medium")` fails with `[MATCH] function cannot be used after STATS`. (In 9.5, `MATCH` on computed columns is a technical preview; it doesn't support options and doesn't add to `_score`.[^7])
 
 ### 5. ES|QL or Query DSL?
 
@@ -194,7 +194,7 @@ The JS client has an ES|QL helper whose `toRecords<T>()` "converts row data into
 >       query: `
 >         FROM dishes
 >         | WHERE status == "open" AND currency == ?currency
->         | STPOS dishes = COUNT(*), avg_min = AVG(priceMin), max_max = MAX(priceMax) BY heatLevel
+>         | STATS dishes = COUNT(*), avg_min = AVG(priceMin), max_max = MAX(priceMax) BY heatLevel
 >         | SORT dishes DESC, heatLevel
 >       `,
 >       params: [{ currency }], // never build the query string from user input: pass values as parameters
@@ -237,6 +237,31 @@ A menu has hot dishes priced 8 and 12 and a mild dish priced 6. Grouping by heat
 >
 > Revisit [[Elasticsearch ESQL#1. The shape of a query|1. The shape of a query]], then [[SQL Aggregation#Count confirmed sales only|count confirmed sales only]].
 
+## Compute a price summary by kitchen
+
+Only available products belong in the public report. Before running the query, count how many olive documents remain after filtering.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab POST _query <<'JSON'
+{"query":"FROM current-menu | WHERE available == true | STATS n = COUNT(*), mean = AVG(cents) BY kitchen | SORT kitchen"}
+JSON
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The rows are lime with one at 600 and olive with one at 800. STATS calculates aggregates after WHERE filters the input. The pipeline returns a table rather than ranked search hits.
+
+**Your turn.** Remove the availability filter. Which average changes and why?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Aggregations#Count the facet before narrowing]] with the result of this experiment.
+
+> [!success]- Worked answer
+> Olive would have two documents at 800 and 500 for an average of 650. Lime remains at 600. A dashboard mixing these populations would misrepresent the price a shopper can choose.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Queries]]
+
 ## Check yourself
 
 > [!question]- Why is the result of `FROM dishes | WHERE description:"build apis"` not ranked?
@@ -270,5 +295,5 @@ A menu has hot dishes priced 8 and 12 and a mild dish priced 6. Grouping by heat
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 11 of 15
+> [!lesson-nav] Elasticsearch · 11 of 19
 > [[Elasticsearch Node.js Client|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Vector and Hybrid Search|Next → Vector and Hybrid Search]]

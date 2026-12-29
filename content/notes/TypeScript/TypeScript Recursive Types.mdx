@@ -4,7 +4,7 @@ title: "TypeScript Recursive Types"
 description: "A feed groups dishes inside folders of arbitrary depth. A recursive data type points back to itself, while a recursive conditional repeatedly transforms an input type.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -60,6 +60,47 @@ console.log(label(pages[0][0]));
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `j1`.
 
+## Bound the work of opening a nested menu
+
+A combo contains soup and a smaller combo containing two bowls. The kitchen needs every leaf in order, including repeated bowls. A recursive definition means a group can itself contain another group.[^workbench]
+
+Try [[_TypeScript#Run the examples|dish.ts]]. Predict whether a limit of one reaches the bowls. The limit below counts groups along one path. Each [[Programming Fundamentals First Words#Function|function]] call receives one entry and its remaining allowance. A string is already a leaf and costs no further group.
+
+```ts
+type Entry = string | readonly Entry[]
+function expand(entry: Entry, remaining: number): string[] {
+  if (typeof entry === "string") return [entry]
+  if (remaining <= 0) throw Error("too deep")
+  return entry.flatMap(child => expand(child, remaining - 1))
+}
+const combo: Entry = ["Soup", ["Bowl", "Bowl"]]
+console.log(expand(combo, 2), expand([], 1))
+try { expand(combo, 1) } catch { console.log("hold") }
+const cycle: Entry[] = []
+cycle.push(cycle)
+try { expand(cycle, 3) } catch { console.log("cycle or deep group") }
+```
+
+Two becomes one at the outer group. Soup returns immediately. The inner group spends the last unit and both leaves still pass. Output contains Soup, Bowl, Bowl. An empty group produces an empty list. With one unit the whole operation throws, so print only after success. The final test illustrates that a valid type can describe a cycle created in memory.
+
+#level/senior A depth limit cannot distinguish a cycle from a deep valid tree. It also permits a million siblings. For untrusted work cap total visits and output size too. If the interface must distinguish cycles, track objects on the **current path** and remove each when returning. A global visited set would suppress a legitimate repeated combo. Deep valid archives may need an explicit work list instead of nested calls.
+
+### Preserve repeated folders
+
+An archive references the same folder twice. Each occurrence must produce its own path. A second archive contains a folder pointing to itself. Give the expected output count for a shared one-file folder, a cycle rule and a test that catches excessive width.
+
+> [!tip]- Draw two paths
+> Is the second visit still inside the first visit?
+
+> [!tip]- Keep two counters
+> Path depth decreases on return. Total work never does.
+
+> [!success]- Worked answer
+> Emit two paths for the shared folder. Reject a folder already on the active path. With a limit of 100 visits, one root and 100 files exceed the limit even at depth one. Return an explicit failure before publishing any partial archive. See [[TypeScript Recursive Types#Stop at the domain boundary|the leaf rule]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Choose a leaf case
 
 A menu node is either a dish with a price or a group containing more nodes. Calculate a group containing 5 and a subgroup containing 3.
@@ -88,6 +129,8 @@ An empty group throws while summing. What should the recursive contract say?
 [[TypeScript Template Literal Types]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Derived contracts]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

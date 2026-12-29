@@ -4,7 +4,7 @@ title: "Elasticsearch Node.js Client"
 description: "A batch sent by the Node service receives a successful HTTP reply. Did every dish enter the index?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -435,6 +435,34 @@ A local service handles 100 searches in one process. Constructing a new client f
 >
 > Revisit [[Elasticsearch Node.js Client#1. One client per process (`client.ts`)|how the process shares a client]], then [[Drizzle Connection Lifecycle#Budget a rolling deployment|budget a rolling deployment]].
 
+## Separate request and item failures
+
+A client sends a bulk request and receives a response body. Inspect the response below before promising a successful import. The lab uses the underlying HTTP operation so the same evidence is visible independently of client helpers.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab POST _bulk <<'JSON'
+{"create":{"_index":"menu-v1","_id":"1"}}
+{"kitchen":"olive","cents":800}
+{"create":{"_index":"client-results","_id":"9"}}
+{"observed":true}
+JSON
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The duplicate item for ID 1 returned a conflict, while ID 9 in the separate lab index succeeded. A successful HTTP exchange did not mean both writes succeeded. Inspect errors and each item alongside the original action and ID.
+
+**Your turn.** A timeout hides the response after some writes. Can replaying all operations under new random IDs recover safely?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Documents and Indexing#Try a repeated create]] with the result of this experiment.
+
+> [!success]- Worked answer
+> Stable create IDs allow checking a prior success. Verify identity and payload when a repeated create conflicts. New random IDs can duplicate successful items. Preserve per-item failures and retry only those safe to replay.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Ingestion]]
+
 ## Check yourself
 
 > [!question]- Why export one `esClient` instead of creating one in the route?
@@ -468,5 +496,5 @@ A local service handles 100 searches in one process. Constructing a new client f
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 10 of 15
+> [!lesson-nav] Elasticsearch · 10 of 19
 > [[Elasticsearch Aggregations|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch ESQL|Next → ESQL]]

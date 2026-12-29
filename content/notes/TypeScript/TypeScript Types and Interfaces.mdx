@@ -4,7 +4,7 @@ title: "TypeScript Types and Interfaces"
 description: "A dish must have an ID and title but may lack price. Which omission should stop us?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -152,6 +152,49 @@ console.log(panel.tags.length, snapshot.length);
 
 Continue with [[TypeScript Inference and Literal Types]].
 
+## Publish a receipt without publishing the kitchen note
+
+A receipt summary should show 1,300 cents. The kitchen also stores a private note. Assigning the kitchen record to a smaller [[Programming Fundamentals First Words#Type|type]] restricts what this reader can access. The [[Programming Fundamentals First Words#Reference|reference]] still points at the original record.[^workbench]
+
+Run this in [[_TypeScript#Run the examples|dish.ts]]. `extends` says each kitchen record has every summary field plus one more. Predict whether a later edit reaches the printed copy.
+
+```ts
+interface Summary { total: number; line: { count: number } }
+interface Kitchen extends Summary { note: string }
+const ticket: Kitchen = { total: 1300, line: { count: 1 }, note: "staff" }
+const view: Readonly<Summary> = ticket
+const copy: Summary = { total: ticket.total, line: ticket.line }
+const print = { total: ticket.total, line: { count: ticket.line.count } }
+ticket.line.count = 2
+console.log(Object.keys(view), Object.keys(copy))
+console.log(view.line.count, copy.line.count, print.line.count)
+type Both = { total: number } & { total: string }
+if (false) {
+  // @ts-expect-error no ordinary number is also a string
+  const bad: Both = { total: 1300 }
+}
+```
+
+The first key list includes `note`. The second omits it, yet the counts are `2 2 1`. Two separate failures can look like a corrupt printout. Check keys to detect a leak, then change a nested value to detect shared ownership. Copy each field needed for the receipt at acceptance. The live basket should instead recalculate totals after every quantity change, as `receipt` does in `apps/docs/src/app/saffron/order.ts`.
+
+#level/senior A billing partner sends text totals. The ampersand requires **both** rules at once. It leaves `Both["total"]` with no possible value, called `never`. Removing the directive reveals TS2322 at construction. Declare `interface Partner extends Summary { total: string }` instead and the conflict appears at the declaration itself. Keep an independent partner shape and translate validated cents at the boundary. Changing an interface affects every implementation, including declarations merged elsewhere.
+
+### Export a class register
+
+A teacher has `{ name: "Jo", marks: [8], email: "private" }`. Produce a historical register containing only name and marks. Adding 9 later must leave the export unchanged. A parent dashboard instead needs to see edits. Which copy policy changes?
+
+> [!tip]- Inspect two things
+> Check the exported keys and then append one mark to the source.
+
+> [!tip]- Follow the nested reference
+> A spread of the whole student copies email too. A new outer object can still point at the old list.
+
+> [!success]- Worked answer
+> Build `{ name: student.name, marks: [...student.marks] }`. The printed list stays at 8. For the dashboard, rebuild from current state on each update so a replaced list also appears. If marks become objects, copy the permitted fields of each one too. Review [[TypeScript Types and Interfaces#Read access and shared ownership|read access and shared ownership]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Describing a card shape
 
 > [!ai] Try this case
@@ -198,6 +241,8 @@ A sensitive field still reaches the browser after assigning a narrower type. Whi
 [^5]: [[src 2026-11-29 typescript docs]]: handbook Object Types (Interface Extension vs. Intersection)
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

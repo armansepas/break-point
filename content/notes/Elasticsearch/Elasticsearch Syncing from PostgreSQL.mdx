@@ -4,7 +4,7 @@ title: "Elasticsearch Syncing from PostgreSQL"
 description: "PostgreSQL says closed while search says open. Which copy should accept an order?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -415,6 +415,32 @@ Dish 7 reaches revision 12 before delayed revision 11 arrives. The search index 
 >
 > Revisit [[Elasticsearch Syncing from PostgreSQL#3. External versioning: the guard against stale writes|3. External versioning: the guard against stale writes]], then [[Drizzle Updates and Deletes#Reject a stale manager|reject a stale manager]].
 
+## Reject the same revision twice
+
+An ordered source publishes revision 8 before delayed revision 7. Then revision 8 arrives again with a different payload. Test strict external versioning on a separate document.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab PUT 'revisions/_doc/1?version=8&version_type=external' <<<'{"cents":800}'
+search_lab PUT 'revisions/_doc/1?version=7&version_type=external' <<<'{"cents":700}'
+search_lab PUT 'revisions/_doc/1?version=8&version_type=external' <<<'{"cents":900}'
+search_lab GET revisions/_doc/1 </dev/null
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The first write succeeded. Both later writes conflicted. The document remained at 800. The strict rule requires a higher version. A lower revision is stale, but a contradictory equal revision needs investigation.
+
+**Your turn.** The source restarts numbering after a migration. Is letting lower revisions overwrite the destination safe?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Aliases and Reindexing#Rehearse a reversible cutover]] with the result of this experiment.
+
+> [!success]- Worked answer
+> Define a durable version order across migrations or build a separate generation and verify it before switching readers. Record source identity and compare same-version payloads. This example sends synthetic revisions without a database stream.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Recovery]]
+
 ## Check yourself
 
 > [!question]- Why does the worker read the dish row again instead of using the event's payload?
@@ -449,5 +475,5 @@ Dish 7 reaches revision 12 before delayed revision 11 arrives. The search index 
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 14 of 15
+> [!lesson-nav] Elasticsearch · 14 of 19
 > [[Elasticsearch Aliases and Reindexing|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Shards Replicas and Scaling|Next → Shards Replicas and Scaling]]

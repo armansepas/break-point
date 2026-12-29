@@ -4,7 +4,7 @@ title: "Elasticsearch"
 description: "Mina types “wraps”. The menu says “Garden Wrap”. Why might a search return nothing?"
 type: map
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -30,8 +30,8 @@ Start with [[Elasticsearch Documents and Indexing]]. Then open [[Elasticsearch T
 
 ## The running example
 
-**Saffron's search moves to Elasticsearch.** [[System Design Search]] gave [[_Saffron|Saffron]] Postgres full-text search. Now candidates want typo tolerance, "postgres" finding "PostgreSQL", facet counts and "similar dishes", so Ada adds Elasticsearch as a **read model next to Postgres**: the index `dishes-v1` behind the alias `dishes`, one document per dish, code in `apps/api/src/search/`.
-Every note uses the same 12 seed dishes, so scores and counts line up from note to note. All of it was run on a real Elasticsearch 9.5.7 node.
+**Saffron's search moves to Elasticsearch.** [[System Design Search]] gave [[_Saffron|Saffron]] Postgres full-text search. Now customers want typo tolerance, "postgres" finding "PostgreSQL", facet counts and "similar dishes", so Ada adds Elasticsearch as a **read model next to Postgres**: the index `dishes-v1` behind the alias `dishes`, one document per dish, code in `apps/api/src/search/`.
+The original walkthroughs use a 12-record fixture on Elasticsearch 9.5.7. For a reproducible smaller menu, start with [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node]]. These new experiments use Elasticsearch 9.6.0 with three accepted dishes. They use HTTP directly and leave the earlier JavaScript client observations at their original versions.
 
 ## The journey
 
@@ -51,6 +51,11 @@ flowchart TB
   end
   E --> F
   K --> L
+  O --> P["Elasticsearch Ingest Pipelines and Templates"]
+  P --> Q["Elasticsearch Data Streams and Rollover"]
+  P --> R["Elasticsearch Scenario - Recover a Deleted Menu"]
+  R --> S["Elasticsearch Capstone - Publish a Searchable Catalogue"]
+  class P,Q,R,S internal-link
   class A,B,C,D,E,F,G,H,I,J,K,L,M,N,O internal-link
 ```
 *Click a box to open that note. The foundations come first: every query later depends on how the mapping and analyzers turned text into terms.*
@@ -69,20 +74,21 @@ flowchart TB
 | 8 | [[Elasticsearch Pagination Sorting and Highlighting]] | `from`/`size` and the 10,000 limit, `search_after` + PIT, sorting, `track_total_hits`, highlighting | pages, "load more" and bold matches |
 | 9 | [[Elasticsearch Aggregations]] | buckets and metrics, `terms`, `range`, `date_histogram`, percentiles, `post_filter` | facets that don't erase each other |
 | 10 | [[Elasticsearch Node.js Client]] | the typed client, a query builder, a Hono route, errors and timeouts | `GET /search/dishes` |
-| 11 | [[Elasticsearch ESQL]] | piped queries, `STPOS … BY`, `MATCH`, when ES\|QL beats Query DSL | admin price stats |
+| 11 | [[Elasticsearch ESQL]] | piped queries, `STATS … BY`, `MATCH`, when ES\|QL beats Query DSL | admin price stats |
 | 12 | [[Elasticsearch Vector and Hybrid Search]] | `dense_vector` + kNN, filtered kNN, `semantic_text`, RRF and linear retrievers, which license needs what | "similar dishes" and meaning-based search |
 | 13 | [[Elasticsearch Aliases and Reindexing]] | aliases, why mapping changes force a reindex, `_reindex`, the atomic swap, rollback, templates | `dishes-v1` → `dishes-v2` with zero downtime |
 | 14 | [[Elasticsearch Syncing from PostgreSQL]] | outbox + worker, idempotent upserts, external versioning, deletes, nightly repair, lag | a sync worker that can't go backwards |
 | 15 | [[Elasticsearch Shards Replicas and Scaling]] | primaries vs replicas, yellow health, node roles, shard sizing, indexing and search speed, snapshots | a production checklist |
+| 16 | [[Elasticsearch Ingest Pipelines and Templates]] | Normalize prices and inspect bulk errors | A tested search template |
+| 17 | [[Elasticsearch Data Streams and Rollover]] | Track events through a rollover | A courier event stream |
 
 ## Practice
 
-*Coming next: a scenario and a capstone haven't been written yet.*
-
 | Kind | Note | Trains |
 |---|---|---|
-| Scenario | *(coming next)* | |
-| Capstone | *(coming next)* | the whole topic, in one project |
+| Scenario | [[Elasticsearch Scenario - Recover a Deleted Menu]] | Recover a separate index and compare live reads |
+| Capstone | [[Elasticsearch Capstone - Publish a Searchable Catalogue]] | Change an analyzer without losing a sale during copying |
+| Interview | [[_Elasticsearch Interview]] | 16 questions from failed writes to rollover and recovery |
 
 ## Nerd corner
 
@@ -102,19 +108,39 @@ Most of this topic runs on the free **basic** license. In testing on 9.5.7, the 
 
 - [[_System Design|System Design]]: [[System Design Search]] (why a search engine, Postgres FTS first) · [[System Design Queues and Events]] (the outbox the sync worker reads) · [[System Design Consistency and CAP]]
 - [[_SQL|SQL]] and Postgres are the source of truth · [[_Node Backend|Node Backend]] and [[_TypeScript|TypeScript]] for the API code · [[_Zod|Zod]] validates the search route's query string
-- No topic yet: Kibana, OpenSearch, Hono, the `pg` driver, Docker
+- No topic yet: Kibana, OpenSearch, the `pg` driver, Docker
 
 ## Not covered yet
 
-Data streams, ILM and time-series data (logs and metrics use cases) · ingest pipelines and processors · search templates and query rules · `semantic_text` with a dense model (E5) and reranking with a cross-encoder · learning to rank · cross-cluster search and replication · snapshots in practice · Elastic Cloud and Serverless specifics · security beyond API keys (roles, document- and field-level security) · OpenSearch differences · the Search UI library.
+The single-node exercises cover local ingestion and template rendering, lifecycle assignment, a manual rollover and a renamed restore. Remaining work includes timed retention, the processor catalogue, query rules, learned ranking and reranking, cross-cluster operations, hosted deployment differences, security policies, OpenSearch differences and the Search UI library.
 
-Source: [[src 2026-12-01 elasticsearch docs]]
+See [[src 2026-12-29 elasticsearch production workflows]] and [[src 2026-12-01 elasticsearch docs]].
 
 ## Coverage
 
 | Decision | Study | Practice |
 | --- | --- | --- |
 | Search a name and group it | [[Elasticsearch Mappings#6. Multi-fields: one value, two uses]] | [[Elasticsearch Mappings#Search a name and group it]] |
+
+## Reproduce a failure
+
+Each test changes one condition in a private 9.6.0 fixture. Start each one from the linked setup. The node has no access to production services.
+
+- [[Elasticsearch Overview#Observe the visibility boundary|Observe the visibility boundary]] · Overview
+- [[Elasticsearch Local Setup#Diagnose a healthy node and missing index|Diagnose a healthy node and missing index]] · Local Setup
+- [[Elasticsearch Documents and Indexing#Try a repeated create|Try a repeated create]] · Documents and Indexing
+- [[Elasticsearch Mappings#Compare a whole title with a token|Compare a whole title with a token]] · Mappings
+- [[Elasticsearch Text Analysis#Choose whether a plural should match|Choose whether a plural should match]] · Text Analysis
+- [[Elasticsearch Query DSL#Make the search phrase mandatory|Make the search phrase mandatory]] · Query DSL
+- [[Elasticsearch Relevance Tuning#Test a typo against a forbidden result|Test a typo against a forbidden result]] · Relevance Tuning
+- [[Elasticsearch Pagination Sorting and Highlighting#Read a continuation from real results|Read a continuation from real results]] · Pagination Sorting and Highlighting
+- [[Elasticsearch Aggregations#Preserve alternate kitchen counts|Preserve alternate kitchen counts]] · Aggregations
+- [[Elasticsearch ESQL#Compute a price summary by kitchen|Compute a price summary by kitchen]] · ESQL
+- [[Elasticsearch Node.js Client#Separate request and item failures|Separate request and item failures]] · Node.js Client
+- [[Elasticsearch Vector and Hybrid Search#Filter a nearer unavailable dish|Filter a nearer unavailable dish]] · Vector and Hybrid Search
+- [[Elasticsearch Aliases and Reindexing#Rehearse a reversible cutover|Rehearse a reversible cutover]] · Aliases and Reindexing
+- [[Elasticsearch Syncing from PostgreSQL#Reject the same revision twice|Reject the same revision twice]] · Syncing from PostgreSQL
+- [[Elasticsearch Shards Replicas and Scaling#Make health green without adding resilience|Make health green without adding resilience]] · Shards Replicas and Scaling
 
 ## Practice by lesson
 

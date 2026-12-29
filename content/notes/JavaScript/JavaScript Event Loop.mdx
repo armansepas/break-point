@@ -4,7 +4,7 @@ title: "JavaScript Event Loop"
 description: "A timer is set to zero. Why does the page still finish printing the current titles first?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -112,6 +112,39 @@ Why `setTimeout` and not `await Promise.resolve()`? A resolved promise only sche
 
 > [!ai] Better tools for big jobs
 > For truly heavy work (parsing a 50 MB CSV), move it to a Web Worker (its own agent, with its own loop) instead of chunking on the main thread.
+
+## Group edits without hiding the last one
+
+A text editor can save once for two letters typed by one command. A [[Programming Fundamentals First Words#Queue|queue]] holds work for later. A microtask waits for the current synchronous work to finish. Does that include edits another microtask will make?[^observed]
+
+```js
+let text = ""
+let pending = false
+function edit(letter) {
+  text += letter
+  if (pending) return
+  pending = true
+  queueMicrotask(() => {
+    pending = false
+    console.log("save", text)
+  })
+}
+edit("A")
+edit("B")
+queueMicrotask(() => edit("C"))
+console.log("end", text)
+```
+
+```text
+end AB
+save AB
+save ABC
+```
+
+A requests a save. B changes the same text while that save is waiting. The C callback enters the queue behind the save. Once the main code prints AB, the first save clears the flag, so C can request another save. This model prints snapshots in memory. It says nothing about the order in which a remote disk would acknowledge them.
+
+> [!question]- Move the line scheduling C above the call for A. How many saves now?
+> One. C runs after the immediate edits but before the queued save. It finds the flag set. To capture every keystroke for undo, store each edit immediately. A final text snapshot loses those steps.
 
 ## Gotchas
 
@@ -235,6 +268,8 @@ C now queues another reaction E. Where does E go and why could a timer appear st
 [^3]: [[src 2026-11-29 javascript docs]]: MDN, async function
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — Node process, timers and MDN execution model. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-11-29 javascript docs]]
 

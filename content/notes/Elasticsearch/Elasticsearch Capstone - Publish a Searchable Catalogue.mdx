@@ -1,0 +1,121 @@
+---
+id: elasticsearch/capstone-publish-a-searchable-catalogue
+title: "Elasticsearch Capstone - Publish a Searchable Catalogue"
+description: "Build a public catalogue, fix a plural search and catch an availability change during reindexing before switching readers."
+type: capstone
+status: draft
+topics: ["[[_Elasticsearch]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [elasticsearch, enriched, capstone]
+---
+
+# Elasticsearch Capstone - Publish a Searchable Catalogue
+
+Mina types wraps. Garden wrap exists but no result appears. During the repair, the kitchen sells its last rice bowl. A successful release must admit the plural query and keep the newly unavailable bowl out of customer search.
+
+## Build the first catalogue
+
+Run [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node]] through the import and template comparisons on a fresh private node. Use the Bash function throughout. This is a local search release rehearsal. The two invalid supplier prices remain rejected and are outside the candidate set. A real authoritative service would own the catalogue and stock.
+
+Confirm that the alias current-menu points at menu-v1 with three valid records. Run the first query below. It requires both a match on rice and true availability. The expected public answer is the 800-cent bowl. A result containing the soup would signal an eligibility defect even before the migration.[^search]
+
+## Test the release
+
+A candidate index is a separate search target that readers do not yet see. This one uses an English analyzer to reduce ordinary English plurals. Compare [[Elasticsearch Text Analysis#Choose whether a plural should match]] to see the actual terms. Configure the new mapping before copying. Reindexing supplies the records, while the target’s settings determine how they are indexed.[^focus]
+
+
+```sh
+search_lab POST current-menu/_search <<'JSON'
+{"query":{"bool":{"filter":{"term":{"available":true}},"must":{"match":{"title":"rice"}}}},
+ "sort":["number"],"_source":["number","title","cents"]}
+JSON
+search_lab PUT candidate-v2 <<'JSON'
+{"settings":{"number_of_replicas":0,"default_pipeline":"menu-price"},
+ "mappings":{"properties":{"title":{"type":"text","analyzer":"english","fields":{"raw":{"type":"keyword"}}},
+ "number":{"type":"integer"},"available":{"type":"boolean"},"kitchen":{"type":"keyword"},
+ "cents":{"type":"integer"},"checked":{"type":"boolean"}}}}
+JSON
+search_lab POST '_reindex?refresh=true' <<'JSON'
+{"source":{"index":"menu-v1"},"dest":{"index":"candidate-v2"}}
+JSON
+search_lab POST menu-v1/_count <<<'{"query":{"match":{"title":"wraps"}}}'
+search_lab POST candidate-v2/_count <<<'{"query":{"match":{"title":"wraps"}}}'
+```
+
+
+The copy reports three created documents and no failures. The old query for wraps returns zero. The candidate returns one. A manual review should also check near misses and brand names. A broader analyzer can make unsuitable words match. If a single known spelling is the only missing case, a tightly scoped synonym or a separate search field may be easier to test than changing all titles.
+
+## Interrupt the release
+
+#level/mid
+
+The first write below simulates a committed source update arriving after the first copy. Stop after the search spanning both indices. Compare document 1 by name of its index. The old index now says 950 and unavailable. The candidate still says 800 and available. Both have three records. Switching now would create a false promise.
+
+For this controlled rehearsal **pause all further writes** and assume no deletes. The candidate has no independent writers. A second full copy is safe under these assumptions. After the second copy confirm the three updates, absence of failures and one available item before issuing the alias request.
+
+
+```sh
+search_lab PUT 'menu-v1/_doc/1?refresh=true' <<'JSON'
+{"number":1,"title":"Rice bowl","kitchen":"OLIVE","cents":"950","available":false}
+JSON
+search_lab POST 'menu-v1,candidate-v2/_search' <<'JSON'
+{"query":{"ids":{"values":["1"]}},"_source":["available","cents"]}
+JSON
+search_lab POST '_reindex?refresh=true' <<'JSON'
+{"source":{"index":"menu-v1"},"dest":{"index":"candidate-v2"}}
+JSON
+search_lab POST candidate-v2/_count <<<'{"query":{"term":{"available":true}}}'
+search_lab POST _aliases <<'JSON'
+{"actions":[
+ {"remove":{"index":"menu-v1","alias":"current-menu","must_exist":true}},
+ {"add":{"index":"candidate-v2","alias":"current-menu"}}
+]}
+JSON
+search_lab POST current-menu/_count <<'JSON'
+{"query":{"bool":{"filter":{"term":{"available":true}},"must":{"match":{"title":"rice"}}}}}
+JSON
+search_lab POST current-menu/_count <<'JSON'
+{"query":{"bool":{"filter":{"term":{"available":true}},"must":{"match":{"title":"wraps"}}}}}
+JSON
+search_lab POST current-menu/_count <<<'{"query":{"term":{"title.raw":"Garden wrap"}}}'
+```
+
+
+The alias change removes the prior target and adds the new one in a single request. Requiring the expected old association helps fail a mistaken switch. Inspect the response for action errors before treating it as successful. The public rice query now returns zero. The public wraps query returns one. A successful search does not reserve stock. Recheck availability in the order service.
+
+## Recover when the assumptions change
+
+#level/senior
+
+A second copy overwrites present records but cannot communicate a deletion by omission. If the source deleted the bowl, the candidate could still contain it. Build an explicit deletion stream, compare source and target membership, or rebuild into a fresh empty candidate during a bounded write pause. A replay process must also defend against reordered updates. See [[Elasticsearch Syncing from PostgreSQL#Reject the same revision twice]].
+
+The candidate here is for reads. It preserves the default ingest pipeline and exact title subfield. The final exact-name count of one checks that the English analyzer did not replace keyword lookup. A live migration would need to carry forward required write validation and every field used by sort, facet and exact-match consumers. Verify those endpoints before adopting a mapping change. A read-only alias reversal is safe here only while the earlier target still carries the authoritative changes.
+
+## Check yourself
+
+Add a release check for a plural match, a restricted product and one field that could disappear from the mapping. Then decide whether a candidate showing three documents is sufficient evidence.
+
+> [!tip]- Hint
+> A query can miss an unmapped field without failing the whole request. Compare response IDs and field-specific expectations across versions.
+
+> [!success]- Worked answer
+> Require the available wrap for wraps, zero available rice matches and an exact-name lookup on the previous raw field. All three pass here. Removing the raw field would break the third check even if the first two still pass. Rebuild with the required subfield before approving that consumer. Compare individual records and deletion membership as in [[Elasticsearch Scenario - Recover a Deleted Menu#Choose what to republish]].
+
+> [!ai] Verified
+> Elasticsearch 9.6.0 returned one public rice bowl initially, plural counts zero and one, then conflicting versions of ID 1. After copying again and switching readers the public counts were zero for rice and one for wraps. No external writer, multi-node failover or production traffic was involved.
+
+Run `docker stop bp-search-lab` to remove the private node.
+
+[^search]: [[src 2026-12-29 elasticsearch production workflows#Queries]]
+
+[^focus]: [[src 2026-12-29 elasticsearch production workflows#Recovery]]
+
+> [!lesson-nav] Elasticsearch · 19 of 19
+> [[Elasticsearch Scenario - Recover a Deleted Menu|← Previous]] · [[_Elasticsearch|Topic map]] · [[_Elasticsearch Interview|Next → Elasticsearch Interview]]

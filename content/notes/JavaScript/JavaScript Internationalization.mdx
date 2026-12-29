@@ -4,7 +4,7 @@ title: "JavaScript Internationalization"
 description: "A price label, a relative date and a sorted restaurant list must follow the reader’s locale. Store raw values and format at the edge."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -60,6 +60,30 @@ const rel = new Intl.RelativeTimeFormat("en",{numeric:"auto"})
 assert.equal(rel.format(-1,"day"),"yesterday") // display only
 ```
 
+### Round a label without changing a bill
+
+A booking screen shows whole yen and dollars with cents. The [[Programming Fundamentals First Words#Value|stored value]] is 12.5 in each currency for this formatting test. Does changing the reader’s language convert the money?[^observed]
+
+```js
+for (const [locale, currency] of [["en-US", "USD"], ["de-DE", "USD"], ["en-US", "JPY"]]) {
+  const format = new Intl.NumberFormat(locale, { style: "currency", currency })
+  const parts = format.formatToParts(12.5)
+  console.log(currency, parts.find(p => p.type === "integer").value,
+    parts.find(p => p.type === "decimal")?.value, format.resolvedOptions().maximumFractionDigits)
+}
+```
+
+```text
+USD 12 . 2
+USD 12 , 2
+JPY 13 undefined 0
+```
+
+Reading the named parts separates a decimal separator change from rounding. The German display still represents dollars. Changing the currency option changes the default fraction digits here. The yen label rounds to 13. The original input stays 12.5. No exchange rate entered the calculation.
+
+> [!question]- Two invoices show the same rounded total. May the accounting service compare those strings?
+> Compare amounts and currency under the invoicing rule before formatting. For example, 12.6 and 13.1 can both display as 13 yen. If fractional yen are invalid inputs, reject them before display.
+
 ### What can break #level/senior
 
 **What makes localized snapshots brittle?** Locale data and [[Programming Fundamentals First Words#Runtime|runtime]] versions can change spacing and punctuation. Assert meaningful parts and pin the environment when exact text matters.[^lab]
@@ -105,6 +129,8 @@ A test with only Gate 1 and Gate 2 passes even with ordinary text comparison. Ad
 [[_JavaScript|JavaScript]] · [[JavaScript Proxy and Reflect]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — ECMA-402 and MDN Intl guide. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

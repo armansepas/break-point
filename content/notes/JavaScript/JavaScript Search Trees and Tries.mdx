@@ -4,7 +4,7 @@ title: "JavaScript Search Trees and Tries"
 description: "Suggest titles as the user types. Share common prefixes in a trie and keep a terminal flag so a word may also start another word."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-12-15 javascript algorithms]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -82,6 +82,38 @@ Use `src/trie.mjs` for this isolated menu exercise. Run `node src/trie.mjs`.
 > assert.deepEqual(t.suggest("x"),[])
 > ```
 
+### Remove a word while keeping its descendants
+
+A dictionary contains “art” and “artist”. A trie stores one step per symbol. The path to art serves two words. Erasing the last edge of art would also hide artist. What is the smallest state change that removes only art?[^observed]
+
+```js
+const root = { children: new Map(), word: false }
+function walk(text, create = false) {
+  let node = root
+  for (const letter of text) {
+    if (create && !node.children.has(letter))
+      node.children.set(letter, { children: new Map(), word: false })
+    node = node.children.get(letter)
+    if (!node) return
+  }
+  return node
+}
+for (const text of ["art", "artist"]) walk(text, true).word = true
+walk("art").word = false
+for (const key of ["art", "artist", "arm"]) console.log(key, walk(key)?.word)
+```
+
+```text
+art false
+artist true
+arm undefined
+```
+
+Each [[JavaScript Collections and Immutability#An address book with two copies of one person|map]] connects a letter to a child. The shared node still exists, with a false terminal flag. The longer path ends at a true flag. The missing m yields no node at all. A failed search must never create an edge. Otherwise repeated misses grow the dictionary.
+
+> [!question]- Delete artist too. When may you reclaim the t node?
+> Walk back from the end, removing only nodes with no children and no word ending there. Stop at the first remaining branch or word. If art is reinserted first, its terminal flag prevents deletion.
+
 ### What can break #level/senior
 
 **Does finding the prefix finish autocomplete?** The matching subtree can contain the entire dictionary. Limit traversal or cache ranked suggestions for frequently used prefixes.[^lab]
@@ -127,6 +159,8 @@ Searching for tea still succeeds after deletion. What might lookup be checking i
 [[_JavaScript|JavaScript]] · [[JavaScript Heaps and Top K]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-12-15 javascript algorithms]] — Algorithms · MIT 6.006 lectures 6–7 and NIST trie via [[Programming Fundamentals Trees, Heaps and Tries]]. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]] · [[src 2026-12-15 javascript algorithms]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-12-15 javascript algorithms]]
 

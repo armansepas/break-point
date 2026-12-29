@@ -4,7 +4,7 @@ title: "JavaScript Retry and Cancellation Policy"
 description: "A flaky page request should recover. A canceled search should disappear immediately. Decide who owns the total deadline."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -69,6 +69,42 @@ assert.equal(await retry(async()=>{if (++calls<3) throw 503;return 7},
 assert.deepEqual([...delays],[100,200])
 ```
 
+### Lose the reply after the write
+
+A warehouse reserves two boxes, but the confirmation is lost. A [[Programming Fundamentals First Words#Retry|retry]] can deliver one intended command twice. Compare a fresh operation number with a reused number after the first failure.[^observed]
+
+```js
+function simulate(secondKey) {
+  const receipts = new Map()
+  let boxes = 0
+  function reserve(key, loseReply) {
+    if (receipts.has(key)) return receipts.get(key)
+    boxes += 2
+    receipts.set(key, boxes)
+    if (loseReply) throw new Error("reply lost")
+    return boxes
+  }
+  try { reserve("A", true) } catch (error) { console.log(error.message, boxes) }
+  console.log(secondKey, reserve(secondKey, false), boxes)
+}
+simulate("B")
+simulate("A")
+```
+
+```text
+reply lost 2
+B 4 4
+reply lost 2
+A 2 2
+```
+
+The receipt here records the cumulative box count at the time of the write. A fresh B looks like a second order. A repeated A returns the saved result. The first failure message alone could also describe a request that never reached the warehouse. Check an operation record before deciding which state exists.
+
+#level/senior This sequential model shows [[Programming Fundamentals First Words#Idempotency|idempotency]] within one process. A production service must scope the key to the customer and operation, reject changed contents for the same key, and save the receipt and write together. If the service cannot establish what happened, surface an unresolved order for reconciliation. Waiting longer changes none of those guarantees.
+
+> [!question]- A shopper deliberately orders a second identical pair. Which key belongs on that click?
+> Generate a new key for the new intent and retain it for its own retries. Deduplicating by contents alone would silently discard the second order.
+
 ### What can break #level/senior
 
 **Why avoid retrying every [[Programming Fundamentals Requests and Waiting#Timeout|timeout]]?** A timeout does not establish whether the server applied a write. Require replay-safe semantics or server-side deduplication before repeating it.[^lab]
@@ -114,6 +150,8 @@ The caller has only 350 ms. Which attempt cannot start within budget?
 [[_JavaScript|JavaScript]] · [[JavaScript Concurrency and Backpressure]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN AbortSignal, Fetch and promise rejection. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

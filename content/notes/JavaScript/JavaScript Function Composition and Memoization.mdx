@@ -4,7 +4,7 @@ title: "JavaScript Function Composition and Memoization"
 description: "The same query is normalized for every dish. Move query work out of the hot loop before reaching for a cache."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -67,6 +67,43 @@ assert.deepEqual(search(" js "),["JS"])
 assert.equal(matches("Go")("Golang"),true)
 ```
 
+### When a failed lookup stays failed
+
+Two gallery panels ask for the same thumbnail. Storing the in-progress [[Programming Fundamentals First Words#Promise|promise]] lets them share one load. If that load fails, should a later click inherit the failure?[^observed]
+
+```js
+const cache = new Map()
+let attempts = 0
+async function load() {
+  attempts += 1
+  if (attempts === 1) throw new Error("offline")
+  return "image"
+}
+function image(id) {
+  if (!cache.has(id)) cache.set(id, load())
+  return cache.get(id)
+}
+const a = image("7")
+const b = image("7")
+console.log(a === b, await a.catch(e => e.message), attempts)
+console.log(await image("7").catch(e => e.message), attempts)
+cache.delete("7")
+console.log(await image("7"), attempts)
+```
+
+```text
+true offline 1
+offline 1
+image 2
+```
+
+The unchanged attempt count separates a cached rejection from a second network failure. Removing the entry lets the next caller try again. A permanent missing image may deserve a short saved failure to avoid repeated requests. An offline result should be reconsidered after connectivity returns.
+
+#level/senior During automatic cleanup, delete only if `cache.get(id) === failedPromise`. An older request can finish after a refresh has stored a replacement. Give successful entries an expiry and include any size or permission that changes the answer in the key.
+
+> [!question]- Would caching only after `await load()` still combine the two first clicks?
+> No. Both callers could observe an empty map before either finishes. Store the pending operation immediately and give its failure a deliberate lifetime.
+
 ### What can break #level/senior
 
 **How can a cache serve stale dishes?** The list revision, locale or permissions may influence results. Include relevant scope in the key and bound retention.[^lab]
@@ -112,6 +149,8 @@ After a price change, identical inputs still return yesterday’s fee. What depe
 [[_JavaScript|JavaScript]] · [[JavaScript Implementing Array Methods]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN functions, closures, Map and rest arguments. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

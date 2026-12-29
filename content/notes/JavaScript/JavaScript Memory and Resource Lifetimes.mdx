@@ -4,7 +4,7 @@ title: "JavaScript Memory and Resource Lifetimes"
 description: "A feed accumulates old dishes after navigation. Find the reference that still owns the data before choosing a weaker collection."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -65,6 +65,42 @@ detach()
 assert.equal(active.size,0)
 ```
 
+### Find the subscription that survived navigation
+
+A radio app plays the same bulletin twice after you leave and reopen a station. Count registrations before suspecting duplicate server messages. A subscription keeps a [[Programming Fundamentals First Words#Callback|callback]] available until its owner removes it.[^observed]
+
+```js
+import { EventEmitter } from "node:events"
+const radio = new EventEmitter()
+function tune(name) {
+  const hear = () => console.log(name)
+  radio.on("news", hear)
+  return () => radio.off("news", hear)
+}
+const leave = tune("first")
+const stop = tune("second")
+radio.off("news", () => console.log("first"))
+console.log(radio.listenerCount("news"))
+radio.emit("news")
+leave()
+radio.emit("news")
+stop()
+console.log(radio.listenerCount("news"))
+```
+
+```text
+2
+first
+second
+second
+0
+```
+
+The replacement arrow has the same text as the intended action but a different identity. The original handler remains reachable from the emitter and still holds its station name. The returned cleanup captures the exact function registered. One emission now reaches only the current station. A zero listener count checks this route to the data. Other references may still retain it.
+
+> [!question]- Would a one-shot subscription solve this for a station playing hourly bulletins?
+> It would lose later bulletins and could still survive navigation until the first one. Tie cleanup to leaving the station. Use a one-shot listener for a single acknowledgement with a separate cancellation path.
+
 ### What can break #level/senior
 
 **Will weak metadata fix a leaking listener?** A separate strong path through the listener can keep the key alive. Remove the registration and release the cleanup handle.[^lab]
@@ -110,6 +146,8 @@ One event now triggers three updates after all views close. Why can a new functi
 [[_JavaScript|JavaScript]] · [[JavaScript Binary Data and Typed Arrays]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN memory management, WeakMap, WeakRef and FinalizationRegistry. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

@@ -4,7 +4,7 @@ title: "TypeScript Compatibility and Variance"
 description: "A renderer that needs a price cannot safely handle every dish. Assignability asks whether a value satisfies the operations promised by its destination.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -25,7 +25,7 @@ Check which direction values travel. A handler that accepts only paid orders can
 > A handler accepts only vegan dishes. Can we use it where any dish may arrive?
 
 > [!example]- Walk through the answer
-> A caller might supply an office dish. The handler must accept every input the caller is allowed to send.
+> A caller might supply a dish containing meat. The handler must accept every input the caller is allowed to send.
 
 > [!abstract] Saffron
 > A renderer that needs a price cannot safely handle every dish. Assignability asks whether a value satisfies the operations promised by its destination.[^dec16]
@@ -62,6 +62,47 @@ console.log(paid.show({title:"QA", price:90}));
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `QA`.
 > Assigning `paid` back to a [[Programming Fundamentals First Words#Variable|variable]] typed `Sink<Dish>` failed with TS2322.
 
+## Reproduce a crash that method syntax permits
+
+A preview sometimes receives a draft with only a title. A priced renderer calls `.toFixed` on cents. Register it for every preview and a perfectly legal draft can crash the renderer.[^workbench]
+
+Compare two registrations in [[_TypeScript#Run the examples|dish.ts]]. The colon introduces a field holding a function. Parentheses directly after `show` declare a [[Programming Fundamentals First Words#Method|method]]. Both examples call exactly the same JavaScript.
+
+```ts
+type Draft = { title: string }
+type Priced = Draft & { cents: number }
+type Field<T> = { show: (row: T) => string }
+type Method<T> = { show(row: T): string }
+const detailed = { show(row: Priced) { return row.cents.toFixed(0) } }
+const permitted: Method<Draft> = detailed
+// @ts-expect-error a draft may lack cents
+const refused: Field<Draft> = detailed
+const safe: Field<Draft> = { show: row => row.title }
+const draft = { title: "Soup" }
+console.log(detailed.show({ ...draft, cents: 0 }), safe.show(draft))
+try { permitted.show(draft) } catch (error) { console.log(error instanceof TypeError) }
+```
+
+The output is `0 Soup` then `true`. Zero formats correctly. The failure requires an absent field. Remove the directive to see TS2322. The method exception permits substitution in either direction here, called **bivariance**. The function field under strict checking requires an input broad enough for every legal call, called **contravariance**.
+
+#level/senior For a price-only report, narrow the report’s input before registration and keep the detailed renderer. For a mixed preview, use a general renderer or explicitly handle unavailable prices. Changing syntax on an existing public interface may break clients at compile time. Test them with both records before release. Disabling checks would preserve the crashing path.
+
+### Review an event subscription
+
+A producer can emit either a click or a key press. Only clicks carry coordinates. A subscriber typed as a method works in a mouse-only test. Design a failing call, a safe registration and a separate producer that promises clicks only.
+
+> [!tip]- Follow the data
+> Which side gets to choose the next event?
+
+> [!tip]- Try the other direction
+> A producer returning a click supplies a valid member of the full union.
+
+> [!success]- Worked answer
+> Send `{ kind: "key", key: "Enter" }` to a handler reading `x.toFixed()`. Register a function property accepting the union and branch on kind. A click-only source can satisfy a reader expecting either event. The reverse can deliver a key to a click-only reader. Revisit [[TypeScript Compatibility and Variance#Check the direction of a callback|input and output directions]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Send the wider input
 
 A callback receives either a menu item or a voucher. Only items have ingredients. Which handler can accept the full contract?
@@ -90,6 +131,8 @@ The item-only callback passes tests. Add a single call that demonstrates why the
 [[TypeScript Functions and Overloads]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

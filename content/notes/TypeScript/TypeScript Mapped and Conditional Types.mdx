@@ -4,7 +4,7 @@ title: "TypeScript Mapped and Conditional Types"
 description: "Every dish field needs a matching error message slot. Must we write the field names twice?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -172,6 +172,51 @@ console.log(one, all, empty);
 
 Continue with [[TypeScript Recursive Types]].
 
+## Derive a form that edits only numbers
+
+An owner may edit price and stock with a numeric control. A title needs text. An optional discount may be absent. Which fields should get a control that can only accept a number?[^workbench]
+
+Run [[_TypeScript#Run the examples|dish.ts]]. Read `in keyof T` as “visit each [[TypeScript Generics#Keep keys tied to values|key]]”. After `as`, keep the key when its entire value type fits number. Returning `never` in that position removes the key.
+
+```ts
+type Menu = { title: string; cents: number; stock: number; discount?: number }
+type Controls<T> = {
+  [K in keyof T as T[K] extends number ? K : never]: (n: T[K]) => string
+}
+const edit: Controls<Menu> = {
+  cents: value => "$" + (value / 100).toFixed(2),
+  stock: value => value + " left"
+}
+console.log(Object.keys(edit), edit.cents(800), edit.stock(0))
+type Present<T> = T extends number ? T : never
+const amount: Present<Menu["discount"]> = 200
+console.log(amount)
+if (false) {
+  // @ts-expect-error reading discount may produce undefined
+  edit.discount(200)
+}
+```
+
+Title fails the test and both required numbers pass. The printed keys are cents and stock, with $8.00 and 0 left. Reading discount yields a number **or** undefined. The indexed expression tests those together. Passing that union through the bare parameter in `Present` tests each separately and keeps number. It prints 200 but creates no discount control at runtime.
+
+#level/senior If clearing a discount is valid, add a separate control accepting absence. Simply removing undefined from the type would leave the user unable to clear a promotion. If a new numeric supplier cost appears, this derived form now requires a cost editor too. Choose a reviewed list of editable keys before mapping when access depends on permissions.
+
+### Derive a measurement report
+
+A sensor has `temperature: number`, `label: string`, and `reading: number | "offline"`. Construct keys for always-numeric columns. A second report wants any column with some numeric values. Explain why the same filter cannot serve both.
+
+> [!tip]- Test the mixed column
+> Does “offline” work in an average?
+
+> [!tip]- Look for an empty intersection
+> Filter each value union with `Extract<T[K], number>`. Test whether anything remains.
+
+> [!success]- Worked answer
+> The first rule keeps temperature alone. For the second use `[K in keyof T as Extract<T[K], number> extends never ? never : K]` inside a mapped type with value `T[K]`. Reading joins temperature, but its offline values still need a runtime branch. Counting them as zero biases the average. See [[TypeScript Mapped and Conditional Types#Choose distribution deliberately|how union members are checked]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Extracting an inner type
 
 > [!ai] Try this case
@@ -223,6 +268,8 @@ The actual requirement asks whether every member is a string. How should the res
 [^5]: [[src 2026-11-29 typescript docs]]: handbook Template Literal Types
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Derived contracts]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

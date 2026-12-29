@@ -4,7 +4,7 @@ title: "TypeScript Functions and Overloads"
 description: "The same lookup accepts a single id or a list. Callers should know whether the result is a string or an array without inspecting it again.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -56,6 +56,55 @@ console.log(title("qa"), title(["js"]).join(), link.call({base:"/"}, "j1"));
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `QA JS /j1`.
 > Passing a conditional choice between a [[Programming Fundamentals First Words#String|string]] and a string [[Programming Fundamentals First Words#Array|array]] produced TS2769. Narrow the input first.
 
+## Test the promise behind each call
+
+One receipt goes to the printer as text. A batch goes to an export tool as a list, even when it has only one receipt. An [[Programming Fundamentals First Words#Array|array]] of length one and a single number describe different requests.[^workbench]
+
+Run [[_TypeScript#Run the examples|dish.ts]]. The first two lines describe calls. The third starts the one body JavaScript runs. Predict which test would catch a developer deciding the output shape by length.
+
+```ts
+function format(x: number): string
+function format(x: readonly number[]): string[]
+function format(x: number | readonly number[]) {
+  const label = (cents: number) => "$" + (cents / 100).toFixed(2)
+  return typeof x === "number" ? label(x) : x.map(label)
+}
+function send(x: number | number[]) {
+  if (typeof x === "number") return format(x)
+  return format(x).join(",")
+}
+console.log(format(0), format([]), format([1300]), send([1300, 2000]))
+function count(x: number | number[]) {
+  return typeof x === "number" ? 1 : x.length
+}
+console.log(count(0), count([]))
+if (false) {
+  const input = Math.random() ? 0 : [0]
+  // @ts-expect-error neither public signature covers both possibilities
+  format(input)
+}
+```
+
+The results are `$0.00`, an empty list, a list containing `$13.00` and the text `$13.00,$20.00`. A mistaken body returning `label(x[0]!)` for a one-element list can satisfy the broad implementation result while breaking `send([1300])` at `.join`. Assert both the value and `Array.isArray(format([1300]))`. The exclamation claims the element exists and performs no check.
+
+#level/senior Removing the directive produces TS2769 even though both possible values work separately. Either narrow at the caller as in `send`, or publish a third union signature **after** the precise signatures. A caller holding a union must still distinguish its result. For `count`, both paths return a number (1 and 0 here). One union signature is enough.
+
+### Pass the right callback
+
+A report calls `visit("wrap", 0)` and `visit("soup", 1)`. Some visitors ignore the index. Write the callback type. A visitor calling `index.toFixed()` gets a possibly-undefined error. Diagnose it, then change the design for an importer that genuinely lacks row numbers.
+
+> [!tip]- Who supplies the arguments?
+> Distinguish ignoring an argument from never receiving it.
+
+> [!tip]- Test the smallest invocation
+> Would the report be allowed to call `visit("wrap")`?
+
+> [!success]- Worked answer
+> Require `(name: string, index: number) => void`. A one-parameter visitor can ignore the index. Writing `index?: number` would permit omission by the report. For the importer accept that omission and branch on `index === undefined`, preserving zero. See [[TypeScript Functions and Overloads#Connect call shapes to results|the caller’s obligations]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Pair each call with a result
 
 A look-up accepts one ID or an array of IDs. Define the expected result shapes for `7` and `[7]`.
@@ -84,6 +133,8 @@ The implementation unwraps all one-item results. Which case violates its overloa
 [[TypeScript Tuples and Rest Parameters]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

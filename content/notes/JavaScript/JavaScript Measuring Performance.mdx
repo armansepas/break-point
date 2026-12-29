@@ -4,7 +4,7 @@ title: "JavaScript Measuring Performance"
 description: "The team wants an index for repeated lookups. Measure construction, lookup and retained memory under a representative workload."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -61,6 +61,33 @@ for (const id of [0,500,999,1001])
 assert.ok(built>=t0) // smoke test, no speed claim
 ```
 
+### Prove the faster report still answers the same question
+
+A directory looks up the first employee assigned to a desk. A new [[JavaScript Collections and Immutability#An address book with two copies of one person|lookup table]] seems faster. Before timing it, try a shared desk and a missing desk.[^observed]
+
+```js
+const rows = [{ desk: 2, name: "Ivo" }, { desk: 2, name: "Lea" }, { desk: 5, name: "Ali" }]
+const last = new Map(rows.map(row => [row.desk, row]))
+const first = new Map()
+for (const row of rows) if (!first.has(row.desk)) first.set(row.desk, row)
+for (const desk of [2, 5, 8]) {
+  let checks = 0
+  const scan = rows.find(row => { checks++; return row.desk === desk })
+  console.log(desk, scan?.name, last.get(desk)?.name, first.get(desk)?.name, checks)
+}
+```
+
+```text
+2 Ivo Lea Ivo 1
+5 Ali Ali Ali 3
+8 undefined undefined undefined 3
+```
+
+The last column counts comparisons in the scan. The first lookup costs one comparison and reveals a wrong answer. The last two both inspect all three rows. Only the first-write index agrees throughout. These are operation counts. They cannot tell you how many milliseconds a map lookup costs.
+
+> [!question]- A new directory arrives before every single lookup and most queries hit desk 2. What belongs inside the timed region?
+> Include rebuilding the index for each directory. The direct scan often stops after one row here. Repeat with many misses against one unchanged directory to test the workload where construction can be shared.
+
 ### What can break #level/senior
 
 **Why report more than a mean?** A mean can hide tail [[Programming Fundamentals First Words#Latency|latency]] and outliers. Compare repeated runs and [[Data Analysis Distributions and Typical Trips|percentiles]] under equivalent load and inspect allocation pressure.[^lab]
@@ -106,6 +133,8 @@ The benchmark rebuilds the index before every lookup. Which use case does that a
 [[_JavaScript|JavaScript]] · [[JavaScript Workers and Shared Memory]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — Node perf_hooks and MDN Performance API. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

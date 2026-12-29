@@ -4,7 +4,7 @@ title: "TypeScript Assertion Functions"
 description: "A route can omit the dish id. The detail loader needs a usable string before calling any methods.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -58,6 +58,57 @@ try { path(" "); } catch { console.log("rejected"); }
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `/dishes/j1 · rejected`.
 > Removing the [[Programming Fundamentals First Words#Assertion|assertion]] made the trim call fail with TS18046.
 
+## Stop printing before the first side effect
+
+A kitchen printer should receive one label for each accepted line. With counts `[2, 0]`, printing the first line before checking the second leaves half a ticket. A successful [[Programming Fundamentals First Words#Assertion|assertion]] lets execution continue. Throwing stops the current path but cannot recall a printed label.[^workbench]
+
+In [[_TypeScript#Run the examples|dish.ts]], read `asserts ok` as “if this returns, the supplied condition held”. Compare it with `asserts x is number`, which gives a particular input a narrower type.
+
+```ts
+function ensure(ok: boolean): asserts ok {
+  if (!ok) throw new Error("bad ticket")
+}
+function requireCount(x: unknown): asserts x is number {
+  ensure(typeof x === "number")
+  ensure(Number.isSafeInteger(x) && x > 0)
+}
+function ticket(rows: unknown[], early: boolean) {
+  const printed: number[] = []
+  const ready: number[] = []
+  try {
+    for (const row of rows) {
+      requireCount(row)
+      if (early) printed.push(row)
+      else ready.push(row)
+    }
+    printed.push(...ready)
+  } catch { return ["hold", ...printed] }
+  return ["done", ...printed]
+}
+console.log(ticket([2, 0], true), ticket([2, 0], false))
+console.log(ticket([2, 1], false), ticket(["2"], false))
+```
+
+The simulated printer records `hold,2` versus just `hold`. The valid ticket records `done,2,1`. Text fails before printing. Remove the first `ensure` and the comparison with zero loses its evidence. Replace the throw with a normal return and the checker still trusts the promise. Retest text and zero to expose that lie.
+
+#level/senior Checking everything first removes partial work caused by invalid input. A printer can still fail after one label. Track a ticket and line identifier, inspect acknowledgements and retry only missing lines when the device can recognize duplicates. For editable fields use a [[Programming Fundamentals First Words#Predicate|yes-or-no test]] to collect several errors instead of stopping at the first one.
+
+### Guard a batch of invitations
+
+A batch contains `"Jo"`, blank text and 7. Write a check that lets the sender call `.trim()`. A test records one invitation before failure. Explain why changing only the assertion signature cannot fix it. Change the workflow for a preview that needs every invalid position.
+
+> [!tip]- Locate the first irreversible operation
+> At what point has Jo already received mail?
+
+> [!tip]- Separate validation and delivery
+> Collect checked names before the first send.
+
+> [!success]- Worked answer
+> Use `function check(x: unknown): asserts x is string { if (typeof x !== "string" || !x.trim()) throw Error() }`. Check and trim into a temporary list. Send only after the loop succeeds, yielding zero sends here. For preview, return a Boolean per row and report indexes 1 and 2. A check alone never removes surrounding spaces. See [[TypeScript Assertion Functions#Require a usable identifier|what a normal return guarantees]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Reject a blank identifier
 
 An assertion accepts only nonempty trimmed strings. Classify `"42"`, `"   "` and the number 42.
@@ -86,6 +137,8 @@ A helper returns false on bad input yet callers continue as though validation su
 [[TypeScript Unknown Input and Validation]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

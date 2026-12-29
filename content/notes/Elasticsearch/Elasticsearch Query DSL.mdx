@@ -4,7 +4,7 @@ title: "Elasticsearch Query DSL"
 description: "Mina needs vegan dishes and prefers Python. Which condition may change the score?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -264,6 +264,30 @@ A draft titled Rice Bowl is a perfect match. A published Brown Rice Bowl is also
 >
 > Revisit [[Elasticsearch Query DSL#1. Query context and filter context|1. Query context and filter context]], then [[Elasticsearch Relevance Tuning#Track a ranking trade-off|track a ranking trade-off]].
 
+## Make the search phrase mandatory
+
+A public menu requires availability and the word rice. A developer puts rice in should alongside a filter. Which extra result can escape?[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab POST current-menu/_count <<<'{"query":{"bool":{"filter":{"term":{"available":true}},"should":{"match":{"title":"rice"}}}}}'
+search_lab POST current-menu/_count <<<'{"query":{"bool":{"filter":{"term":{"available":true}},"should":{"match":{"title":"rice"}},"minimum_should_match":1}}}'
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> Both available dishes match the first query. With a filter present, should can act as an optional score boost. Requiring one such match leaves only the bowl.
+
+**Your turn.** A home page wants to show all available dishes and prefer rice. Should it use the same correction?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Relevance Tuning#Track a ranking trade-off]] with the result of this experiment.
+
+> [!success]- Worked answer
+> No. The optional form now matches the goal. Keep visibility constraints mandatory and measure ranking separately. An empty query box also deserves a deliberate browse policy.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Queries]]
+
 ## Check yourself
 
 > [!question]- Which `bool` slots add to `_score`?
@@ -296,5 +320,5 @@ A draft titled Rice Bowl is a perfect match. A published Brown Rice Bowl is also
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 6 of 15
+> [!lesson-nav] Elasticsearch · 6 of 19
 > [[Elasticsearch Text Analysis|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Relevance Tuning|Next → Relevance Tuning]]

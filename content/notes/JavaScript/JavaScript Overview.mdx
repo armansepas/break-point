@@ -4,7 +4,7 @@ title: "JavaScript Overview"
 description: "A list contains one open dish and one closed dish. What does the customer need to see?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -30,11 +30,78 @@ Separate language rules from the environment. The same function can add prices i
 > [!abstract] In one breath
 > JavaScript is the language every browser runs and Node runs on servers. Its standard is **ECMAScript**, written by the TC39 committee, which ships one edition a year: **ECMAScript 2026 (17th edition)** is current, and Temporal plus `using` are finished and waiting for ES2027 (as of 2026-11).
 
+## Run one rule in two places
+
+A theatre sells two tickets at 7 each. The cashier needs 14 on a screen and the accountant needs 14 in a file. Begin with the part both people can check on paper. Two copies of 7 give 14. Neither person needs a web page to do that arithmetic.
+
+> [!ai] Local experiments
+> The theatre and the other small programs in this series use invented records. Start in an empty folder with Node 26.15.1. Save one complete experiment as `case.mjs`, run `node case.mjs` in that folder and compare the printed lines with the text below it. Replace the file for the next experiment. Each run starts with fresh in-memory records.
+
+A [[Programming Fundamentals First Words#Function|function]] names a rule. In `function total(count)`, read the parentheses as “give me a count” and the braces as the work to do. The star multiplies. `return` hands the answer back to whoever asked. `console.log` prints it. Predict the second line if the cashier cancels both seats.[^observed]
+
+```js
+function total(count) {
+  return count * 7
+}
+console.log(total(2))
+console.log(total(0))
+console.log(typeof document)
+```
+
+```text
+14
+0
+undefined
+```
+
+The inner call finishes first. Replace `total(2)` with 14 and the outer call becomes `console.log(14)`. The last line asks what kind of value the name `document` holds. This run has no browser page. The printed word `undefined` is a clue about the environment, even though the multiplication succeeded.
+
+In a page, a developer could instead write `document.title = String(total(2))` to put the text “14” on the tab. The [[Programming Fundamentals First Words#DOM|document]] belongs to that environment. Keep the calculation separate so an accounting program can write the same answer elsewhere. If a report prints 14 but the tab stays blank, first check whether the page code ran and which page it changed. If both say 21, inspect the count passed in before changing either display.
+
+> [!question]- A matinee costs 5. How can both callers keep working for evening shows?
+> Give the rule a second input, `function total(count, price = 7) { return count * price }`. The equals sign supplies 7 when the price is omitted. Check `total(2, 5)` gives 10 and `total(2)` still gives 14. A single edited constant would silently discount both shows.
+
 ## The story
 
-You're building **the menu** of Saffron (see [[_Saffron|Saffron]]): the list a customer scrolls, filters, saves dishes from, and sees "posted 2d ago" on.
-Before React and TypeScript enter, the feed is plain JavaScript, and every classic trap shows up: `"false"` from the [[Programming Fundamentals First Words#URL|URL]] counts as true, a click handler loses `this`, three [[Programming Fundamentals First Words#API|API]] calls run one after another instead of together, and "posted at 14:30" is wrong in Tokyo.
-These notes build that feed one concept at a time, so each trap has a home.
+Mina opens the menu after the kitchen runs out of rice. She wants to see what she can order. A short “available now” list should show the wrap. The full menu should still explain why the bowl disappeared from that list. Decide which of those two screens you are building before discarding a record.
+
+### Read one menu row at a time
+
+An [[Programming Fundamentals First Words#Array|array]] keeps a list in order. The square brackets below hold two [[Programming Fundamentals First Words#Object|records]]. Each pair of braces holds one dish. Read `name: "Garden wrap"` as “the name field contains the text Garden wrap”. The field called `open` holds a [[Programming Fundamentals First Words#Boolean|yes or no value]]. These two rows model a smaller menu for the exercise.[^observed]
+
+```js
+const menu = [
+  { name: "Lemon rice bowl", open: false },
+  { name: "Garden wrap", open: true }
+]
+for (const dish of menu) {
+  if (dish.open) console.log(dish.name)
+}
+console.log(menu.length)
+```
+
+```text
+Garden wrap
+2
+```
+
+Read `const menu =` as “give this list the name menu”. The [[Programming Fundamentals First Words#Loop|loop]] gives one row at a time the temporary name `dish`. The dot in `dish.open` selects a field on that row. On the first trip `if` sees false and skips printing. On the second it sees true and prints the name. The last line runs once after the closing brace. Two rows remain because skipping a print never deletes a row.
+
+Change the first `false` to `"false"`, including the quotes. The bowl now prints too. The first field contains a nonempty piece of text, which passes this condition. If the data contract permits only booleans, use `dish.open === true` to require the actual yes value, and report a malformed row to its sender. If a form deliberately sends text, [[JavaScript Values and Types#3. Coercion|decode the spelling]] before using the field. The receiver needs to know which contract applies.
+
+> [!question]- Both dishes are closed. How can you show “Nothing available” without claiming the menu is empty?
+> Keep a separate count with `let shown = 0` before the loop. Inside the loop use `if (dish.open === true) { console.log(dish.name); shown += 1 }`. Afterward, `if (shown === 0) console.log("Nothing available")`. The list still has length two. The count of printed names is zero.
+
+### A menu change after the customer clicks
+
+An available list can change while a basket remains open. In the [delivery lab](/saffron), add a plain rice bowl and a plain wrap. The food costs 800 plus 600 cents, and 300 cents for delivery brings the total to 1700 cents. Choose **Simulate rice selling out**. Predict whether the lab should remove the bowl, hide the whole basket or refuse the next checkout.[^observed]
+
+The lab keeps both basket lines. **Place order** checks stock again and stays at the basket step with a message. Removing the bowl leaves the wrap and a total of 900 cents. Placing that order succeeds. A menu filter alone cannot protect a basket created before the stock change.
+
+#level/senior Follow the ownership in `apps/docs/src/app/saffron/order.ts`. The function `update` changes the stock flag or the basket in response to one action. The function `receipt` computes the money from the current basket. If the total changes the moment stock flips, compare the basket before and after that action. If the total stays correct but checkout advances with a sold-out bowl, inspect the stock check in the advance branch. The lab models one local session. A shared kitchen also needs to decide which customer gets the last portion.
+
+> [!question]- What should happen if stock returns before Mina removes anything?
+> Choose **Restore rice stock**, then place the order again. The unchanged basket still costs 1700 cents and can now advance. Silently deleting the bowl on the first stock change would have lost Mina’s choice.
 
 ## The picture
 
@@ -203,6 +270,8 @@ A test passes with a fake document. Does it certify the layout in a real browser
 [^6]: [[src 2026-11-29 javascript docs]]: nodejs.org dist index (26.13.1 LTS "Lithium", 2026-11-10)
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — TC39 finished proposals, Node globals and MDN compatibility data. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-11-29 javascript docs]]
 

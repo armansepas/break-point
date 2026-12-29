@@ -4,7 +4,7 @@ title: "Web Platform Scenario - Sign-In Works in Postman but Not in the Browser"
 description: "A manual API call succeeds but browser sign-in fails. What evidence is missing?"
 type: scenario
 status: draft
-sources: ["[[src 2026-11-29 web-platform docs]]"]
+sources: ["[[src 2026-11-29 web-platform docs]]", "[[src 2026-12-29 browser boundary experiments]]"]
 topics: ["[[_Web Platform|Web Platform]]"]
 uses: ["[[Scaling Saffron First Hono API#Match a Hono route|Hono]]", "[[_Next.js|Next.js]]", "playwright (no topic yet)"]
 level: mid
@@ -103,8 +103,8 @@ flowchart TD
 3. **If we** keep `*` and add `include`, **it breaks**: credentialed requests need an explicit origin and `Access-Control-Allow-Credentials: true`.[^3] **So** CORS echoes only origins from an exact allowlist.
 4. **We notice** `POST /login` with [[Programming Fundamentals First Words#JSON|JSON]] is preflighted, and "CORS-preflight requests must never include credentials".[^3][^4] **So** CORS runs **before** any auth middleware, and `OPTIONS` never needs a session.
 5. **We notice** web and API are the same site, **which means** `SameSite=Lax` still flows, and the cookie can stay host-only on `api.saffron.example` (no `Domain`).[^5][^6] **So** we use `__Host-session` with `Secure`, `HttpOnly`, `SameSite=Lax`.
-6. **If we** "allowed every origin to be safe", **then** `blog.saffron.example` (same site, so it gets the `Lax` cookie) could read `/me`. **So** the allowlist is exact, and it lives in one file.
-7. **We notice** CORS only hides responses: a plain form `POST` from the blog is still **sent**, with the cookie.[^7] **So** an origin guard rejects state-changing requests whose `Origin` isn't ours (`403`) or that aren't JSON (`415`), since forms can only send the three "simple" content types.[^4][^8]
+6. **If we** "allowed every origin to be safe", **then** `blog.saffron.example` (a same-site page able to initiate a credentialed request to the API) could read `/me`. **So** the allowlist is exact, and it lives in one file.
+7. **We notice** a failed preflight can prevent a write, but a plain form `POST` from the blog is still **sent**, with the cookie.[^7] **So** an origin guard rejects state-changing requests whose `Origin` isn't ours (`403`) or that aren't JSON (`415`), since forms can only send the three "simple" content types.[^4][^8]
 8. **We notice** our own page's requests arrive with `Sec-Fetch-Site: same-site`, not `same-origin` (observed). **So** the "same-origin only" Fetch Metadata rule from [[Auth Concepts CSRF and SameSite]] would block our own app here. The exact `Origin` check is the right tool for a split-origin setup.
 
 ## The plan
@@ -532,6 +532,47 @@ The page still cannot read the cookie through JavaScript, even though the browse
 > Keep the HttpOnly cookie inaccessible to page scripts. Assert the successful authenticated result in the intended browser context and refusal in a fresh context. Inspect cookie presence without copying its value into logs. A manual client cannot reproduce the browser’s sharing checks.
 >
 > [[Web Platform CORS and Preflight#3. Credentials change the rules|Trace credentialed cross-origin requests]].
+
+## Six successful requests and one session
+
+A desk reports HTTP 200 six times. Only one request carries the marker that identifies a returning visitor. If your support dashboard counts successful responses, it will miss this failure completely.[^desk]
+
+> [!ai] Isolate cookie selection
+> Start the [[Web Platform Capstone - Two Counters One Browser#Build two local origins|two-port lab]] unchanged. Open the page on port 4291 in a fresh private window. The marker here is a disposable stand-in for a session. Never print live session values.
+
+```js
+{
+  await fetch('/open')
+  const checks = []
+  for (const credentials of ['same-origin', 'include', 'omit']) {
+    for (const path of ['/desk', '/desk2']) {
+      const r = await fetch('http://127.0.0.1:4292' + path, { credentials })
+      checks.push([credentials, path, r.status, (await r.json()).seen])
+    }
+  }
+  console.table(checks)
+}
+```
+
+| Browser choice | API sees a marker at `/desk` | API sees a marker at `/desk2` |
+| --- | --- | --- |
+| Default `same-origin` | No | No |
+| `include` | Yes | No |
+| `omit` | No | No |
+
+The first request writes a marker for this host and the path `/desk`. Changing ports changes the [[Web Platform Overview#Two doors into one machine|origin]]. The default credential mode drops the marker for that trip. With `include` the browser considers eligible cookies. The path still excludes `/desk2`. Try `/desk/2` instead. The slash begins a child path, so the middle row should now show two positive results. [[Web Platform Capstone - Two Counters One Browser#Carry a cookie across ports|Compare the header and path tests]].
+
+### Transfer the result to the incident
+
+The lab kept the host fixed. In the incident the host changes too. A host-only cookie set by the API belongs to the API. A sibling blog cannot read that cookie from its own host. It may still cause the browser to send an eligible cookie **to the API**. This distinction explains why protecting the response and authorizing the write are separate tasks. Never broaden the cookie domain just to make the front end see it.
+
+> [!question]- The marker arrives but the page cannot read the reply. Should you change its path?
+> No. Arrival already proves selection worked for that request. Inspect the actual response, including error responses, for the allowed origin and credentials headers. If the only request was OPTIONS, [[Web Platform Capstone - Two Counters One Browser#Produce two identical errors|compare preflight refusal with a hidden write]] before retrying.
+
+> [!question]- All six rows return 200 but none sees the marker. What is the smallest useful comparison?
+> From the original tab call `fetch('/desk').then(r => r.json())` and inspect `seen`. A negative same-origin control points back to setup, storage or the path. A positive control focuses attention on the second URL and credential mode. Repeat in a clean context so previous runs cannot supply a second marker.
+
+[^desk]: [[src 2026-12-29 browser boundary experiments]]
 
 ## Say it in 30 seconds
 

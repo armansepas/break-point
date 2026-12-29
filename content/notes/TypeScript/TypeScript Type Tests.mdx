@@ -4,7 +4,7 @@ title: "TypeScript Type Tests"
 description: "A refactor widens dish status to string. All valid callers still work, so ordinary positive tests alone miss the regression.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -56,6 +56,47 @@ console.log(ok);
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `open`.
 > Widening the constraint to [[Programming Fundamentals First Words#String|string]] made the directive unused (TS2578).
 
+## Detect a negative test that passes for the wrong reason
+
+A kitchen accepts only steps of one in either direction. A test rejects a step of two. If that same call also misspells the line identifier, relaxing the step rule can go unnoticed.[^workbench]
+
+Run [[_TypeScript#Run the examples|dish.ts]]. The `@ts-expect-error` directive asks the [[Programming Fundamentals First Words#Compiler|compiler]] to check that its next line reports an error. It does not select which diagnostic. Predict the difference between these two invalid calls.
+
+```ts
+type Change = { id: number; by: 1 | -1 }
+function apply(count: number, action: Change) {
+  return Math.max(0, count + action.by)
+}
+const valid: Change = { id: 1, by: 1 }
+if (false) {
+  // @ts-expect-error two independent mistakes
+  apply(0, { id: "1", by: 2 })
+  // @ts-expect-error isolate the step
+  apply(0, { ...valid, by: 2 })
+}
+console.log(apply(0, valid), apply(0, { id: 1, by: -1 }))
+```
+
+The runtime prints 1 and 0. Change only the field declaration to `by: number`. TS2578 appears at the second directive. The first still has a text identifier and reports no unused directive. Restore the union. Now remove `Math.max(0, ...)` while keeping the addition. The checker is happy but the second output becomes −1. Keep both checks.
+
+#level/senior In `apps/docs/src/app/saffron/order.ts`, `update` deletes a line once its new count is nonpositive. A consumer checking only the displayed zero might miss a leftover key. Also inspect the basket keys. Run negative checks with the consumer’s actual configuration and keep the compiler exit status separate from the output of an older build.
+
+### Protect an export function
+
+A report permits CSV and JSON, with a mandatory file name. A rejected call supplies XML and omits the name. Design a test that fails when XML is accidentally admitted. Then test a valid call whose content uses the wrong format.
+
+> [!tip]- Change one fact
+> Start with an accepted record and replace just the format.
+
+> [!tip]- Separate the evidence
+> A string return type says nothing about its contents.
+
+> [!success]- Worked answer
+> Keep the file name and replace CSV with XML under one expected-error directive. Widen the format to string and demand TS2578. Restore it. Export a known JSON row, parse the result and compare the fields. An implementation returning comma-separated text still has type string. See [[TypeScript Type Tests#Test both sides of the contract|positive and negative checks]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Prove a rejection survives
 
 A quantity helper accepts numbers. Specify a positive type test and a negative one that must fail when the API widens.
@@ -84,6 +125,8 @@ The negative test stays green after the helper starts accepting strings. Which u
 [[TypeScript Generics]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Derived contracts]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

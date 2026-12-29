@@ -4,7 +4,7 @@ title: "JavaScript Promises and Async Await"
 description: "A restaurant lookup has started. Can the page already display the returned restaurant name?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]", "[[src 2026-11-29 javascript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -130,6 +130,37 @@ await promise                                   // waits for the click
 await Promise.try(JSON.parse, "{bad")          // rejects with SyntaxError, doesn't throw synchronously
 const pages = await Array.fromAsync(dishPages(baseUrl))   // [[j1, j2], [j3, j4]]: see Iterators note
 ```
+
+## A completed upload with a missing index
+
+A photo app says “ready” before its search index contains the photo. A [[Programming Fundamentals First Words#Promise|promise]] can track only the work connected to it. Hold indexing open deliberately so a fast laptop cannot hide the mistake.[^observed]
+
+```js
+const gate = Promise.withResolvers()
+let indexed = false
+function index() {
+  return gate.promise.then(() => { indexed = true })
+}
+const early = Promise.resolve().then(() => { index() })
+const linked = Promise.resolve().then(() => index())
+await early
+console.log("early", indexed)
+gate.resolve()
+await linked
+console.log("linked", indexed)
+```
+
+```text
+early false
+linked true
+```
+
+The gate supplies a pending promise and a function to release it. Both paths register work on that same gate for comparison. Braces introduce a block. Without `return`, that block finishes with `undefined`. The other arrow returns the indexing promise, so its caller waits for the result. A slow or broken index and a missing return can look identical in the UI. Hold the gate closed and check whether “ready” appears.
+
+#level/senior If upload alone earns a receipt, show “uploaded” immediately and track indexing separately, including rejection. If ready means searchable, return the work and propagate failure. Avoid running both paths for one real photo.
+
+> [!question]- Would adding `async` to the first arrow fix it?
+> The new promise would still finish without waiting for indexing. Use `return index()` or `await index()` inside the block.
 
 ## Gotchas
 
@@ -294,6 +325,8 @@ A switch to `Promise.all` removes the menu after the hours failure. When would t
 [^8]: [[src 2026-11-29 javascript docs]]: Node docs, cli → `--unhandled-rejections`
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN promises, Promise.any and AggregateError. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]] · [[src 2026-11-29 javascript docs]]
 

@@ -4,7 +4,7 @@ title: "JavaScript Strings and Unicode"
 description: "A title preview cuts an emoji in half. Decide whether the limit counts UTF-16 units, code points, visible characters or encoded bytes."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -61,6 +61,38 @@ assert.equal("e\u0301".normalize(),"é")
 assert.equal(new TextEncoder().encode("é").length,2)
 ```
 
+### Fit a name on a printed badge
+
+A printer accepts four [[Programming Fundamentals Bits and Overflow#Byte|bytes]] of UTF-8 text. A customer enters “Aé😊”. Count complete visible characters while spending bytes. Which part can be printed without splitting a character?[^observed]
+
+```js
+const encoder = new TextEncoder()
+const letters = new Intl.Segmenter("en", { granularity: "grapheme" })
+function fit(name, budget) {
+  let label = ""
+  for (const { segment } of letters.segment(name)) {
+    const cost = encoder.encode(segment).length
+    if (cost > budget) break
+    label += segment
+    budget -= cost
+  }
+  return label
+}
+for (const name of ["Aé😊", "Ae\u0301😊"]) {
+  console.log(name.length, encoder.encode(name).length, fit(name, 3), fit(name, 4))
+}
+```
+
+```text
+4 7 Aé Aé
+5 8 A Aé
+```
+
+A grapheme here is a unit a reader sees as one character. A costs one byte. Precomposed é costs two, while e followed by the accent costs three together. The smile costs four more. A budget of three exposes the spelling difference. At four both spellings fit through the accent. Truncating by string length instead would let the entire first name through.
+
+> [!question]- May the printer skip a costly initial emoji and print the cheaper letters after it?
+> That would change a prefix into a different name. Stop at the first unfittable segment. If an empty label is unacceptable, ask for a shorter name. Normalize only when the product permits changing the stored spelling.
+
 ### What can break #level/senior
 
 **Why can matching visually identical tags fail?** Composed and decomposed spellings can have different code units. Normalize both sides using the same form before comparison.[^lab]
@@ -106,6 +138,8 @@ A one-character field rejects the decomposed spelling even after spreading the s
 [[_JavaScript|JavaScript]] · [[JavaScript Function Composition and Memoization]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN String, Unicode normalization and Intl.Segmenter. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

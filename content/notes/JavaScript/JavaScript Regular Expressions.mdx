@@ -4,7 +4,7 @@ title: "JavaScript Regular Expressions"
 description: "A search for C++ throws when treated as a regular expression. Separate user text from the pattern you own."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -64,6 +64,30 @@ assert.ok(stateful.test("js"))
 assert.equal(stateful.test("js"),false) // lastIndex moved
 ```
 
+### Reject a broken token at its location
+
+A label machine expects two capital letters followed by digits, repeatedly. A search may jump across a damaged character. A sticky regular expression, marked with `y`, must match at its current position. Which behavior is safe for a complete import?[^observed]
+
+```js
+for (const pattern of [/[A-Z]{2}\d+/g, /[A-Z]{2}\d+/y]) {
+  const input = "AB12?CD3"
+  const first = pattern.exec(input)
+  const boundary = pattern.lastIndex
+  const second = pattern.exec(input)
+  console.log(first[0], boundary, second?.[0], pattern.lastIndex)
+}
+```
+
+```text
+AB12 4 CD3 8
+AB12 4 undefined 0
+```
+
+The braces require two letters. The plus requires at least one digit. Both patterns consume four positions. Global search finds CD3 after the question mark. Sticky matching fails at position 4 and resets its cursor to zero. Keep the boundary before attempting the next match so the error message points to the damage. See [[JavaScript Operators and Destructuring#Keep zero when choosing a fallback|handling a zero position]].
+
+> [!question]- Remove the question mark. Does a successful second match prove the whole line is valid?
+> Both now reach position 7. Compare that saved end position with input length. Appending a stray exclamation mark leaves two successful matches but one unconsumed character. For a search preview, skipping noise may be exactly the desired behavior.
+
 ### What can break #level/senior
 
 **Does a lazy quantifier guarantee linear time?** Laziness changes the order of attempts. Ambiguous paths can still require extensive backtracking. Simplify the grammar and limit input.[^lab]
@@ -109,6 +133,8 @@ A field alternates between valid and invalid without edits. Which flag can you r
 [[_JavaScript|JavaScript]] · [[JavaScript Numbers BigInt and JSON]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN regular expression guide and RegExp.escape. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

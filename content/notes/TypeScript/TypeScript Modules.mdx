@@ -4,7 +4,7 @@ title: "TypeScript Modules"
 description: "The dish page needs a type from a server file. Must the server code travel to the browser?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -189,6 +189,34 @@ Run `tsc -p . && node dist/main.js` from the scratch folder.
 
 Continue with [[TypeScript Package Exports]].
 
+## Find a missing registration in the output
+
+A card still prints QA but its formatter never registers. Two things could have happened. The compiled program never requested registration, or the host (here, Node) failed to load the requested [[Programming Fundamentals First Words#Module|module]]. Read the emitted import to tell them apart.[^workbench]
+
+Use the project above with [[_TypeScript#Run the examples|the pinned local compiler]]. Run `npx tsc -p . && node dist/main.js` after each change. The second command runs only if the first succeeds.
+
+1. In the original output find `import "./registry.js"`. The host evaluates the registry before the body of main. The two lines are registered and QA.
+2. Remove only that import from the source. Leave `import type`. The checker can still find the Dish shape. The output has no registry request and prints QA alone. Reinstalling dependencies cannot restore an instruction that never reached the file.
+3. Now shorten the type import to `"./registry"`. In this module project TS2835 requests an explicit extension. The checker still resolves a type import even though it will disappear. Restore both original lines and retest the order.
+
+#level/senior For a report generator that merely reads Dish fields, the second version is desirable. For a browser plugin that must register once before use, keep the explicit import in the entry point. When different requests need different formatters, pass the formatter as an argument instead. That makes the choice local and lets two requests use different policies without overwriting a shared registry.
+
+### Diagnose a missing locale
+
+A report should load French labels before formatting. The compiled file contains a locale import but startup stops with a missing-module error. Another build starts successfully and prints English with no locale import. Give the first file to inspect in each case and a check after repair.
+
+> [!tip]- Compare the outputs
+> Which run got far enough to select English?
+
+> [!tip]- Trace a relative path
+> Resolve the emitted path from the file containing the import.
+
+> [!success]- Worked answer
+> For the first, inspect the deployed output directory and restore the missing target at its emitted path. For the second, inspect the source entry for a type-only import and load the locale explicitly. Test both a registration marker and one translated label. See [[TypeScript Modules#Trace an import into emitted JavaScript|the emitted import]].
+
+> [!ai] Verified on 2026-12-29
+> Reproduced the preceding project fixture and its failure in a disposable directory with TypeScript 7.1.2 and Node 24.22.3. The design exercise is a teaching case.[^workbench]
+
 ## Sharing a price formatter
 
 > [!ai] Try this case
@@ -237,6 +265,8 @@ The formatting package also registers a locale at module initialization. What if
 [^7]: [[src 2026-11-29 typescript docs]]: Announcing TypeScript 7.0 (Updates Since 5.x, and New Behaviors from 6.0); release notes 6.0 (`rootDir`, `types`)
 
 [^dec16]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Package boundaries]]
 
 [^focus]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

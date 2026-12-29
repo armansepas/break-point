@@ -1,0 +1,92 @@
+---
+id: elasticsearch/scenario-recover-a-deleted-menu
+title: "Elasticsearch Scenario - Recover a Deleted Menu"
+description: "Recover one missing dish to a separate index while keeping the current search alias untouched."
+type: scenario
+status: draft
+topics: ["[[_Elasticsearch]]"]
+level: senior
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [elasticsearch, enriched, scenario]
+---
+
+# Elasticsearch Scenario - Recover a Deleted Menu
+
+A support agent remembers three menu entries. The live search reports two. The new code could be applying an extra filter, the index might be missing a document or the alias might point at the wrong generation. A restore into the current name would destroy evidence before deciding which explanation fits.
+
+## Compare recovery options
+
+A snapshot saves index data in a repository. Restoring a selected index under another name lets an investigator compare the archived state with current results. An older snapshot can also contain changes that a merchant intentionally withdrew.[^focus]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|three-record menu fixture]] on the private node. Start with a fresh run of that chapter through the bulk import. Run `search_lab GET current-menu/_count <<<'{}'` and confirm three documents. Check document 1 directly with `search_lab GET menu-v1/_doc/1 </dev/null`.
+
+If the original catalogue and all changes are available, consider rebuilding from that authority. A snapshot can shorten recovery for a large index. A bad alias may need only a corrected target. A filtered query returning two when a direct count returns three does not yet justify restoring anything. Capture the exact request and target index.
+
+## Restore under another name
+
+#level/mid
+
+This simulation deliberately removes one record from the private menu. The repository is on the same disposable filesystem. That permits an exercise in restoring a document, but provides no protection against loss of this container. Real repositories require durable storage independent of the cluster. File system repositories need the appropriate shared path on participating nodes.[^focus]
+
+Run each request in sequence. **Before the deletion**, confirm the snapshot state says SUCCESS and the selected index is menu-v1. Stop on a failed or partial snapshot. The delete is only the incident simulation.
+
+
+```sh
+search_lab PUT _snapshot/lab <<'JSON'
+{"type":"fs","settings":{"location":"/usr/share/elasticsearch/data/backup/menu"}}
+JSON
+search_lab PUT '_snapshot/lab/first?wait_for_completion=true' <<'JSON'
+{"indices":"menu-v1","include_global_state":false}
+JSON
+search_lab DELETE 'menu-v1/_doc/1?refresh=true' </dev/null
+search_lab GET current-menu/_count <<<'{}'
+search_lab POST '_snapshot/lab/first/_restore?wait_for_completion=true' <<'JSON'
+{"indices":"menu-v1","include_global_state":false,"include_aliases":false,
+ "rename_pattern":"menu-v1","rename_replacement":"recovered-menu"}
+JSON
+search_lab GET recovered-menu/_count <<<'{}'
+search_lab GET recovered-menu/_doc/1 </dev/null
+search_lab GET current-menu/_count <<<'{}'
+```
+
+
+The live count drops to two. The restore reports one successful shard. The archive appears under recovered-menu with three records and ID 1 worth 800 cents. The current alias still returns two. Disabling alias restoration kept the recovered copy out of the live search path. Excluding global state avoids overwriting unrelated cluster settings. It also means a fresh target may need its own ingest pipelines and templates before accepting writes.
+
+## Choose what to republish
+
+#level/senior
+
+Compare the recovered ID, price, availability and source revision with the current authoritative catalogue. A false result for availability may be a legitimate sold-out update. If the archive has 800 and the source now says 950, publishing the archived price would reverse an accepted edit. Replay the current approved record through validation instead.
+
+If an entire index must return to service, prepare a candidate, replay changes since the snapshot including removals and verify the final catch-up point. Check query results through a test alias, account restrictions and selected amounts before switching readers. Keep the old target available until rollback can preserve later writes. See [[Elasticsearch Aliases and Reindexing#Rehearse a reversible cutover]].
+
+## Make the decision
+
+A later source export contains only IDs 2 and 3. The archive has 1, 2 and 3. The export might contain only changes since Tuesday. Provide two recovery decisions and the extra evidence that distinguishes them.
+
+> [!tip]- Hint
+> Check the scope of the source and the existence of a deliberate removal. A matching record count says nothing about intent.
+
+> [!success]- Worked answer
+> If the export is a complete authorized catalogue and removal history confirms 1 was retired, keep 1 out of search. If it is a partial change feed, obtain the current source row or deletion marker before deciding. Preserve the recovered index separately until the comparison is complete. See [[SQL Merge and Upserts#Interpret an incomplete feed]].
+
+## Thirty second answer
+
+Reproduce the request against the actual target, inspect the authoritative record and verify the snapshot. Restore separately without attaching live aliases. Compare individual fields and replay newer changes before switching readers. Keep a verified rollback path.
+
+> [!ai] Verified
+> Elasticsearch 9.6.0 produced counts 3, 2 and 3 for the initial, damaged and renamed indices. The live alias still counted two. This exercise did not restore to a second cluster.
+
+Finish with `docker stop bp-search-lab`. That discards the snapshot too.
+
+[^focus]: [[src 2026-12-29 elasticsearch production workflows#Recovery]]
+
+> [!lesson-nav] Elasticsearch · 18 of 19
+> [[Elasticsearch Data Streams and Rollover|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Capstone - Publish a Searchable Catalogue|Next → Capstone - Publish a Searchable Catalogue]]

@@ -4,7 +4,7 @@ title: "Elasticsearch Shards Replicas and Scaling"
 description: "Adding search servers does not speed up every query. What limits the benefit?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -220,6 +220,32 @@ An index has three primary shards and one replica per primary. Six shard copies 
 >
 > Revisit [[Elasticsearch Shards Replicas and Scaling#1. Primaries and replicas|1. Primaries and replicas]], then [[PostgreSQL Physical Replication and Failover#Identify an acknowledged loss|identify an acknowledged loss]].
 
+## Make health green without adding resilience
+
+A single node hosts one primary shard with one requested replica. Read index health. Change only the replica count to zero and inspect again.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab PUT capacity-demo <<<'{"settings":{"number_of_shards":1,"number_of_replicas":1}}'
+search_lab GET '_cluster/health/capacity-demo?wait_for_status=yellow&timeout=10s' </dev/null
+search_lab PUT capacity-demo/_settings <<<'{"number_of_replicas":0}'
+search_lab GET '_cluster/health/capacity-demo?wait_for_status=green&timeout=10s' </dev/null
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> Health became green after the request for a second copy disappeared. No additional node or recovery copy materialized. The yellow state had an active primary and one unassigned replica.
+
+**Your turn.** Should an operator use the same action during an unexpected production outage?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Local Setup#Read a local connection failure]] with the result of this experiment.
+
+> [!success]- Worked answer
+> Reducing redundancy can hide missing capacity. Identify the cause of unassigned copies, restore capacity or placement and verify independent recovery. Check storage and recovery objectives separately from color.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Recovery]]
+
 ## Check yourself
 
 > [!question]- Why is a one-node cluster yellow, and how do you get green without adding a node?
@@ -255,5 +281,5 @@ An index has three primary shards and one replica per primary. Six shard copies 
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 15 of 15
-> [[Elasticsearch Syncing from PostgreSQL|← Previous]] · [[_Elasticsearch|Topic map]] · [[_Go|Next → Go]]
+> [!lesson-nav] Elasticsearch · 15 of 19
+> [[Elasticsearch Syncing from PostgreSQL|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Ingest Pipelines and Templates|Next → Ingest Pipelines and Templates]]

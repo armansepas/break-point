@@ -4,7 +4,7 @@ title: "TypeScript Classes and Mixins"
 description: "A card has a title and can be saved. A class supplies the constructor and instance behavior. A mixin takes a constructor and returns a subclass with another capability.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -64,6 +64,60 @@ console.log(first.saved, new SavedCard("TS").saved);
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `true false`.
 
+## Decide who owns a saved dish
+
+Mina bookmarks a bowl in search, then opens a second card for the same bowl. A private field on each [[Programming Fundamentals First Words#Instance|card instance]] gives the two cards independent switches. A shared set of dish identifiers represents one person’s saved list.[^workbench]
+
+Compare both in [[_TypeScript#Run the examples|dish.ts]]. Read `new` as “make one instance”. The function `Local` accepts a [[Programming Fundamentals First Words#Class|class]] and returns a subclass that keeps the original behavior and adds an operation. The hash marks state that belongs to that particular instance.
+
+```ts
+class Card {
+  id: string
+  constructor(id: string) { this.id = id }
+}
+function Local<T extends new (...args: any[]) => Card>(Base: T) {
+  return class extends Base {
+    #saved = false
+    save() { this.#saved = true }
+    isSaved() { return this.#saved }
+  }
+}
+const Button = Local(Card)
+const search = new Button("7")
+const detail = new Button("7")
+search.save()
+console.log(search.isSaved(), detail.isSaved())
+function bookmarks() {
+  const saved = new Set<string>()
+  return { save: (c: Card) => saved.add(c.id), has: (c: Card) => saved.has(c.id) }
+}
+const mina = bookmarks(), ali = bookmarks()
+mina.save(search)
+console.log(mina.has(detail), ali.has(detail))
+const detached = search.isSaved
+try { detached() } catch { console.log("missing receiver") }
+```
+
+The two pairs both read true then false for different reasons. First the instance differs. Then the owner differs. The last call loses `this`, the object before the dot. Call `() => search.isSaved()` instead. Recreating a card and detaching a method can both break a button, but only the latter produces this exception.
+
+#level/senior A local switch suits an expanded panel. Use one store per signed-in owner for bookmarks. A process-wide set would let Ali observe Mina’s choice. The exercise loses state on reload. Persisting bookmarks also requires a server-side owner check and a policy for failed writes. The constructor constraint allows forwarding different constructor arguments. Avoid treating that flexibility as permission to pass arbitrary values to the resulting class.
+
+### Track unread messages
+
+Two windows show message 8. Opening either should clear its unread badge for one user, while scroll position remains independent. Choose storage for both and explain why a static field on the window class fails.
+
+> [!tip]- Count owners
+> How many scroll positions exist for two windows and one message?
+
+> [!tip]- Change users
+> Open the same message as another person before accepting a shared solution.
+
+> [!success]- Worked answer
+> Keep scroll position on each window. Key read status by user and message in shared storage. Reading message 8 should update both views for Mina and neither for Ali. A single static flag conflates messages and users. See [[TypeScript Classes and Mixins#Compose a saved dish|per-instance state]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Keep methods on the instance
 
 A dish instance has a prototype method for calculating a total. Copy it using object spread. Which member disappears?
@@ -92,6 +146,8 @@ A type assertion makes the method call compile but it still crashes. How do you 
 [[TypeScript Compatibility and Variance]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Executable constructs]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

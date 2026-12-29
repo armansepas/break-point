@@ -4,7 +4,7 @@ title: "TypeScript Migrating JavaScript with JSDoc"
 description: "The kitchen team wants type feedback before renaming every file. Include selected JavaScript with allowJs and check it with checkJs. A file-level ts-check directive can opt individual files into checking.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -83,6 +83,32 @@ Run `tsc -p . && node dist/main.js` from the scratch folder.
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `qa undefined`.
 
+## Prove an empty search survives migration
+
+A search helper returns the first dish. Existing callers also use it for an empty list. A migration that promises a result for every call can make a caller remove its empty-state message.[^workbench]
+
+Run `npx tsc -p . && node dist/main.js` with the file above. Open `dist/main.d.ts`. Read `first<T>(rows: readonly T[]): T | undefined` as “whatever the item type is, return one such item or nothing”. The program prints qa and undefined.
+
+Now replace only `@returns {T | undefined}` with `@returns {T}`. With indexed access checking, TS2322 points at `rows[0]`. The JavaScript did not change. The advertised promise became stronger than the implementation. Inspect the declaration output even on failure. This fixture can emit a declaration promising T despite the diagnostic. Publish only after a successful clean check. Restore the original comment and inspect the union again.
+
+#level/senior For an importer requiring at least one row, keep the original search helper and add a separate operation that checks length and throws on an empty file. Declaring a nonempty tuple can protect checked callers, but an untyped upload still requires inspection. During incremental migration, enable checking for an individual file with `// @ts-check` or check the JavaScript project with `checkJs`. Keep a behavior test for both call sites before renaming files.
+
+### Migrate a dictionary lookup
+
+An old dictionary returns a string or undefined. A teammate promises string because all existing tests use known keys. Write a return annotation, a counterexample and a decision for a caller displaying unknown keys verbatim.
+
+> [!tip]- Delete a key in the fixture
+> What does the existing implementation actually return?
+
+> [!tip]- Keep policy at the caller
+> Another caller may need to report missing translations.
+
+> [!success]- Worked answer
+> Use `@returns {string | undefined}`. Test a known empty translation and an absent key. Display `lookup(key) ?? key` so blank stays blank. Inspect the generated declaration to ensure the missing case remains visible. See [[TypeScript Migrating JavaScript with JSDoc#Check a JavaScript helper in place|comment contracts]].
+
+> [!ai] Verified on 2026-12-29
+> Reproduced the preceding project fixture and its failure in a disposable directory with TypeScript 7.1.2 and Node 24.22.3. The design exercise is a teaching case.[^workbench]
+
 ## Adopt checks one file at a time
 
 A JavaScript tax helper expects numeric cents. Enable checking for that file, document the parameter and call it with `"100"`.
@@ -111,6 +137,8 @@ The wrong call still runs when launched directly. Why did the annotation not sto
 [[TypeScript tsconfig and Strict Options]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Package boundaries]]
 
 [^focus]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]]
 

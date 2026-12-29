@@ -4,7 +4,7 @@ title: "Elasticsearch Vector and Hybrid Search"
 description: "Searching “plant-based” misses “vegan”. What extra evidence could improve the match?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -311,6 +311,43 @@ The two closest vectors belong to another restaurant. The next two belong to the
 >
 > Revisit [[Elasticsearch Vector and Hybrid Search#3. Filters: pre-filter inside, never beside|3. Filters: pre-filter inside, never beside]], then [[LangChain pgvector Retrieval#Retrieve within one restaurant|retrieve within one restaurant]].
 
+## Filter a nearer unavailable dish
+
+A two-coordinate toy vector puts the unavailable dish exactly at the query and the available one slightly farther away. Compare the top neighbor before and after requiring availability.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab PUT neighbor-lab <<'JSON'
+{"settings":{"number_of_replicas":0},"mappings":{"properties":{
+ "v":{"type":"dense_vector","dims":2,"index":true,"similarity":"l2_norm"},
+ "available":{"type":"boolean"}}}}
+JSON
+search_lab POST 'neighbor-lab/_bulk?refresh=true' <<'JSON'
+{"index":{"_id":"1"}}
+{"v":[1,0],"available":false}
+{"index":{"_id":"2"}}
+{"v":[0.8,0.2],"available":true}
+JSON
+search_lab POST neighbor-lab/_search <<<'{"knn":{"field":"v","query_vector":[1,0],"k":1,"num_candidates":2}}'
+search_lab POST neighbor-lab/_search <<'JSON'
+{"knn":{"field":"v","query_vector":[1,0],"k":1,"num_candidates":2,"filter":{"term":{"available":true}}}}
+JSON
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The unrestricted search returned ID 1. With eligibility inside the vector search, ID 2 became the nearest allowed candidate. Filtering only the one unrestricted hit afterward would return an empty list.
+
+**Your turn.** Does a single filtered example prove the ranking is good?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Query DSL#Separate eligibility from scoring]] with the result of this experiment.
+
+> [!success]- Worked answer
+> It tests one eligibility condition, not retrieval quality. Compare a judged set against an exact baseline and measure missed relevant items and latency as candidate counts change. The coordinates are invented and have no trained semantic meaning.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Queries]]
+
 ## Check yourself
 
 > [!question]- Why does RRF throw scores away, and what does it use instead?
@@ -358,5 +395,5 @@ The two closest vectors belong to another restaurant. The next two belong to the
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 12 of 15
+> [!lesson-nav] Elasticsearch · 12 of 19
 > [[Elasticsearch ESQL|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Aliases and Reindexing|Next → Aliases and Reindexing]]

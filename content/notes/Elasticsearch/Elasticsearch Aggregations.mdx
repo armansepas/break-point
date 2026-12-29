@@ -4,7 +4,7 @@ title: "Elasticsearch Aggregations"
 description: "The page shows ten dishes but the sidebar lists hundreds by city. Is that inconsistent?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -208,6 +208,32 @@ A menu contains three mild and two hot dishes. Selecting hot shows two dishes, b
 >
 > Revisit [[Elasticsearch Aggregations#1. Buckets and metrics|1. Buckets and metrics]], then [[Elasticsearch Query DSL#Separate eligibility from scoring|separate eligibility from scoring]].
 
+## Preserve alternate kitchen counts
+
+A diner filters the available menu to Olive. The kitchen selector should still list other eligible kitchens. Which restriction belongs after aggregation?[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab POST current-menu/_search <<'JSON'
+{"query":{"term":{"available":true}},"aggs":{"shops":{"terms":{"field":"kitchen"}}},
+ "post_filter":{"term":{"kitchen":"olive"}}}
+JSON
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The page shows only document 1. Counts show lime one and olive one. The main query eliminated unavailable soup before counting. The post-filter then limited displayed hits.
+
+**Your turn.** An administrator suggests moving the authorization rule into post_filter too. Why reject it?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Query DSL#Separate eligibility from scoring]] with the result of this experiment.
+
+> [!success]- Worked answer
+> Buckets can reveal information from documents excluded only after aggregation. Apply access restrictions before counts and enforce permission at the appropriate boundary. Test both returned documents and counts for a restricted account.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Queries]]
+
 ## Check yourself
 
 > [!question]- Why use `post_filter` for the selected heatLevel instead of a `filter` in the query?
@@ -241,5 +267,5 @@ A menu contains three mild and two hot dishes. Selecting hot shows two dishes, b
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 9 of 15
+> [!lesson-nav] Elasticsearch · 9 of 19
 > [[Elasticsearch Pagination Sorting and Highlighting|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Node.js Client|Next → Node.js Client]]

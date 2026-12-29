@@ -4,7 +4,7 @@ title: "TypeScript Template Literal Types"
 description: "A subscriber to titleChanged needs a string. A subscriber to viewsChanged needs a number. Handwritten pairs can drift when the dish model changes.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -56,6 +56,52 @@ console.log(ui.onTitleChanged(" QA "), ui.onViewsChanged(12));
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `QA 12`.
 
+## Stop a valid event name carrying the wrong value
+
+A price change announces 800 cents. A title change announces “Soup”. Spelling both event names correctly still leaves a way to send a title to the price listener.[^workbench]
+
+Run [[_TypeScript#Run the examples|dish.ts]]. Backticks build names using [[TypeScript Inference and Literal Types#3. Literal types and widening|literal types]], each of which can describe one exact spelling. Inside the type, `${K}` substitutes a possible key. Read the final square brackets as “collect all the records we just made into one union”.
+
+```ts
+type Fields = { cents: number; title: string }
+type Name = `${keyof Fields}Changed`
+type Loose = { name: Name; value: Fields[keyof Fields] }
+type Change = {
+  [K in keyof Fields]: { name: `${K}Changed`; value: Fields[K] }
+}[keyof Fields]
+function show(change: Change) {
+  return change.name === "centsChanged"
+    ? (change.value / 100).toFixed(2) : change.value.toUpperCase()
+}
+const wrong: Loose = { name: "centsChanged", value: "Soup" }
+console.log(wrong, show({ name: "centsChanged", value: 800 }))
+console.log(show({ name: "titleChanged", value: "Soup" }))
+if (false) {
+  // @ts-expect-error the loose pair might be crossed
+  show(wrong)
+}
+```
+
+Loose allows four combinations of two names and two value types. Change constructs only two. The first log exposes a crossed pair alongside 8.00. The second prints SOUP. A spelling-only test misses the crossed pair. Keep a rejected call for it alongside a misspelled name.
+
+#level/senior For a translation system supporting English and Persian for both buttons, all four combinations of two languages and two button names are desirable. Use independent placeholders. When a partner adds a language at runtime, a compiled list cannot discover it. Validate a downloaded dictionary and provide a missing-label fallback.
+
+### Design an asymmetric permission list
+
+Editors can read and write. Guests can only read. Give the allowed names, prohibit guest writing and explain why splitting a received string at a dot cannot authorize the sender.
+
+> [!tip]- Count combinations
+> Two roles times two actions gives four. Which one must disappear?
+
+> [!tip]- Substitute a role-specific action
+> Build a map from role to permitted actions before generating names.
+
+> [!success]- Worked answer
+> Use `type Rights = { editor: "read" | "write"; guest: "read" }` then ``type Key = { [R in keyof Rights]: `${R}.${Rights[R]}` }[keyof Rights]``. This yields editor.read, editor.write and guest.read. The server must check the authenticated role against its own rules. A string claiming editor.write proves nothing about the sender. See [[TypeScript Template Literal Types#Generate events from field names|key substitution]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Construct event names
 
 Field names are `title` and `price`. Add the suffix `Changed` and list the allowed events.
@@ -84,6 +130,8 @@ The event `priseChanged` passes type checking. Which part of the source type may
 [[TypeScript Mapped and Conditional Types]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Derived contracts]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

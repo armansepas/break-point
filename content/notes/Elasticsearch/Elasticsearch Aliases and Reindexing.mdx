@@ -4,7 +4,7 @@ title: "Elasticsearch Aliases and Reindexing"
 description: "A search field needs a different mapping. How can readers keep using the same name?"
 type: howto
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -229,6 +229,43 @@ A new menu index contains 99 of the 100 expected IDs. The application reads thro
 >
 > Revisit [[Elasticsearch Aliases and Reindexing#5. The atomic swap|5. The atomic swap]], then [[Elasticsearch Syncing from PostgreSQL#Reject a late search update|reject a late search update]].
 
+## Rehearse a reversible cutover
+
+The test alias preview-menu starts on the original three documents. The replacement has all three IDs but one wrong price. Read through the alias before switching, after switching and after undoing the change.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab PUT menu-v1/_alias/preview-menu <<<'{}'
+search_lab GET preview-menu/_doc/1 </dev/null
+search_lab PUT preview-v2 <<<'{"settings":{"number_of_replicas":0}}'
+search_lab POST '_reindex?refresh=true' <<<'{"source":{"index":"menu-v1"},"dest":{"index":"preview-v2"}}'
+search_lab POST 'preview-v2/_update/1?refresh=true' <<<'{"doc":{"cents":999}}'
+search_lab POST _aliases <<'JSON'
+{"actions":[{"remove":{"index":"menu-v1","alias":"preview-menu"}},
+ {"add":{"index":"preview-v2","alias":"preview-menu"}}]}
+JSON
+search_lab GET preview-menu/_doc/1 </dev/null
+search_lab POST _aliases <<'JSON'
+{"actions":[{"remove":{"index":"preview-v2","alias":"preview-menu"}},
+ {"add":{"index":"menu-v1","alias":"preview-menu"}}]}
+JSON
+search_lab GET preview-menu/_doc/1 </dev/null
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The same ID read 800, then 999, then 800. The reindex copied three documents. Equal counts did not detect an incorrect amount. Moving the alias changed which index answered, without repairing the wrong document.
+
+**Your turn.** Would the same reversal work after new writes reached the replacement?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Syncing from PostgreSQL#Reject a late search update]] with the result of this experiment.
+
+> [!success]- Worked answer
+> Only if all accepted later changes also exist on the previous target. Pause writes or replay an ordered change stream and compare authoritative revisions before reverting. Here preview-menu is only a test read alias.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Recovery]]
+
 ## Check yourself
 
 > [!question]- Why can't you change a field's analyzer in place, and what do you do instead?
@@ -266,5 +303,5 @@ A new menu index contains 99 of the 100 expected IDs. The application reads thro
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 13 of 15
+> [!lesson-nav] Elasticsearch · 13 of 19
 > [[Elasticsearch Vector and Hybrid Search|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Syncing from PostgreSQL|Next → Syncing from PostgreSQL]]

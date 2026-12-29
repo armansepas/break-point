@@ -1,0 +1,181 @@
+---
+id: elasticsearch/ingest-pipelines-and-templates
+title: "Elasticsearch Ingest Pipelines and Templates"
+description: "Validate prices before indexing, inspect partial bulk failures and compare two rendered searches for an available bowl."
+type: howto
+status: draft
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [elasticsearch, enriched, howto]
+---
+
+# Elasticsearch Ingest Pipelines and Templates
+
+## 80/20
+
+Validate prices before indexing, inspect partial bulk failures and compare two rendered searches for an available bowl.[^focus] [Check yourself](#check-yourself)
+
+A kitchen uploads five menu records. One price is the word eight, another is negative, and a rice soup is already sold out. Publishing the three valid records is only half the task. Search must still keep unavailable dishes out of the ordering screen.
+
+## Start an isolated node
+
+A node is a running Elasticsearch server. The client in this exercise runs inside the same container and sends HTTP requests over the local loopback interface. This lab disables authentication only inside a disposable container with no external network and no published ports. Use synthetic data. Keep authentication and trusted transport in real deployments as described in [[Elasticsearch Local Setup#How it works]].[^focus]
+
+In a Bash terminal with Docker run the following once. The container is limited to one gigabyte and two CPUs. The repository path lets the later recovery exercise store a small snapshot inside the throwaway environment.
+
+
+```sh
+docker run --rm -d --name bp-search-lab --network none --memory 1g --cpus 2 \
+ -e discovery.type=single-node -e xpack.security.enabled=false \
+ -e xpack.ml.enabled=false -e ingest.geoip.downloader.enabled=false \
+ -e path.repo=/usr/share/elasticsearch/data/backup \
+ -e 'ES_JAVA_OPTS=-Xms384m -Xmx384m' elasticsearch:9.6.0
+```
+
+
+Define this Bash function in the same terminal. The first argument is the method, such as GET for reading. The second is the path after the host name. Curl reads the body from standard input. A block between the two JSON markers supplies multiple lines literally. Three less-than signs supply a single line. With no body, redirect from `/dev/null`. Status and error details can appear in the response even when the shell command succeeded.
+
+
+```sh
+search_lab() {
+  docker exec -i bp-search-lab curl -sS -X "$1" "http://localhost:9200/$2" \
+    -H 'Content-Type: application/json' --data-binary @-
+}
+```
+
+
+Run `search_lab GET '' </dev/null` until the version response appears. A connection refusal during startup merits a retry after checking `docker logs bp-search-lab`. If the container exits, read its startup errors before continuing. Keep this shell open. The remaining examples use the same function. Reset with `docker stop bp-search-lab` and start over. This removes all lab data including snapshots.
+
+## Simulate three prices
+
+An ingest pipeline is a sequence of processors that transform a document before indexing. Here one processor normalizes the kitchen name, a second converts text to an integer and a third marks the result. A simulation runs these transformations on sample input without adding those menu records to the index.[^focus]
+
+Predict which of the following inputs will receive checked true. An integer price counts cents, so 800 means eight dollars in this exercise.
+
+
+```sh
+search_lab PUT _ingest/pipeline/menu-price <<'JSON'
+{"processors":[
+  {"lowercase":{"field":"kitchen"}},
+  {"convert":{"field":"cents","type":"integer"}},
+  {"set":{"field":"checked","value":true}}
+]}
+JSON
+search_lab POST _ingest/pipeline/menu-price/_simulate <<'JSON'
+{"docs":[
+ {"_source":{"kitchen":"OLIVE","cents":"800"}},
+ {"_source":{"kitchen":"OLIVE","cents":"eight"}},
+ {"_source":{"kitchen":"LIME","cents":"-1"}}
+]}
+JSON
+```
+
+
+The first output has olive and numeric 800. The second fails conversion. The third becomes negative one and receives the success flag. It passed the type check despite failing the product rule. That distinguishes invalid representation from invalid business value. Move a rejection step between conversion and success. In the condition `ctx.cents` means the current document's converted amount.
+
+## Check every bulk result
+
+#level/mid
+
+One bulk request submits many operations. The line naming create and an ID describes an action. The next line supplies its document. Keep the final newline. Each action has its own result. A successful exchange can therefore leave only some menu entries present.[^focus]
+
+The mapping declares the fields the index accepts. Strict dynamic mapping rejects unknown field names. It does not require every declared field to be present. This lab uses the pipeline as the default transformation and a short alias called current-menu for readers. Review [[Elasticsearch Mappings#Search a name and group it]] before comparing the analyzed title with its exact raw form.
+
+
+```sh
+search_lab PUT _ingest/pipeline/menu-price <<'JSON'
+{"processors":[
+ {"lowercase":{"field":"kitchen"}},
+ {"convert":{"field":"cents","type":"integer"}},
+ {"fail":{"if":"ctx.cents < 0","message":"negative price"}},
+ {"set":{"field":"checked","value":true}}
+]}
+JSON
+search_lab PUT menu-v1 <<'JSON'
+{"settings":{"number_of_replicas":0,"default_pipeline":"menu-price"},
+ "mappings":{"dynamic":"strict","properties":{
+   "title":{"type":"text","fields":{"raw":{"type":"keyword"}}},
+   "kitchen":{"type":"keyword"},"cents":{"type":"integer"},
+   "checked":{"type":"boolean"},"available":{"type":"boolean"},
+   "number":{"type":"integer"}
+ }},"aliases":{"current-menu":{}}}
+JSON
+search_lab POST menu-v1/_bulk?refresh=true <<'JSON'
+{"create":{"_id":"1"}}
+{"number":1,"title":"Rice bowl","kitchen":"OLIVE","cents":"800","available":true}
+{"create":{"_id":"2"}}
+{"number":2,"title":"Rice soup","kitchen":"OLIVE","cents":"500","available":false}
+{"create":{"_id":"3"}}
+{"number":3,"title":"Garden wrap","kitchen":"LIME","cents":"600","available":true}
+{"create":{"_id":"4"}}
+{"number":4,"title":"Bread","kitchen":"LIME","cents":"-1","available":true}
+{"create":{"_id":"5"}}
+{"number":5,"title":"Tea","kitchen":"OLIVE","cents":"eight","available":true}
+JSON
+search_lab GET current-menu/_count <<<'{}'
+```
+
+
+Keep an action ledger. IDs 1, 2 and 3 should succeed. IDs 4 and 5 should report separate failures.
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The first three returned 201. The negative price triggered a fail processor with status 500 and the word eight produced a conversion failure with 400. The 500 here needs a data correction. A generic retry loop would keep failing. The template searches returned two and one.
+
+The count is three. Check the item errors before deciding whether to retry. Correct the source prices before resubmitting. A successful create replay can conflict because its ID already exists. Compare the existing record with the requested revision rather than inventing a new ID.
+
+The examples force a refresh so the next search can observe the accepted documents. That choice simplifies a tiny test. Production indexing needs a deliberate visibility budget. If a default pipeline can be bypassed by an allowed writer, enforce essential validation in the authoritative service and restrict writes appropriately. Lowercasing a kitchen label is also unsafe as a replacement for a stable merchant identity.
+
+## Render the search before running it
+
+#level/senior
+
+A search template holds the query structure while request values fill named placeholders. A rendered template shows the request that will run. Compare the candidate IDs before and after adding a mandatory availability filter.[^search]
+
+
+```sh
+search_lab POST _render/template <<'JSON'
+{"source":{"query":{"bool":{"filter":[{"term":{"kitchen":"{{kitchen}}"}}],
+ "must":[{"match":{"title":"{{word}}"}}]}}},"params":{"kitchen":"olive","word":"rice"}}
+JSON
+search_lab POST current-menu/_search/template <<'JSON'
+{"source":{"query":{"bool":{"filter":[{"term":{"kitchen":"{{kitchen}}"}}],
+ "must":[{"match":{"title":"{{word}}"}}]}}},"params":{"kitchen":"olive","word":"rice"}}
+JSON
+search_lab POST current-menu/_search/template <<'JSON'
+{"source":{"query":{"bool":{"filter":[{"term":{"kitchen":"{{kitchen}}"}},
+ {"term":{"available":true}}],"must":[{"match":{"title":"{{word}}"}}]}}},
+ "params":{"kitchen":"olive","word":"rice"}}
+JSON
+```
+
+
+The first template renders olive and rice. The search returns both the bowl and soup. A word match alone does not guarantee the dish can be ordered. The final filter requires availability and returns the bowl. Keep the kitchen restriction bound to the authorized context. A caller choosing another kitchen in an arbitrary request must not grant itself access.
+
+A fixed application query builder often suffices for one route. A stored template can help several clients share a reviewed query. Test the rendered output, absent parameters, empty phrases and access controls before deploying changes. Version templates when old clients still send a different contract. A template can restrict how a query is assembled but it cannot replace current authorization or a stock check at checkout.
+
+## Check yourself
+
+1. Build an import where every price parses but exactly one violates policy. Compare simulation results before and after adding the rejection step.
+2. A status dashboard reports five operations sent and three records visible. List the evidence needed before resending the file.
+3. A kitchen wants sold-out products to remain visible in an internal report. Should the ingest pipeline discard them?
+
+> [!tip]- Hint
+> Separate an invalid price from a valid but unavailable product. Match every input ID to an action outcome and then inspect both rendered searches.
+
+> [!success]- Worked answer
+> Use 800, 0 and minus one. A nonnegative policy admits zero. The first pipeline accepts all three while the second refuses minus one. Inspect per-item outcomes, the target index, refresh visibility and any conflicts before retrying. Keep a valid sold-out product for reporting. Narrow the public query as in [[Elasticsearch Ingest Pipelines and Templates#Render the search before running it]].
+
+Leave the lab open only when continuing to the linked exercises. Otherwise run `docker stop bp-search-lab`.
+
+[^search]: [[src 2026-12-29 elasticsearch production workflows#Queries]]
+
+[^focus]: [[src 2026-12-29 elasticsearch production workflows#Ingestion]]
+
+> [!lesson-nav] Elasticsearch · 16 of 19
+> [[Elasticsearch Shards Replicas and Scaling|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Data Streams and Rollover|Next → Data Streams and Rollover]]

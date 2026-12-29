@@ -4,7 +4,7 @@ title: "TypeScript JSX and Component Props"
 description: "A dish card expects a title. The checker needs to know which attributes are allowed and the runtime needs a function to turn JSX into a value.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -81,6 +81,52 @@ Run `tsc -p . && node dist/main.js` from the scratch folder.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `QA`.
 > Removing the required title prop produced TS2741.
 
+## Prevent a disabled checkout from carrying a submit action
+
+Mina sees either a reason checkout is blocked or a working action. With two independent optional fields a caller can supply both or neither. A [[TypeScript Unions and Narrowing#Preserve zero and exhaust the alternatives|tagged choice]] makes the screen decide first.[^workbench]
+
+Use the preceding scratch project. Replace `main.tsx` with this example and run `npx tsc -p . && node dist/main.js`. The braces after `run=` pass a function. Remove the arrow and the call would happen while building the properties.
+
+```tsx
+type Props = { mode: "hold"; reason: string; run?: never }
+           | { mode: "ready"; run: () => string; reason?: never }
+function h(component: (p: Props) => string, props: Props) {
+  return component(props)
+}
+function Action(p: Props) {
+  return p.mode === "hold" ? p.reason : "Place order"
+}
+let calls = 0
+const place = () => { calls++; return "received" }
+const ready: Props = { mode: "ready", run: place }
+console.log(<Action mode="hold" reason="Sold out" />, <Action {...ready} />, calls)
+console.log(ready.run(), calls)
+if (false) {
+  // @ts-expect-error blocked controls may not submit
+  const bad = <Action mode="hold" reason="Sold out" run={place} />
+}
+```
+
+The first log shows Sold out, Place order and zero. Only explicit activation produces received and one. Open `dist/main.js` and find calls to `h`. This factory returns text. There is no browser event here. If labels appear but the counter changes too soon, inspect where the callback runs. If `h` is missing, inspect the emit settings and runtime binding instead.
+
+#level/senior In `apps/docs/src/app/saffron/page.tsx`, the real handler sends an advance with the displayed stage. The reducer checks stock again. A button that was ready when drawn can become stale before a tap. Preserve the basket and show the refusal. A disabled appearance alone cannot protect checkout.
+
+### Design a download link
+
+A report is either pending with progress or available with a URL. A test observes a request during rendering. Specify valid props, a rejected pair and an activation test.
+
+> [!tip]- Count calls before activation
+> A label should cost zero network requests.
+
+> [!tip]- Keep impossible fields out
+> Use an optional never field on the opposite variant.
+
+> [!success]- Worked answer
+> Use `{ state: "pending"; progress: number; url?: never } | { state: "ready"; url: string; progress?: never }`. Reject a pending URL. Pass a callback that starts the request only when invoked. Verify zero calls at render and one after activation. See [[TypeScript JSX and Component Props#Separate prop checks from rendering|factory behavior]].
+
+> [!ai] Verified on 2026-12-29
+> Ran the second TSX example with the classic h factory with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Make two button modes
 
 A button either links to a URL or invokes a save handler. Describe the legal props for each mode.
@@ -109,6 +155,8 @@ A caller passes neither value and the component renders inert. What overly permi
 [[TypeScript Functions and Overloads]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Executable constructs]]
 
 [^focus]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]]
 

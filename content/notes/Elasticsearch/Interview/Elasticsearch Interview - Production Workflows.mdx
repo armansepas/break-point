@@ -1,0 +1,257 @@
+---
+id: elasticsearch/interview/production-workflows
+title: "Elasticsearch Interview - Production Workflows"
+description: "Trace production symptoms through application and storage boundaries, then defend the recovery decision."
+type: interview
+status: draft
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-01-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [elasticsearch, enriched, interview]
+topics: ["[[_Elasticsearch]]"]
+questions: 16
+---
+
+# Elasticsearch Interview - Production Workflows
+
+These incidents use synthetic records. State what you know, what remains uncertain and the smallest test that would change your answer.
+
+## Easy
+
+### Q1 · easy · Can a just-created document be fetched while search still returns zero?
+
+> [!tip]- Hint
+> Distinguish the access paths.
+
+> [!success]- Answer
+> **Short answer:** Yes. A real-time document lookup can see a change before search refresh.
+>
+> **Why:** With periodic refresh disabled, the lookup found 7. Search counted zero until refresh made it one.
+>
+> **Common wrong answer:** A search miss alone cannot prove a failed write.
+>
+> **Learn it:** [[Elasticsearch Overview#Observe the visibility boundary]]
+
+### Q2 · easy · Why can an exact term query for Rice bowl miss its analyzed title?
+
+> [!tip]- Hint
+> Inspect the stored terms.
+
+> [!success]- Answer
+> **Short answer:** Analysis produces separate terms. A keyword subfield preserves the complete value for this fixture.
+>
+> **Why:** The full term missed on title and matched once on title.raw. A match for rice found two dishes.
+>
+> **Common wrong answer:** The source text alone does not reveal indexed terms.
+>
+> **Learn it:** [[Elasticsearch Mappings#Compare a whole title with a token]]
+
+### Q3 · easy · Does a negative integer prove price validation succeeded?
+
+> [!tip]- Hint
+> Distinguish conversion from policy.
+
+> [!success]- Answer
+> **Short answer:** The type can be correct while the business value is invalid.
+>
+> **Why:** Converting minus one succeeded. A separate rejection step was needed before the success flag.
+>
+> **Common wrong answer:** A successful conversion cannot enforce a nonnegative rule by itself.
+>
+> **Learn it:** [[Elasticsearch Ingest Pipelines and Templates#Simulate three prices]]
+
+### Q4 · easy · Why is a data stream a reasonable place for arrival observations?
+
+> [!tip]- Hint
+> Compare a recorded event with mutable stock.
+
+> [!success]- Answer
+> **Short answer:** Arrival observations have time and can be appended. A stream groups backing indices behind one name.
+>
+> **Why:** Rollover changes the next write target while historical records remain searchable.
+>
+> **Common wrong answer:** Repeatedly updating one current price has different identity requirements.
+>
+> **Learn it:** [[Elasticsearch Data Streams and Rollover#Choose between an event and current state]]
+
+## Medium
+
+### Q5 · medium · Five creates were sent and only three succeeded. What should the importer inspect? #level/mid
+
+> [!tip]- Hint
+> Separate transport from each action.
+
+> [!success]- Answer
+> **Short answer:** Match item results to input IDs and error reasons before retrying.
+>
+> **Why:** The negative price failed an explicit rule and eight failed conversion. Both need corrected data.
+>
+> **Common wrong answer:** An HTTP success cannot mark every action successful.
+>
+> **Learn it:** [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result]]
+
+### Q6 · medium · A required availability filter and optional rice match return a wrap. Why? #level/mid
+
+> [!tip]- Hint
+> Read the default for should with a filter.
+
+> [!success]- Answer
+> **Short answer:** The should clause can boost matching documents without requiring a match.
+>
+> **Why:** Two available dishes passed. Requiring one should match left only the bowl.
+>
+> **Common wrong answer:** An optional score preference cannot enforce a required phrase.
+>
+> **Learn it:** [[Elasticsearch Query DSL#Make the search phrase mandatory]]
+
+### Q7 · medium · Why might the kitchen selector show two kitchens when the page displays only Olive? #level/mid
+
+> [!tip]- Hint
+> Check when the filter runs.
+
+> [!success]- Answer
+> **Short answer:** The post-filter can narrow hits after aggregation.
+>
+> **Why:** Both kitchens contribute one available dish. Filtering displayed hits to Olive retains both facet counts.
+>
+> **Common wrong answer:** A post-filter must not be used as the sole access boundary.
+>
+> **Learn it:** [[Elasticsearch Aggregations#Preserve alternate kitchen counts]]
+
+### Q8 · medium · How do you resume after olive and number 1 when number 2 also belongs to olive? #level/mid
+
+> [!tip]- Hint
+> Inspect all sort fields.
+
+> [!success]- Answer
+> **Short answer:** Supply the complete last sort pair to search_after for the same query and order.
+>
+> **Why:** The next row is olive and 2. Skipping the entire kitchen would lose it.
+>
+> **Common wrong answer:** A nonunique field alone cannot identify the continuation boundary.
+>
+> **Learn it:** [[Elasticsearch Pagination Sorting and Highlighting#Read a continuation from real results]]
+
+## Hard
+
+### Q9 · hard · An unavailable dish is the closest vector. What changes with filtering before selecting one neighbor? #level/senior
+
+> [!tip]- Hint
+> Compare candidate eligibility with trimming results.
+
+> [!success]- Answer
+> **Short answer:** A filter inside the neighbor search allows the closest eligible result to compete.
+>
+> **Why:** The unfiltered top result was 1. Filtering during selection returned 2. Removing 1 afterward would leave no hit.
+>
+> **Common wrong answer:** Ranking everything first with a limit of one cannot recover the runner-up after removal.
+>
+> **Learn it:** [[Elasticsearch Vector and Hybrid Search#Filter a nearer unavailable dish]]
+
+### Q10 · hard · Why can matching document counts hide a broken reindex? #level/senior
+
+> [!tip]- Hint
+> Compare one identity and its fields.
+
+> [!success]- Answer
+> **Short answer:** A change after copying can leave the same IDs with different source values.
+>
+> **Why:** The bowl changed from available at 800 to unavailable at 950. Both generations still contained three documents.
+>
+> **Common wrong answer:** Counting rows cannot prove catch-up.
+>
+> **Learn it:** [[Elasticsearch Capstone - Publish a Searchable Catalogue#Interrupt the release]]
+
+### Q11 · hard · What does turning a yellow single node green by reducing replicas prove? #level/senior
+
+> [!tip]- Hint
+> Count physical copies.
+
+> [!success]- Answer
+> **Short answer:** The requested allocation now fits. No additional redundancy was created.
+>
+> **Why:** One primary and one unassigned replica became one primary with zero replicas requested.
+>
+> **Common wrong answer:** Green alone does not establish resilience to a lost host.
+>
+> **Learn it:** [[Elasticsearch Shards Replicas and Scaling#Make health green without adding resilience]]
+
+### Q12 · hard · Why restore a snapshot under another name without aliases? #level/senior
+
+> [!tip]- Hint
+> Protect the current read path.
+
+> [!success]- Answer
+> **Short answer:** It lets investigators compare the archived state without attaching it to current readers.
+>
+> **Why:** The recovered target held three entries while the live alias kept returning two.
+>
+> **Common wrong answer:** Immediately restoring old routing could reintroduce deliberately removed data.
+>
+> **Learn it:** [[Elasticsearch Scenario - Recover a Deleted Menu#Restore under another name]]
+
+## Expert
+
+### Q13 · expert · How can the same event ID be created twice through one stream name? #level/senior
+
+> [!tip]- Hint
+> Check the concrete index on each response.
+
+> [!success]- Answer
+> **Short answer:** Rollover can route the second create to a different backing index.
+>
+> **Why:** Both t1 creates succeeded on different targets and the dashboard counted two events for trip a.
+>
+> **Common wrong answer:** Per-index conflict detection does not guarantee a stream-wide unique event ledger.
+>
+> **Learn it:** [[Elasticsearch Data Streams and Rollover#Repeat an ID across rollover]]
+
+### Q14 · expert · How can a week-old replay escape an otherwise correct duplicate check? #level/senior
+
+> [!tip]- Hint
+> Compare the retry horizon with memory of prior deliveries.
+
+> [!success]- Answer
+> **Short answer:** A registry that forgets identities sooner than the possible replay horizon can accept history again.
+>
+> **Why:** A one-day registry can lose the original receipt before a two-day retry.
+>
+> **Common wrong answer:** Short retention does not establish a permanent billing guarantee.
+>
+> **Learn it:** [[Elasticsearch Data Streams and Rollover#Protect an exact trip ledger]]
+
+### Q15 · expert · Why can a repeated full reindex leave a deleted dish searchable? #level/senior
+
+> [!tip]- Hint
+> Compare positive records with missing records.
+
+> [!success]- Answer
+> **Short answer:** Copying existing source documents does not remove unrelated destination entries by omission.
+>
+> **Why:** A vanished bowl never appears in the second input. Replay explicit deletions or reconcile membership against a complete source.
+>
+> **Common wrong answer:** Rewriting every present row is insufficient for deletion handling.
+>
+> **Learn it:** [[Elasticsearch Capstone - Publish a Searchable Catalogue#Recover when the assumptions change]]
+
+### Q16 · expert · Should every external version conflict be treated as a successful replay? #level/senior
+
+> [!tip]- Hint
+> Compare delayed and equal revisions.
+
+> [!success]- Answer
+> **Short answer:** A lower revision may be safely stale. Equal revisions with different payloads expose contradictory source claims.
+>
+> **Why:** Revision 8 at 800 survived attempts at 7 and at 8 with 900. Both conflicted for different reasons.
+>
+> **Common wrong answer:** A 409 alone cannot establish that the submitted payload is already stored.
+>
+> **Learn it:** [[Elasticsearch Syncing from PostgreSQL#Reject the same revision twice]]
+
+> [!lesson-nav] Elasticsearch Interview · 1 of 1
+> [[_Elasticsearch Interview|← Previous]] · [[_Elasticsearch Interview|Interview map]] · [[_Go|Next → Go]]

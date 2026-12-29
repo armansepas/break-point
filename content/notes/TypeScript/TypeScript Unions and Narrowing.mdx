@@ -4,7 +4,7 @@ title: "TypeScript Unions and Narrowing"
 description: "A reply contains either a dish or an error. What do you inspect before reading its title?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -192,6 +192,52 @@ console.log(show({kind:"max",value:0}));
 
 Continue with [[TypeScript Assertion Functions]].
 
+## Ignore a late reply without losing a good receipt
+
+Mina retries a search. Request 2 finds a wrap before request 1 reports an error. A [[Programming Fundamentals First Words#Type|type]] can separate success from failure. Both replies are legal, so the screen must also decide **which request still owns it**.[^workbench]
+
+Try [[_TypeScript#Run the examples|dish.ts]]. The vertical bar reads “one of these records”. The shared field `kind` tells the checker which other fields exist. Predict the last line if you remove the first return.
+
+```ts
+type Reply = { kind: "found"; id: number; title: string }
+           | { kind: "failed"; id: number; reason: string }
+function display(current: number, previous: string, reply: Reply) {
+  if (reply.id !== current) return previous
+  switch (reply.kind) {
+    case "found": return reply.title
+    case "failed": return reply.reason
+    default: {
+      const missed: never = reply
+      throw new Error("unknown reply")
+    }
+  }
+}
+let screen = display(2, "waiting", { kind: "found", id: 2, title: "Wrap" })
+console.log(screen)
+screen = display(2, screen, { kind: "failed", id: 1, reason: "offline" })
+console.log(screen)
+```
+
+Both lines say Wrap. Without the identity check the second says offline. Change the failed reply to 2 and offline is correct. That separates wrong ordering from a bad error label. Add `| { kind: "empty"; id: number }` to the type. TS2322 at `missed` shows exactly which possibility survived. Add a case returning “No dishes”. A catch-all returning an empty list would have hidden the new decision.
+
+#level/senior Compare `update` in `apps/docs/src/app/saffron/order.ts`. An advance carries the stage it started from. After stage zero advances to one, another advance from zero is ignored. Unlike replacing search results, ignoring an older payment reply cannot undo a charge. Keep the checkout identity and reconcile it with the server before starting another [[_Saffron#When the confirmation goes missing|checkout attempt]].
+
+### Decide which reading counts
+
+A monitor receives a temperature of zero at sequence 8, then a disconnected signal at 7. Design the two records and a rule for a duplicate 8. An existing display prints “missing” for the first reading even with the network disabled. Diagnose it.
+
+> [!tip]- Separate the decisions
+> Replay only the zero reading. Does the order test even matter?
+
+> [!tip]- Track the last accepted number
+> Compare sequence numbers before interpreting the tag. Decide who wins a tie.
+
+> [!success]- Worked answer
+> Use `{ kind: "read"; seq: number; degrees: number } | { kind: "lost"; seq: number }`. For a single increasing stream accept only a higher sequence. Render the read branch directly, preserving 0. A truth test on degrees drops it. Reject 7 and a second 8. If devices restart numbering, include a session identity too. Revisit [[TypeScript Unions and Narrowing#Preserve zero and exhaust the alternatives|zero and exhaustiveness]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Three kinds of uncertainty
 
 > [!ai] Try this case
@@ -249,6 +295,8 @@ Every pending request now prints an empty error. What assumption did the final e
 [^6]: [[src 2026-11-29 typescript docs]]: release notes 5.5 (Inferred Type Predicates)
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

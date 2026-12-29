@@ -4,7 +4,7 @@ title: "TypeScript Overview"
 description: "The price field arrives as “500” and adding 20 gives “50020”. What did the program assume?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -28,9 +28,9 @@ Types check assumptions before execution. Declaring a price numeric catches a mi
 > One side was text. Describing the expected number lets a checker flag incompatible uses before the page ships.
 
 > [!abstract] In one breath
-> TypeScript is JavaScript with a [[Programming Fundamentals First Words#Type|type]] system on top: `tsc` checks your code for type errors before it runs, then the types are **erased** and plain JavaScript runs. The stable version is **TypeScript 7.0.2** (checked 2026-12-16), a native rewrite of the [[Programming Fundamentals First Words#Compiler|compiler]] in Go that is about 10x faster.
+> TypeScript is JavaScript with a [[Programming Fundamentals First Words#Type|type]] system on top: `tsc` checks your code for type errors before it runs, then the types are **erased** and plain JavaScript runs. The new labs use **TypeScript 7.1.2**.[^workbench]
 
-For the stable compiler, the 7.1 preview and an upgrade experiment, open [[TypeScript What Is New]].
+For the two stable compiler versions and an upgrade experiment, open [[TypeScript What Is New]].
 
 ## The story
 
@@ -92,7 +92,7 @@ That's why Saffron validates data at the edges with [[_Zod|Zod]], and uses TypeS
 |---|---|---|
 | **7.0** | 2026-07-08 | compiler ported to **Go**, typically **8–12x faster** full builds, multithreaded, same type-checking as 6.0[^4] |
 | 6.0 | 2026-03-23 | "transition release": new defaults and deprecations to prepare for 7.0[^5] |
-| 7.1 | RC 2026-12-04 | [[TypeScript What Is New]] covers the preview API and `es2026` target.[^dec16] |
+| 7.1 | 2026-12-17 | [[TypeScript What Is New]] covers the compiler API and `es2026` target.[^workbench] |
 
 What you'll notice moving to 7.0:
 - **New defaults** (from 6.0): `strict` is on, `module` is `esnext`, `types` is `[]`, `rootDir` is `./`. See [[TypeScript tsconfig and Strict Options]].[^4]
@@ -102,11 +102,11 @@ What you'll notice moving to 7.0:
 
 **Install** (the package name didn't change):
 ```bash
-npm install -D typescript   # 7.0.2 today; gives you `npx tsc`
+npm install --save-dev --save-exact typescript@7.1.2
 ```
 
 > [!ai] Added context, not from a source
-> In practice, frameworks like Vite and Next.js strip types with their own fast compiler (esbuild, SWC) and never run `tsc` while serving. `tsc --noEmit` is then just the **checker**, run in the editor and in CI. Node.js can also run `.ts` files directly by stripping types (see [[TypeScript Modules]]). Vite has *no topic yet*. See Next.js and [[_Node Backend|Node Backend]].
+> A development tool can strip annotations while serving a page. Keep a separate checker command in the release process. Inspect [[TypeScript Modules#Trace an import into emitted JavaScript|what reaches JavaScript]].
 
 ## Use it when / skip it when
 
@@ -149,6 +149,48 @@ console.log(Object.keys(view).join(","), Object.keys(published).join(","));
 
 Continue with [[TypeScript Types and Interfaces]].
 
+## Catch a broken receipt before it ships
+
+Mina taps the tofu button twice. The kitchen expects a count of two. A form can supply the text `"2"`, which looks identical on screen until the next tap produces `"21"`. A [[Programming Fundamentals First Words#Type|type]] describes which values may enter that calculation.[^workbench]
+
+Use [[_TypeScript#Run the examples|a fresh dish.ts with the 7.1.2 commands]]. Predict both additions before running. The colon after `count` reads “must be a number”. The colon after the closing parenthesis describes the returned value. The second function accepts anything but must inspect it before doing arithmetic.
+
+```ts
+function next(count: number): number { return count + 1 }
+function fromReply(count: unknown) {
+  if (typeof count !== "number" || !Number.isSafeInteger(count)
+      || count < 0 || count >= Number.MAX_SAFE_INTEGER) return "check basket"
+  return next(count)
+}
+const reply: unknown = "2"
+console.log(next(2), next(reply as number), fromReply(reply))
+console.log(fromReply(0), fromReply(-1))
+if (false) {
+  // @ts-expect-error a text count cannot enter the typed calculation
+  next("2")
+}
+```
+
+Read `dist/dish.js`. Find the two calls passing `reply`. The words `as number` vanished. The value stayed text, so [[Programming Fundamentals Conversion and Coercion#Coercion|adding one joins text]] and the output starts `3 21 check basket`. The second line is `1 check basket`. Zero is a useful starting count. The upper limit keeps the next integer within [[Programming Fundamentals Precision and BigInt#Safe integer|exact arithmetic]]. The unreachable call still gets checked. Remove its comment to see TS2345.
+
+#level/mid Compare the actual `update` in `apps/docs/src/app/saffron/order.ts`. Its own buttons supply numeric steps and it defaults an absent count to zero. For a saved basket from another program, check every entry before installing it. If a bad count already reached the screen, keep checkout unavailable while reloading the authoritative basket. Splitting “21” back into “2” and “1” could destroy a legitimate order for twenty-one.
+
+### A different kind of digit
+
+A locker issues code `"007"`. Build a reader for exactly three decimal digits. A teammate converts every numeric-looking field first and reports a failed lookup. Give one test that separates conversion damage from a missing locker. Then decide what to do if the upstream service sends the number 7.
+
+> [!tip]- First observation
+> Inspect the field immediately before and after conversion. How many characters survived?
+
+> [!tip]- Next step
+> A code identifies something. No one increments it. Keep text all the way to lookup.
+
+> [!success]- Worked answer
+> Use `typeof value === "string" && /^[0-9]{3}$/.test(value)`. The anchors require the entire string and the braces require three digits. A local table containing only key `"007"` finds the original and misses `String(Number("007"))`, which is `"7"`. Reject numeric input unless the issuer explicitly defines a padding rule. See [[TypeScript Unknown Input and Validation#Decode a dish before rendering|how to check before using a field]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## After type checking
 
 > [!ai] Try this case
@@ -172,13 +214,13 @@ A declaration promises the server never changes. What test actually protects a c
 ## Check yourself
 
 > [!question]- What does `tsc` leave in the output JavaScript?
-> No types. Annotations, interfaces and type aliases are all erased, so nothing is checked at runtime.
+> Annotations, interfaces and type aliases disappear. Explicit checks such as `typeof count === "number"` remain. Some constructs, including ordinary enums, emit executable code.
 
 > [!question]- Why does an object with an extra `source` field fit a `Dish` parameter?
-> TypeScript is structurally typed: it only checks that the required properties exist with the right types.
+> A previously stored object with compatible required fields can carry extra fields. A fresh literal passed directly can trigger an excess-property check. See [[TypeScript Types and Interfaces#Read access and shared ownership|what the narrower view retains]].
 
 > [!question]- What's the big change in TypeScript 7.0, and what's the catch?
-> The compiler is a native Go port, about 10x faster with the same checking. The catch: there's no programmatic API until 7.1, so some tools still need 6.0.
+> The 7.0 compiler moved to Go. Tools that call the compiler directly need a compatible integration. Version 7.1 introduced its new API.[^workbench]
 
 > [!ai]- Earlier checks (2026-11-29, typescript 7.0.2, Node 24.22)
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
@@ -200,6 +242,8 @@ A declaration promises the server never changes. What test actually protects a c
 [^6]: [[src 2026-11-29 typescript docs]]: Announcing TypeScript 7.1 Beta (2026-10-20)
 
 [^dec16]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

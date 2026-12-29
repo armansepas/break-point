@@ -4,7 +4,7 @@ title: "JavaScript Concurrency and Backpressure"
 description: "The feed can request a hundred restaurant summaries. Bound active work without serializing every request."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -69,6 +69,38 @@ async function pool(ids,limit,load) {
 assert.deepEqual(await pool([3,1,2],2,async x=>2*x),[6,2,4])
 ```
 
+### Stop accepting work when the reader pauses
+
+A printer can prepare two pages but its output tray has room for only one completed page. Limiting simultaneous calculations still permits an unlimited pile of completed pages. A pull-based [[Programming Fundamentals First Words#Iterable|source]] waits until its reader asks for more.[^observed]
+
+```js
+async function* pages() {
+  try {
+    for (let page = 1; page <= 3; page++) {
+      console.log("prepare", page)
+      yield page
+    }
+  } finally { console.log("release") }
+}
+for await (const page of pages()) {
+  console.log("print", page)
+  if (page === 2) break
+}
+```
+
+```text
+prepare 1
+print 1
+prepare 2
+print 2
+release
+```
+
+Each request advances to a yield. The consumer finishes the current loop body before asking again. Breaking after page two closes this generator and avoids preparing page three. This version permits one page at a time. A slow printer now controls the producer’s pace. See [[JavaScript Iterators and Generators#Stop a reader halfway through a file|how closing differs from pausing]].
+
+> [!question]- Replace each page number with an already started download promise. Does the same loop still bound network traffic?
+> No. The producer started the requests before the reader had a say. Queue functions that start them on demand. If two active downloads are essential, count both active work and completed pages waiting for the printer before admitting another.
+
 ### What can break #level/senior
 
 **Why can async workers in one agent safely claim a shared index with next++ before awaiting?** A single agent runs the check and increment without an await between them. Moving a yield into that gap can give multiple workers the same index.[^lab]
@@ -114,6 +146,8 @@ The results appear as B, C, A. Does reducing the worker count to one repair the 
 [[_JavaScript|JavaScript]] · [[JavaScript Measuring Performance]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN async functions, promise composition and iterators. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

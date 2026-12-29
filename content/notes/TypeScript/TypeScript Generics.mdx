@@ -4,7 +4,7 @@ title: "TypeScript Generics"
 description: "A helper returns the first item of either a dish list or a restaurant list. What should it remember?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]", "[[src 2026-11-29 typescript docs]]"]
 created: 2026-11-29
 updated: 2026-12-29
 verified:
@@ -159,6 +159,49 @@ console.log(field(dish, "title").toLowerCase(), field(dish, "views").toFixed(1))
 
 Continue with [[TypeScript Compatibility and Variance]].
 
+## Preserve the selected row through a search
+
+Mina chooses the first available meal. The kitchen needs its shelf number. The menu needs its title. Both screens use availability, yet neither should lose the other fields it brought into the search.[^workbench]
+
+Run [[_TypeScript#Run the examples|dish.ts]]. Read `T extends Available` as “remember the caller’s row type, provided it includes a [[Programming Fundamentals First Words#Boolean|Boolean]] availability field”. The return type includes an empty search result.
+
+```ts
+type Available = { open: boolean }
+function pick<T extends Available>(rows: readonly T[]): T | undefined {
+  return rows.find(row => row.open)
+}
+function base(rows: readonly Available[]) {
+  return rows.find(row => row.open)
+}
+const shelves = [{ open: false, shelf: 2 }, { open: true, shelf: 0 }]
+console.log(pick(shelves)?.shelf, pick([{ open: true, title: "Soup" }])?.title)
+console.log(pick(shelves.slice(0, 1)), base(shelves))
+if (false) {
+  // @ts-expect-error base only promises availability
+  base(shelves)?.shelf
+}
+```
+
+The search skips shelf 2 and returns shelf 0. The next call chooses Soup. The shortened list gives undefined. The last line prints a record containing shelf 0, yet the plain function hides that field from checked callers. Inspect the declared result before debugging missing database columns. A narrower return description can hide information without removing a single field.
+
+#level/senior If a dashboard needs only a yes or no, use `rows.some(row => row.open)` with the plain input type. The result has no relationship to preserve. Conversely, manufacturing `{ open: false }` as a fallback for every T would promise a shelf or title it cannot supply. Require a caller-provided fallback or keep absence explicit.
+
+### Choose a compatible replacement
+
+A library lends books with an ISBN and tools with a serial number. Both have `due: number`. Return the earliest row or undefined without rearranging the input. A first attempt returns only the due field. What must a test prove when dates tie?
+
+> [!tip]- Track identity
+> Keep the winning object itself as you scan.
+
+> [!tip]- Decide the tie rule
+> Updating on a strictly earlier date leaves the first match in place.
+
+> [!success]- Worked answer
+> For `function earliest<T extends { due: number }>(rows: readonly T[]): T | undefined`, start with `let best: T | undefined`. For each row assign it when `best === undefined || row.due < best.due`. Return best. For dates 5, 2, 2 expect the second object by identity and the original order unchanged. Empty input returns undefined. See [[TypeScript Generics#Keep keys tied to values|how a caller’s type survives]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## Preserving one field type
 
 > [!ai] Try this case
@@ -204,6 +247,8 @@ Both calls instead return a string-or-number union. Which information did the si
 [^4]: [[src 2026-11-29 typescript docs]]: handbook Generics (Using Type Parameters in Generic Constraints); Keyof Type Operator; Indexed Access Types
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]] · [[src 2026-11-29 typescript docs]]
 

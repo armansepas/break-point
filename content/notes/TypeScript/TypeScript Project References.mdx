@@ -4,7 +4,7 @@ title: "TypeScript Project References"
 description: "The API and web client share a dish model. A project reference records a build dependency so the compiler can check one project against the declarations of another.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript projects and releases]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -86,6 +86,34 @@ Run `tsc --build --builders 2 --force && node app/dist/main.js` from the scratch
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `j1`.
 
+## Catch a stale declaration before publishing
+
+A model owner changes dish identifiers from text to numbers. The app still accepts j1 on a developer machine. A clean checkout fails. The question is which version of the model the app actually read.[^workbench]
+
+Start with the preceding files in a new folder. A project reference records a [[Programming Fundamentals First Words#Dependency|dependency]]. The model supplies the shape the app needs. The explicit import here points to its declaration output. Keep the local compiler pinned as in [[_TypeScript#Run the examples|the scratch setup]].
+
+1. Run `npx tsc -p app` before creating any outputs. TS2307 reports missing model output. Run `npx tsc -b --builders 1 && node app/dist/main.js`. The model builds first, then the app prints j1.
+2. Change only model/dish.ts to `export type Dish = { id: number }`. Run `npx tsc -p app` again. In this fixture it passes. Open model/dist/dish.d.ts and find the old string field.
+3. Run `npx tsc -b --builders 1` at the root. The refreshed contract exposes TS2322 at the app’s string identifier. Change the fixture to `{ id: 7 }`, rebuild and run. Expect 7. Run `npx tsc -b --dry --verbose` to see both projects up to date.
+
+#level/senior Changing a fixture is safe. Changing a live identifier can invalidate stored links, especially codes with leading zeroes. Keep the published string contract while adding a separate numeric field if old identifiers still matter. Build the entire dependency graph and exercise both client generations before removing any compatibility path. If a release fails, keep the previous matching model and app together.
+
+### Separate stale output from a missing dependency
+
+A new machine cannot find a currency declaration. A colleague sees an old union missing euros. Give a clean experiment, a repair and a reason to avoid increasing parallelism first.
+
+> [!tip]- Compare files
+> Is the declaration missing or present with an earlier value?
+
+> [!tip]- Read the graph
+> Inspect the root references and the consumer’s dependency edge before forcing a rebuild.
+
+> [!success]- Worked answer
+> In a disposable copy run the root build and inspect the generated union. A missing dependency edge can leave the file absent. An app-only check can leave old output untouched. Repair the reference and run a forced root build. Assert the euro case compiles and an unknown currency still fails. Extra workers cannot supply an omitted edge. See [[TypeScript Project References#Build a dependency before its consumer|dependency order]].
+
+> [!ai] Verified on 2026-12-29
+> Reproduced the preceding project fixture and its failure in a disposable directory with TypeScript 7.1.2 and Node 24.22.3. The design exercise is a teaching case.[^workbench]
+
 ## Rebuild downstream projects
 
 A shared price package feeds both API and UI. The UI also consumes the API. Give a valid clean build order.
@@ -114,6 +142,8 @@ A breaking price change appears only after deleting old output. What should cont
 [[TypeScript Modules]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Package boundaries]]
 
 [^focus]: [[src 2026-12-16 typescript projects and releases]] · [[src 2026-12-16 typescript language and compiler]]
 

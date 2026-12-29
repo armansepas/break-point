@@ -4,7 +4,7 @@ title: "JavaScript Numbers BigInt and JSON"
 description: "An imported dish id changes by one during parsing. Preserve its decimal representation before converting to Number."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -76,6 +76,29 @@ assert.equal(JSON.stringify({id:String(exact.id)}),'{"id":"9007199254740993"}')
 assert.equal(-5n/2n,-2n)
 ```
 
+### Reconcile a payment by its original digits
+
+A bank export has two adjacent payment numbers beyond the [[Programming Fundamentals Precision and BigInt#Safe integer|safe integer range]]. A missing payment might be a duplicate export or a collision introduced by parsing. Check before deduplicating.[^observed]
+
+```js
+const raw = "[9007199254740992,9007199254740993]"
+const rounded = JSON.parse(raw)
+const exact = JSON.parse(raw, (key, value, context) =>
+  typeof value === "number" ? context.source : value)
+console.log(new Set(rounded).size, new Set(exact).size)
+console.log(JSON.stringify(exact), BigInt(exact[1]) - BigInt(exact[0]))
+```
+
+```text
+1 2
+["9007199254740992","9007199254740993"] 1n
+```
+
+The second parse runs a function for each revived value. For primitive numeric tokens the source gives the original spelling. Both numbers may already look identical as JavaScript numbers, but their source strings still differ. The subtraction uses exact integers and yields one. This reader assumes the only numbers are integer identifiers.
+
+> [!question]- A supplier starts sending amounts such as 2.50 alongside IDs. Should this conversion run on every number?
+> No. Agree on quoted IDs at the source or limit the conversion to documented ID fields. An ordinary amount would become text, and `BigInt("2.50")` fails. If only the rounded export remains, request the original records before matching payments.
+
 ### What can break #level/senior
 
 **What happens when JSON.stringify encounters a BigInt by default?** JSON.stringify rejects BigInt by default. Convert deliberately at the [[Programming Fundamentals First Words#API|API]] boundary and document the resulting string type.[^lab]
@@ -121,6 +144,8 @@ A client first converts to Number and then to BigInt. Which digits are lost?
 [[_JavaScript|JavaScript]] · [[JavaScript Strings and Unicode]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN Number, Math, BigInt and JSON. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

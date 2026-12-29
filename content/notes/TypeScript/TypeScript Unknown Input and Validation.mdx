@@ -4,7 +4,7 @@ title: "TypeScript Unknown Input and Validation"
 description: "The search endpoint returns a malformed title despite a successful request. Treat incoming data as unknown so every use needs evidence.[^dec16]"
 type: concept
 status: draft
-sources: ["[[src 2026-12-16 typescript language and compiler]]"]
+sources: ["[[src 2026-12-29 typescript application checks]]", "[[src 2026-12-16 typescript language and compiler]]"]
 created: 2026-12-16
 updated: 2026-12-29
 verified:
@@ -65,6 +65,57 @@ for (const raw of [null, {title: 3}, {title: "QA", secret: 1}])
 > These checks predate the Saffron adaptation. Use the results below as expectations for the revised exercise.
 > TypeScript 7.0.2 with strict checks and Node 24.22.3. Observed output was `invalid · invalid · QA`.
 
+## Decide whether one bad row stops the page
+
+A menu returns three rows. The free sample has zero cents, the wrap has the text `"600"` and soup costs 500 cents. A search can show two rows with a warning. A checkout that silently drops the wrap would ask Mina to confirm a different order.[^workbench]
+
+Use [[_TypeScript#Run the examples|dish.ts]]. A [[Programming Fundamentals First Words#Property|field]] name can be present while its value is useless. Read `"cents" in row` as a question about the name. The next checks concern the value. The input here represents parsed JSON.
+
+```ts
+function item(row: unknown) {
+  if (typeof row !== "object" || row === null || Array.isArray(row)) return
+  if (!("title" in row && "cents" in row)) return
+  const { title, cents } = row
+  if (typeof title !== "string" || !title.trim()) return
+  if (typeof cents !== "number" || !Number.isSafeInteger(cents) || cents < 0) return
+  return { title: title.trim(), cents }
+}
+function inspect(rows: readonly unknown[]) {
+  const accepted = []
+  const rejected: number[] = []
+  for (const [index, raw] of rows.entries()) {
+    const value = item(raw)
+    if (value === undefined) rejected.push(index)
+    else accepted.push(value.title)
+  }
+  console.log(accepted, rejected, rejected.length ? "block" : "review")
+}
+const sample = { title: "Sample", cents: 0 }
+inspect([sample, { title: "Wrap", cents: "600" }, { title: "Soup", cents: 500 }])
+inspect([sample, { title: "Wrap", cents: 600 }])
+inspect([null, { title: " ", cents: 0 }, { title: "Tea", cents: 0.5 }])
+```
+
+Row numbers start at zero. The first run keeps Sample and Soup, records index 1 and blocks checkout. The second keeps both titles and permits review. The third rejects all three rows. If Sample disappears, inspect a truth test like `!cents`. If Wrap alone disappears, inspect the field type. Converting everything with `Number` also accepts blank text as zero.
+
+#level/senior The function assumes the outer list already exists. For an unknown response, check `Array.isArray` before calling it. A malformed page and a valid empty page need distinct messages. Check availability and price again on the server. Like the stock refusal in `apps/docs/src/app/saffron/order.ts`, preserve the basket for correction. A structurally sound price can still be yesterday’s price.
+
+### Import a seating plan
+
+A file contains seat codes `"01"`, `1` and `"01"`. Only two-digit text codes are legal and each seat may appear once. Design a preview and an all-or-nothing import. A report says every row passed after conversion. Find both missing checks.
+
+> [!tip]- Look before conversion
+> Count how many source values are already text.
+
+> [!tip]- Compare across rows
+> A single-row reader has no memory of earlier seats.
+
+> [!success]- Worked answer
+> Require `typeof x === "string" && /^[0-9]{2}$/.test(x)`. Keep a set of accepted codes. The first enters the set, the number fails and the last repeats the first. Preview one candidate and two issues. Write nothing until both are corrected. Padding a number invents a code. See [[TypeScript Unknown Input and Validation#Decode a dish before rendering|the separate shape and value checks]].
+
+> [!ai] Verified on 2026-12-29
+> Ran this dish.ts example with TypeScript 7.1.2 and Node 24.22.3. The cases are teaching examples.[^workbench]
+
 ## A typed receipt still needs a reader
 
 > [!ai] Trace the decision
@@ -104,6 +155,8 @@ A null response crashes the guard before it can return false. What check must ha
 [[TypeScript Unions and Narrowing]] · [[_TypeScript|TypeScript learning path]]
 
 [^dec16]: [[src 2026-12-16 typescript language and compiler]] · Microsoft TypeScript documentation, checked 2026-12-16.
+
+[^workbench]: [[src 2026-12-29 typescript application checks#Calls and data]]
 
 [^focus]: [[src 2026-12-16 typescript language and compiler]]
 

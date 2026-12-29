@@ -4,7 +4,7 @@ title: "Elasticsearch Relevance Tuning"
 description: "An incidental mention outranks a title match. What would you change first?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -242,6 +242,30 @@ A title boost moves the desired result for rice from rank three to one. The best
 >
 > Revisit [[Elasticsearch Relevance Tuning#1. Field boosts: not all fields are equal|1. Field boosts: not all fields are equal]], then [[AI SDK Evaluation and Release#Reject a silent release|reject a silent release]].
 
+## Test a typo against a forbidden result
+
+A customer types riec. They expect rice. Compare a literal match and a fuzzy match, then inspect the eligibility filter.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab POST current-menu/_count <<<'{"query":{"match":{"title":"riec"}}}'
+search_lab POST current-menu/_search <<<'{"query":{"bool":{"filter":{"term":{"available":true}},"must":{"match":{"title":{"query":"riec","fuzziness":1}}}}}}'
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> The literal query matched zero. Allowing one edit recovered the transposition and found the available bowl. The rice soup would also be a spelling match but is unavailable.
+
+**Your turn.** A customer searches a short product code with one differing digit. Should the same policy apply?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Text Analysis#Compare analyzer output]] with the result of this experiment.
+
+> [!success]- Worked answer
+> A near code can identify a different product. Require exact identity for code lookup. For title search collect judged typo and near-miss cases, then compare results and latency together.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Queries]]
+
 ## Check yourself
 
 > [!question]- Why did "bowl wrap" put *Tomato Soup* first, and what fixed it?
@@ -274,5 +298,5 @@ A title boost moves the desired result for rice from rank three to one. The best
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 7 of 15
+> [!lesson-nav] Elasticsearch · 7 of 19
 > [[Elasticsearch Query DSL|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Pagination Sorting and Highlighting|Next → Pagination Sorting and Highlighting]]

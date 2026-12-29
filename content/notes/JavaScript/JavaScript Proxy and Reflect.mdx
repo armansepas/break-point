@@ -4,7 +4,7 @@ title: "JavaScript Proxy and Reflect"
 description: "A diagnostics view wants to record which fields a ranking rule reads. Intercept access without editing every rule."
 type: concept
 status: draft
-sources: ["[[src 2026-12-15 javascript language and runtimes]]"]
+sources: ["[[src 2026-12-29 javascript observable behavior]]", "[[src 2026-12-15 javascript language and runtimes]]"]
 created: 2026-12-15
 updated: 2026-12-29
 verified:
@@ -64,6 +64,34 @@ assert.equal(view.label,"JS")
 assert.deepEqual([...seen],["label","title"])
 ```
 
+### Why a read-only view can lose a getter
+
+A library exposes a vault balance through a private field. Wrapping it for diagnostics leaves the field on the original [[Programming Fundamentals First Words#Instance|instance]]. Test whether the wrapper can read it.[^observed]
+
+```js
+class Vault {
+  #amount = 8
+  get balance() { return this.#amount }
+}
+const vault = new Vault()
+const wrapped = new Proxy(vault, {})
+console.log(vault.balance)
+try { console.log(wrapped.balance) } catch (error) { console.log(error.name) }
+const display = { get balance() { return vault.balance } }
+console.log(display.balance)
+```
+
+```text
+8
+TypeError
+8
+```
+
+The empty handler forwards the lookup. The getter still receives the wrapper as `this`, which lacks the private field. The small display object explicitly reads from the original. Compare [[JavaScript Prototypes and Classes#4. Private means private|the private field check]] with an ordinary public property before assuming that the key is absent.
+
+> [!question]- Should every proxy force the target to be the receiver?
+> A normal inherited getter may need fields supplied by the child that requested it. Forcing the target hides those overrides. Use a narrow adapter for this balance and preserve the caller when forwarding general property reads.
+
 ### What can break #level/senior
 
 **Can a trap lie about every field?** Proxy invariants protect the target. Returning a different value for a fixed non-writable, non-configurable own data property throws TypeError.[^lab]
@@ -109,6 +137,8 @@ The proxy returns 8 even for the derived object. What change should you test?
 [[_JavaScript|JavaScript]] · [[JavaScript Property Descriptors and Symbols]]
 
 [^lab]: [[src 2026-12-15 javascript language and runtimes]] — MDN metaprogramming, Proxy traps and Reflect. The menu constraints and exercises are teaching examples.
+
+[^observed]: [[JavaScript Overview#Run one rule in two places|Run this file in a fresh folder]] · [[src 2026-12-29 javascript observable behavior]]
 
 [^focus]: [[src 2026-12-15 javascript language and runtimes]]
 

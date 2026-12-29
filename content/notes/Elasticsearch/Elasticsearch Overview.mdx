@@ -4,7 +4,7 @@ title: "Elasticsearch Overview"
 description: "A customer searches for “wrap” inside thousands of descriptions. Must we scan each paragraph?"
 type: concept
 status: draft
-sources: ["[[src 2026-12-01 elasticsearch docs]]"]
+sources: ["[[src 2026-12-29 elasticsearch production workflows]]", "[[src 2026-12-01 elasticsearch docs]]"]
 created: 2026-12-01
 updated: 2026-12-29
 verified:
@@ -203,6 +203,34 @@ The term rice occurs in documents 1, 3 and 4. Bowl occurs in 2, 3 and 4. Requiri
 >
 > Revisit [[Elasticsearch Overview#3. The inverted index: why search is fast|3. The inverted index: why search is fast]], then [[SQL Set Operations#Preserve evidence from two feeds|preserve evidence from two feeds]].
 
+## Observe the visibility boundary
+
+An order search must discover a new title. A real-time lookup by ID and a search count answer different questions. Suppress periodic refresh in a tiny separate index and compare.[^trial]
+
+Use the [[Elasticsearch Ingest Pipelines and Templates#Start an isolated node|private node and Bash function]] and run through [[Elasticsearch Ingest Pipelines and Templates#Check every bulk result|the three accepted records]]. Run the following once in that same shell. Stop the disposable node afterward with `docker stop bp-search-lab`.
+
+```sh
+search_lab PUT delay-lab <<<'{"settings":{"refresh_interval":"-1","number_of_replicas":0}}'
+search_lab PUT delay-lab/_doc/7 <<<'{"title":"Soup"}'
+search_lab GET delay-lab/_doc/7 </dev/null
+search_lab GET delay-lab/_count <<<'{}'
+search_lab POST delay-lab/_refresh </dev/null
+search_lab GET delay-lab/_count <<<'{}'
+```
+
+> [!ai] Verified on Elasticsearch 9.6.0
+> Before refresh the document lookup succeeds but the search reports zero. An explicit refresh exposes one result. Committing a write and making it searchable can involve separate steps.
+
+**Your turn.** Should every keystroke force a refresh?
+
+> [!tip]- Hint
+> Compare [[Elasticsearch Documents and Indexing#Separate a retry from a replacement]] with the result of this experiment.
+
+> [!success]- Worked answer
+> No. Use the returned document for immediate confirmation where possible. For a write that must be searchable, bound latency deliberately and review the refresh configuration. With automatic refresh disabled, waiting for another refresh without arranging one can stall.
+
+[^trial]: [[src 2026-12-29 elasticsearch production workflows#Ingestion]]
+
 ## Check yourself
 
 > [!question]- Why can a search for "api" skip 10 of the 12 dishes?
@@ -238,5 +266,5 @@ The term rice occurs in documents 1, 3 and 4. Bowl occurs in 2, 3 and 4. Requiri
 
 [^transfercase]: [[src 2026-12-01 elasticsearch docs]] · The practice inputs and outcomes are worked examples.
 
-> [!lesson-nav] Elasticsearch · 1 of 15
+> [!lesson-nav] Elasticsearch · 1 of 19
 > [[_Elasticsearch|← Previous]] · [[_Elasticsearch|Topic map]] · [[Elasticsearch Local Setup|Next → Local Setup]]
