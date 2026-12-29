@@ -4,12 +4,12 @@ title: "RabbitMQ What Is New"
 description: "Review queue defaults and client changes before upgrading an older printer worker."
 type: list
 status: draft
-sources: ["[[src 2026-12-27 rabbitmq saffron workshop]]"]
+sources: ["[[src 2026-12-29 rabbitmq production workflows]]", "[[src 2026-12-27 rabbitmq saffron workshop]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [rabbitmq, saffron, enriched]
@@ -64,6 +64,22 @@ A shared kitchen backlog must survive a worker disconnect. A private reply queue
 > First inspect the client interface. A missing confirmation callback is an adapter problem. Keep the broker fixed, supply the required callback and verify both a routed and an unroutable publication. Changing the queue does not fix a missing argument.
 >
 > Revisit [[RabbitMQ What Is New#Review the declaration|Review the declaration]], then [[RabbitMQ Exchanges and Routes#Count destinations before consumers|count destinations before consumers]].
+
+## Make the deployment prove the binding
+
+After a deploy, one kitchen receives tickets and another stays silent. Both producers report success. If the new queue name exists but its routing rule is missing, a connection check will still pass.[^decisiontest]
+
+> [!ai] Worked comparison
+> Predict the result of each change before checking the evidence.
+
+Use [[RabbitMQ Publisher Confirms and Returns#Observe both replies|the local publisher lab]]. Record three observations per message, its routing key, whether the publisher received a return, and the queue count before consumers start. The isolated 4.4.2 case routed store.7 and returned store.8. A positive publisher confirmation alone cannot certify delivery to the intended queue.
+
+In a disposable environment first change only the binding and repeat. Then restore the binding and stop consumption. The first fault can return an unroutable mandatory message. The second can leave work ready in a queue. Finally start a consumer but pause before its acknowledgement. The ready count can fall while processing remains unfinished.
+
+> [!question]- Two queues match the same key. Does the absence of a return prove this particular kitchen got the ticket?
+> No. At least one matching route can satisfy routing. Inspect the intended binding and each destination independently. Track the receipt identifier through handling and test redelivery with a disposable effect. [[RabbitMQ Publisher Confirms and Returns#Preserve uncertainty across a crash|Rehearse a crash]] before trusting a retry policy.
+
+[^decisiontest]: [[src 2026-12-29 rabbitmq production workflows]]
 
 ## Check yourself
 

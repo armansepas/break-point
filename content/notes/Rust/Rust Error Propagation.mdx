@@ -4,13 +4,13 @@ title: "Rust Error Propagation"
 description: "A capacity of zero needs a different message from “many”. Put both checks in a helper and leave the decision to print a message in main."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -89,6 +89,55 @@ Both inputs display the same unhelpful message. Which information could the erro
 
 > [!success]- Worked answer
 > Represent invalid syntax separately from a disallowed count. Map the parser’s failure to one variant and use another for zero.
+
+## Keep the failing field attached to a delivery estimate
+
+A route slip has a kitchen time and a travel time. When both say “soon”, the rider needs to know which field to repair first. Let the helper attach a name and its caller decide whether to print an estimate.
+
+In a fresh directory beside [[Rust Setup and Cargo#Create the project|the course project]], save `case_12.rs`. With Rust 1.100.1 on Linux run `rustc --edition=2024 case_12.rs -o probe && ./probe`. The shell only starts the new program if compilation succeeds.
+
+```rust
+fn minutes(raw: &str, field: &str) -> Result<u32, String> {
+    let n = raw
+        .parse::<u32>()
+        .map_err(|_| format!("{field}: enter minutes"))?;
+    if n > 180 {
+        return Err(format!("{field}: over limit"));
+    }
+    Ok(n)
+}
+fn estimate(kitchen: &str, travel: &str) -> Result<u32, String> {
+    let prep = minutes(kitchen, "kitchen")?;
+    let ride = minutes(travel, "travel")?;
+    Ok(prep + ride)
+}
+fn main() {
+    for (p, r) in [
+        ("soon", "soon"),
+        ("15", "soon"),
+        ("15", "181"),
+        ("15", "20"),
+    ] {
+        println!("{:?}", estimate(p, r));
+    }
+}
+```
+
+Read the first failing field on each line. Kitchen fails to parse, then travel fails to parse, then travel exceeds 180, then the result is `Ok(35)`. The loop splits each pair into `p` and `r`. The [[Rust Error Propagation#Read the question mark as a branch|question mark]] returns at the first error. `map_err` changes only the error. `format!` builds its message without printing it.
+
+#level/mid With `("180","180")` the sum is 360. The cap belongs to each stage. If the entire trip must fit 180 minutes, introduce a separate check after both stages pass and name it in the error.[^trial]
+
+#level/senior The dispatcher wants every incorrect input highlighted after one submission. How would you keep the field checks while changing the first-error behavior?
+
+> [!tip]- Hint
+> Write both calls without `?` in the outer function.
+
+> [!success]- Worked answer
+> Evaluate both results. Match the pair, returning the sum only for two successes. For failures collect each present error into a vector in field order. Test two invalid fields and expect two messages. Retain `?` inside each validator so a failed parse still prevents a numeric comparison.
+>
+> [[Rust Error Propagation#Keep the failing field attached to a delivery estimate|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#Collections and boundaries]].
 
 ## Check yourself
 

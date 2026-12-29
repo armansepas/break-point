@@ -4,13 +4,13 @@ title: "Rust Iterators and Filters"
 description: "Four titles contain “Rice”, yet only one of those dishes is accepting orders. Chain two filters so a search can’t bring a hidden dish back."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust board model]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rust board model]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -140,6 +140,64 @@ The collector shows soup too. What test isolates the missing condition?
 
 > [!success]- Worked answer
 > Keep soup’s count fixed and toggle its open flag. The result must change. A count-only filter would ignore the toggle.
+
+## Fill two recommendation slots despite a sold-out first choice
+
+The lunch screen has two spaces. A sold-out soup still leads the ranking. Should the kitchen take the first two rows and then filter, or look for two rows that pass?
+
+In a fresh directory beside [[Rust Setup and Cargo#Create the project|the course project]], save `case_9.rs`. With Rust 1.100.1 on Linux run `rustc --edition=2024 case_9.rs -o probe && ./probe`. The shell only starts the new program if compilation succeeds.
+
+```rust
+struct Pick {
+    name: String,
+    available: bool,
+}
+fn main() {
+    let picks = vec![
+        Pick {
+            name: "Soup".into(),
+            available: false,
+        },
+        Pick {
+            name: "Toast".into(),
+            available: true,
+        },
+        Pick {
+            name: "Tea".into(),
+            available: true,
+        },
+    ];
+    let early: Vec<_> = picks
+        .iter()
+        .take(2)
+        .filter(|p| p.available)
+        .map(|p| &p.name)
+        .collect();
+    let late: Vec<_> = picks
+        .iter()
+        .filter(|p| p.available)
+        .take(2)
+        .map(|p| &p.name)
+        .collect();
+    println!("{early:?} then {late:?}");
+}
+```
+
+You should get `["Toast"] then ["Toast", "Tea"]`. The two [[Rust Iterators and Filters#Read the bars|closures]] following `filter` and `map` respectively test a record and borrow its name. Here `.into()` makes an owned string from each literal. `Vec<_>` asks the compiler to infer what each result contains. Calling `collect` drives the chain and gathers the names.
+
+#level/mid Picture a counter in `take(2)` with two tokens. In the first chain Soup consumes one before failing. In the second chain the counter never sees Soup. Each chain starts from a fresh borrowed traversal.[^trial]
+
+#level/senior Change Toast to unavailable. The product owner wants to examine at most two candidates and always show two available ones whenever the whole menu contains two. Is any ordering sufficient?
+
+> [!tip]- Hint
+> Try two closed rows followed by two open rows.
+
+> [!success]- Worked answer
+> For the edited list, the first chain gives an empty list and the second finds Tea. With two open rows beyond the two closed rows the first chain still finds none. The promises conflict on an arbitrary input. Agree on a smaller result or supply an already filtered ranking and account for its maintenance.
+>
+> [[Rust Iterators and Filters#Fill two recommendation slots despite a sold-out first choice|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#Collections and boundaries]].
 
 ## Check yourself
 

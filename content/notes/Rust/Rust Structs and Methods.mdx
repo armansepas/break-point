@@ -4,13 +4,13 @@ title: "Rust Structs and Methods"
 description: "A title from one listing and a count from another can make the wrong dish disappear. Group the values in a struct and let each dish check its own visibility."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust board model]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rust board model]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -22,7 +22,7 @@ tags: [rust]
 Put the title, status and count in one dish record. Calling `dish.visible()` lets the method read that dish’s own fields through `self`, keeping another dish’s count out of the decision.[^focus] [Check yourself](#check-yourself)
 
 > [!ai] Saffron · Try it
-> A dish has a title, open flag and portion count. Where should the “can apply” check live?
+> A dish has a title, open flag and count of orders already accepted. Where should the “can take another order” check live?
 
 > [!example]- Walk through the answer
 > Group the fields in a struct. A [[Programming Fundamentals First Words#Method|method]] can read them together and keep the rule in one place.
@@ -104,6 +104,51 @@ Changing A’s count also hides another open dish B with zero orders. What shoul
 
 > [!success]- Worked answer
 > Check whether the rule accidentally takes a shared count or A’s fields. Construct two independent instances and change one at a time.
+
+## Move a reservation only after checking both counters
+
+A table has four seats. Three are held for a family. A request to add two diners should fail without changing the next answer. Give the table a method that can change the number held.
+
+In a fresh directory beside [[Rust Setup and Cargo#Create the project|the course project]], save `case_6.rs`. With Rust 1.100.1 on Linux run `rustc --edition=2024 case_6.rs -o probe && ./probe`. The shell only starts the new program if compilation succeeds.
+
+```rust
+struct Table {
+    seats: u32,
+    held: u32,
+}
+impl Table {
+    fn reserve(&mut self, people: u32) -> bool {
+        if people == 0 || self.held > self.seats || people > self.seats - self.held {
+            return false;
+        }
+        self.held += people;
+        true
+    }
+}
+fn main() {
+    let mut table = Table { seats: 4, held: 3 };
+    let first = table.reserve(2);
+    println!("{first} {}", table.held);
+    let next = table.reserve(1);
+    println!("{next} {}", table.held);
+}
+```
+
+Expect `false 3` then `true 4`. Unlike a read through [[Rust Structs and Methods#Give the rule a home|a shared reference]], `&mut self` temporarily gives the method exclusive access to change this table. The caller declares `mut` to allow that change. `+=` adds and stores the new count.
+
+#level/mid The tests separated by `||` stop at the first true condition. A bad import with five held seats stops before subtracting five from four. For a valid record we check available room before adding, so even a request for `u32::MAX`, the largest value of this type, cannot wrap the total.[^trial]
+
+#level/senior A second program constructs a table with five held seats out of four. Why can every call return false while the data still violates the rule? Where would you enforce it?
+
+> [!tip]- Hint
+> List every way to write `held`, including creation.
+
+> [!success]- Worked answer
+> The method rejects the next mutation but leaves the bad initial value. Put both fields behind a [[Rust Modules and Visibility#A module with one public function|module boundary]], validate imported counts at creation and expose changes through checked operations. A shared database needs its own protection against competing writes.
+>
+> [[Rust Structs and Methods#Move a reservation only after checking both counters|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#Programs and records]].
 
 ## Check yourself
 

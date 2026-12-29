@@ -4,13 +4,13 @@ title: "RustJX Server Rendering"
 description: "Seeing a list on screen doesn’t tell you when it appeared. Inspect the original HTML, then remove hydration for this read-only page and compare the two responses."
 type: howto
 status: draft
-sources: ["[[src 2026-12-20 rustjx jobs route]]", "[[src 2026-12-20 rust lookup errors and tests]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rustjx jobs route]]", "[[src 2026-12-20 rust lookup errors and tests]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -102,6 +102,48 @@ Searching the response text finds Soup inside serialized data only. Does that pr
 
 > [!success]- Worked answer
 > No. Locate an actual list item in the document with scripts disabled. Data available for a later render is a different observation.
+
+## Test both the printed list and the extra page data
+
+The kitchen wants an unattended menu screen to work before any browser script runs. It also wants to avoid sending hidden dish names in the document. These are separate checks.
+
+First restore [[RustJX Page Loaders#Agree on the data|the default loader]] at capacity 3. In `dish-site`, start `RUSTJX_ADDR=127.0.0.1:33941 cargo rustjx dev` on Linux. This selects a separate local port. In a second terminal save `check18.mjs` and run `node check18.mjs default` with Node 24.22.3. The script checks the returned text without executing page scripts. Stop and restart the server for each edit.
+
+```js
+import assert from "node:assert/strict";
+
+const mode = process.argv[2];
+assert.ok(mode === "default" || mode === "only");
+const response = await fetch("http://127.0.0.1:33941/dishes");
+assert.equal(response.status, 200);
+const html = await response.text();
+assert.ok(html.includes("<ul><li>Rice bowl</li><li>Garden wrap</li></ul>"));
+assert.ok(html.includes('rel="stylesheet"'));
+for (const forbidden of ["Rice platter", "Rice pudding", "Rice rolls"]) {
+  assert.ok(!html.includes(forbidden), forbidden);
+}
+const props = html.includes('id="props"');
+const script = html.includes("<script defer src=");
+assert.equal(props, mode === "default");
+assert.equal(script, mode === "default");
+console.log(mode, props, script);
+```
+
+The default run prints `default true true`. Now replace the loader with [[RustJX Server Rendering#Serve a read-only document|the server-only version]], restart and run `node check18.mjs only`. Expect `only false false`. Both delivered the list in the response, before any hydration. Both retained the stylesheet link.
+
+#level/mid Deliberately run the old command against the changed server. The list assertion succeeds. The first mode assertion fails. This pinpoints the change in how the page can become interactive even though the first screen looks identical. The strings in the check describe this particular generated page.[^trial]
+
+#level/senior A developer adds every dish to the default loader’s data and hides closed ones inside React. What should fail? Would passing this test in server-only mode establish access control?
+
+> [!tip]- Hint
+> Distinguish what the diner sees, what this document contains and what other requests may return.
+
+> [!success]- Worked answer
+> The list can still look correct while the loop finds a hidden name inside the default response. Remove the unwanted data in Rust before rendering. Literal absence in this sample cannot establish access control for other routes, encodings or users. Enforce permissions wherever the underlying data is read.
+>
+> [[RustJX Server Rendering#Test both the printed list and the extra page data|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#RustJX responses]].
 
 ## Check yourself
 

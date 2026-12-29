@@ -4,13 +4,13 @@ title: "Rust Modules and Visibility"
 description: "The terminal needs a title or a message. A future dishes page will need the same decision. Put the rules in a module so each caller can decide how to display the answer."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -150,6 +150,55 @@ A caller fails because the function is public but the enclosing path is private.
 
 > [!success]- Worked answer
 > Check visibility along the complete path or expose the operation through a deliberate public re-export. Avoid making every helper public.
+
+## Put a checked pickup number behind one door
+
+A paper ticket accepts only numbers 1 through 99. A printer receives a checked ticket. If callers can write its field directly, a future caller can quietly manufacture ticket zero.
+
+In a fresh directory beside [[Rust Setup and Cargo#Create the project|the course project]], save `case_13.rs`. With Rust 1.100.1 on Linux run `rustc --edition=2024 case_13.rs -o probe && ./probe`. The shell only starts the new program if compilation succeeds.
+
+```rust
+mod ticket {
+    pub struct Ticket {
+        number: u32,
+    }
+    impl Ticket {
+        pub fn issue(n: u32) -> Option<Self> {
+            if n == 0 || n > 99 {
+                return None;
+            }
+            Some(Self { number: n })
+        }
+        pub fn number(&self) -> u32 {
+            self.number
+        }
+    }
+}
+fn main() {
+    for n in [0, 1, 99, 100] {
+        match ticket::Ticket::issue(n) {
+            Some(t) => println!("print {}", t.number()),
+            None => println!("reject {n}"),
+        }
+    }
+}
+```
+
+The lines are `reject 0`, `print 1`, `print 99`, `reject 100`. Read `ticket::Ticket::issue` from left to right through the [[Rust Modules and Visibility#A module with one public function|module]], the type and its associated function. It takes a number before an instance exists. `Self` stands for `Ticket`. The [[Rust Option and Dish Lookup#Ask for one answer|optional return]] forces the caller to handle or deliberately discard failure.
+
+#level/mid Add `let _ = ticket::Ticket { number: 0 };` inside `main`. Rust reports E0451. Making the struct public makes its name available. The private field still prevents outside construction with a literal. Remove the attempted bypass and the code compiles again.[^trial]
+
+#level/senior The ticket desk calls `issue(7)` twice for simultaneous pickups. Which promise did the private field actually enforce? Design a test for the missing promise.
+
+> [!tip]- Hint
+> Count successful calls. Where does the first number survive until the second call?
+
+> [!success]- Worked answer
+> Both calls pass. The module checks range and holds no record of use. Add a shared register of active tickets. Have two clerks reserve the same number before release and expect exactly one success. Scope uniqueness to the same counter and service period so tomorrow can reuse a number.
+>
+> [[Rust Modules and Visibility#Put a checked pickup number behind one door|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#Collections and boundaries]].
 
 ## Check yourself
 

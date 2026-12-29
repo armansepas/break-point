@@ -4,12 +4,12 @@ title: "SQLite What Is New"
 description: "Check which SQLite features are available in a shell and in the program that actually runs checkout."
 type: list
 status: draft
-sources: ["[[src 2026-12-27 sqlite saffron workshop]]"]
+sources: ["[[src 2026-12-29 sqlite production workflows]]", "[[src 2026-12-27 sqlite saffron workshop]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [sqlite, saffron, enriched]
@@ -66,6 +66,29 @@ A SQLite 3.55.0 shell accepts a strict table definition. A tablet using an engin
 > No. The shell interprets the dot command. Move the conditional decision into application code and send SQL through the database connection. Test shell scripts and application statements separately.
 >
 > Revisit [[SQLite What Is New#Compare checkpoints|Compare checkpoints]], then [[SQLite Readers Writers and Backups#Schedule a second writer|schedule a second writer]].
+
+## A supported feature can still change an invoice
+
+A desktop shell and an embedded application both recognize a new table definition. The migration still turns a missing fee into a zero. Checking that the syntax parses would miss the change in meaning.[^decisiontest]
+
+> [!ai] Worked comparison
+> Predict the result of each change before checking the evidence.
+
+Run the following SQL on a disposable database in each environment. Start with the same rows and compare the actual values and storage classes before considering any migration. The prices are in cents.
+
+```sql
+CREATE TABLE probe(id TEXT PRIMARY KEY, fee INTEGER) STRICT;
+INSERT INTO probe VALUES ('A', NULL), ('B', 0), ('C', '025');
+SELECT id, fee, typeof(fee), coalesce(fee, 0) FROM probe ORDER BY id;
+SELECT count(*), count(fee), sum(fee), avg(fee), avg(coalesce(fee, 0)) FROM probe;
+```
+
+A remains unknown. B is a measured zero. C becomes integer 25. The row count is three but only two fees are known. Their average is 12.5 cents. Replacing absence with zero changes the average to about 8.33 cents without changing the sum. [[SQLite Strict Tables and Generated Columns#Inspect the value that survived|Inspect the stored representation]].
+
+> [!question]- The migration compares only totals and reports no difference. What should block it?
+> Compare per-key missingness and types as well as the count of measured fees. If the application requires a textual code such as 025, use a text column and test spelling. A fee and a code can have the same input bytes but incompatible storage requirements.
+
+[^decisiontest]: [[src 2026-12-29 sqlite production workflows]]
 
 ## Check yourself
 

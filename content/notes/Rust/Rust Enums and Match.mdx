@@ -4,13 +4,13 @@ title: "Rust Enums and Match"
 description: "A manager can pause a listing and reopen it later. A single open flag loses the distinction between paused and closed. An enum gives each state a name."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust board model]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rust board model]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -115,6 +115,50 @@ A wildcard branch silently hides the new state. Why would listing every variant 
 
 > [!success]- Worked answer
 > An explicit match without a catch-all forces a decision for a new variant. Test both the visible title and the disabled action.
+
+## Keep the time only when a courier has arrived
+
+Dispatch needs a waiting time for arrivals. A cancelled pickup has no arrival time. Putting the minute inside one [[Rust Enums and Match#One state at a time|variant]] lets the compiler tell us where that number exists.
+
+In a fresh directory beside [[Rust Setup and Cargo#Create the project|the course project]], save `case_7.rs`. With Rust 1.100.1 on Linux run `rustc --edition=2024 case_7.rs -o probe && ./probe`. The shell only starts the new program if compilation succeeds.
+
+```rust
+enum Stop {
+    Driving,
+    Arrived(u32),
+    Cancelled,
+}
+fn print(stop: Stop, now: u32) {
+    match stop {
+        Stop::Driving => println!("on road"),
+        Stop::Arrived(start) if start <= now => println!("wait {}", now - start),
+        Stop::Arrived(_) => println!("check clock"),
+        Stop::Cancelled => println!("closed"),
+    }
+}
+fn main() {
+    print(Stop::Driving, 45);
+    print(Stop::Arrived(40), 45);
+    print(Stop::Arrived(50), 45);
+    print(Stop::Cancelled, 45);
+}
+```
+
+The four lines are `on road`, `wait 5`, `check clock` and `closed`. Here both clocks count minutes from the same start. The parentheses carry the arrival minute. The pattern gives that minute a local name, `start`.
+
+#level/mid The extra `if` is a **guard**, a condition for choosing that arm. If the time is in the future the guard fails, so the next arm handles that arrival. Its underscore ignores the value. Remove that arm and the compiler reports E0004 because a guarded case can fail.[^trial]
+
+#level/senior Add `Transferred(u32)` for a new driver number. Why would a final `_ => println!("closed")` be dangerous here?
+
+> [!tip]- Hint
+> Does a handoff cancel the pickup?
+
+> [!success]- Worked answer
+> A wildcard matches the new state too, so tests covering only old cases may stay green. Keep the explicit cancellation arm and handle `Stop::Transferred(id)` separately. For driver 7, assert that dispatch sees driver 7 and an active pickup.
+>
+> [[Rust Enums and Match#Keep the time only when a courier has arrived|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#Programs and records]].
 
 ## Check yourself
 

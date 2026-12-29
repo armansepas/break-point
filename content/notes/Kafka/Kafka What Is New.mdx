@@ -4,12 +4,12 @@ title: "Kafka What Is New"
 description: "Compare the workshop broker with a newer release and choose a migration test."
 type: list
 status: draft
-sources: ["[[src 2026-12-27 kafka saffron workshop]]"]
+sources: ["[[src 2026-12-29 kafka production workflows]]", "[[src 2026-12-27 kafka saffron workshop]]"]
 created: 2026-12-27
 updated: 2026-12-29
 verified:
 review_after: 2027-01-27
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
+generated_by: "gpt-6.3-astra · medium · Codex"
 levels: [junior, mid, senior]
 aliases: []
 tags: [kafka, saffron, enriched]
@@ -62,6 +62,22 @@ The returning group reads all four after the rehearsal. Does this alone prove a 
 > Check the group name, topic, cluster and saved position. A newly named reader with no prior progress can explain the first read. Reproduce the same configuration on isolated fixtures before attributing the difference to the upgrade.
 >
 > [[Kafka Consumer Groups and Offsets#Inspect the next position|Review the underlying decision]].
+
+## Upgrade the reader with work outstanding
+
+A connector reads three receipts. The audit application commits progress after the first two. A fresh installation test reads all three from an empty group. That tells you nothing about whether an existing group will resume correctly.[^decisiontest]
+
+> [!ai] Worked comparison
+> Predict the result of each change before checking the evidence.
+
+Freeze the input on a disposable topic with one partition. Use [[Kafka Connect Pipelines#Load a real plugin|the file connector exercise]] to produce r1, r2 and r3. Record the connector's source position, the group's committed next offset and the receipt keys already applied. Those three records answer different questions. Restart just the reader with the same group. With records at offsets 0, 1 and 2 and the next offset committed as 2, expect r3 first. A new group configured to start at the beginning instead sees r1 first.
+
+Repeat with a crash after applying r3 and before committing the next offset. The same r3 can return. Check both the delivery trace and the durable business effect. A successful process start, an empty lag graph and three unique receipts measure different properties.
+
+> [!question]- The new binary starts but no records arrive. Should the operator reset offsets?
+> No. First prove whether the connector is publishing, whether the group owns the partition and whether its committed position already reaches the end. A reset changes the evidence and can replay real work. [[Kafka Connect Pipelines#Rehearse a restart|Rehearse a restart]] on a disposable copy before choosing a recovery path. The recorded connector run used 4.1.1. Repeat against the target distribution before claiming migration compatibility.
+
+[^decisiontest]: [[src 2026-12-29 kafka production workflows]]
 
 ## Check yourself
 

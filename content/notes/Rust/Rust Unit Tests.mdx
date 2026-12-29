@@ -4,13 +4,13 @@ title: "Rust Unit Tests"
 description: "Someone changes < to <=. Now a dish with three orders appears at a limit of three. Turn the examples from the last lesson into tests that catch this change automatically."
 type: concept
 status: draft
-sources: ["[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rust lookup errors and tests]]", "[[src 2026-12-20 rust board model]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -123,6 +123,53 @@ The test stays green after replacing the condition with always false. Which comp
 
 > [!success]- Worked answer
 > Require true for an open dish at two. Also test closed at two to isolate the status condition.
+
+## Check what a rejected cancellation leaves behind
+
+A customer asks to cancel three seats but holds only two. The service reports failure and a colleague still finds both seats gone. A test of the return value alone could miss the loss.
+
+Save `case.rs` in a fresh directory. Run `rustc --edition=2024 --test case.rs -o checks && ./checks` with Rust 1.100.1 on Linux. The test flag builds a runner that discovers the marked functions.
+
+```rust
+fn cancel(held: &mut u32, count: u32) -> bool {
+    if count == 0 || count > *held {
+        return false;
+    }
+    *held -= count;
+    true
+}
+#[test]
+fn refusal_preserves_balance() {
+    let mut held = 2;
+    assert!(!cancel(&mut held, 3));
+    assert_eq!(held, 2);
+    assert!(!cancel(&mut held, 0));
+    assert_eq!(held, 2);
+}
+#[test]
+fn second_call_sees_first_change() {
+    let mut held = 2;
+    assert!(cancel(&mut held, 2));
+    assert!(!cancel(&mut held, 2));
+    assert_eq!(held, 0);
+}
+```
+
+Expect `2 passed`. In the first [[Rust Unit Tests#Put the tests beside the rule|test]], `!` reverses the Boolean answer, so a refusal satisfies the assertion. The following equality assertion checks the balance independently. `&mut held` gives temporary write access and `*held` reaches the number through that reference.
+
+#level/mid Put `*held = 0;` immediately before `return false;`. Only the first test fails. The result is still false, but the balance has fallen from 2 to 0. The second test starts fresh and is already at zero when the refusal occurs. Remove the inserted line and run both again.[^trial]
+
+#level/senior Try cancelling one seat twice from a balance of two. Does this code protect against delivery of the same cancellation request twice?
+
+> [!tip]- Hint
+> Trace the two balances and compare them with the result for two different requests.
+
+> [!success]- Worked answer
+> Both calls succeed. The second has no way to tell a retry from another legitimate cancellation. Introduce a request identifier with the booking. Check that replaying one identifier leaves one seat, while two distinct identifiers leave zero. Store the recorded decision together with the balance change.
+>
+> [[Rust Unit Tests#Check what a rejected cancellation leaves behind|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#Collections and boundaries]].
 
 ## Check yourself
 

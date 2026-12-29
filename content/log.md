@@ -56,3 +56,4 @@ Append-only history of ingests, enrichments, interview banks, games, and mainten
 - [2026-12-29] enrich | Run Python applications, programming fundamentals experiments and MongoDB recovery on an isolated replica set.
 - [2026-12-29] enrich | Trace FastAPI imports and downloads, Go and JavaScript behavior, AI decisions and isolated graph transcripts.
 - [2026-12-29] enrich | Test quotes with and without JavaScript, stale credentials, form recovery, AI SDK inputs and three foundational labs.
+- [2026-12-29] enrich | Extend 37 recall files with worked incidents, rehearse upgrade failures and test Rust and RustJX projects.

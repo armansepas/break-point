@@ -4,13 +4,13 @@ title: "RustJX First Route"
 description: "The terminal board already decides which dishes to show. Give it a home on the web. First serve a heading at /dishes so you can check the route before adding any data."
 type: howto
 status: draft
-sources: ["[[src 2026-12-20 rustjx jobs route]]", "[[src 2026-12-20 rust lookup errors and tests]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rustjx jobs route]]", "[[src 2026-12-20 rust lookup errors and tests]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -67,7 +67,7 @@ export default function Dishes() {
 
 ## Check the first response
 
-Run `cargo rustjx dev` from `dish-site`. It builds the page and runs the order. Visit [the local dishes page](http://127.0.0.1:3000/dishes). Use **View Page Source** and find `<h1>Open dishes</h1>`. That proves the heading arrived in the response.[^1]
+Run `cargo rustjx dev` from `dish-site`. It builds the page and starts the server. Visit [the local dishes page](http://127.0.0.1:3000/dishes). Use **View Page Source** and find `<h1>Open dishes</h1>`. That proves the heading arrived in the response.[^1]
 
 Stop the command with Ctrl+C before the next lesson. Restart it after changing pages or loaders. If the starter welcome message appears, check whether you opened the root path `/` instead of `/dishes`.[^1]
 
@@ -89,6 +89,44 @@ Both responses contain the same navigation label. Why does checking that label f
 
 > [!success]- Worked answer
 > Shared navigation appears on both pages. Assert the page-specific heading and compare a direct request to each path.
+
+## Catch two successful requests serving the same sign
+
+The customer menu and the rider’s pickup instructions both return a successful status. A copy of the menu in the pickup folder still sends riders to the wrong place. Check both what belongs and what must be absent.
+
+Keep [[RustJX First Route#How a file becomes a route|the dishes file]]. Add `app/pickup/page.tsx` containing `export default function Pickup() { return <main><h1>Collect at counter 7</h1></main>; }`. In `dish-site`, start `RUSTJX_ADDR=127.0.0.1:33941 cargo rustjx dev` on Linux. This selects a separate local port. In a second terminal save `check15.mjs` and run `node check15.mjs` with Node 24.22.3. The script checks the returned text without executing page scripts. Stop and restart the server for each edit.
+
+```js
+import assert from "node:assert/strict";
+
+for (const [path, expected, other] of [
+  ["/dishes", "Open dishes", "Collect at counter 7"],
+  ["/pickup", "Collect at counter 7", "Open dishes"],
+]) {
+  const response = await fetch("http://127.0.0.1:33941" + path, { redirect: "error" });
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.ok(html.includes(`<h1>${expected}</h1>`), path);
+  assert.ok(!html.includes(`<h1>${other}</h1>`), path);
+  console.log(path, expected);
+}
+```
+
+Expect `/dishes Open dishes` and `/pickup Collect at counter 7`. Each row provides a path and two candidate headings. The [[Programming Fundamentals First Words#HTTP|HTTP]] client refuses redirects here so a detour cannot look like a direct response. An assertion stops this program when a required fact fails.
+
+#level/mid Copy the dishes component into the pickup file. Both requests still return 200. The first check passes and the second stops at `/pickup`. Restore the pickup component and rerun the probe. A shared text label such as the restaurant name would have missed the mistake.[^trial]
+
+#level/senior Designers add a nested icon inside both headings. The page works and this check fails. How would you keep the routing check while allowing markup changes?
+
+> [!tip]- Hint
+> Separate the exact characters of a tag from what a rider reads.
+
+> [!success]- Worked answer
+> Parse each body. Require one main heading and compare its text to the expected instructions, keeping direct status checks for both routes. A marker on the correct page can help detect routing failures, but still test the human-readable sign. Remove the practice pickup folder before continuing.
+>
+> [[RustJX First Route#Catch two successful requests serving the same sign|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#RustJX responses]].
 
 ## Check yourself
 

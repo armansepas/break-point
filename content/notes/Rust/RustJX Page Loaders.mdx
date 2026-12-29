@@ -4,13 +4,13 @@ title: "RustJX Page Loaders"
 description: "The menu can now return the right titles. A loader is the Rust function that prepares a page’s data. Give the dishes page one input named titles and let React decide how to display it."
 type: howto
 status: draft
-sources: ["[[src 2026-12-20 rustjx jobs route]]", "[[src 2026-12-20 rust lookup errors and tests]]"]
+sources: ["[[src 2026-12-29 rust application trials]]", "[[src 2026-12-20 rustjx jobs route]]", "[[src 2026-12-20 rust lookup errors and tests]]"]
 created: 2026-12-20
 updated: 2026-12-29
 verified:
 review_after: 2027-06-20
-generated_by: "gpt-6.3-astra · medium · Codex (T3 Code)"
-levels: [junior]
+generated_by: "GPT-6 · unknown · Codex"
+levels: [junior, mid, senior]
 aliases: []
 tags: [rust]
 ---
@@ -122,6 +122,49 @@ A fallback to an empty list hides the spelling error. Which fixture would catch 
 
 > [!success]- Worked answer
 > Use a known nonempty loader response and require both titles in the output. Separately test a legitimate empty response.
+
+## Compare the kitchen limit with the embedded list
+
+The diner sees an empty menu. Did Rust return an empty list, leave the field out entirely, or return rows the page ignored? Inspect the page data and the empty message together.
+
+Use [[RustJX Page Loaders#Agree on the data|the default loader]] and the completed component above, initially at capacity 3. In `dish-site`, start `RUSTJX_ADDR=127.0.0.1:33941 cargo rustjx dev` on Linux. This selects a separate local port. In a second terminal save `check17.mjs` and run `node check17.mjs 3` with Node 24.22.3. The script checks the returned text without executing page scripts. Stop and restart the server for each edit.
+
+```js
+import assert from "node:assert/strict";
+
+const cases = {
+  0: [],
+  3: ["Rice bowl", "Garden wrap"],
+  4: ["Rice bowl", "Rice platter", "Garden wrap"],
+};
+const expected = cases[process.argv[2]];
+assert.ok(expected, "choose 0, 3 or 4");
+const response = await fetch("http://127.0.0.1:33941/dishes");
+assert.equal(response.status, 200);
+const html = await response.text();
+const data = html.match(/<script type="application\/json" id="props">([^<]+)<\/script>/);
+assert.ok(data, "need the default response");
+const payload = JSON.parse(data[1]);
+assert.deepEqual(payload.props.titles, expected);
+assert.equal(html.includes("<p>No open dishes</p>"), expected.length === 0);
+console.log(payload.view, expected.length);
+```
+
+Expect `/dishes 2`. The pattern matches a specific script tag from this RustJX version. Parentheses capture the text before the next tag. Parsing that [[Programming Fundamentals First Words#JSON|JSON]] reveals a wrapper with a nested `props` object. The equality check compares the exact array and order. A missing property fails even if the page supplies its own default list.
+
+#level/mid Run with argument `4` before editing Rust. The check fails because the argument only selects the expected answer. Change the loader to `visible_titles(4)`, restart and rerun with 4. You should see `/dishes 3`. Repeat with zero in both places for `/dishes 0` and the empty message. Restore 3.[^trial]
+
+#level/senior A framework upgrade changes the order of attributes on the script tag. The test reports “need the default response”. Can you conclude the kitchen returned no dishes?
+
+> [!tip]- Hint
+> Which assertion ran before the list comparison?
+
+> [!success]- Worked answer
+> The wrapper was never read. Inspect one response, confirm the mode and select the intended script by its identifier and type using an HTML parser. Recheck the payload separately. A truly empty array still passes the zero case. This fixture pattern is deliberately narrow and assumes these controlled titles.
+>
+> [[RustJX Page Loaders#Compare the kitchen limit with the embedded list|Review the trace]].
+
+[^trial]: [[src 2026-12-29 rust application trials#RustJX responses]].
 
 ## Check yourself
 
