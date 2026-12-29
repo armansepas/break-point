@@ -1,3 +1,4 @@
+import { authOrigins } from "./auth-origins";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import * as schema from "@break-point/db/schema";
@@ -18,7 +19,7 @@ export async function createAuth() {
     secret:
       process.env.BETTER_AUTH_SECRET ||
       "break-point-local-dev-secret-change-in-production-32chars",
-    baseURL: process.env.BETTER_AUTH_URL,
+    ...authOrigins,
     emailAndPassword: {
       enabled: true,
     },
