@@ -1,5 +1,7 @@
 # Vault teaching review
 
+See the [Library review](library-review.md) for the latest batch, exercise routes and open source checks. Earlier entries record the first practice case or review status for each page. Unread still means that full independent review is pending, including on pages where a case was subsequently added.
+
 2026-12-29 · Each line identifies a published page by immutable ID. Unread means a full review is outstanding even if a section was sampled. Practice added means only the named decision received a pair of exercises. Map changes do not count as lesson reviews. For each next pass derive the full source tree first, then record branch evidence and remaining tasks in the subject map.
 
 Applied practice means a dedicated decision and a failure case with answers were added to this lesson. Separate review of every official branch, individual example and prerequisite remains open.
@@ -38,6 +40,9 @@ The Go package site was inaccessible. The Go 1.27.5 source files for the six ref
 - `programming-fundamentals/index` · Map links added
 
 ## Git
+
+- `git/capstone-ship-a-tested-menu-release` · Draft added — Git Capstone - Ship a Tested Menu Release · Independent review pending.
+- `git/scenario-revert-a-faulty-merge` · Draft added — Git Scenario - Revert a Faulty Merge · Independent review pending.
 
 - `git/backporting-a-fix` · Draft added — Git Backporting a Fix · Independent review pending.
 - `git/interview/backporting-a-fix` · Draft added — Git Interview - Backporting a Fix · Independent review pending.

@@ -1,0 +1,261 @@
+---
+id: git/capstone-ship-a-tested-menu-release
+title: "Git Capstone - Ship a Tested Menu Release"
+description: "Find a pricing regression, preserve an unfinished edit and deliver a tested branch and release tag after a competing push."
+type: capstone
+status: draft
+topics: ["[[_Git]]"]
+level: senior
+sources: ["[[src 2026-12-29 git release recovery]]", "[[src 2026-12-29 git practice labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [git, capstone, recovery]
+---
+
+# Git Capstone - Ship a Tested Menu Release
+
+## The release contract
+
+Saffron's delivery fee dropped from 100 to 10 cents somewhere in five commits. Ada is halfway through a dessert draft. Sam is about to move pickup from desk 8 to desk 9. Produce a release that charges 100, uses desk 9, closes at 22 and lists Soup, Rice and Tea. Keep the dessert draft out of the release and available to Ada.
+
+The deliverable is a runnable release rehearsal with a repeatable fee check, an annotated release marker and a clean consumer checkout. No hosting account or network service is needed. If Git snapshots are new, start with [[Git Overview#Prepare a disposable history]]. For a faulty merge rather than a single bad change, see [[Git Scenario - Revert a Faulty Merge#Compare the two parents]].
+
+## Prepare two developers and one shared history
+
+A bare repository stores the shared history without a working copy of the menu. Ada and Sam each get a clone, an independent local repository. The name origin in each clone points to the same local central.git directory. Read [[Git Remotes#Fetch while local work is pending|how a remote-tracking name changes]] before predicting the push race.
+
+Save the numbered chapters' Bash blocks in order in release.sh in a fresh folder outside any project. Run the following command from that folder on Linux with Bash and Git. The script prints a new temporary lab path on every run. Keep the invocation outside the file.
+
+```bash
+env -i PATH="$PATH" HOME="$HOME" bash --noprofile --norc release.sh
+```
+
+The script stops on an unexpected failure. Expected failures are checked explicitly. A warning about cloning an empty repository is normal on the first clone. All pushes in this rehearsal go to a local practice directory.
+
+### 1. Establish the last known good price
+
+The file fee.txt holds one amount in cents. A separate menu.txt lets a draft coexist with pricing work. A tag named lunch-v1 marks the last known good snapshot. The next five commits change a mix of menu and operating details. Sam clones that history before Ada edits her local menu.
+
+
+```bash
+set -eu
+lab=$(mktemp -d)
+cd "$lab"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export GIT_AUTHOR_NAME=Ada GIT_AUTHOR_EMAIL=ada@example.test
+export GIT_COMMITTER_NAME=Ada GIT_COMMITTER_EMAIL=ada@example.test
+export LC_ALL=C
+printf 'Practice directory: %s\n' "$lab"
+
+git init -q --bare -b main central.git
+git clone -q "$lab/central.git" ada
+cd ada
+printf '100\n' > fee.txt
+printf 'Soup\n' > menu.txt
+git add fee.txt menu.txt
+git commit -qm "Start lunch service"
+git tag -a lunch-v1 -m "Delivery costs one dollar"
+git push origin main refs/tags/lunch-v1
+
+printf 'Rice\n' >> menu.txt
+git commit -qam "Offer rice"
+printf 'desk=8\n' > desk.txt
+git add desk.txt
+git commit -qm "Assign desk eight"
+printf '10\n' > fee.txt
+git commit -qam "Normalize delivery amount"
+printf 'Tea\n' >> menu.txt
+git commit -qam "Add tea"
+printf 'closes=22\n' > hours.txt
+git add hours.txt
+git commit -qm "Publish closing time"
+git push origin main
+git clone -q "$lab/central.git" "$lab/sam"
+printf 'Draft dessert\n' >> menu.txt
+git status --short
+```
+
+Ada sees ` M menu.txt`. The space before M indicates the edit is outside the next proposed commit. The shared branch still contains a wrong fee. If you started changing revisions in Ada’s current directory, local edits could obstruct the search. Use a second checkout instead.
+
+### 2. Prove the detector before searching
+
+A [[Git Stash Worktrees and Bisect#Investigate without moving a draft|linked worktree]] gives the same local repository another working directory and index. Detached means its current position can move among commits without moving Ada's main branch. Place check-fee.sh outside every checkout so changing revisions does not replace the detector.[^search]
+
+The shell returns an exit status to its caller. Zero means this revision passed. Here one means the fee differs. Status 125 tells the history search that the revision cannot be tested. The conditional checks the exact failure status of the latest version so a missing file cannot masquerade as a reproduced pricing bug.
+
+
+```bash
+cat > "$lab/check-fee.sh" <<'CHECK'
+# Run inside the revision under test.
+test -r fee.txt || exit 125
+fee=$(cat fee.txt) || exit 125
+test "$fee" = 100
+CHECK
+
+git worktree add --detach "$lab/investigate" origin/main
+cd "$lab/investigate"
+git switch --detach lunch-v1
+sh "$lab/check-fee.sh"
+git switch --detach origin/main
+if sh "$lab/check-fee.sh"; then
+  echo "Unexpectedly passed"
+  exit 1
+else
+  test "$?" -eq 1
+fi
+```
+
+The old tag passes silently. The current remote-tracking tip fails with status 1. If both endpoints pass, check the test's working directory and expected fee before starting a search. If both fail, establish an earlier passing baseline.
+
+### 3. Find the first failing revision #level/mid
+
+A bisect tests a revision between a known passing and failing endpoint, then narrows the remaining range. This test assumes one transition from good to bad in a straight history. If the fee was deliberately changed and later restored, first choose a range that represents one incident.
+
+> [!tip]- Predict the evidence
+> Which commit changed the failing rule rather than simply following it? Check the patch before accepting a proposed culprit.
+
+
+```bash
+git bisect start origin/main lunch-v1
+git bisect run sh "$lab/check-fee.sh"
+bad=$(git rev-parse refs/bisect/bad)
+git show --oneline "$bad" -- fee.txt
+git bisect reset
+git switch -c repair origin/main
+git revert --no-edit "$bad"
+sh "$lab/check-fee.sh"
+git diff --name-status origin/main HEAD
+```
+
+The first bad subject is **Normalize delivery amount**. The patch shows 100 changing to 10. The script saves the identified bad revision before ending the search. It creates a repair branch from the shared tip and reverses the single-purpose commit. The final comparison should show only fee.txt. A commit mixing this bug with another approved feature would call for a narrower fix.
+
+## Resolve a competing publication
+
+### 4. Let Sam publish first
+
+Sam changes the desk in his own checkout. Ada's local picture of main has not yet caught up. Her first publish attempt uses a normal push. In the destination expression, HEAD is the local repair and refs/heads/main is the shared branch.
+
+
+```bash
+cd "$lab/sam"
+export GIT_AUTHOR_NAME=Sam GIT_AUTHOR_EMAIL=sam@example.test
+export GIT_COMMITTER_NAME=Sam GIT_COMMITTER_EMAIL=sam@example.test
+printf 'desk=9\n' > desk.txt
+git commit -qam "Move collection to desk nine"
+git push origin main
+
+cd "$lab/investigate"
+export GIT_AUTHOR_NAME=Ada GIT_AUTHOR_EMAIL=ada@example.test
+export GIT_COMMITTER_NAME=Ada GIT_COMMITTER_EMAIL=ada@example.test
+if git push origin HEAD:refs/heads/main; then
+  echo "Unexpectedly published"
+  exit 1
+fi
+git fetch origin
+git log --oneline --left-right origin/main...HEAD
+```
+
+The first Ada push must be rejected. Confirm that the reason is a newer remote branch. A permissions or transport failure requires a different investigation. After fetching, the left side of the history comparison shows Sam’s desk change and the right side shows Ada’s reversal. Replacing main with Ada’s earlier view would drop Sam’s commit.
+
+### 5. Retest the combined result #level/senior
+
+The repair commit is still private. Replay it on top of the newly fetched main. A rebase creates a new history for the repair, so evidence collected from the previous commit alone is insufficient. Compare [[Git Rebase#Compare the patch before and after replay|the patch and its new base]].
+
+> [!ai] Acceptance gate
+> Require Sam’s commit to be an ancestor, the change to affect only the fee, every business file to match and the working tree to be clean. The file list, content and ancestry checks stop the script automatically when a condition fails.
+
+
+```bash
+git rebase origin/main
+git diff --name-status origin/main HEAD
+test "$(git diff --name-only origin/main HEAD)" = fee.txt
+git merge-base --is-ancestor origin/main HEAD
+sh "$lab/check-fee.sh"
+test "$(cat desk.txt)" = desk=9
+test "$(cat hours.txt)" = closes=22
+test "$(cat menu.txt)" = "$(printf 'Soup\nRice\nTea\n')"
+test -z "$(git status --porcelain)"
+tested=$(git rev-parse HEAD)
+git tag -a lunch-v2 -m "Restore delivery fee and publish the new desk" "$tested"
+git push --atomic origin HEAD:refs/heads/main refs/tags/lunch-v2
+```
+
+Check the name-status output for a single modified fee.txt. The annotated tag points to the exact revision that passed the checks. An atomic push asks the remote to update both references together or reject the whole request. It needs support from the remote and covers the Git references only. It does not deploy a service.[^publish]
+
+If the repair conflicts with another price edit, stop and review both business rules before choosing a value. See [[Git Merge Conflicts#Recover the three versions of a conflict]]. If other developers already share the repair branch, decide together whether a merge is preferable to rewriting their starting point.
+
+### 6. Verify the release from a new clone
+
+A fresh consumer cannot see files left only in Ada’s checkout. Compare the new main and the commit reached through the tag with the stored test identifier. The suffix `^{commit}` follows the annotated tag to its commit. The tag object has its own identity. See [[Git Refs and HEAD#Keep a release marker still|what the marker preserves]].
+
+
+```bash
+cd "$lab"
+git clone -q "$lab/central.git" verify
+cd verify
+test "$(git rev-parse HEAD)" = "$tested"
+test "$(git rev-parse 'lunch-v2^{commit}')" = "$tested"
+git switch --detach lunch-v2
+sh "$lab/check-fee.sh"
+cat fee.txt desk.txt hours.txt menu.txt
+
+cd "$lab/ada"
+git status --short
+git diff -- menu.txt
+test "$(tail -n 1 menu.txt)" = "Draft dessert"
+git worktree remove "$lab/investigate"
+git worktree list
+```
+
+The consumer prints 100, desk 9, closing time 22, Soup, Rice and Tea. Ada's diff still shows a single added Draft dessert line. Removing the clean investigation directory leaves Ada's worktree and the named repair branch. Ada's local main has not been moved over her draft. Integrating the new main there is a separate decision.
+
+### 7. Force a publication failure without overwriting anything
+
+In this optional final chapter the release operator uses Sam's old checkout. Fetch updates its view of the remote but leaves its local main behind. Create a deliberately stale local candidate called lunch-v3. Will the remote accept the tag if the branch cannot advance?
+
+
+```bash
+cd "$lab/sam"
+git fetch origin
+git tag -a lunch-v3 -m "Draft verification candidate" main
+if git push --atomic origin main refs/tags/lunch-v3; then
+  echo "Unexpectedly published"
+  exit 1
+fi
+if git ls-remote --exit-code origin refs/tags/lunch-v3; then
+  echo "Unexpected tag"
+  exit 1
+else
+  test "$?" -eq 2
+fi
+test "$(git rev-parse origin/main)" = "$tested"
+git rev-parse --verify refs/tags/lunch-v3
+```
+
+The atomic push rejects the branch and tag together. A remote lookup exits with status 2 because no matching tag exists there. The final local lookup prints an identifier. This distinction matters during recovery. A local release label is no proof of publication.[^publish]
+
+## Check yourself
+
+The remote advanced again just before an atomic push. A teammate proposes publishing only the tag because the fee test passed. What needs checking?
+
+> [!tip]- Hint
+> List the two names in the release contract and the commit each should identify.
+
+> [!success]- Release decision
+> Inspect both remote names after the failure. If new work belongs in the release, integrate it on a candidate branch, rerun the complete checks and review a fresh candidate label. Keep published tags stable. If the new work is intentionally excluded, agree on a separate release line and verify it independently. A fee test alone cannot establish that the correct desk and menu shipped.
+
+> [!ai] Verified
+> Git 2.56.1 found the fee commit, rejected the stale first push and published the repaired branch and lunch-v2 together. A new clone matched the tested revision. The negative publication exercise kept lunch-v3 local. These tests use a local remote and synthetic identities. Hosting policy, signature verification and deployment rollback need separate checks.
+
+Return to [[_Git]] or continue to [[_Git Interview]].
+
+[^search]: [[src 2026-12-29 git release recovery#Regression isolation]]
+[^publish]: [[src 2026-12-29 git release recovery#Publication]]
+
+> [!lesson-nav] Git · 16 of 16
+> [[Git Scenario - Revert a Faulty Merge|← Previous]] · [[_Git|Topic map]] · [[_Git Interview|Next → Git Interview]]

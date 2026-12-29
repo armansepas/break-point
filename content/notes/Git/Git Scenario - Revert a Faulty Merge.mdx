@@ -1,0 +1,193 @@
+---
+id: git/scenario-revert-a-faulty-merge
+title: "Git Scenario - Revert a Faulty Merge"
+description: "Reverse a published merge without losing a later change, then bring back only the approved feature."
+type: scenario
+status: draft
+topics: ["[[_Git]]"]
+level: senior
+sources: ["[[src 2026-12-29 git release recovery]]", "[[src 2026-12-29 git practice labs]]"]
+created: 2026-12-29
+updated: 2026-12-29
+verified:
+review_after: 2027-06-29
+generated_by: "unknown · unknown · Codex"
+levels: [junior, mid, senior]
+aliases: []
+tags: [git, scenario, recovery]
+---
+
+# Git Scenario - Revert a Faulty Merge
+
+A pickup launch made delivery free by mistake. The team merged the feature into main and then extended closing time. Customer support wants the old delivery fee back immediately. The desk assignment and new hours must survive. Pickup can go offline until someone reviews a smaller fix.
+
+## Decide what to undo
+
+A [[Git Overview#Prepare a disposable history|commit]] saves a snapshot. A merge commit records two earlier snapshots as parents. Here the first parent is the last main snapshot before the merge. The second is the pickup work. Reversing a merge requires choosing which parent's contribution to keep as the baseline.[^merge]
+
+| Option | When it helps | Cost for this incident |
+| --- | --- | --- |
+| Disable pickup with an existing release switch | Stops a faulty live path without waiting for a build | The fee file is shared and the fixture has no switch |
+| Correct the fee directly | Smallest edit if the entire remaining feature has passed review | Support wants the unreviewed feature withdrawn too |
+| Revert the merge | Records an auditable reversal and preserves unrelated later commits | Restoring the corrected feature needs a deliberate follow-up |
+| Restore a previously built release | Can be the fastest runtime recovery if still compatible | That release lacks the new hours and does not repair the source branch |
+
+> [!ai] Operational boundary
+> This exercise repairs repository state. A team must separately deploy the reviewed correction, verify a live quote and reconcile orders affected during the incident. A source-control command cannot change a charge already made.
+
+## Reproduce the incident
+
+The fixture records fee, pickup, desk and closing time in separate text files so each decision is visible in a diff. The unit is cents. A fee of 100 means one dollar. Use Linux with Git and Bash. The commands use a temporary folder and a fictional identity.
+
+In an empty folder outside any repository, save the Bash blocks in order as incident.sh. Run the script from that folder with the following command. The clean environment avoids inherited repository settings. Read the steps first and predict each file change. For a shorter run save only through a checkpoint. Every invocation makes a fresh lab.
+
+```bash
+env -i PATH="$PATH" HOME="$HOME" bash --noprofile --norc incident.sh
+```
+
+The first line stops the script on an unexpected failure or an unset variable. The lab prints its path so you can inspect it afterward. The identity settings affect this process only. The variable `merge_id` saves the exact merge identifier before main advances.
+
+
+```bash
+set -eu
+lab=$(mktemp -d)
+cd "$lab"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export GIT_AUTHOR_NAME=Ada GIT_AUTHOR_EMAIL=ada@example.test
+export GIT_COMMITTER_NAME=Ada GIT_COMMITTER_EMAIL=ada@example.test
+export LC_ALL=C
+printf 'Practice directory: %s\n' "$lab"
+
+git init -q -b main menu
+cd menu
+printf 'delivery=100\n' > fee.txt
+git add fee.txt
+git commit -qm "Set the delivery fee in cents"
+
+git switch -qc pickup
+printf 'delivery=0\n' > fee.txt
+printf 'pickup=free\n' > pickup.txt
+git add fee.txt pickup.txt
+git commit -qm "Introduce free pickup"
+
+git switch -q main
+printf 'desk=8\n' > desk.txt
+git add desk.txt
+git commit -qm "Assign desk eight"
+git merge --no-ff pickup -m "Merge pickup service"
+merge_id=$(git rev-parse HEAD)
+
+printf 'closes=22\n' > hours.txt
+git add hours.txt
+git commit -qm "Extend service until ten"
+```
+
+The two branches diverged. Pickup introduced free pickup and accidentally changed delivery to zero. Main assigned desk eight. The explicit merge combines both lines of work, then closing time arrives on main. See [[Git Branching and Merging#Combining two histories|how the histories meet]].
+
+## Compare the two parents #level/mid
+
+A parent number selects an incoming line of history. In this graph `^1` leads to the desk assignment, `^2` to the pickup feature. Verify those identities before choosing a mainline. A mainline is the parent used as the reference for the reversal.
+
+
+```bash
+git log --oneline --graph --all
+git show -s --format='%s | parents %P' "$merge_id"
+git diff --name-status "$merge_id^1" "$merge_id"
+git diff --name-status "$merge_id^2" "$merge_id"
+git status --short
+```
+
+The log shows the graph. The next command prints the merge subject and parent identifiers in order. Match them to the subjects in the graph. In the comparison output M means modified and A means added.
+
+| Compare with the merge | Changes introduced relative to that parent |
+| --- | --- |
+| Parent 1, desk assignment | Modified fee.txt and added pickup.txt |
+| Parent 2, pickup feature | Added desk.txt |
+
+> [!tip]- Which parent would lose the desk?
+> Relative to parent 2, the merge added the desk. Reversing that difference would remove it and leave the zero fee. Neither comparison includes hours.txt because that change came later.
+
+The final status should print nothing. In a real checkout preserve drafts before attempting recovery. See [[Git Stash Worktrees and Bisect#Investigate without moving a draft|an isolated checkout]].
+
+## Reverse the change and test the ancestry
+
+The `-m 1` option on revert selects parent one. This creates another commit on main. Predict whether merging the original pickup branch a second time will bring back pickup.txt.
+
+
+```bash
+git revert --no-edit -m 1 "$merge_id"
+undo_id=$(git rev-parse HEAD)
+cat fee.txt desk.txt hours.txt
+test ! -e pickup.txt
+git merge --ff-only pickup
+test ! -e pickup.txt
+git merge-base --is-ancestor pickup HEAD
+```
+
+Expect delivery 100, desk 8 and closing time 22. The first file check confirms pickup is absent. Git reports that the branch is already up to date. The second file check still passes. The ancestry command succeeds silently because the pickup commit remains reachable through the original merge.
+
+A revert changes the saved contents while keeping both parents in history. Consequently an ordinary merge of the same branch has no new contribution. If a teammate adds only a follow-up caption on that branch, the next merge can bring the caption without restoring everything that was withdrawn.[^merge]
+
+## Restore only the approved change #level/senior
+
+The review now allows free pickup alongside the original delivery charge. Reverse the reversal on a new branch but stop before committing. At this point the [[Git Three Areas#1. The index is the next commit|index]] proposes two changes. Inspect both. Restore the fee from the current saved snapshot in the index and in the working file.
+
+
+```bash
+git switch -qc restore-pickup
+git revert --no-commit "$undo_id"
+git diff --cached
+git restore --source=HEAD --staged --worktree -- fee.txt
+git diff --cached --name-status
+test "$(cat fee.txt)" = delivery=100
+test "$(cat pickup.txt)" = pickup=free
+test "$(cat desk.txt)" = desk=8
+test "$(cat hours.txt)" = closes=22
+git commit -qm "Offer free pickup while retaining the delivery fee"
+git switch -q main
+git merge --ff-only restore-pickup
+git diff --name-status "$undo_id" HEAD
+git status --short
+```
+
+The first staged diff proposes free delivery again as well as the pickup notice. The second shows only an added pickup.txt. The four tests check the complete business promise before advancing main. A fast-forward moves the branch to the tested descendant. If someone else advanced main, the final merge can refuse. Integrate that new work on the repair branch and rerun the checks before trying again.
+
+### Compare a narrower repair
+
+When the feature consists of one approved file, copying that file directly from the merge can be simpler. Try this optional final block in the same script. The new branch begins at the original reversal. Main stays on the tested repair.
+
+
+```bash
+git switch -qc direct "$undo_id"
+git restore --source="$merge_id" --staged --worktree -- pickup.txt
+git commit -qm "Restore the pickup notice alone"
+git diff --exit-code main HEAD
+git log -1 --format=%s HEAD
+git log -1 --format=%s main
+```
+
+The exit-code diff succeeds with no output. The last two subjects differ. These commits chose different routes to the same file tree. A direct restoration can overwrite later edits to the selected path, so compare those edits first when adapting the approach.
+
+## Check yourself
+
+A teammate has already rebuilt the pickup feature from the corrected main, using new commits. Should the team first undo the entire reversal?
+
+> [!tip]- Hint
+> Compare which changes the new branch already contains.
+
+> [!success]- Answer
+> Inspect the replacement branch against current main. If it independently supplies the approved change, integrate that reviewed difference. Undoing the reversal first could reintroduce free delivery or duplicate the feature. If a conflict appears, inspect [[Git Merge Conflicts#Recover the three versions of a conflict|the base and both sides]]. Verify fee, pickup, desk and hours again.
+
+## Say it in 30 seconds
+
+I compared both parents and reversed the merged feature against the pre-merge main. The later hours change survived. The original branch remained an ancestor, so merging it unchanged could not restore the feature. I staged the inverse, removed the unwanted fee change and tested the corrected snapshot before moving main.
+
+> [!ai] Verified
+> Git 2.56.1 reproduced the already-up-to-date merge, the missing pickup file and both repairs. The final comparison found no file differences.
+
+Continue with [[Git Capstone - Ship a Tested Menu Release]] or return to [[_Git]].
+
+[^merge]: [[src 2026-12-29 git release recovery#Merge recovery]]
+
+> [!lesson-nav] Git · 15 of 16
+> [[Git SSH Authentication|← Previous]] · [[_Git|Topic map]] · [[Git Capstone - Ship a Tested Menu Release|Next → Capstone - Ship a Tested Menu Release]]
