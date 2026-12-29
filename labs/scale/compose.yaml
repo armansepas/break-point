@@ -1,0 +1,56 @@
+name: olive-practice
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: practice
+      POSTGRES_DB: lunch
+    volumes:
+      - meals:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lunch"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+  migrate:
+    image: postgres:17-alpine
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGPASSWORD: practice
+    volumes:
+      - ./db:/changes:ro
+    command: psql -h db -U postgres -d lunch -v ON_ERROR_STOP=1 -f /changes/001.sql -f /changes/002.sql
+  api:
+    build: .
+    command: node api/server.ts
+    environment:
+      HOST_BIND: 0.0.0.0
+      DATABASE_URL: postgres://postgres:practice@db/lunch
+      REDIS_URL: ${CACHE_URL:-}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  web:
+    build: .
+    environment:
+      API_ORIGIN: http://api:4000
+    ports: ["127.0.0.1:3080:3000"]
+    depends_on: [api]
+  cache:
+    image: redis:8.12.0
+    profiles: [cache]
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [observe]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [observe]
+    ports: ["127.0.0.1:3081:3000"]
+    volumes:
+      - dashboards:/var/lib/grafana
+volumes:
+  meals:
+  dashboards:
